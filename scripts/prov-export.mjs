@@ -209,9 +209,14 @@ for (const node of nodes) {
     doc.wasInvalidatedBy[`inv:${nodeId}`] = { 'prov:entity': exp, 'prov:activity': cancel };
   }
 
-  // DAG edges: causal (communication) + experimental (derivation).
-  const parentId = String(node.parentId ?? '');
-  if (parentId !== '' && byId.has(parentId)) {
+  // DAG edges: causal (communication) + experimental (derivation). A join node has
+  // several parents (148/936 in the live project), so every parent must be emitted;
+  // using only parentId silently dropped half of the lineage.
+  const parentIdList = Array.isArray(node.parentIds) && node.parentIds.length > 0
+    ? node.parentIds.map((value) => String(value))
+    : (String(node.parentId ?? '') === '' ? [] : [String(node.parentId)]);
+  for (const parentId of parentIdList) {
+    if (!byId.has(parentId)) continue;
     const parent = byId.get(parentId);
     const parentHead = parent.git?.headCommit ? commitId(parent.git.headCommit) : null;
     const parentRun = `run:${projectId}/${parentId}#1`;
