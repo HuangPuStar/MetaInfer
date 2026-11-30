@@ -260,6 +260,26 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
         models[role] = normalized; // flat form used by existing settings UI
       }
     }
+    // The settings page and the agent tool both address roles through
+    // `models.roles[role]`. Merge it with the same null-deletes-inherit rule so
+    // a save actually reaches the role (writing only the legacy flat key was
+    // silently dropped and the settings looked like they reverted).
+    if (input.models.roles !== undefined) {
+      if (typeof input.models.roles !== 'object' || input.models.roles === null || Array.isArray(input.models.roles)) {
+        throw new LabError('bad_request', 'config.models.roles must be an object', 400);
+      }
+      for (const [role, raw] of Object.entries(input.models.roles)) {
+        if (!['worker', 'advisor', 'scheduler', 'controller', 'merge', 'gc', 'dashboard'].includes(role)) {
+          throw new LabError('bad_request', `unknown model role: ${role}`, 400);
+        }
+        if (raw === null) {
+          delete models[role];
+          continue;
+        }
+        const normalized = normalizeModelRef(raw, `config.models.roles.${role}`);
+        if (normalized) models[role] = normalized;
+      }
+    }
     if (input.models.default !== undefined) {
       const normalized = normalizeModelRef(input.models.default, 'config.models.default');
       if (normalized) models.default = normalized;

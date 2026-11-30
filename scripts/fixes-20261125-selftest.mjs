@@ -81,7 +81,7 @@ check('terminal disk warnings are recorded', /diskWarning/.test(runtime) && /max
 
 check('the settings page can pin a role thinking effort', /modelField\('worker', 'workerProvider', 'workerModel', 'workerEffort'\)/.test(client) && /ws\.settings\.model\.effort/.test(client));
 check('models.defaultEffort defaults to max and degrades gracefully', /models\.defaultEffort = .*\?\? 'max'/.test(service) && /projectDefaultEffort/.test(read('host/models.js')) && /effortFallbackFrom/.test(read('host/models.js')));
-check('a saved role effort reaches the model ref', /models\[role\] = \{ provider: p, model: m, \.\.\.\(e \? \{ reasoningEffort: e \} : \{\}\) \}/.test(client));
+check('a saved role effort reaches the model ref', /roles\[role\] = \{ provider: p, model: m, \.\.\.\(e \? \{ reasoningEffort: e \} : \{\}\) \}/.test(client));
 
 check('needs keys are validated against the project pools in the service path', /unknown resource: \$\{name\} \(available:/.test(service));
 check('a project can forbid multi-parent merges', /mergePolicy: \{/.test(service) && /merge_disabled/.test(service) && /merge_disabled/.test(orch));
@@ -99,7 +99,7 @@ check('workers are told to clean up their services', /Clean up before you finish
 check('the model catalog advertises adapter reasoning efforts', /resolveCapabilities\(ctx, provider\.id, model\.id\)/.test(read('host/models.js')) && /defaultEffort/.test(read('host/models.js')));
 check('effort selects use the model gears with a generic fallback', /GENERIC_EFFORTS/.test(client) && /modelEffortsOf\(/.test(client) && /allEffortChoicesOf\(/.test(client));
 
-check('a role can pin only its thinking effort', /else if \(e\) models\[role\] = \{ reasoningEffort: e \}/.test(client) && /effort-only ref is valid/.test(read('host/models.js')));
+check('a role can pin only its thinking effort', /else if \(e\) roles\[role\] = \{ reasoningEffort: e \}/.test(client) && /effort-only ref is valid/.test(read('host/models.js')));
 check('provider and model must be given together', /provider and model must be provided together/.test(service));
 
 check('shrinking needs keeps the Host reservation vector in sync', /next\.hostBudgetReservation = \{ \.\.\.next\.hostBudgetReservation, resources \}/.test(runtime));
@@ -118,5 +118,8 @@ check('the expert role timeout is configurable', /CONFIGURABLE_ROLE_TIMEOUTS = n
 check('copilot sessions record their creation model', /controllerModel: resolveModelSelection\(ctx, project, null, 'controller'\)/.test(service) && /model: \{ provider: model\.provider, model: model\.model/.test(service));
 check('copilot_retune re-applies the controller model to live sessions', /copilot_retune/.test(service) && /retuneCopilotSessions/.test(service) && /copilot_retune/.test(read('host/agent-tool.js')) && /copilot_retune: 'write'/.test(read('host/kernel/policy.js')));
 check('the Copilot drawer exposes a next-turn model switch', /copilot-model-row/.test(client) && /ws\.copilot\.model\.switch/.test(client) && /saveCopilotModel/.test(client));
+
+check('the settings save writes config.models.roles', /models\.roles = roles;/.test(client) && /roles\[role\] = \{ provider: p, model: m/.test(client));
+check('the host merges config.models.roles on update_project', /if \(input\.models\.roles !== undefined\)/.test(service) && /unknown model role/.test(service));
 
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

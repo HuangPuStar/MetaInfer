@@ -109,3 +109,31 @@ test('needs.machines without a fleet inventory fails fast instead of parking', a
   );
   await store.close();
 });
+
+test('config.models.roles is honored by update_project (flat alias and null delete work)', async () => {
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  const projectId = 'roles-save-p';
+  await store.saveProject({
+    id: projectId, revision: 0, counters: { eventSeq: 0 },
+    config: { maxRunningNodes: 4, maxNodes: 60, resourcePools: { gpu: 1 }, nodeTimeoutMinutes: 10 },
+    createdAt: 0, updatedAt: 0,
+  });
+  kernel.load(projectId);
+  const service = createLabService({
+    ctx: { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } },
+    store, kernel, git: null, runtime: null, transcript: null, orchestrator: null, auto: null,
+    cluster: null, clusterAdmin: null,
+  });
+  await service.updateProject(projectId, { config: { models: { roles: { advisor: { reasoningEffort: 'low' }, worker: { provider: 'p', model: 'm', reasoningEffort: 'max' } } } } });
+  const roles = store.getProject(projectId).config.models.roles;
+  assert.deepEqual(roles.advisor, { reasoningEffort: 'low' });
+  assert.deepEqual(roles.worker, { provider: 'p', model: 'm', reasoningEffort: 'max' });
+  await service.updateProject(projectId, { config: { models: { roles: { worker: null } } } });
+  assert.equal(store.getProject(projectId).config.models.roles.worker, undefined);
+  await assert.rejects(
+    () => service.updateProject(projectId, { config: { models: { roles: { bogus: { provider: 'p', model: 'm' } } } } }),
+    (error) => error?.code === 'bad_request',
+  );
+  await store.close();
+});

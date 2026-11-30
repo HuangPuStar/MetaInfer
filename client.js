@@ -17972,19 +17972,25 @@ window.__ModuleLoader__.load({
       // resourcePools when the edited rows actually differ from the project.
       const poolsFingerprint = (value) => JSON.stringify(Object.keys(value ?? {}).sort().map((key) => [key, Number(value[key] ?? 0)]));
       const poolsChanged = poolsFingerprint(pools) !== poolsFingerprint(projectConfig(project).resourcePools);
+      // The Host reads config.models.roles[role]; the legacy flat
+      // config.models[role] is only a pre-refactor alias. Writing only the flat
+      // key was silently dropped by the Host role projection, which is why a
+      // settings save appeared to revert.
+      const roles = Object.assign({}, asObject(models.roles));
       const setModel = (role, provider, model, effort) => {
         const p = String(provider === undefined || provider === null ? '' : provider).trim();
         const m = String(model === undefined || model === null ? '' : model).trim();
         const e = String(effort === undefined || effort === null ? '' : effort).trim();
-        if (p && m) models[role] = { provider: p, model: m, ...(e ? { reasoningEffort: e } : {}) };
+        if (p && m) roles[role] = { provider: p, model: m, ...(e ? { reasoningEffort: e } : {}) };
         // 只选思考强度、模型留空 = 继承 profile 模型但单独指定挡位。
-        else if (e) models[role] = { reasoningEffort: e };
+        else if (e) roles[role] = { reasoningEffort: e };
         // 显式 null 表示「改回继承」：Host 会删除该角色的模型，而不是保留旧值。
-        else models[role] = null;
+        else roles[role] = null;
       };
       setModel('worker', draft.workerProvider, draft.workerModel, draft.workerEffort);
       setModel('advisor', draft.advisorProvider, draft.advisorModel, draft.advisorEffort);
       setModel('scheduler', draft.schedulerProvider, draft.schedulerModel, draft.schedulerEffort);
+      models.roles = roles;
       models.defaultEffort = String(draft.modelDefaultEffort ?? '').trim() || 'max';
       const defaults = asObject(promptDefaults);
       const setPrompt = (key, value) => {

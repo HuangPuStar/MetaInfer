@@ -27,7 +27,7 @@ const check = (name, ok) => { assert.ok(ok, name); checks += 1; console.log('ok 
 check('node cards are 260px wide for long titles', /const NODE_W = 260;/.test(client));
 check('advisor timeout draft defaults to the Host default (240s)', /numberOr\(advisor\.timeoutSeconds, 240\)/.test(client));
 check('advisor timeout save fallback is 240s', /parseInteger\(draft\.advisorTimeoutSeconds, 240\)/.test(client));
-check('cleared role models are sent as explicit null', /else models\[role\] = null;/.test(client));
+check('cleared role models are sent as explicit null', /else roles\[role\] = null;/.test(client));
 check('Host deletes a null role instead of keeping the old value', /if \(raw === null\) \{\s*delete models\[role\];/.test(service));
 check('running nodes may extend their timebox only', /extendingRunningTimebox = node\.status === 'running'/.test(service));
 check('running timebox moves the absolute deadline', /node\.deadlineAt = Math\.max\(base \+ node\.timeboxMs, Date\.now\(\) \+ 60_000\)/.test(service));
