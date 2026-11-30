@@ -36,7 +36,7 @@ const ROLE_RUN_TIMEOUT_MS = 180_000;
 // now leaves headroom instead of cutting the tail off. Projects can still pin
 // `config.advisor.timeoutSeconds` within 30..1800 s.
 export const DEFAULT_ADVISOR_TIMEOUT_SECONDS = 240;
-export const NODE_TIMEOUT_DEFAULTS = Object.freeze({ nodeTimeoutMinutes: 10, maxNodeTimeoutMinutes: 240 });
+export const NODE_TIMEOUT_DEFAULTS = Object.freeze({ nodeTimeoutMinutes: 60, maxNodeTimeoutMinutes: 240 });
 const NODE_TIMEOUT_MIN_MINUTES = 1;
 const NODE_TIMEOUT_MAX_MINUTES = 1440;
 
@@ -1527,7 +1527,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       && promptHash(node.prompt) === hash)) {
       return { ok: false, reason: 'duplicate proposal (same parent and prompt hash)' };
     }
-    if (nodes.length >= (project.config.maxNodes ?? 60)) return { ok: false, reason: 'maxNodes reached' };
+    if (nodes.length >= (project.config.maxNodes ?? 1024)) return { ok: false, reason: 'maxNodes reached' };
     let execution;
     try {
       execution = resolveExecutionProfile(project, {
@@ -2867,7 +2867,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         throw new LabError('bad_request', `timeboxMinutes must be ${bounds.min}..${bounds.max} (got ${formatReceivedValue(timeboxMinutes)})`, 400);
       }
       const nodes = store.listNodes(projectId);
-      if (nodes.length >= (project.config.maxNodes ?? 60)) {
+      if (nodes.length >= (project.config.maxNodes ?? 1024)) {
         throw new LabError('max_nodes', 'maxNodes reached for this project', 409);
       }
       const execution = resolveExecutionProfile(project, {
@@ -2999,7 +2999,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       if (parents.some((parent) => !parent.git?.headCommit)) {
         throw new LabError('merge_parent_not_ready', 'all merge parents must have a commit', 409);
       }
-      if (nodes.length >= (project.config.maxNodes ?? 60)) {
+      if (nodes.length >= (project.config.maxNodes ?? 1024)) {
         throw new LabError('max_nodes', 'maxNodes reached for this project', 409);
       }
       const rawTitle = typeof input?.title === 'string' && input.title.trim()

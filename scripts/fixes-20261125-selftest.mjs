@@ -106,4 +106,10 @@ check('shrinking needs keeps the Host reservation vector in sync', /next\.hostBu
 check('quota accounting follows live owners', /for \(const row of live\) for/.test(read('host/dispatch/host-budget.js')));
 check('set_priority accepts the documented nested shape', /const requestedClass = input\?\.class \?\? nestedPriority\.class/.test(service));
 
+check('project mode persists with autoState', /set: \{ \.\.\.\(typeof project\.mode === 'string'/.test(read('host/auto.js')));
+check('a requeued node drops the dead start ownership', /if \(requeued\) \{\s*delete node\.claim/.test(read('host/reconcile.js')));
+check('defaults are 60 minutes and 1024 nodes', /nodeTimeoutMinutes \?\? 60/.test(service) && /maxNodes \?\? 1024/.test(service) && /maxNodes: 1024/.test(client));
+check('a settings save without pool edits does not demand pools', /config\.resourcePools !== undefined && Object\.keys\(config\.resourcePools\)\.length === 0/.test(client));
+check('the running count opens a node dropdown', /rl-compact-running-toggle/.test(client) && /rl-running-menu/.test(client) && /onLocateNode/.test(client));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

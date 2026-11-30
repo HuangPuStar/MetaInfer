@@ -106,8 +106,8 @@ window.__ModuleLoader__.load({
     /** Wizard defaults; the Host applies the same defaults server-side. */
     const DEFAULT_CONFIG = {
       maxRunningNodes: 4,
-      maxNodes: 60,
-      nodeTimeoutMinutes: 10,
+      maxNodes: 1024,
+      nodeTimeoutMinutes: 60,
       maxNodeTimeoutMinutes: 240,
     };
     /** Documented limit used before a project config is available. */
@@ -1584,6 +1584,7 @@ window.__ModuleLoader__.load({
       "ws.running.remaining": "剩余 {time}",
       "ws.running.title": "运行中",
       "ws.runningCount": "运行中 {count}",
+      "ws.runningMenu": "正在运行的节点",
       "ws.runs.back": "← 返回列表",
       "ws.runs.close": "关闭运行记录",
       "ws.runs.count": "运行 {runs} · 循环 {cycles}",
@@ -3396,6 +3397,7 @@ window.__ModuleLoader__.load({
       "ws.running.remaining": "Remaining {time}",
       "ws.running.title": "Running",
       "ws.runningCount": "Running {count}",
+      "ws.runningMenu": "Running nodes",
       "ws.runs.back": "← Back to list",
       "ws.runs.close": "Close run history",
       "ws.runs.count": "{runs} runs · {cycles} cycles",
@@ -3995,6 +3997,11 @@ window.__ModuleLoader__.load({
       '.rl-compact-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }',
       '.rl-compact-metric { flex: none; color: var(--dsw-alias-label-tertiary); }',
       '.rl-compact-metric + .rl-compact-metric { padding-left: 6px; border-left: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-compact-status-wrap { position: relative; display: inline-flex; align-items: center; gap: 2px; flex: none; }',
+      '.rl-compact-running-toggle { width: 20px; height: 22px; padding: 0; }',
+      '.rl-running-menu { position: absolute; top: 26px; right: 0; z-index: 32; min-width: 240px; max-width: 360px; max-height: 320px; overflow: auto; }',
+      '.rl-menu-item-node { display: flex; gap: 6px; align-items: baseline; text-align: left; white-space: nowrap; }',
+      '.rl-running-title { overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-label-tertiary); }',
       '.rl-topbar-tabs { box-sizing: border-box; display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; height: 30px; padding: 0 12px; overflow: hidden; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
       '.rl-topbar-secondary { display: flex; align-items: center; gap: 2px; flex: none; }',
       '.rl-topbar-secondary .rl-btn { width: 26px; height: 24px; padding: 0; }',
@@ -11840,10 +11847,19 @@ window.__ModuleLoader__.load({
       const edges = snapshot?.edges;
       const project = snapshot?.project;
       const layout = React.useMemo(() => computeLayout(nodes, edges), [nodes, edges]);
-      const runningCount = React.useMemo(
-        () => nodes.filter((node) => nodeStatusOf(node) === 'running').length,
+      const runningNodes = React.useMemo(
+        () => nodes
+          .filter((node) => nodeStatusOf(node) === 'running')
+          .sort((left, right) => {
+            const num = (node) => {
+              const match = /^n-(\d+)$/.exec(String(node?.id ?? ''));
+              return match === null ? Number.MAX_SAFE_INTEGER : Number(match[1]);
+            };
+            return num(left) - num(right) || String(left?.id ?? '').localeCompare(String(right?.id ?? ''));
+          }),
         [nodes],
       );
+      const runningCount = runningNodes.length;
       const pendingProposalsCount = React.useMemo(
         () => nodes.filter((node) => nodeStatusOf(node) === 'proposed').length,
         [nodes],
@@ -12717,6 +12733,8 @@ window.__ModuleLoader__.load({
           revision: snapshot?.revision,
           nodeCount: nodes.length,
           runningCount,
+          runningNodes,
+          onLocateNode: (nodeId) => { if (nodeId) { setSelectedId(nodeId); noteNode(nodeId); selectTab('dag'); } },
           auto: autoState,
           pendingProposals: Math.max(pendingProposalsCount, Math.round(numberOr(snapshot?.pendingProposals, 0))),
           autoBusy,
@@ -13243,7 +13261,7 @@ window.__ModuleLoader__.load({
     }
 
     /** One compact, clickable status cluster for auto state, node budget and running count. */
-    function CompactStatusCluster({ auto, project, nodeCount, runningCount, pendingProposals, onOpen, t }) {
+    function CompactStatusCluster({ auto, project, nodeCount, runningCount, runningNodes = [], pendingProposals, onOpen, onLocateNode, t }) {
       const status = autoStatusOf(auto);
       const maxNodes = Math.round(projectMaxNodes(project));
       const reason = status === 'paused' ? t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))) : '';
@@ -13251,20 +13269,64 @@ window.__ModuleLoader__.load({
       const statusText = status === 'off' ? t('ws.mode.manual')
         : status === 'running' ? t('ws.auto.running')
           : status === 'paused' ? t('ws.auto.paused') : status === 'waiting' ? waitingText : t('ws.auto.waiting.generic');
+      const [runningMenuOpen, setRunningMenuOpen] = React.useState(false);
+      const runningLabel = t('ws.runningCount', { count: runningCount });
       return h(
-        'button',
-        {
-          type: 'button',
-          className: 'rl-compact-status rl-compact-status-' + status,
-          title: statusText + (reason === '' ? '' : ' · ' + reason),
-          'aria-label': statusText + (reason === '' ? '' : ' · ' + reason),
-          onClick: onOpen,
-        },
-        h('span', { className: 'rl-compact-dot', 'aria-hidden': true }),
-        h('span', { className: 'rl-compact-label' }, statusText + (reason === '' ? '' : ' · ' + reason)),
-        h('span', { className: 'rl-compact-metric rl-mono' }, t('ws.compact.nodes', { count: nodeCount, max: maxNodes })),
-        h('span', { className: 'rl-compact-metric' }, t('ws.runningCount', { count: runningCount })),
-        pendingProposals > 0 ? h('span', { className: 'rl-compact-metric' }, t('ws.compact.pending', { count: pendingProposals })) : null,
+        'div',
+        { className: 'rl-compact-status-wrap rl-menu-wrap' },
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'rl-compact-status rl-compact-status-' + status,
+            title: statusText + (reason === '' ? '' : ' · ' + reason),
+            'aria-label': statusText + (reason === '' ? '' : ' · ' + reason),
+            onClick: onOpen,
+          },
+          h('span', { className: 'rl-compact-dot', 'aria-hidden': true }),
+          h('span', { className: 'rl-compact-label' }, statusText + (reason === '' ? '' : ' · ' + reason)),
+          h('span', { className: 'rl-compact-metric rl-mono' }, t('ws.compact.nodes', { count: nodeCount, max: maxNodes })),
+          h('span', { className: 'rl-compact-metric' }, runningLabel),
+          pendingProposals > 0 ? h('span', { className: 'rl-compact-metric' }, t('ws.compact.pending', { count: pendingProposals })) : null,
+        ),
+        // Clicking the running count opens a small list of the nodes that are
+        // actually running; picking one selects it on the canvas (it is centered
+        // by the DagCanvas selection effect).
+        runningCount > 0
+          ? h(
+              React.Fragment,
+              null,
+              h(LabButton, {
+                label: '▾',
+                variant: 'ghost',
+                title: t('ws.runningMenu'),
+                ariaLabel: t('ws.runningMenu'),
+                className: 'rl-compact-running-toggle',
+                onClick: (event) => { event?.stopPropagation?.(); setRunningMenuOpen((value) => !value); },
+              }),
+              runningMenuOpen
+                ? h(
+                    'div',
+                    { className: 'rl-menu rl-running-menu', role: 'menu', 'aria-label': t('ws.runningMenu') },
+                    runningNodes.map((node) => h('button', {
+                      type: 'button',
+                      key: String(node?.id ?? ''),
+                      className: 'rl-menu-item rl-menu-item-node',
+                      role: 'menuitem',
+                      title: firstString(node?.title),
+                      onClick: () => {
+                        setRunningMenuOpen(false);
+                        if (typeof onLocateNode === 'function') onLocateNode(String(node?.id ?? ''));
+                      },
+                    },
+                      h('span', { className: 'rl-mono' }, String(node?.id ?? '')),
+                      ' ',
+                      h('span', { className: 'rl-running-title' }, (() => { const text = firstString(node?.title); return text.length > 48 ? text.slice(0, 48) + '…' : text; })()),
+                    )),
+                  )
+                : null,
+            )
+          : null,
       );
     }
 
@@ -13274,6 +13336,8 @@ window.__ModuleLoader__.load({
       revision,
       nodeCount,
       runningCount,
+      runningNodes = [],
+      onLocateNode,
       auto,
       pendingProposals,
       autoBusy,
@@ -13363,8 +13427,10 @@ window.__ModuleLoader__.load({
             project,
             nodeCount,
             runningCount,
+            runningNodes,
             pendingProposals,
             onOpen: onOpenStatus,
+            onLocateNode,
             t,
           }),
           h(
@@ -18006,7 +18072,9 @@ window.__ModuleLoader__.load({
       const save = async () => {
         if (saving) return;
         const config = settingsConfigFromDraft(draft, project, promptDefaults);
-        if (Object.keys(config.resourcePools).length === 0) {
+        // resourcePools is omitted when the pool rows were not edited, so an
+        // unchanged save must not demand them here (the Host keeps the old value).
+        if (config.resourcePools !== undefined && Object.keys(config.resourcePools).length === 0) {
           setError(t('wizard.pools.required'));
           return;
         }

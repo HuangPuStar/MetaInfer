@@ -324,7 +324,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         maxCycles: auto.maxCycles ?? 50,
         maxWallClockMs: auto.maxWallClockMs ?? 6 * 60 * 60 * 1000,
         idleCycleLimit: auto.idleCycleLimit ?? 3,
-        maxNodes: project?.config?.maxNodes ?? 60,
+        maxNodes: project?.config?.maxNodes ?? 1024,
         maxTokens: auto.maxTokens ?? 0,
         maxCostUsd: auto.maxCostUsd ?? 0,
       },
@@ -340,7 +340,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       mutations: [
         { op: 'event.record', type, data },
         // O6: the event is the audit trail; autoState is the restart read model.
-        { op: 'project.update', set: { autoState: {
+        { op: 'project.update', set: { ...(typeof project.mode === 'string' && project.mode !== '' ? { mode: project.mode } : {}), autoState: {
           status: state.status,
           pauseReason: state.pauseReason,
           startedAt: state.startedAt,
@@ -551,7 +551,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     }
     const maxDeferred = project.config.maxDeferred ?? 20;
     if (nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred) return pause(projectId, 'maxDeferred');
-    if (newNodeCount(nodes) >= (project.config.maxNodes ?? 60)) return pause(projectId, 'maxNodes');
+    if (newNodeCount(nodes) >= (project.config.maxNodes ?? 1024)) return pause(projectId, 'maxNodes');
     const tokenLimit = auto.maxTokens ?? 0;
     if (tokenLimit > 0 && tokensUsed(projectId) >= tokenLimit) return pause(projectId, 'maxTokens');
     const costLimit = auto.maxCostUsd ?? 0;

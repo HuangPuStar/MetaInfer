@@ -1812,6 +1812,7 @@
     "ws.canvas.searchMatches": "命中 {count} 个（{index}/{count}）",
     "ws.canvas.searchNext": "下一个匹配",
     "ws.canvas.searchPrev": "上一个匹配",
-    "ws.settings.model.effortDefaultSuffix": "（默认）"
+    "ws.settings.model.effortDefaultSuffix": "（默认）",
+    "ws.runningMenu": "正在运行的节点"
   }
 }

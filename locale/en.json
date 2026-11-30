@@ -1812,6 +1812,7 @@
     "ws.canvas.searchMatches": "{count} matches ({index}/{count})",
     "ws.canvas.searchNext": "Next match",
     "ws.canvas.searchPrev": "Previous match",
-    "ws.settings.model.effortDefaultSuffix": " (default)"
+    "ws.settings.model.effortDefaultSuffix": " (default)",
+    "ws.runningMenu": "Running nodes"
   }
 }

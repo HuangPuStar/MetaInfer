@@ -42,6 +42,21 @@ test('a local running node is requeued, not failed, after a Host restart', async
   assert.equal(event.eventData.requeued, true);
 });
 
+test('a requeued node drops the dead start claim/reservation so it can restart', async () => {
+  const f = setup({
+    id: 'n', projectId: 'p', status: 'running', currentAttempt: 1, execution: { driver: 'dsh' },
+    attempts: [{ index: 1, startedAt: 1 }],
+    claim: { decisionId: 'dead' }, admission: { leaseId: 'dead-lease' },
+    hostBudgetReservation: { reservationId: 'dead-res' }, resourcesHeld: { gpu: 4 },
+  });
+  await reconcileRunningNodes(f);
+  assert.equal(f.node.status, 'planned');
+  assert.equal(f.node.claim, undefined);
+  assert.equal(f.node.admission, undefined);
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  assert.equal(f.node.resourcesHeld, undefined);
+});
+
 test('stale local ownership on a planned node is cleared at boot', async () => {
   const f = setup({
     id: 'n', projectId: 'p', status: 'planned', currentAttempt: 0,

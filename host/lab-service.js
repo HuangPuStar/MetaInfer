@@ -176,7 +176,7 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
   const nodeTimeoutMinutes = integer(
     input.nodeTimeoutMinutes,
     'config.nodeTimeoutMinutes',
-    previous.nodeTimeoutMinutes ?? 10,
+    previous.nodeTimeoutMinutes ?? 60,
     1,
     Math.min(MAX_TIMEOUT_MINUTES, maxNodeTimeoutMinutes),
   );
@@ -203,7 +203,7 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       ? (previous.resourcePools ?? {})
       : normalizeResourcePools(input.resourcePools),
     maxRunningNodes: integer(input.maxRunningNodes, 'config.maxRunningNodes', previous.maxRunningNodes ?? 4, 1, 64),
-    maxNodes: integer(input.maxNodes, 'config.maxNodes', previous.maxNodes ?? 60, 1, 20_000),
+    maxNodes: integer(input.maxNodes, 'config.maxNodes', previous.maxNodes ?? 1024, 1, 20_000),
     // Q5: deferred/pruned nodes are held for restoration but do not consume a
     // hot maxNodes slot; this separate quota bounds the cold set.
     maxDeferred: integer(input.maxDeferred, 'config.maxDeferred', previous.maxDeferred ?? 20, 0, 20_000),
@@ -3774,16 +3774,16 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (prompt.length < 10) throw new LabError('bad_request', 'prompt must be at least 10 characters', 400);
     return store.withProjectLock(projectId, async () => {
       const project = requireProject(projectId);
-      if (store.listNodes(projectId).length >= (project.config.maxNodes ?? 60)) {
+      if (store.listNodes(projectId).length >= (project.config.maxNodes ?? 1024)) {
         throw new LabError('max_nodes', 'maxNodes reached for this project', 409);
       }
       const now = Date.now();
       const execution = resolveExecutionProfile(project, { taskType: input?.taskType ?? 'general' });
       const maxMinutes = project.config?.maxNodeTimeoutMinutes ?? 240;
       const requested = input?.timeboxMinutes === undefined || input?.timeboxMinutes === null
-        ? (project.config?.nodeTimeoutMinutes ?? 10)
+        ? (project.config?.nodeTimeoutMinutes ?? 60)
         : input.timeboxMinutes;
-      const timeboxMinutes = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), maxMinutes) : (project.config?.nodeTimeoutMinutes ?? 10);
+      const timeboxMinutes = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), maxMinutes) : (project.config?.nodeTimeoutMinutes ?? 60);
       const nodeId = `n-${String(project.counters.nextNodeSeq ?? 2).padStart(4, '0')}`;
       const node = {
         id: nodeId,

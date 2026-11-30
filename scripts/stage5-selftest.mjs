@@ -100,7 +100,7 @@ check('5.3.8: the advisor budget defaults above the measured 180 s p90 and stays
   JSON.stringify({ default: advisorTimeoutMs({}), low: advisorTimeoutMs({ config: { advisor: { timeoutSeconds: 5 } } }), high: advisorTimeoutMs({ config: { advisor: { timeoutSeconds: 99_999 } } }) }));
 
 check('Round 37: node timebox bounds resolve from project config with documented defaults',
-  JSON.stringify(nodeTimeboxBounds({})) === JSON.stringify({ min: 1, max: 240, default: 10 })
+  JSON.stringify(nodeTimeboxBounds({})) === JSON.stringify({ min: 1, max: 240, default: 60 })
   && JSON.stringify(nodeTimeboxBounds({ config: { nodeTimeoutMinutes: 1, maxNodeTimeoutMinutes: 2 } })) === JSON.stringify({ min: 1, max: 2, default: 1 })
   && JSON.stringify(nodeTimeboxBounds({ config: { nodeTimeoutMinutes: 30 } })) === JSON.stringify({ min: 1, max: 240, default: 30 })
   && JSON.stringify(nodeTimeboxBounds({ config: { nodeTimeoutMinutes: 300, maxNodeTimeoutMinutes: 2 } })) === JSON.stringify({ min: 1, max: 2, default: 2 }),

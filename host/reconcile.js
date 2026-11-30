@@ -71,6 +71,17 @@ export async function reconcileRunningNodes({ store, kernel }) {
         delete node.resourceWait;
         if (!unresolved) { delete node.admission; if (remote) delete node.claim; }
       }
+      // A local node that gets requeued for a new attempt must not keep the dead
+      // start's ownership: the admission pump skips claimed nodes and the next
+      // start would fail with "host budget unresolved" (the agent report's #3).
+      if (requeued) {
+        delete node.claim;
+        delete node.admission;
+        delete node.hostBudgetReservation;
+        delete node.resourcesHeld;
+        delete node.resourceWait;
+        delete node.sandboxGate;
+      }
       node.deadlineAt = null;
       const lastAttempt = Array.isArray(node.attempts) ? node.attempts[node.attempts.length - 1] : null;
       if (lastAttempt && !lastAttempt.endedAt) {

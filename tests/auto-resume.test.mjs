@@ -61,6 +61,22 @@ test('resume after a wall-clock pause starts a new window without throwing', asy
   }
 });
 
+test('auto start/stop persists project.mode so a restart keeps the mode', async () => {
+  const { store, auto, projectId } = await fixture({ idleCycleLimit: 99, maxCycles: 99 });
+  try {
+    await auto.start(projectId);
+    assert.equal(store.getProject(projectId).mode, 'auto');
+    const spec = auto.statusOf(projectId);
+    assert.equal(spec.status, 'running');
+    await auto.stop(projectId);
+    assert.equal(store.getProject(projectId).mode, 'manual');
+    assert.equal(auto.statusOf(projectId).status, 'off');
+  } finally {
+    auto.dispose();
+    await store.close();
+  }
+});
+
 test('resume keeps a normal pause window (no premature reset)', async () => {
   const { store, auto, projectId } = await fixture({ maxCycles: 1, idleCycleLimit: 99, maxWallClockMs: 6 * 60 * 60 * 1000 });
   try {
