@@ -86,28 +86,71 @@ export function createExplainer({ store, projection = null, clock = Date.now }) 
     return { forNode, window: { afterSeq: after, latestSeq: latest, truncated: after > 0 } };
   }
 
-  /** Walk causeId -> event -> causeId, bounded. */
+  /** Walk causeId -> event -> causeId, bounded. Falls back to an exact event
+   * lookup outside the window so a busy project does not show every cause as
+   * "older than the event window" when the chain is still in the log. */
   function causeChain(projectId, startCauseId, events, node) {
     const chain = [];
     const seen = new Set();
     let causeId = startCauseId ?? node?.causeId ?? node?.lastCauseId ?? null;
     const byCause = new Map();
     for (const event of events) {
-      if (event.causeId) byCause.set(event.causeId, event);
+      // A causeId names the event that CARRIES the next step, not the event that
+      // was caused. `data.causeId` is the Host's "this event was caused by X"
+      // link and must win: indexing it first keeps the walk on real history
+      // instead of treating the start event as its own cause.
       const dataCause = event?.data?.causeId;
-      if (dataCause && !byCause.has(dataCause)) byCause.set(dataCause, event);
+      if (dataCause) byCause.set(dataCause, event);
+      if (event.causeId && !byCause.has(event.causeId)) byCause.set(event.causeId, event);
     }
+    // The chain is at most MAX_CHAIN hops, so a full-log scan only happens once
+    // per explain and only for the causes the window missed.
+    const fullLog = { events: null };
+    const findOutside = (id) => {
+      if (typeof store.listEvents !== 'function') return null;
+      if (fullLog.events === null) fullLog.events = store.listEvents(projectId, 0);
+      return fullLog.events.find((event) => event?.data?.causeId === id)
+        ?? fullLog.events.find((event) => event.causeId === id)
+        ?? null;
+    };
     while (causeId && !seen.has(causeId) && chain.length < MAX_CHAIN) {
       seen.add(causeId);
-      const event = byCause.get(causeId);
+      let event = byCause.get(causeId) ?? null;
+      let lookedUp = false;
+      if (event === null) {
+        event = findOutside(causeId);
+        lookedUp = event !== null;
+      }
       chain.push({
         causeId,
         kind: event ? 'event' : 'unresolved',
         ref: event ? { seq: event.seq, type: event.type } : null,
         at: event?.at ?? null,
         summary: event ? summarizeEvent(event).detail : 'cause is older than the explain window',
+        ...(lookedUp ? { outsideWindow: true } : {}),
       });
-      causeId = event?.causeId ?? null;
+      // The hop after the id we just walked is the event it was *caused by*,
+      // resolved by following the caused-by link itself, not whatever event
+      // happens to be indexed under the same id. `data.causeId` is that link
+      // (the Host's commit format); the carrier's own top-level `causeId` is
+      // the hop after. A top-level `event.causeId` equal to the walked id is
+      // the self-link and is never a hop.
+      const walkedId = chain[chain.length - 1].causeId;
+      let carrier = event;
+      if (carrier?.data?.causeId !== walkedId) {
+        // Ambiguous index: the same id also names the carrier's own cause.
+        // Find the event that actually records being caused by the walked id.
+        const resolved = findOutside(walkedId);
+        if (resolved !== null) {
+          carrier = resolved;
+          // The resolution happened outside the sliding window; flag the row
+          // that carries it so the UI can say "resolved from the full log".
+          chain[chain.length - 1].outsideWindow = true;
+        }
+      }
+      let next = carrier?.causeId ?? null;
+      if (next === walkedId) next = null;
+      causeId = next;
     }
     return chain;
   }

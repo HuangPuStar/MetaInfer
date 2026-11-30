@@ -5215,7 +5215,11 @@ window.__ModuleLoader__.load({
         return requestJson(ROUTES.node + '?projectId=' + encodeURIComponent(projectId) + '&nodeId=' + encodeURIComponent(nodeId), { signal }, t);
       },
       fetchExplain(projectId, nodeId, signal, t) {
-        return requestJson(ROUTES.explain + '?projectId=' + encodeURIComponent(projectId) + '&nodeId=' + encodeURIComponent(nodeId), { signal }, t);
+        // The cause chain often spans more than the Host default window (500
+        // events): a busy project fills that in minutes and every cause then
+        // renders "older than the event window". Ask for a wide window; the Host
+        // still bounds it and reports truncation honestly.
+        return requestJson(ROUTES.explain + '?projectId=' + encodeURIComponent(projectId) + '&nodeId=' + encodeURIComponent(nodeId) + '&window=50000', { signal }, t);
       },
       fetchChanges(projectId, revision, signal, t) {
         return requestJson('api/metainfer-research-lab/changes?projectId=' + encodeURIComponent(projectId) + '&revision=' + encodeURIComponent(String(revision)), { signal }, t);

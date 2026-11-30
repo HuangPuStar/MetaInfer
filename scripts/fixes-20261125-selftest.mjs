@@ -122,4 +122,7 @@ check('the Copilot drawer exposes a next-turn model switch', /copilot-model-row/
 check('the settings save writes config.models.roles', /models\.roles = roles;/.test(client) && /roles\[role\] = \{ provider: p, model: m/.test(client));
 check('the host merges config.models.roles on update_project', /if \(input\.models\.roles !== undefined\)/.test(service) && /unknown model role/.test(service));
 
+check('the explain cause chain resolves causes outside the window', /findOutside\(walkedId\)/.test(read('host/observability/explain.js')) && /outsideWindow = true/.test(read('host/observability/explain.js')));
+check('the client asks for a wide explain window', /window=50000/.test(client));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);
