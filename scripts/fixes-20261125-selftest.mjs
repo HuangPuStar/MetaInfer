@@ -125,4 +125,7 @@ check('the host merges config.models.roles on update_project', /if \(input\.mode
 check('the explain cause chain resolves causes outside the window', /findOutside\(walkedId\)/.test(read('host/observability/explain.js')) && /outsideWindow = true/.test(read('host/observability/explain.js')));
 check('the client asks for a wide explain window', /window=50000/.test(client));
 
+check('selecting a node highlights ancestors plus first-level children', /every ancestor of the selected node plus its direct/.test(client) && /childrenOf\.get\(selectedId\) \?\? \[\]/.test(client));
+check('the lineage report is downloadable from the inspector', /buildLineageReport\(project, id, nodes, edges, t\)/.test(client) && /lineage-actions/.test(client) && /lineage-\' \+ selectedId \+ \'\.md/.test(client));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

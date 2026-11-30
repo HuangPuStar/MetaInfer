@@ -1822,6 +1822,20 @@
     "ws.copilot.model.save": "Save model",
     "ws.copilot.model.created": "Created with · {model}",
     "ws.copilot.model.createdAt": "created",
-    "ws.copilot.model.invalid": "Invalid model"
+    "ws.copilot.model.invalid": "Invalid model",
+    "ws.lineage.title": "Node lineage · {id}",
+    "ws.lineage.project": "Project",
+    "ws.lineage.createdAt": "Generated at",
+    "ws.lineage.counts": "Ancestors {ancestors} · first-level children {children}",
+    "ws.lineage.ancestors": "Ancestor chain (root → parent)",
+    "ws.lineage.self": "Current node",
+    "ws.lineage.children": "First-level children",
+    "ws.lineage.timebox": "Timebox",
+    "ws.lineage.summary": "Summary",
+    "ws.lineage.error": "Error",
+    "ws.lineage.download": "Download lineage report",
+    "ws.lineage.busy": "Building…",
+    "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
+    "ws.lineage.empty": "No lineage to export"
   }
 }

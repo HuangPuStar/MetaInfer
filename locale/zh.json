@@ -1822,6 +1822,20 @@
     "ws.copilot.model.save": "保存模型",
     "ws.copilot.model.created": "创建时的模型 · {model}",
     "ws.copilot.model.createdAt": "创建时",
-    "ws.copilot.model.invalid": "模型格式无效"
+    "ws.copilot.model.invalid": "模型格式无效",
+    "ws.lineage.title": "节点血缘线 · {id}",
+    "ws.lineage.project": "项目",
+    "ws.lineage.createdAt": "生成时间",
+    "ws.lineage.counts": "祖先 {ancestors} · 一级子节点 {children}",
+    "ws.lineage.ancestors": "祖先链（根 → 父）",
+    "ws.lineage.self": "当前节点",
+    "ws.lineage.children": "一级子节点",
+    "ws.lineage.timebox": "时间盒",
+    "ws.lineage.summary": "摘要",
+    "ws.lineage.error": "错误",
+    "ws.lineage.download": "下载血缘线报告",
+    "ws.lineage.busy": "生成中…",
+    "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
+    "ws.lineage.empty": "没有可导出的血缘线"
   }
 }

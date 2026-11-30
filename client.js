@@ -1359,6 +1359,20 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "创建合并节点",
       "ws.menu.detail": "打开详情窗口",
       "ws.menu.escalate": "升级模型重试",
+      "ws.lineage.title": "节点血缘线 · {id}",
+      "ws.lineage.project": "项目",
+      "ws.lineage.createdAt": "生成时间",
+      "ws.lineage.counts": "祖先 {ancestors} · 一级子节点 {children}",
+      "ws.lineage.ancestors": "祖先链（根 → 父）",
+      "ws.lineage.self": "当前节点",
+      "ws.lineage.children": "一级子节点",
+      "ws.lineage.timebox": "时间盒",
+      "ws.lineage.summary": "摘要",
+      "ws.lineage.error": "错误",
+      "ws.lineage.download": "下载血缘线报告",
+      "ws.lineage.busy": "生成中…",
+      "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
+      "ws.lineage.empty": "没有可导出的血缘线",
       "ws.menu.files": "查看文件",
       "ws.menu.fit": "适应视图",
       "ws.menu.native": "打开原生会话",
@@ -3181,6 +3195,20 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "Create merge node",
       "ws.menu.detail": "Open details",
       "ws.menu.escalate": "Escalate model",
+      "ws.lineage.title": "Node lineage · {id}",
+      "ws.lineage.project": "Project",
+      "ws.lineage.createdAt": "Generated at",
+      "ws.lineage.counts": "Ancestors {ancestors} · first-level children {children}",
+      "ws.lineage.ancestors": "Ancestor chain (root → parent)",
+      "ws.lineage.self": "Current node",
+      "ws.lineage.children": "First-level children",
+      "ws.lineage.timebox": "Timebox",
+      "ws.lineage.summary": "Summary",
+      "ws.lineage.error": "Error",
+      "ws.lineage.download": "Download lineage report",
+      "ws.lineage.busy": "Building…",
+      "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
+      "ws.lineage.empty": "No lineage to export",
       "ws.menu.files": "Browse files",
       "ws.menu.fit": "Fit view",
       "ws.menu.native": "Open native session",
@@ -7354,6 +7382,77 @@ window.__ModuleLoader__.load({
       }
       return related;
     }
+    /** Build a focused markdown report for the lineage line of one node:
+     * every ancestor (root first), the node itself, then its first-level
+     * children, each with the key fields an operator scans for. */
+    function buildLineageReport(project, selectedId, nodes, edges, t) {
+      const nodeById = new Map();
+      for (const node of asArray(nodes)) nodeById.set(nodeIdOf(node), node);
+      const root = nodeById.get(selectedId);
+      if (root === undefined) return null;
+      const parentOf = new Map();
+      const childrenOf = new Map();
+      for (const edge of asArray(edges)) {
+        parentOf.set(edge.to, edge.from);
+        const list = childrenOf.get(edge.from);
+        if (list === undefined) childrenOf.set(edge.from, [edge.to]);
+        else list.push(edge.to);
+      }
+      const ancestors = [];
+      let cursor = parentOf.get(selectedId);
+      let guard = 0;
+      while (cursor !== undefined && guard < 10000) {
+        guard += 1;
+        const node = nodeById.get(cursor);
+        if (node !== undefined) ancestors.unshift(node);
+        cursor = parentOf.get(cursor);
+      }
+      const children = (childrenOf.get(selectedId) ?? [])
+        .map((id) => nodeById.get(id))
+        .filter((node) => node !== undefined);
+      const row = (node, role) => {
+        const id = nodeIdOf(node);
+        const status = nodeStatusOf(node);
+        const title = firstString(asObject(node).title);
+        const timebox = finiteNumber(asObject(node).timeboxMinutes);
+        const report = nodeReportTextOf(node);
+        const summary = firstString(asObject(asObject(node).report).summary);
+        const error = firstString(asObject(node).error?.message ?? asObject(node).error);
+        return { id, role, status, title, timebox, summary, report, error };
+      };
+      const lines = [];
+      lines.push('# ' + t('ws.lineage.title', { id: selectedId }));
+      lines.push('');
+      lines.push('- ' + t('ws.lineage.project') + ': ' + firstString(asObject(project).name, selectedId));
+      lines.push('- ' + t('ws.lineage.createdAt') + ': ' + new Date().toISOString());
+      lines.push('- ' + t('ws.lineage.counts', { ancestors: ancestors.length, children: children.length }));
+      lines.push('');
+      const section = (label, rows) => {
+        if (rows.length === 0) return;
+        lines.push('## ' + label);
+        lines.push('');
+        for (const entry of rows) {
+          lines.push('### ' + entry.id + ' · ' + entry.title + ' (' + entry.status + ')');
+          if (entry.timebox !== null) lines.push('- ' + t('ws.lineage.timebox') + ': ' + entry.timebox + ' min');
+          if (entry.summary !== '') lines.push('- ' + t('ws.lineage.summary') + ': ' + entry.summary);
+          if (entry.error !== '') lines.push('- ' + t('ws.lineage.error') + ': ' + entry.error);
+          if (entry.report !== '') {
+            lines.push('');
+            lines.push(entry.report.length > 4000 ? entry.report.slice(0, 4000) + '\n…' : entry.report);
+          }
+          lines.push('');
+        }
+      };
+      section(t('ws.lineage.ancestors'), ancestors.map((node) => row(node, 'ancestor')));
+      section(t('ws.lineage.self'), [row(root, 'self')]);
+      section(t('ws.lineage.children'), children.map((node) => row(node, 'child')));
+      return {
+        fileName: 'lineage-' + selectedId + '.md',
+        text: lines.join('\n'),
+        count: ancestors.length + 1 + children.length,
+      };
+    }
+
     // #endregion
 
     // #region hooks
@@ -12673,6 +12772,7 @@ window.__ModuleLoader__.load({
             inspector: (tab) => h(NodeInspector, {
               project,
               nodes,
+              edges: Array.isArray(edges) ? edges : [],
               node: detailNode,
               now,
               busyKey,
@@ -14243,13 +14343,31 @@ window.__ModuleLoader__.load({
       const scene = React.useMemo(() => buildDagScene({ nodes: safeNodes, edges: safeEdges, layout: safeLayout, t }), [safeNodes, safeEdges, safeLayout, t]);
       sceneRef.current = scene;
 
+      // The lineage "line": every ancestor of the selected node plus its direct
+      // (first-level) children, so a click draws one connected thread through
+      // the DAG instead of a one-hop blob.
       const related = React.useMemo(() => {
         if (selectedId === null) return null;
+        const parentOf = new Map();
+        const childrenOf = new Map();
+        for (const edge of safeEdges) {
+          parentOf.set(edge.to, edge.from);
+          const list = childrenOf.get(edge.from);
+          if (list === undefined) childrenOf.set(edge.from, [edge.to]);
+          else list.push(edge.to);
+        }
         const set = new Set([selectedId]);
-        const direct = scene.neighbours.get(selectedId);
-        if (direct) for (const id of direct) set.add(id);
+        let cursor = parentOf.get(selectedId);
+        let guard = 0;
+        while (cursor !== undefined && guard < 10000) {
+          guard += 1;
+          if (set.has(cursor)) break;
+          set.add(cursor);
+          cursor = parentOf.get(cursor);
+        }
+        for (const child of childrenOf.get(selectedId) ?? []) set.add(child);
         return set;
-      }, [scene, selectedId]);
+      }, [safeEdges, selectedId]);
 
       const paint = React.useCallback(() => {
         const canvas = canvasRef.current;
@@ -15080,8 +15198,33 @@ window.__ModuleLoader__.load({
       return out;
     }
 
-    function NodeInspector({ project, nodes, node, now, busyKey, onSave, onAction, onOpenSession, onOpenFiles, onContinue, onSuccessor, onProposalAction, onOpenRun, onRetryRequest, onOpenMergeCreate, onFinishMerge, onEscalate, modelOptions, modelProviders, clusterEnabled, section = null, t }) {
+    function NodeInspector({ project, nodes, edges = [], node, now, busyKey, onSave, onAction, onOpenSession, onOpenFiles, onContinue, onSuccessor, onProposalAction, onOpenRun, onRetryRequest, onOpenMergeCreate, onFinishMerge, onEscalate, modelOptions, modelProviders, clusterEnabled, section = null, t }) {
       const nodeKey = node === null ? '' : nodeIdOf(node);
+      const [lineageBusy, setLineageBusy] = React.useState(false);
+      const [lineageError, setLineageError] = React.useState('');
+      const downloadLineage = React.useCallback(async () => {
+        if (node === null || lineageBusy) return;
+        setLineageBusy(true);
+        setLineageError('');
+        try {
+          const id = nodeIdOf(node);
+          const report = buildLineageReport(project, id, nodes, edges, t);
+          if (report === null) throw new Error(t('ws.lineage.empty'));
+          const blob = new Blob([report.text], { type: 'text/markdown;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = report.fileName;
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (reason) {
+          setLineageError(reason instanceof Error ? reason.message : String(reason));
+        } finally {
+          setLineageBusy(false);
+        }
+      }, [node, nodes, project, lineageBusy, t]);
       const [promptDraft, setPromptDraft] = React.useState('');
       const [criteriaDraft, setCriteriaDraft] = React.useState('');
       const [timeboxDraft, setTimeboxDraft] = React.useState('');
@@ -15612,6 +15755,18 @@ window.__ModuleLoader__.load({
           ),
           h('span', { className: 'rl-inspector-id' }, nodeIdOf(node)),
           sealedNode ? h('span', { className: 'rl-chip' }, '🔒 ' + t('ws.sealed')) : null,
+          h(
+            'div',
+            { className: 'rl-inspector-actions', 'data-testid': 'lineage-actions' },
+            h(LabButton, {
+              label: lineageBusy ? t('ws.lineage.busy') : t('ws.lineage.download'),
+              variant: 'ghost',
+              disabled: lineageBusy,
+              title: t('ws.lineage.hint'),
+              onClick: downloadLineage,
+            }),
+            lineageError !== '' ? h('span', { className: 'rl-error' }, lineageError) : null,
+          ),
         ),
 
         ...visibleSections,
@@ -22586,7 +22741,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

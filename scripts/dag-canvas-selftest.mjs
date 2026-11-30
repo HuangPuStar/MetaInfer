@@ -173,6 +173,29 @@ check('keyword search finds id prefix and prompt/report hits', JSON.stringify(da
 check('exact id match ranks first', JSON.stringify(dag.matchDagNodes(searchItems, 'n-0100')) === JSON.stringify(['n-0100']));
 check('empty query matches nothing', dag.matchDagNodes(searchItems, '   ').length === 0);
 
+// Lineage report: ancestors + self + first-level children, not all descendants.
+const lineageNodes = [
+  { id: 'n-0001', title: 'root', status: 'completed', reportText: 'root report' },
+  { id: 'n-0002', title: 'parent', status: 'completed', report: { summary: 'parent summary' } },
+  { id: 'n-0003', title: 'self', status: 'failed', error: { message: 'boom' }, timeboxMinutes: 60 },
+  { id: 'n-0004', title: 'child-a', status: 'planned' },
+  { id: 'n-0005', title: 'grandchild', status: 'planned' },
+];
+const lineageEdges = [
+  { from: 'n-0001', to: 'n-0002' },
+  { from: 'n-0002', to: 'n-0003' },
+  { from: 'n-0003', to: 'n-0004' },
+  { from: 'n-0004', to: 'n-0005' },
+];
+const lineageT = (key, params) => key + (params ? JSON.stringify(params) : '');
+const lineage = dag.buildLineageReport({ name: 'p' }, 'n-0003', lineageNodes, lineageEdges, lineageT);
+check('the lineage report covers ancestors, self and first-level children only', lineage !== null
+  && lineage.count === 4
+  && lineage.text.includes('n-0001') && lineage.text.includes('n-0002') && lineage.text.includes('n-0003') && lineage.text.includes('n-0004')
+  && !lineage.text.includes('n-0005')
+  && lineage.text.includes('boom') && lineage.text.includes('parent summary'),
+  lineage === null ? 'null' : lineage.text.slice(0, 200));
+
 // Search highlight: one extra dashed ring, and only for the requested node.
 const plainCtx = recordingContext();
 dag.paintDag(plainCtx, scene, view, size, { theme, selectedId: null, hoverId: null, related: null });
