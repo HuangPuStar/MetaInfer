@@ -1813,6 +1813,15 @@
     "ws.canvas.searchNext": "下一个匹配",
     "ws.canvas.searchPrev": "上一个匹配",
     "ws.settings.model.effortDefaultSuffix": "（默认）",
-    "ws.runningMenu": "正在运行的节点"
+    "ws.runningMenu": "正在运行的节点",
+    "ws.copilot.model.label": "下一轮模型",
+    "ws.copilot.model.current": "当前会话模型",
+    "ws.copilot.model.unknown": "未知",
+    "ws.copilot.model.keep": "保持不变",
+    "ws.copilot.model.switch": "切换 Copilot 模型",
+    "ws.copilot.model.save": "保存模型",
+    "ws.copilot.model.created": "创建时的模型 · {model}",
+    "ws.copilot.model.createdAt": "创建时",
+    "ws.copilot.model.invalid": "模型格式无效"
   }
 }

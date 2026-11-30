@@ -1813,6 +1813,15 @@
     "ws.canvas.searchNext": "Next match",
     "ws.canvas.searchPrev": "Previous match",
     "ws.settings.model.effortDefaultSuffix": " (default)",
-    "ws.runningMenu": "Running nodes"
+    "ws.runningMenu": "Running nodes",
+    "ws.copilot.model.label": "Next-turn model",
+    "ws.copilot.model.current": "Current session model",
+    "ws.copilot.model.unknown": "unknown",
+    "ws.copilot.model.keep": "Keep current",
+    "ws.copilot.model.switch": "Switch Copilot model",
+    "ws.copilot.model.save": "Save model",
+    "ws.copilot.model.created": "Created with · {model}",
+    "ws.copilot.model.createdAt": "created",
+    "ws.copilot.model.invalid": "Invalid model"
   }
 }

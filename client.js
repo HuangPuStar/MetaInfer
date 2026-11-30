@@ -1060,6 +1060,15 @@ window.__ModuleLoader__.load({
       "ws.copilot.loading": "正在准备原生 Copilot 会话…",
       "ws.copilot.nativeTitle": "项目 Copilot（原生会话）",
       "ws.copilot.newSession": "＋ 新会话",
+      "ws.copilot.model.label": "下一轮模型",
+      "ws.copilot.model.current": "当前会话模型",
+      "ws.copilot.model.unknown": "未知",
+      "ws.copilot.model.keep": "保持不变",
+      "ws.copilot.model.switch": "切换 Copilot 模型",
+      "ws.copilot.model.save": "保存模型",
+      "ws.copilot.model.created": "创建时的模型 · {model}",
+      "ws.copilot.model.createdAt": "创建时",
+      "ws.copilot.model.invalid": "模型格式无效",
       "ws.copilot.noSessions": "还没有私密会话",
       "ws.copilot.legacyTag": "[旧]",
       "ws.copilot.legacyOpenFailed": "这条旧会话无法在原生视图打开。",
@@ -2873,6 +2882,15 @@ window.__ModuleLoader__.load({
       "ws.copilot.loading": "Preparing the native Copilot session…",
       "ws.copilot.nativeTitle": "Project Copilot (native session)",
       "ws.copilot.newSession": "＋ New session",
+      "ws.copilot.model.label": "Next-turn model",
+      "ws.copilot.model.current": "Current session model",
+      "ws.copilot.model.unknown": "unknown",
+      "ws.copilot.model.keep": "Keep current",
+      "ws.copilot.model.switch": "Switch Copilot model",
+      "ws.copilot.model.save": "Save model",
+      "ws.copilot.model.created": "Created with · {model}",
+      "ws.copilot.model.createdAt": "created",
+      "ws.copilot.model.invalid": "Invalid model",
       "ws.copilot.noSessions": "No private session yet",
       "ws.copilot.legacyOpenFailed": "This legacy conversation could not be opened in the native view.",
       "ws.copilot.legacyTag": "[legacy]",
@@ -3998,6 +4016,8 @@ window.__ModuleLoader__.load({
       '.rl-compact-metric { flex: none; color: var(--dsw-alias-label-tertiary); }',
       '.rl-compact-metric + .rl-compact-metric { padding-left: 6px; border-left: 0.5px solid var(--dsw-alias-border-l2); }',
       '.rl-compact-status-wrap { position: relative; display: inline-flex; align-items: center; gap: 2px; flex: none; }',
+      '.rl-copilot-model { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 520px; }',
+      '.rl-copilot-model .rl-select { max-width: 240px; }',
       '.rl-compact-running-toggle { width: 20px; height: 22px; padding: 0; }',
       '.rl-running-menu { position: absolute; top: 26px; right: 0; z-index: 32; min-width: 240px; max-width: 360px; max-height: 320px; overflow: auto; }',
       '.rl-menu-item-node { display: flex; gap: 6px; align-items: baseline; text-align: left; white-space: nowrap; }',
@@ -12793,6 +12813,7 @@ window.__ModuleLoader__.load({
         ),
         copilotOpen
           ? h(CopilotDrawer, {
+              modelCatalogProviders: modelProviders,
               projectId,
               onClose: closeCopilot,
               openNativeSession,
@@ -12949,7 +12970,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Large drawer hosting the persistent native Copilot Conversation (or a native fallback). */
-    function CopilotDrawer({ projectId, onClose, openNativeSession, retainCopilotSession, SessionProvider, renderFactorySlot, t }) {
+    function CopilotDrawer({ projectId, onClose, openNativeSession, retainCopilotSession, SessionProvider, renderFactorySlot, modelCatalogProviders = [], t }) {
       const [phase, setPhase] = React.useState('loading');
       const [sessionId, setSessionId] = React.useState('');
       const [reused, setReused] = React.useState(false);
@@ -12958,6 +12979,12 @@ window.__ModuleLoader__.load({
       const [attempt, setAttempt] = React.useState(0);
       const [sessions, setSessions] = React.useState([]);
       const [parentSessionId, setParentSessionId] = React.useState('');
+      const [controllerModel, setControllerModel] = React.useState(null);
+      const [modelCatalog, setModelCatalog] = React.useState([]);
+      const [nextModelKey, setNextModelKey] = React.useState('');
+      const [modelSaving, setModelSaving] = React.useState(false);
+      const [modelError, setModelError] = React.useState('');
+      const projectConfigRef = React.useRef({});
       const referenceRef = React.useRef(null);
       const requestRef = React.useRef({ sessionId: '', create: false });
 
@@ -13001,6 +13028,10 @@ window.__ModuleLoader__.load({
               }));
             setSessions(list);
             setParentSessionId(parent);
+            const resolved = record?.controllerModel;
+            if (resolved !== null && typeof resolved === 'object') setControllerModel(resolved);
+            const recordProject = asObject(record?.project);
+            if (recordProject.config !== undefined) projectConfigRef.current = asObject(recordProject.config);
             if (id === '') {
               setPhase('fallback');
               setReason(t('ws.copilot.loadError'));
@@ -13075,6 +13106,60 @@ window.__ModuleLoader__.load({
         for (const entry of sessions) if (entry?.id === sessionId) return entry?.title;
         return '';
       })();
+      const currentSessionEntry = sessions.find((entry) => entry?.id === sessionId) ?? null;
+      const creationModel = currentSessionEntry?.model !== null && typeof currentSessionEntry?.model === 'object'
+        ? currentSessionEntry.model
+        : null;
+      const modelKeyOf = (value) => value !== null && typeof value === 'object'
+        ? `${firstString(value?.provider)}/${firstString(value?.model)}`
+        : '';
+      // The dropdown lists every provider/model the project catalog advertises;
+      // the creation model stays selectable even when it is no longer listed.
+      const modelChoices = React.useMemo(() => {
+        const choices = [{ value: '', label: t('ws.copilot.model.keep') }];
+        const seen = new Set();
+        for (const provider of asArray(modelCatalogProviders)) {
+          for (const model of asArray(provider?.models)) {
+            const key = `${firstString(provider?.id)}/${firstString(model?.id)}`;
+            if (seen.has(key) || key === '/') continue;
+            seen.add(key);
+            choices.push({ value: key, label: `${firstString(provider?.name) || firstString(provider?.id)} / ${firstString(model?.name) || firstString(model?.id)}` });
+          }
+        }
+        const creation = modelKeyOf(creationModel);
+        if (creation !== '' && !seen.has(creation)) choices.push({ value: creation, label: t('ws.copilot.model.created', { model: creation }) });
+        const current = firstString(nextModelKey);
+        if (current !== '' && !seen.has(current) && current !== creation) choices.push({ value: current, label: current });
+        return choices;
+      }, [modelCatalogProviders, creationModel, nextModelKey, t]);
+      const saveCopilotModel = async () => {
+        const key = firstString(nextModelKey);
+        if (key === '' || modelSaving) return;
+        const slash = key.indexOf('/');
+        if (slash <= 0 || slash === key.length - 1) { setModelError(t('ws.copilot.model.invalid')); return; }
+        const provider = key.slice(0, slash);
+        const model = key.slice(slash + 1);
+        setModelSaving(true);
+        setModelError('');
+        try {
+          const config = projectConfigRef.current;
+          const roles = Object.assign({}, asObject(asObject(config.models).roles));
+          roles.controller = { provider, model };
+          await api.command({
+            type: 'project.update', projectId,
+            config: { models: { roles }, migration: config.migration },
+          }, undefined, t);
+          // Apply the new controller model to every live Copilot session now.
+          await api.command({ type: 'project.command', projectId, action: 'copilot_retune' }, undefined, t).catch(() => null);
+          setControllerModel({ provider, model });
+          setNextModelKey('');
+          setAttempt((value) => value + 1);
+        } catch (error) {
+          setModelError(describeError(error, t));
+        } finally {
+          setModelSaving(false);
+        }
+      };
 
       const openNative = (view) => {
         const id = firstString(sessionId);
@@ -13195,6 +13280,31 @@ window.__ModuleLoader__.load({
                 : [{ value: '', label: t('ws.copilot.noSessions') }],
               onChange: (event) => switchCopilotSession(event?.target.value),
             }),
+            h(
+              'span',
+              { className: 'rl-copilot-model', 'data-testid': 'copilot-model-row' },
+              h('span', { className: 'rl-hint' }, t('ws.copilot.model.label')),
+              h('span', { className: 'rl-chip rl-chip-mono', title: t('ws.copilot.model.current') },
+                controllerModel !== null && typeof controllerModel === 'object'
+                  ? `${firstString(controllerModel?.provider)}/${firstString(controllerModel?.model)}${firstString(controllerModel?.reasoningEffort) !== '' ? ' · ' + firstString(controllerModel?.reasoningEffort) : ''}`
+                  : t('ws.copilot.model.unknown')),
+              creationModel !== null && modelKeyOf(creationModel) !== modelKeyOf(controllerModel)
+                ? h('span', { className: 'rl-chip', title: t('ws.copilot.model.createdAt') }, t('ws.copilot.model.createdAt') + ': ' + modelKeyOf(creationModel))
+                : null,
+              h(LabSelect, {
+                value: nextModelKey,
+                ariaLabel: t('ws.copilot.model.switch'),
+                options: modelChoices,
+                onChange: (event) => { setNextModelKey(event?.target.value); setModelError(''); },
+              }),
+              h(LabButton, {
+                label: t('ws.copilot.model.save'),
+                variant: 'ghost',
+                disabled: nextModelKey === '' || modelSaving,
+                onClick: saveCopilotModel,
+              }),
+              modelError !== '' ? h('span', { className: 'rl-error' }, modelError) : null,
+            ),
             h(LabButton, {
               label: t('ws.copilot.newSession'),
               variant: 'ghost',

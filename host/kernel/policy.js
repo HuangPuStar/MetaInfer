@@ -75,6 +75,7 @@ export const ACTION_CATALOG = Object.freeze({
   chat: 'write',
   clear_chat: 'write',
   copilot: 'write',
+  copilot_retune: 'write',
   ledger_update: 'write',
   intent_submit: 'write',
   intent_list: 'read',

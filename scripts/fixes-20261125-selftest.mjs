@@ -115,4 +115,8 @@ check('the running count opens a node dropdown', /rl-compact-running-toggle/.tes
 check('a legacy project config write passes the migration gate', /legacyDefault/.test(read('host/kernel/mutations.js')) && /nextMigration\.phase === 2/.test(read('host/kernel/mutations.js')));
 check('the expert role timeout is configurable', /CONFIGURABLE_ROLE_TIMEOUTS = new Set\(\['branch', 'lead', 'advisor', 'expert'\]\)/.test(read('host/orchestrator.js')));
 
+check('copilot sessions record their creation model', /controllerModel: resolveModelSelection\(ctx, project, null, 'controller'\)/.test(service) && /model: \{ provider: model\.provider, model: model\.model/.test(service));
+check('copilot_retune re-applies the controller model to live sessions', /copilot_retune/.test(service) && /retuneCopilotSessions/.test(service) && /copilot_retune/.test(read('host/agent-tool.js')) && /copilot_retune: 'write'/.test(read('host/kernel/policy.js')));
+check('the Copilot drawer exposes a next-turn model switch', /copilot-model-row/.test(client) && /ws\.copilot\.model\.switch/.test(client) && /saveCopilotModel/.test(client));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

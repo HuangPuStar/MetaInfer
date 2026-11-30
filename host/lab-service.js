@@ -2717,6 +2717,8 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     return {
       sessions,
       activeSessionId: sessions.some((entry) => entry.id === active && entry.private) ? active : null,
+      // The model a NEW Copilot session would use right now (the controller role).
+      controllerModel: resolveModelSelection(ctx, project, null, 'controller'),
     };
   }
 
@@ -2732,6 +2734,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         createdAt: previous?.createdAt || Date.now(),
         updatedAt: Date.now(),
         private: true,
+        ...(previous?.model !== undefined ? { model: previous.model } : {}),
       });
       await commitProjectFields(projectId, {
         copilotSessions: next,
@@ -2775,7 +2778,10 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     await handle.dispose();
     const requestedTitle = typeof title === 'string' ? title.trim() : '';
     const titleText = requestedTitle || `Copilot ${copilotEntriesOf(project).filter((entry) => entry.private).length + 1}`;
-    const summary = await rememberCopilotSession(projectId, sessionId, titleText, null);
+    const summary = await rememberCopilotSession(projectId, sessionId, titleText, {
+      id: sessionId,
+      model: { provider: model.provider, model: model.model, ...(model.reasoningEffort ? { reasoningEffort: model.reasoningEffort } : {}) },
+    });
     return { sessionId, reused: false, ...summary };
   }
 
@@ -2879,6 +2885,37 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     }
   }
 
+  /**
+   * Re-apply the current controller-role model to every private Copilot session
+   * of the project. The native composer cold-resumes each private child from its
+   * own descriptor, so the next turn of every listed session picks the new
+   * provider/model/effort; history is preserved.
+   */
+  async function retuneCopilotSessions(projectId) {
+    const project = requireProject(projectId);
+    const model = resolveModelSelection(ctx, project, null, 'controller');
+    const sessions = copilotEntriesOf(project).filter((entry) => entry.private);
+    const results = [];
+    for (const entry of sessions) {
+      try {
+        const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(entry.id) : null;
+        const session = agent?.session ?? null;
+        if (session === null || session?.header?.origin !== 'subagent' || typeof session.append !== 'function') {
+          // A cold session has no live Agent in this process; it keeps its
+          // creation descriptor until it is next opened (its next turn then uses
+          // the controller model of THAT moment).
+          results.push({ id: entry.id, ok: false, reason: 'no live session; keeps its creation model until reopened' });
+          continue;
+        }
+        session.append('subagent/descriptor', copilotDescriptor(project, model));
+        results.push({ id: entry.id, ok: true });
+      } catch (error) {
+        results.push({ id: entry.id, ok: false, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return { ok: true, model, results, summary: copilotSummaryOf(requireProject(projectId)) };
+  }
+
   async function getCopilot(projectId) {
     const project = requireProject(projectId);
     const summary = copilotSummaryOf(project);
@@ -2892,11 +2929,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   async function openCopilot(projectId, input = {}) {
     const result = await ensureCopilotSession(projectId, input);
     const agent = ctx.agents.get(result.sessionId);
+    const project = requireProject(projectId);
     return {
       ...result,
       projectId,
       origin: agent?.session?.header?.origin ?? null,
       parentSession: agent?.session?.header?.parentSession ?? null,
+      // The drawer edits the controller-role model from this snapshot.
+      project: { config: project.config },
     };
   }
 
@@ -6865,6 +6905,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'chat') return projectChat(input?.projectId, input?.text);
     if (action === 'clear_chat') return clearProjectChat(input?.projectId);
     if (action === 'copilot') return openCopilot(input?.projectId, { create: input?.create === true, title: input?.title, sessionId: input?.sessionId });
+    if (action === 'copilot_retune') return retuneCopilotSessions(input?.projectId);
     if (action === 'intake_read') return readIntake(input?.intakeId);
     if (action === 'intake_patch') return patchIntake(input?.intakeId, input?.values);
     if (action === 'intake_ready') return readyIntake(input?.intakeId);
@@ -7009,6 +7050,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     createTraceTask,
     getCopilot,
     openCopilot,
+    retuneCopilotSessions,
     createPrivateCopilotSession,
     startIntake,
     readIntake,

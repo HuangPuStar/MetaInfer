@@ -106,6 +106,7 @@ const ACTION_ENUM = [
   'chat',
   'clear_chat',
   'copilot',
+  'copilot_retune',
   'intake_read',
   'intake_patch',
   'intake_ready',
