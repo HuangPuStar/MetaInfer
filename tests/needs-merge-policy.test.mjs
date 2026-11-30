@@ -36,6 +36,29 @@ test('machines stays bounded and is never treated as a pool', () => {
   assert.match(String(normalizeNeeds({ machines: 9 }, project({ gpu: 8 })).error ?? ''), /1\.\.8/);
 });
 
+test('a config write on a pre-migration project does not hit the migration gate', async () => {
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  const projectId = 'legacy-config-p';
+  // No config.migration key at all, as with projects created before the refactor.
+  await store.saveProject({
+    id: projectId, revision: 0, counters: { eventSeq: 0 },
+    config: { maxRunningNodes: 4, maxNodes: 430, resourcePools: { gpu: 32 }, nodeTimeoutMinutes: 90 },
+    createdAt: 0, updatedAt: 0,
+  });
+  kernel.load(projectId);
+  const service = createLabService({
+    ctx: { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } },
+    store, kernel, git: null, runtime: null, transcript: null, orchestrator: null, auto: null,
+    cluster: null, clusterAdmin: null,
+  });
+  const result = await service.updateProject(projectId, { config: { maxNodes: 1024 } });
+  assert.equal(result.ok !== false, true, JSON.stringify(result));
+  assert.equal(store.getProject(projectId).config.maxNodes, 1024);
+  assert.deepEqual(store.getProject(projectId).config.resourcePools, { gpu: 32 });
+  await store.close();
+});
+
 test('mergePolicy.allowed=false rejects create_merge with an actionable error', async () => {
   const store = await openStore(storeContext(memoryDomain()));
   const kernel = createKernel({ store });

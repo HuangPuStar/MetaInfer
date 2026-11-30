@@ -260,7 +260,7 @@ export const ROLE_TIMEOUT_DEFAULTS = Object.freeze({
   advisor: DEFAULT_ADVISOR_TIMEOUT_SECONDS * 1000,
   chief: 180_000,
 });
-const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'advisor']);
+const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'advisor', 'expert']);
 
 function configuredAdvisorSeconds(project) {
   const raw = project?.config?.advisor?.timeoutSeconds;

@@ -386,8 +386,17 @@ const reducers = {
     // with parity=null (or skip a phase) and bypass advanceMigration.
     const nextMigration = set.config?.migration;
     const currentMigration = ws.project.config?.migration;
+    // A config write that *recomputes* the stored migration defaults (phase 2,
+    // deterministic, hierarchy, null parity) from a project that simply never
+    // recorded them must not be treated as a phase change. Only a genuinely
+    // different explicit value is gated behind advanceMigration.
     if (nextMigration !== undefined && JSON.stringify(nextMigration) !== JSON.stringify(currentMigration)) {
-      throw new MutationError('migration_gate_required', 'config.migration may only be changed through advanceMigration');
+      const legacyDefault = currentMigration === undefined
+        && nextMigration.phase === 2
+        && nextMigration.parity == null;
+      if (!legacyDefault) {
+        throw new MutationError('migration_gate_required', 'config.migration may only be changed through advanceMigration');
+      }
     }
     Object.assign(ws.project, structuredClone(set));
     ws.project.updatedAt = ctx.now;
