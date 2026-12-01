@@ -1017,8 +1017,22 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       free[key] = Math.max(0, total - (held[key] ?? 0));
     }
 
+    // #10: `project.intents` grows with the full history (evidenceChain and
+    // all), so `state` ballooned to megabytes and blew up agent contexts (the
+    // j20r1n08 report's #10). State keeps only a bounded tail by default;
+    // intents=0 strips it entirely, intents=N keeps the newest N.
+    const boundedIntents = (() => {
+      const list = Array.isArray(project.intents) ? project.intents : [];
+      const keep = options.intents === 0 ? 0 : (Number.isFinite(options.intents) ? Math.max(0, Math.trunc(options.intents)) : 50);
+      const bounded = keep === 0 ? [] : list.slice(-keep);
+      return keep >= list.length ? list : bounded;
+    })();
+    const projectView = boundedIntents.length === (Array.isArray(project.intents) ? project.intents.length : 0)
+      ? project
+      : { ...project, intents: boundedIntents, _intentsTruncated: (Array.isArray(project.intents) ? project.intents.length : 0) - boundedIntents.length };
+
     return publicView({
-      project,
+      project: projectView,
       nodes,
       edges,
       resources: { pools, held, free },

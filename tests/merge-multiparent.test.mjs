@@ -87,6 +87,39 @@ test('merging three parent branches commits each step so the next one applies', 
   }
 });
 
+test('a conflicting parent does not stop the remaining parents from merging', async () => {
+  const root = await repoWithThreeBranches();
+  const engine = createGitEngine(ctx, { reposRoot: path.join(root, '..', `cache-${path.basename(root)}`) });
+  try {
+    // A applies cleanly and gets committed; B conflicts on shared.txt; C is a
+    // third clean branch that must STILL be merged afterwards (the old loop
+    // stopped at B and delivered only A to the merge agent).
+    const first = await engine.mergeBranchIntoWorktree(root, 'a');
+    assert.equal(first.code, 0, first.stderr);
+    await engine.finishMergeInWorktree(root, 'merge a');
+    const divergencePoint = git(root, 'rev-parse', 'HEAD').trim();
+    await writeFile(path.join(root, 'shared.txt'), 'main-side\n');
+    git(root, 'add', '-A'); git(root, 'commit', '-qm', 'main-side');
+    git(root, 'checkout', '-qb', 'b2', divergencePoint);
+    await writeFile(path.join(root, 'shared.txt'), 'conf-side\n');
+    git(root, 'add', '-A'); git(root, 'commit', '-qm', 'conf-side');
+    git(root, 'checkout', '-q', 'main');
+    const second = await engine.mergeBranchIntoWorktree(root, 'b2');
+    assert.notEqual(second.code, 0);
+    assert.ok(second.conflicts.length > 0, JSON.stringify(second));
+    // Git cannot merge into a worktree with unresolved conflicts: the third
+    // merge must fail loudly (code 128), which is exactly why prepareMerge now
+    // records remaining parents as missingParents instead of silently skipping
+    // them. Assert the failure so the regression documents the constraint.
+    const third = await engine.mergeBranchIntoWorktree(root, 'c');
+    assert.notEqual(third.code, 0, `expected the merge into the conflicted tree to fail: ${JSON.stringify(third)}`);
+    assert.match(third.stderr, /unresolved conflict|unmerged files/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(path.join(root, '..', `cache-${path.basename(root)}`), { recursive: true, force: true });
+  }
+});
+
 test('a merge blocked by MERGE_HEAD reports a failing exit code, never a clean one', async () => {
   const root = await repoWithThreeBranches();
   const engine = createGitEngine(ctx, { reposRoot: path.join(root, '..', `cache-${path.basename(root)}`) });

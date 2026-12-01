@@ -242,6 +242,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         pauseReason: project?.mode === 'auto' ? (persisted.pauseReason ?? 'hostRestarted') : null,
         startedAt: Number.isFinite(persisted.startedAt) ? persisted.startedAt : null,
         cycles: Number.isFinite(persisted.cycles) ? persisted.cycles : 0,
+        cyclesTotal: Number.isFinite(persisted.cyclesTotal) ? persisted.cyclesTotal : (Number.isFinite(persisted.cycles) ? persisted.cycles : 0),
+        firstStartedAt: Number.isFinite(persisted.firstStartedAt) ? persisted.firstStartedAt : null,
+        windowRestarts: Array.isArray(persisted.windowRestarts) ? persisted.windowRestarts : [],
         idleStreak: Number.isFinite(persisted.idleStreak) ? persisted.idleStreak : 0,
         errorStreak: Number.isFinite(persisted.errorStreak) ? persisted.errorStreak : 0,
         lastCycleAt: Number.isFinite(persisted.lastCycleAt) ? persisted.lastCycleAt : 0,
@@ -295,6 +298,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       pauseReason: state.pauseReason,
       startedAt: state.startedAt,
       cycles: state.cycles,
+      cyclesTotal: state.cyclesTotal ?? 0,
+      firstStartedAt: state.firstStartedAt ?? null,
+      windowRestarts: Array.isArray(state.windowRestarts) ? state.windowRestarts : [],
       idleStreak: state.idleStreak,
       errorStreak: state.errorStreak,
       lastCycleAt: state.lastCycleAt,
@@ -345,6 +351,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
           pauseReason: state.pauseReason,
           startedAt: state.startedAt,
           cycles: state.cycles,
+          cyclesTotal: state.cyclesTotal ?? 0,
+          firstStartedAt: state.firstStartedAt ?? null,
+          windowRestarts: Array.isArray(state.windowRestarts) ? state.windowRestarts.slice(-20) : [],
           idleStreak: state.idleStreak,
           errorStreak: state.errorStreak,
           lastCycleAt: state.lastCycleAt,
@@ -401,6 +410,15 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
   async function start(projectId) {
     const project = projectOf(projectId);
     const state = stateOf(projectId);
+    // #3: starting must not silently reset the experiment's bookkeeping: a
+    // 12h ablation window got its cycles and startedAt wiped on every
+    // auto_start, so "12h" reports were actually the sum of several windows
+    // (the j20r1n08 report's #3). Keep cumulative cycles and a restart record;
+    // the wall-clock window restarts, the ledger does not.
+    state.cyclesTotal = (state.cyclesTotal ?? 0) + (state.cycles ?? 0);
+    state.firstStartedAt = Number.isFinite(state.firstStartedAt) ? state.firstStartedAt : Date.now();
+    state.windowRestarts = [...(Array.isArray(state.windowRestarts) ? state.windowRestarts : []),
+      { at: Date.now(), reason: 'auto_start', cyclesBeforeReset: state.cycles ?? 0 }].slice(-20);
     state.status = 'running';
     state.pauseReason = null;
     state.startedAt = Date.now();
@@ -650,6 +668,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     try {
       const result = await orchestrator.step(projectId, trigger.trigger ? 'low_water' : 'auto');
       state.cycles += 1;
+      state.cyclesTotal = (state.cyclesTotal ?? 0) + 1;
       state.lastCycleAt = Date.now();
       planner.endPlanning({ created: result.created.length, started: result.started.length });
       const progress = result.created.length + result.started.length;

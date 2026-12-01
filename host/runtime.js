@@ -402,6 +402,30 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     const activation = entry.activation; entry.activation = null;
     try { await activation?.dispose?.(); } finally { await disposeAnchor({ anchorSessionId: entry.owner.anchorSessionId }); }
   }
+  /** #8: is the worktree's HEAD already a valid merge commit for this node?
+   * All parents must be ancestors of HEAD, no MERGE_HEAD, no conflict markers. */
+  async function probeMergeCommit(node) {
+    const worktree = node?.git?.worktreePath;
+    if (typeof worktree !== 'string' || worktree === '') return { valid: false };
+    try {
+      const mergeHead = await git.runGit(['-C', worktree, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: worktree, timeoutMs: 30_000 });
+      if (mergeHead.code === 0) return { valid: false, reason: 'MERGE_HEAD open' };
+      const head = (await git.runGit(['-C', worktree, 'rev-parse', 'HEAD'], { cwd: worktree, timeoutMs: 30_000 })).stdout.trim();
+      const unmerged = await git.runGit(['-C', worktree, 'diff', '--name-only', '--diff-filter=U'], { cwd: worktree, timeoutMs: 30_000 });
+      if (unmerged.stdout.trim() !== '') return { valid: false, head, reason: 'unmerged files' };
+      for (const parentId of node.parentIds ?? []) {
+        const parent = store.getNode(node.projectId, parentId);
+        const parentHead = parent?.git?.headCommit;
+        if (!parentHead) continue;
+        const anc = await git.runGit(['-C', worktree, 'merge-base', '--is-ancestor', parentHead, 'HEAD'], { cwd: worktree, timeoutMs: 30_000 });
+        if (anc.code !== 0) return { valid: false, head, reason: `parent ${parentId} not an ancestor of HEAD` };
+      }
+      return { valid: true, head };
+    } catch (error) {
+      return { valid: false, reason: String(error instanceof Error ? error.message : error) };
+    }
+  }
+
   async function hostTerminal(entry, status, details = {}) {
     const requestedAt = details.requestedAt ?? Date.now(), payload = details.preemptionPayload ?? {};
     const preemption = details.kind === 'preempted' ? { at: requestedAt, by: payload.by ?? 'dispatcher',
@@ -455,12 +479,32 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         await git.commitWorktree(requireProject(entry.projectId), live, `wip(${live.id}): checkpoint before ${status}`);
       } catch { /* best effort: never mask the terminal status */ }
     }
-    await hostChange(entry, preemption ? 'node/preempted' : status === 'completed' ? 'node/completed' : status === 'cancelled' ? 'node/cancelled' : 'node/failed', (n, project) => {
+    // A merge node whose timebox fired AFTER the worktree was already committed
+    // correctly is not a failure: the merge result exists even though the Host
+    // attempt ended as 'failed' (the j20r1n08 report's #8). Probe the worktree
+    // before writing the terminal state; a valid merge commit upgrades the
+    // outcome to completed.
+    let terminalStatus = status;
+    let mergeProbe = null;
+    if (status === 'failed' && (() => { const node = requireNode(entry.projectId, entry.nodeId); return node.kind === 'merge'; })()) {
+      try { mergeProbe = await probeMergeCommit(hostLive(entry)); } catch { mergeProbe = null; }
+      if (mergeProbe?.valid === true) terminalStatus = 'completed';
+    }
+    await hostChange(entry, preemption ? 'node/preempted' : terminalStatus === 'completed' ? 'node/completed' : terminalStatus === 'cancelled' ? 'node/cancelled' : 'node/failed', (n, project) => {
       if (!['planned', 'running'].includes(n.status)) throw new LabError('host_budget_held', 'Host attempt is already terminal', 409);
-      if (status === 'completed') {
-        hostLive(entry); n.report = details.report; n.reportText = details.reportText ?? '';
-        if (details.head) n.git.headCommit = details.head;
-        if (details.merge) n.merge = details.merge;
+      if (terminalStatus === 'completed') {
+        hostLive(entry);
+        if (mergeProbe?.valid === true) {
+          // The worktree already carries the result: adopt it as the report.
+          n.report = normalizeNodeReport({ summary: `merge completed in the worktree before the timebox fired (adopted from HEAD ${mergeProbe.head ?? 'unknown'})`, success: true }) ?? n.report ?? { summary: 'merge completed in the worktree before the timebox fired', success: true };
+          n.reportText = details.reportText ?? n.reportText ?? '';
+          if (mergeProbe.head) n.git.headCommit = mergeProbe.head;
+          n.merge = { ...(n.merge ?? {}), state: 'committed', committedAt: Date.now(), committedBy: 'host', headCommit: mergeProbe.head ?? n.merge?.headCommit ?? null };
+        } else {
+          n.report = details.report; n.reportText = details.reportText ?? '';
+          if (details.head) n.git.headCommit = details.head;
+          if (details.merge) n.merge = details.merge;
+        }
         applyPredictionToNode(n);
       } else { n.report = null; }
       n.status = status; n.cleanup = cleanup;
@@ -707,6 +751,22 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         const branch = await git.branchOf(node.git.worktreePath); node = hostLive(entry);
         if (branch !== node.git.branch) throw new LabError('branch_changed', 'worker left the expected Host branch', 409);
         const cleanup = await cleanupNodeRuntime(node); node = hostLive(entry);
+        if (mergePayload) {
+          // Parents that stayed unmerged behind an open conflict are merged now,
+          // after the agent resolved it (the j20r1n08 report's #7 continuation).
+          const missing = Array.isArray(node.merge?.missingParents) ? node.merge.missingParents : [];
+          for (const parentId of missing) {
+            const parent = store.getNode(project.id, parentId);
+            if (!parent?.git?.branch) continue;
+            const step = await git.mergeBranchIntoWorktree(node.git.worktreePath, parent.git.branch);
+            if (step.code !== 0 || step.conflicts.length > 0) {
+              throw new LabError('merge_conflicts', `parent ${parentId} still conflicts after the agent's resolution: ${step.conflicts.join(', ') || step.stderr}`, 409);
+            }
+            const stepCommit = await git.finishMergeInWorktree(node.git.worktreePath, `dshex(${node.id}): merge parent ${parentId} (finish)`);
+            node = hostLive(entry);
+            node.git.headCommit = stepCommit.head;
+          }
+        }
         const commit = mergePayload
           ? await git.finishMergeInWorktree(node.git.worktreePath, `dshex(${node.id}): merge ${(node.parentIds ?? []).join(' + ')}`)
           : await git.commitWorktree(project, node, `dshex(${node.id}): ${node.title}`);
@@ -1296,11 +1356,28 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       .map((id) => store.getNode(project.id, id))
       .filter(Boolean);
     const prepared = [];
+    const mergedParents = [];
+    const missingParents = [];
     let conflicts = [];
     let failure = null;
+    let conflictedParent = null;
+    // Attempt EVERY parent instead of stopping at the first conflict — but git
+    // cannot merge into a worktree that has unresolved conflicts, so after the
+    // first conflicting parent the remaining parents are recorded as
+    // missingParents and the Host merges them AFTER the agent resolves the open
+    // conflict (see finishMergeInWorktreeWithMissing). This fixes the old loop
+    // that broke at the first conflict and silently delivered an incomplete set
+    // of parents to the merge agent (the j20r1n08 report's #7).
     for (const other of others) {
       if (!other.git?.headCommit || !other.git?.branch) {
-        throw new LabError('merge_parent_not_ready', `parent ${other.id} has no committed branch`, 409);
+        missingParents.push(other.id);
+        prepared.push({ parentId: other.id, branch: other.git?.branch, headCommit: other.git?.headCommit, missing: 'no committed branch' });
+        continue;
+      }
+      if (conflictedParent !== null) {
+        missingParents.push(other.id);
+        prepared.push({ parentId: other.id, branch: other.git.branch, headCommit: other.git.headCommit, missing: `deferred behind open conflict in ${conflictedParent}` });
+        continue;
       }
       if (managed) hostLive(managed);
       const result = await git.mergeBranchIntoWorktree(node.git.worktreePath, other.git.branch);
@@ -1315,28 +1392,43 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         stderr: result.stderr,
       });
       if (!ok) {
-        conflicts = result.conflicts;
-        failure = result.stderr || `git merge exited with ${result.code}`;
-        break;
+        conflicts = conflicts.concat(result.conflicts);
+        if (!failure) failure = result.stderr || `git merge exited with ${result.code}`;
+        // Leave the conflict markers in the worktree for the agent to resolve.
+        conflictedParent = other.id;
+        continue;
       }
       // `git merge --no-commit` leaves MERGE_HEAD behind; committing each parent
       // immediately is what lets the next parent merge in. Without this the 3rd
       // parent always failed with "MERGE_HEAD exists" and the failure was then
       // reported as a clean merge.
-      const step = await git.finishMergeInWorktree(node.git.worktreePath, `dshex(${node.id}): merge parent ${other.id} (prepare)`);
-      prepared[prepared.length - 1].mergeCommit = step.head;
+      try {
+        const step = await git.finishMergeInWorktree(node.git.worktreePath, `dshex(${node.id}): merge parent ${other.id} (prepare)`);
+        prepared[prepared.length - 1].mergeCommit = step.head;
+        mergedParents.push(other.id);
+      } catch (error) {
+        // Committing the clean parent failed (for example a missing git
+        // identity); keep the merge open for the agent instead of hiding it.
+        conflictedParent = other.id;
+        conflicts = conflicts.concat(['<commit-stage>']);
+        prepared[prepared.length - 1].missing = String(error instanceof Error ? error.message : error).slice(0, 500);
+      }
     }
+    const openConflicts = [...new Set(conflicts)];
     node.merge = {
       ...(node.merge ?? {}),
-      state: conflicts.length > 0 ? 'conflict' : failure ? 'failed' : 'clean',
-      conflictFiles: conflicts,
+      state: openConflicts.length > 0 ? 'conflict' : failure ? 'failed' : 'clean',
+      conflictFiles: openConflicts,
       error: failure ? String(failure).slice(0, 2000) : null,
       prepared,
+      mergedParents,
+      missingParents,
+      conflictedParent,
       preparedAt: Date.now(),
     };
     if (managed) await hostChange(managed, 'node/merge_prepared', current => { hostLive(managed); current.merge = hostCopy(node.merge); });
     else await persistNode(project, node, 'node/merge_prepared', {
-      data: { state: node.merge.state, conflicts: conflicts.length, parents: node.parentIds },
+      data: { state: node.merge.state, conflicts: openConflicts.length, parents: node.parentIds, mergedParents, missingParents },
     });
   }
 
@@ -1377,6 +1469,27 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         const live = hostLive(entry);
         const resolution = await mergeResolutionOf(live);
         if (resolution?.resolved === true) {
+          // Continue the parents deferred behind the open conflict first (the
+          // tree is conflict-free now), then commit the complete merge.
+          const missing = Array.isArray(live.merge?.missingParents) ? live.merge.missingParents : [];
+          for (const parentId of missing) {
+            const parent = store.getNode(projectId, parentId);
+            if (!parent?.git?.branch) continue;
+            const step = await git.mergeBranchIntoWorktree(live.git.worktreePath, parent.git.branch);
+            if (step.code !== 0 || step.conflicts.length > 0) {
+              // Another conflict surface appeared: leave it for the agent and
+              // keep the merge open instead of committing a partial result.
+              await hostChange(entry, 'node/merge_turn', (node, project) => {
+                hostLive(entry);
+                applyUsage(project, node, { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
+                node.merge = { ...(node.merge ?? {}), state: 'conflict', conflictFiles: step.conflicts, conflictedParent: parentId };
+                node.timestamps = { ...(node.timestamps ?? {}), lastActivityAt: Date.now() };
+              });
+              entry.phase = 'idle';
+              return;
+            }
+            await git.finishMergeInWorktree(live.git.worktreePath, `dshex(${live.id}): merge parent ${parentId} (finish)`);
+          }
           const finished = await git.finishMergeInWorktree(live.git.worktreePath, `dshex(${live.id}): merge ${(live.parentIds ?? []).join(' + ')}`);
           await hostChange(entry, 'node/merge_turn', (node, project) => {
             hostLive(entry);
@@ -2750,6 +2863,13 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   /** Human-in-the-loop completion of a merge node: verify + commit the merge. */
   async function finishMerge(projectId, nodeId, payload = {}) {
     rejectSandboxOperation(requireNode(projectId, nodeId), 'merge');
+    // Idempotency: two concurrent merge-watchdogs calling finish_merge on the
+    // same node used to race into a 409 (the j20r1n08 report's #9). A merge
+    // that is already committed simply returns the existing result.
+    const existing = requireNode(projectId, nodeId);
+    if (existing.kind === 'merge' && existing.merge?.state === 'committed' && existing.status === 'completed') {
+      return { node: hostCopy(existing), revision: requireProject(projectId).revision, idempotent: true };
+    }
     if (hostAdmission) {
       const managed = active.get(keyOf(projectId, nodeId));
       if (!managed?.hostManaged || requireNode(projectId, nodeId).kind !== 'merge') throw new LabError('host_budget_held', 'No admitted live merge owner', 409);

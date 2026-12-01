@@ -774,8 +774,17 @@ export function createGitEngine(ctx, options = {}) {
     }
     const add = await runGit(['-C', worktreePath, 'add', '-A'], { cwd: worktreePath, timeoutMs: 120_000 });
     if (add.code !== 0) throw new LabError('git_failed', add.stderr.trim() || 'git add failed', 422);
+    // Same identity fallback as commitWorktree: a Host started without HOME has
+    // no git user configured, and plain `git commit` dies with "Committer
+    // identity unknown" — every merge attempt then failed on attempt 1 (the
+    // j20r1n08 report's #6).
+    const identity = [];
+    const userName = await runGit(['-C', worktreePath, 'config', '--get', 'user.name'], { cwd: worktreePath, timeoutMs: 30_000 });
+    if (userName.code !== 0 || userName.stdout.trim() === '') identity.push('-c', `user.name=${GIT_IDENTITY.name}`);
+    const userEmail = await runGit(['-C', worktreePath, 'config', '--get', 'user.email'], { cwd: worktreePath, timeoutMs: 30_000 });
+    if (userEmail.code !== 0 || userEmail.stdout.trim() === '') identity.push('-c', `user.email=${GIT_IDENTITY.email}`);
     const commit = await runGit(
-      ['-C', worktreePath, 'commit', '--no-verify', '-m', String(message || 'dshex: merge')],
+      ['-C', worktreePath, ...identity, 'commit', '--no-verify', '-m', String(message || 'dshex: merge')],
       { cwd: worktreePath, timeoutMs: 120_000 },
     );
     if (commit.code !== 0) throw new LabError('git_failed', commit.stderr.trim() || 'git commit failed', 422);

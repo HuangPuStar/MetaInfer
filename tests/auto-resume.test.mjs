@@ -109,6 +109,26 @@ test('auto_stop cancels running node attempts through the service', async () => 
   }
 });
 
+test('auto_start keeps the cumulative cycle ledger across window restarts', async () => {
+  const { store, auto, projectId } = await fixture({ idleCycleLimit: 99, maxCycles: 99 });
+  try {
+    await auto.start(projectId);
+    await auto.tick();
+    const first = auto.statusOf(projectId);
+    assert.ok(first.cyclesTotal >= 1, JSON.stringify(first));
+    await auto.stop(projectId);
+    await auto.start(projectId);
+    const restarted = auto.statusOf(projectId);
+    assert.equal(restarted.cycles, 0, 'the wall-clock window restarts fresh');
+    assert.ok(restarted.cyclesTotal >= first.cyclesTotal, `cumulative ledger must grow: ${JSON.stringify(restarted)}`);
+    assert.ok(Number.isFinite(restarted.firstStartedAt), 'firstStartedAt must survive the restart');
+    assert.ok(Array.isArray(restarted.windowRestarts) && restarted.windowRestarts.length >= 2, JSON.stringify(restarted.windowRestarts));
+  } finally {
+    auto.dispose();
+    await store.close();
+  }
+});
+
 test('resume keeps a normal pause window (no premature reset)', async () => {
   const { store, auto, projectId } = await fixture({ maxCycles: 1, idleCycleLimit: 99, maxWallClockMs: 6 * 60 * 60 * 1000 });
   try {

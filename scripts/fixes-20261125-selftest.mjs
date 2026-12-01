@@ -27,7 +27,7 @@ let checks = 0;
 const check = (name, ok) => { assert.ok(ok, name); checks += 1; console.log('ok   ' + name); };
 
 check('each merged parent is committed before the next merge', /const step = await git\.finishMergeInWorktree\(node\.git\.worktreePath, `dshex\(\$\{node\.id\}\): merge parent \$\{other\.id\} \(prepare\)`\);/.test(runtime));
-check('merge preparation reports failures instead of clean', /state: conflicts\.length > 0 \? 'conflict' : failure \? 'failed' : 'clean'/.test(runtime));
+check('merge preparation reports failures instead of clean', /state: openConflicts\.length > 0 \? 'conflict' : failure \? 'failed' : 'clean'/.test(runtime));
 check('a failed merge preparation fails the node', /merge_prepare_failed/.test(runtime));
 check('running attempts checkpoint on a timer', /WIP_CHECKPOINT_MS = 10 \* 60_000/.test(runtime) && /entry\.wipTimer = setInterval/.test(runtime));
 check('a timeout commits a final checkpoint', /details\.stage === 'timeout'[\s\S]{0,400}checkpoint before/.test(runtime));
@@ -149,5 +149,13 @@ check('a ghost run can be cancelled directly', /ghost-cancel:/.test(runtime) && 
 check('the lead prompt pushes decomposition of big tasks', /Decompose big goals/.test(read('host/orchestrator.js')) && /runningAtRiskNodes/.test(read('host/orchestrator.js')));
 
 check('the copilot keep option shows the current model', /keepCurrent/.test(client) && /modelKeyOf\(controllerModel\) \|\| modelKeyOf\(creationModel\)/.test(client));
+
+check('merge commits carry the lab identity fallback', /identity\.push\('-c', `user\.email=\$\{GIT_IDENTITY\.email\}`\)/.test(read('host/git-engine.js')) && /userName\.code !== 0 \|\| userName\.stdout\.trim\(\) === ''/.test(read('host/git-engine.js')));
+check('prepareMerge records merged and missing parents', /conflictedParent = other\.id;/.test(runtime) && /deferred behind open conflict/.test(runtime) && /missingParents/.test(runtime));
+check('a merge timed out after commit upgrades to completed', /probeMergeCommit/.test(runtime) && /merge completed in the worktree before the timebox fired/.test(runtime));
+check('finish_merge is idempotent for committed merges', /idempotent: true/.test(runtime));
+check('finish continues parents deferred behind a conflict', /merge parent \$\{parentId\} \(finish\)/.test(runtime));
+check('state output bounds the intents history', /boundedIntents/.test(service) && /_intentsTruncated/.test(service));
+check('auto_start preserves the cumulative cycle ledger', /cyclesTotal/.test(read('host/auto.js')) && /windowRestarts/.test(read('host/auto.js')) && /firstStartedAt/.test(read('host/auto.js')));
 
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);
