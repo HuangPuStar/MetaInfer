@@ -109,6 +109,54 @@ test('auto_stop cancels running node attempts through the service', async () => 
   }
 });
 
+test('a hung planning cycle becomes a visible tick_error instead of fake-running', async () => {
+  const store = await openStore(storeContext(memoryDomain()));
+  const projectId = 'auto-hang-p';
+  await store.saveProject({
+    id: projectId, name: 'auto-hang', mode: 'auto', repo: {}, revision: 0,
+    counters: { eventSeq: 0 },
+    config: { maxRunningNodes: 1, maxNodes: 20, resourcePools: {}, auto: { idleCycleLimit: 99, maxCycles: 99, cycleTimeoutMs: 80 } },
+    createdAt: 0, updatedAt: 0,
+  });
+  const kernel = createKernel({ store });
+  const events = [];
+  const auto = createAutoController({
+    store,
+    kernel: {
+      ...kernel,
+      executor: {
+        ...kernel.executor,
+        async commit(pid, spec) {
+          const type = spec?.mutations?.[0]?.type;
+          if (type === 'auto/tick_error') events.push(spec.mutations[0].data);
+          return kernel.executor.commit(pid, spec);
+        },
+      },
+    },
+    cluster: null,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: { step: () => new Promise(() => {}), pendingCandidateCount: () => 1, blockedCandidateCount: () => 0 },
+    intervalMs: 60_000,
+  });
+  try {
+    await auto.start(projectId);
+    await auto.tick();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const tickErrors = events.filter((event) => String(event?.code ?? '') === 'cycle_timeout');
+    assert.ok(tickErrors.length >= 1, `expected a recorded cycle_timeout tick_error, got ${JSON.stringify(events)}`);
+    const status = auto.statusOf(projectId);
+    assert.ok(status.errorStreak >= 1, `errorStreak must advance on a hung cycle: ${JSON.stringify(status)}`);
+    // A second tick must not be blocked by the stuck first one (busy cleared).
+    await auto.tick();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.ok(events.filter((event) => String(event?.code ?? '') === 'cycle_timeout').length >= 2,
+      `the driver must keep ticking (busy cleared), got ${events.length} tick_error(s)`);
+  } finally {
+    auto.dispose();
+    await store.close();
+  }
+});
+
 test('auto_start keeps the cumulative cycle ledger across window restarts', async () => {
   const { store, auto, projectId } = await fixture({ idleCycleLimit: 99, maxCycles: 99 });
   try {

@@ -527,6 +527,11 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       try { final = await hostAdmission.finalize(entry.projectId, entry.nodeId); } catch { /* Budget remains held. */ }
     }
     if (final?.released !== true) return hostResult(entry, 'held', 'HOST_CLEANUP_UNCONFIRMED');
+    // ① The host-budget lane never fired onTerminated, so a completed/failed/
+    // cancelled node produced no immediate autoDispatch backfill and no wake
+    // for a waiting auto driver (the legacy terminate path has it; the wave6
+    // report's silent auto driver needed a manual stop+start). Fire it here.
+    try { onTerminated?.(entry.projectId, entry.nodeId, requireNode(entry.projectId, entry.nodeId)?.termination ?? null); } catch { /* advisory */ }
     return { node: hostCopy(requireNode(entry.projectId, entry.nodeId)), revision: requireProject(entry.projectId).revision };
   }
   function hostEnd(entry, kind, payload = {}) {
@@ -1491,15 +1496,19 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
             await git.finishMergeInWorktree(live.git.worktreePath, `dshex(${live.id}): merge parent ${parentId} (finish)`);
           }
           const finished = await git.finishMergeInWorktree(live.git.worktreePath, `dshex(${live.id}): merge ${(live.parentIds ?? []).join(' + ')}`);
-          await hostChange(entry, 'node/merge_turn', (node, project) => {
-            hostLive(entry);
-            node.lastReport = blocksText(result?.output) || node.lastReport || '';
-            applyUsage(project, node, { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
-            node.merge = { ...(node.merge ?? {}), state: 'committed', committedAt: Date.now(), committedBy: 'host', headCommit: finished.head };
-            node.timestamps = { ...(node.timestamps ?? {}), lastActivityAt: Date.now() };
+          // ② Close the loop: a Host-committed merge is DONE. The old path only
+          // recorded the commit and went idle, so the node stayed `running` and
+          // held its slot until the 30-minute lease TTL reaped it (the wave6
+          // report's 10–29 minute stall). Finish the node as completed now, the
+          // same as a human clicking finish_merge.
+          return await hostFinish(entry, {
+            stopReason: 'completed',
+            output: result?.output ?? [],
+            usage: result?.usage ?? null,
+          }, null, {
+            summary: `merge committed by host after the worker resolved all conflicts (parents: ${(live.parentIds ?? []).join(' + ')})`,
+            message: blocksText(result?.output) || undefined,
           });
-          entry.phase = 'idle';
-          return;
         }
       } catch { /* fall through to the normal turn record */ }
     }

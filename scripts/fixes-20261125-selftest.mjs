@@ -158,4 +158,9 @@ check('finish continues parents deferred behind a conflict', /merge parent \$\{p
 check('state output bounds the intents history', /boundedIntents/.test(service) && /_intentsTruncated/.test(service));
 check('auto_start preserves the cumulative cycle ledger', /cyclesTotal/.test(read('host/auto.js')) && /windowRestarts/.test(read('host/auto.js')) && /firstStartedAt/.test(read('host/auto.js')));
 
+check('a host-committed merge closes the node instead of idling', /Close the loop: a Host-committed merge is DONE/.test(runtime) && /return await hostFinish\(entry,/.test(runtime));
+check('host-lane terminal transitions fire onTerminated', /onTerminated\?\.\(entry\.projectId/.test(runtime));
+check('the auto driver wakes on terminal events', /auto\?\.notifyChange\(projectId\)/.test(read('index.js')));
+check('a hung planning cycle is bounded and recorded', /cycle_timeout/.test(read('host/auto.js')) && /auto\/tick_error/.test(read('host/auto.js')) && /roleTimeoutMs\(project, 'lead'\)/.test(read('host/auto.js')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

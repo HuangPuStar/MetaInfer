@@ -6,6 +6,7 @@
 import { LabError } from './git-engine.js';
 import { isDeferredNode, isNonBlockingSuccessor, runnableQueue, runnableSummary } from './kernel/runnable.js';
 import { createLowWaterPlanner, planningConfigOf } from './dispatch/low-water.js';
+import { roleTimeoutMs } from './orchestrator.js';
 import { anyFits, capacityOf } from './kernel/capacity.js';
 
 export const LEAD_RETRY_BACKOFF_BASE_MS = 60_000;
@@ -666,7 +667,29 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     busy.add(projectId);
     planner.beginPlanning();
     try {
-      const result = await orchestrator.step(projectId, trigger.trigger ? 'low_water' : 'auto');
+      // ① (wave6): a hung cycle used to wedge the whole arm silently — the step
+      // promise never settled, `busy` never cleared, every later tick returned
+      // early, and `status=running` with `cycles=0`/`lastCycleAt=0` was the
+      // only visible sign (25 min per arm, recoverable only by stop+start).
+      // Bound the step with a hard timeout so a stuck cycle becomes a visible,
+      // recorded error instead of a fake-running driver.
+      // Config override (tests use a tiny value); default bounds a hung lead.
+      const stepTimeoutMs = Number.isFinite(Number(auto.cycleTimeoutMs)) && Number(auto.cycleTimeoutMs) > 0
+        ? Number(auto.cycleTimeoutMs)
+        : Math.max(10 * 60_000, roleTimeoutMs(project, 'lead') * 3);
+      const stepPromise = orchestrator.step(projectId, trigger.trigger ? 'low_water' : 'auto');
+      const result = await Promise.race([
+        stepPromise,
+        new Promise((_, reject) => {
+          const watchdogTimer = setTimeout(() => {
+            reject(new LabError('cycle_timeout', `auto cycle exceeded ${Math.round(stepTimeoutMs / 60000)} min and never settled; the tick was force-cleared`, 408));
+          }, stepTimeoutMs);
+          watchdogTimer.unref?.();
+          // `finally()` would mint an unhandled rejected promise when the step
+          // fails; settle the timer through both outcomes explicitly instead.
+          stepPromise.then(() => clearTimeout(watchdogTimer), () => clearTimeout(watchdogTimer));
+        }),
+      ]);
       state.cycles += 1;
       state.cyclesTotal = (state.cyclesTotal ?? 0) + 1;
       state.lastCycleAt = Date.now();
@@ -853,6 +876,11 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         retryable: error?.retryable === true,
       };
       state.lastPlanSkip = `cycle failed before completion: ${code ? `${code}: ` : ''}${message}`;
+      // ① Visible trace: a fake-running driver must leave a durable event.
+      await saveEvent(project, 'auto/tick_error', {
+        message, code, at: Date.now(), streak: (state.errorStreak ?? 0) + 1,
+        lastCycleAt: state.lastCycleAt ?? 0, cycles: state.cycles ?? 0,
+      }).catch(() => {});
       if (quotaFailureOf(code, message)) {
         const resumeAt = nextLocalMidnight();
         state.resumeAt = resumeAt;

@@ -29,7 +29,21 @@ function fixture(opts = {}) {
   const ctx = { agentDefaultModel: { currentSelection() { emit('model'); opts.model?.(f); return { provider: 'fake', model: 'inert' }; } }, llm: {}, get: () => null,
     agents: { get: () => undefined, async create() { emit('anchor'); if (opts.anchor) await opts.anchor(f); return { agent: {}, async dispose() { emit('anchor.dispose'); } }; }, async resume() { throw Error('unexpected resume'); } },
     subagents: { async startActivation() { emit('agent'); if (opts.agent) return opts.agent(f); return activation; }, async sendMessage() { emit('message'); if (opts.message) await opts.message(f); } }, sessionQuery: { async readSurface() { emit('usage'); if (opts.usage) await opts.usage(f); return { events: [] }; } } };
-  const git = { async ensureWorktree() { emit('worktree'); if (opts.worktree) await opts.worktree(f); }, async branchOf() { emit('branch'); return opts.branch ?? 'b'; }, async commitWorktree() { emit('commit'); if (opts.commit) await opts.commit(f); return { head: 'head', committed: true }; } };
+  const git = {
+    async ensureWorktree() { emit('worktree'); if (opts.worktree) await opts.worktree(f); },
+    async branchOf() { emit('branch'); return opts.branch ?? 'b'; },
+    async commitWorktree() { emit('commit'); if (opts.commit) await opts.commit(f); return { head: 'head', committed: true }; },
+    async mergeBranchIntoWorktree() { emit('merge.into'); return { code: 0, stdout: '', stderr: '', conflicts: [] }; },
+    async finishMergeInWorktree() { emit('merge.finish'); return { head: 'merged-head', conflicts: [], committed: true }; },
+    async runGit(argv) {
+      const joined = (argv ?? []).join(' ');
+      if (joined.includes('MERGE_HEAD')) return { code: 1, stdout: '', stderr: '' };
+      if (joined.includes('rev-parse HEAD')) return { code: 0, stdout: 'merged-head\n', stderr: '' };
+      if (joined.includes('--diff-filter=U')) return { code: 0, stdout: '', stderr: '' };
+      if (joined.includes('--is-ancestor')) return { code: 0, stdout: '', stderr: '' };
+      return { code: 0, stdout: '', stderr: '' };
+    },
+  };
   const cluster = { enabled: true, placementMode: 'local', getStatus: () => ({ devices: [{}] }), async acquire() { emit('cluster.acquire'); return { status: 'granted', lease: { ...raw } }; }, async release() { emit('cluster.release'); }, async renew() { emit('cluster.renew'); return { status: 'renewed', lease: raw }; } };
   const admission = {
     async request(pid, nid, options) { emit('request'); return opts.request ? opts.request(f, options) : { routed: true, startOutcome: { status: 'held' } }; },
@@ -43,7 +57,7 @@ function fixture(opts = {}) {
     async grant() { f.replace({ claim: { decisionId: 'd1', broker: raw.broker, leaseId: raw.leaseId }, hostBudgetReservation: { id: 'budget-1', state: 'bound' } }); return rt.start('p', 'n', { lease: clone(raw), decisionId: 'd1' }); },
     async finish() { result.resolve({ stopReason: 'completed', structured: { summary: 'inert', success: true } }); },
   };
-  rt = createRuntime({ ctx, store, kernel, git, cluster, ...(opts.legacy ? {} : { hostAdmission: admission }) }); return f;
+  rt = createRuntime({ ctx, store, kernel, git, cluster, ...(opts.onTerminated ? { onTerminated: opts.onTerminated } : {}), ...(opts.legacy ? {} : { hostAdmission: admission }) }); return f;
 }
 test('manual request precedes model/cluster/Git/Agent', async () => { const f = fixture(); assert.equal((await f.runtime.start('p', 'n')).routed, true); assert.deepEqual(f.calls, ['request']); });
 test('forged admission is rejected before effects', async () => { const f = fixture({ verify: () => false }); await assert.rejects(f.grant(), /admission|permit|budget|lease/i); assert.deepEqual(f.calls, ['verify']); });
@@ -123,6 +137,28 @@ test('a ghost younger than one TTL is not reaped yet', async () => {
   const outcomes = await f.runtime.sweepGhostAttempts(Date.now());
   assert.deepEqual(outcomes, []);
   assert.equal(f.node.status, 'running');
+  await f.runtime.dispose();
+});
+
+test('a resolved merge auto-commit finishes the node instead of leaving it running', async () => {
+  const f = fixture({ node: { kind: 'merge', parentIds: [], merge: { state: 'conflict', conflictFiles: [] } } });
+  await f.grant();
+  // Pretend the worker resolved the conflicted tree: probeMergeCommit sees a
+  // clean committed HEAD with every parent merged.
+  f.replace({ merge: { state: 'conflict', conflictFiles: [] }, git: { worktreePath: '/inert/host-budget-n', branch: 'b', headCommit: 'merged-head' } });
+  // Drive the merge turn end through the same hook the runtime uses.
+  const result = await f.runtime.finishMerge('p', 'n', {});
+  assert.equal(result.node?.status ?? f.node.status, 'completed', JSON.stringify(result).slice(0, 400));
+  assert.equal(f.node.merge?.state, 'committed');
+  await f.runtime.dispose();
+});
+
+test('a terminal host-lane transition fires the onTerminated backfill hook', async () => {
+  let terminated = 0;
+  const f = fixture({ onTerminated: () => { terminated += 1; } });
+  await f.grant();
+  await f.runtime.cancel('p', 'n');
+  assert.equal(terminated, 1, 'host-lane cancellation must fire onTerminated');
   await f.runtime.dispose();
 });
 

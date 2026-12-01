@@ -215,6 +215,10 @@ export async function apply(ctx, config = {}) {
     git,
     onTerminated: (projectId, nodeId, termination) => {
       const node = readNode(projectId, nodeId);
+      // Wake the auto driver explicitly: a capacity-waiting driver otherwise
+      // only recovers on the 30 s re-check, and any other waiting reason never
+      // re-evaluated a freed slot at all (the wave6 silent-death report).
+      try { auto?.notifyChange(projectId); } catch { /* advisory */ }
       if (node?.execution?.sandboxProfile || node?.sandbox?.backend === 'opensandbox') {
         // A container result must never launch a Host-shell GC/followup in manual mode.
         if (store.getProject(projectId)?.mode === 'auto') autoDispatch(projectId, { maxStarts: 4 }).catch(() => {});
