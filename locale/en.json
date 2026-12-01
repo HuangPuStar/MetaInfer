@@ -1836,6 +1836,9 @@
     "ws.lineage.download": "Download lineage report",
     "ws.lineage.busy": "Building…",
     "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
-    "ws.lineage.empty": "No lineage to export"
+    "ws.lineage.empty": "No lineage to export",
+    "ws.lineage.preview": "Preview lineage",
+    "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
+    "ws.lineage.previewTitle": "Lineage · {id}"
   }
 }

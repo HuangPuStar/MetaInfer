@@ -196,6 +196,20 @@ check('the lineage report covers ancestors, self and first-level children only',
   && lineage.text.includes('boom') && lineage.text.includes('parent summary'),
   lineage === null ? 'null' : lineage.text.slice(0, 200));
 
+// The in-app lineage preview renders markdown without raw HTML injection.
+const md = dag.renderMarkdownBlocks('# Title\n- one **bold** and `code`\n\nplain <script>alert(1)</script>');
+// React escapes string children at render time, so raw markup can never become
+// an element: the block for the script line is a plain text paragraph, not an
+// element of type "script".
+const hasScriptElement = (nodes) => nodes.some((node) => node?.type === 'script'
+  || node?.props?.dangerouslySetInnerHTML !== undefined
+  || (Array.isArray(node?.props?.children) && hasScriptElement(node.props.children)));
+check('the lineage preview escapes raw HTML and keeps structure', Array.isArray(md) && md.length > 0
+  && JSON.stringify(md).includes('Title')
+  && !hasScriptElement(md)
+  && JSON.stringify(md).includes('bold'),
+  JSON.stringify(md).slice(0, 200));
+
 // Search highlight: one extra dashed ring, and only for the requested node.
 const plainCtx = recordingContext();
 dag.paintDag(plainCtx, scene, view, size, { theme, selectedId: null, hoverId: null, related: null });

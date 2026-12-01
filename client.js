@@ -1370,6 +1370,9 @@ window.__ModuleLoader__.load({
       "ws.lineage.summary": "摘要",
       "ws.lineage.error": "错误",
       "ws.lineage.download": "下载血缘线报告",
+      "ws.lineage.preview": "预览血缘线",
+      "ws.lineage.previewHint": "在 MetaInfer 内直接预览血缘线报告（无需下载）",
+      "ws.lineage.previewTitle": "血缘线 · {id}",
       "ws.lineage.busy": "生成中…",
       "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
       "ws.lineage.empty": "没有可导出的血缘线",
@@ -3206,6 +3209,9 @@ window.__ModuleLoader__.load({
       "ws.lineage.summary": "Summary",
       "ws.lineage.error": "Error",
       "ws.lineage.download": "Download lineage report",
+      "ws.lineage.preview": "Preview lineage",
+      "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
+      "ws.lineage.previewTitle": "Lineage · {id}",
       "ws.lineage.busy": "Building…",
       "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
       "ws.lineage.empty": "No lineage to export",
@@ -4046,6 +4052,12 @@ window.__ModuleLoader__.load({
       '.rl-compact-status-wrap { position: relative; display: inline-flex; align-items: center; gap: 2px; flex: none; }',
       '.rl-copilot-model { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 520px; }',
       '.rl-copilot-model .rl-select { max-width: 240px; }',
+      '.rl-md { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; font-size: 12px; line-height: 18px; }',
+      '.rl-md-h { margin: 8px 0 2px; font-size: 13px; line-height: 20px; }',
+      '.rl-md-p { margin: 0; color: var(--dsw-alias-label-secondary); }',
+      '.rl-md-li { color: var(--dsw-alias-label-secondary); padding-left: 12px; }',
+      '.rl-md code { font-family: ' + MONO + '; font-size: 11px; background: var(--dsw-alias-bg-layer-2); padding: 0 3px; border-radius: 3px; }',
+      '.rl-lineage-window .rl-node-window-panel { overflow: auto; }',
       '.rl-compact-running-toggle { width: 20px; height: 22px; padding: 0; }',
       '.rl-running-menu { position: absolute; top: 26px; right: 0; z-index: 32; min-width: 240px; max-width: 360px; max-height: 320px; overflow: auto; }',
       '.rl-menu-item-node { display: flex; gap: 6px; align-items: baseline; text-align: left; white-space: nowrap; }',
@@ -7382,6 +7394,62 @@ window.__ModuleLoader__.load({
       }
       return related;
     }
+    /** Minimal markdown → React renderer for the in-app lineage preview: escape
+     * everything, then re-introduce headings, bold, code, lists and paragraphs.
+     * No raw HTML is ever injected. */
+    function renderMarkdownBlocks(text) {
+      const lines = String(text ?? '').split('\n');
+      const blocks = [];
+      let paragraph = [];
+      const flush = () => {
+        if (paragraph.length === 0) return;
+        const text = paragraph.join(' ');
+        blocks.push({ type: 'p', text });
+        paragraph = [];
+      };
+      for (const raw of lines) {
+        const line = raw.replace(/\s+$/, '');
+        const heading = /^(#{1,4})\s+(.*)$/.exec(line);
+        if (heading !== null) { flush(); blocks.push({ type: 'h', level: heading[1].length, text: heading[2] }); continue; }
+        if (/^\s*[-*]\s+/.test(line)) { flush(); blocks.push({ type: 'li', text: line.replace(/^\s*[-*]\s+/, '') }); continue; }
+        if (/^\s*\d+\.\s+/.test(line)) { flush(); blocks.push({ type: 'li', text: line.replace(/^\s*\d+\.\s+/, ''), ordered: true }); continue; }
+        if (line.trim() === '') { flush(); continue; }
+        paragraph.push(line.trim());
+      }
+      flush();
+      const inline = (text) => {
+        const parts = [];
+        let rest = text;
+        let key = 0;
+        const pushText = (value) => { if (value !== '') parts.push(value); };
+        while (rest !== '') {
+          const bold = rest.indexOf('**');
+          const code = rest.indexOf('`');
+          const cut = [bold, code].filter((value) => value >= 0).sort((a, b) => a - b)[0];
+          if (cut === undefined) { pushText(rest); break; }
+          pushText(rest.slice(0, cut));
+          const marker = cut === bold ? '**' : '`';
+          const end = rest.indexOf(marker, cut + marker.length);
+          if (end < 0) { pushText(rest.slice(cut)); break; }
+          const content = rest.slice(cut + marker.length, end);
+          key += 1;
+          parts.push(marker === '**'
+            ? h('strong', { key: 'b' + key }, content)
+            : h('code', { key: 'c' + key }, content));
+          rest = rest.slice(end + marker.length);
+        }
+        return parts;
+      };
+      return blocks.map((block, index) => {
+        if (block.type === 'h') {
+          const Tag = 'h' + Math.min(4, block.level + 1);
+          return h(Tag, { key: 'md-' + index, className: 'rl-md-h' }, inline(block.text));
+        }
+        if (block.type === 'li') return h('div', { key: 'md-' + index, className: 'rl-md-li' }, (block.ordered ? '' : '• ') , inline(block.text));
+        return h('p', { key: 'md-' + index, className: 'rl-md-p' }, inline(block.text));
+      });
+    }
+
     /** Build a focused markdown report for the lineage line of one node:
      * every ancestor (root first), the node itself, then its first-level
      * children, each with the key fields an operator scans for. */
@@ -7447,9 +7515,11 @@ window.__ModuleLoader__.load({
       section(t('ws.lineage.self'), [row(root, 'self')]);
       section(t('ws.lineage.children'), children.map((node) => row(node, 'child')));
       return {
+        id: selectedId,
         fileName: 'lineage-' + selectedId + '.md',
         text: lines.join('\n'),
         count: ancestors.length + 1 + children.length,
+        counts: { ancestors: ancestors.length, children: children.length },
       };
     }
 
@@ -15202,6 +15272,7 @@ window.__ModuleLoader__.load({
       const nodeKey = node === null ? '' : nodeIdOf(node);
       const [lineageBusy, setLineageBusy] = React.useState(false);
       const [lineageError, setLineageError] = React.useState('');
+      const [lineagePreview, setLineagePreview] = React.useState(null);
       const downloadLineage = React.useCallback(async () => {
         if (node === null || lineageBusy) return;
         setLineageBusy(true);
@@ -15225,6 +15296,18 @@ window.__ModuleLoader__.load({
           setLineageBusy(false);
         }
       }, [node, nodes, project, lineageBusy, t]);
+      const openLineagePreview = React.useCallback(() => {
+        if (node === null) return;
+        try {
+          const id = nodeIdOf(node);
+          const report = buildLineageReport(project, id, nodes, edges, t);
+          if (report === null) { setLineageError(t('ws.lineage.empty')); return; }
+          setLineageError('');
+          setLineagePreview(report);
+        } catch (reason) {
+          setLineageError(reason instanceof Error ? reason.message : String(reason));
+        }
+      }, [node, nodes, edges, project, t]);
       const [promptDraft, setPromptDraft] = React.useState('');
       const [criteriaDraft, setCriteriaDraft] = React.useState('');
       const [timeboxDraft, setTimeboxDraft] = React.useState('');
@@ -15759,6 +15842,12 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'rl-inspector-actions', 'data-testid': 'lineage-actions' },
             h(LabButton, {
+              label: t('ws.lineage.preview'),
+              variant: 'ghost',
+              title: t('ws.lineage.previewHint'),
+              onClick: openLineagePreview,
+            }),
+            h(LabButton, {
               label: lineageBusy ? t('ws.lineage.busy') : t('ws.lineage.download'),
               variant: 'ghost',
               disabled: lineageBusy,
@@ -15770,8 +15859,50 @@ window.__ModuleLoader__.load({
         ),
 
         ...visibleSections,
+        lineagePreview !== null
+          ? h(LineageModal, {
+              open: true,
+              report: lineagePreview,
+              geometry: null,
+              onGeometry: () => {},
+              onClose: () => setLineagePreview(null),
+              onDownload: downloadLineage,
+              busy: lineageBusy,
+              t,
+            })
+          : null,
       );
 
+    }
+
+    /** In-app preview of the lineage report (no download needed). */
+    function LineageModal({ open, report, geometry, onGeometry, onClose, onDownload, busy, t }) {
+      if (open !== true || report === null) return null;
+      const box = geometry !== null && typeof geometry === 'object'
+        ? geometry
+        : { x: 220, y: 96, w: 720, h: 560 };
+      const content = React.useMemo(() => renderMarkdownBlocks(report.text), [report.text]);
+      return h(FloatWindow, {
+        geometry: box,
+        zIndex: box.z ?? 34,
+        title: t('ws.lineage.previewTitle', { id: report.id }),
+        meta: t('ws.lineage.counts', report.counts),
+        t,
+        testId: 'lineage-modal',
+        modifier: 'rl-lineage-window',
+        onGeometry,
+        onClose,
+        footer: h(
+          'div',
+          { className: 'rl-form-actions' },
+          h(LabButton, {
+            label: busy ? t('ws.lineage.busy') : t('ws.lineage.download'),
+            variant: 'ghost',
+            disabled: busy,
+            onClick: onDownload,
+          }),
+        ),
+      }, h('div', { className: 'rl-md' }, content));
     }
 
     /** Structured NodeReport card: summary, blockers, metrics and lists. */
@@ -22741,7 +22872,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
