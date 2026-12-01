@@ -137,4 +137,9 @@ check('deadlock restores a deferred child to p2 instead of pausing forever', /de
 check('a resolved merge conflict is committed by the host', /mergeResolutionOf/.test(runtime) && /committedBy: 'host'/.test(runtime));
 check('build byproducts are repo-excluded by default', /__pycache__/.test(read('host/git-engine.js')) && /\*\.so/.test(read('host/git-engine.js')) && /\*\.pyc/.test(read('host/git-engine.js')));
 
+check('the lineage accent pass paints edges between chain nodes', /onLine = related !== null && related\.has\(segment\.from\) && related\.has\(segment\.to\)/.test(client));
+check('the lineage window is movable and resizable', /setLineageBox\(\(previous\) => \(\{ \.\.\.previous, \.\.\.patch \}\)\)/.test(client));
+check('the lineage report includes run results', /ws\.lineage\.attempts/.test(client) && /entry\.totalTokens/.test(client) && /entry\.headCommit/.test(client));
+check('the active window tab is visibly marked', /rl-node-window-tab-active::after/.test(client) && /rl-node-window-title', title: String/.test(client));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

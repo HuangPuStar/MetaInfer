@@ -1839,6 +1839,10 @@
     "ws.lineage.empty": "没有可导出的血缘线",
     "ws.lineage.preview": "预览血缘线",
     "ws.lineage.previewHint": "在 MetaInfer 内直接预览血缘线报告（无需下载）",
-    "ws.lineage.previewTitle": "血缘线 · {id}"
+    "ws.lineage.previewTitle": "血缘线 · {id}",
+    "ws.lineage.result": "运行结果",
+    "ws.lineage.attempts": "尝试",
+    "ws.lineage.duration": "用时",
+    "ws.lineage.tokens": "tokens"
   }
 }

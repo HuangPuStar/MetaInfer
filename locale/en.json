@@ -1839,6 +1839,10 @@
     "ws.lineage.empty": "No lineage to export",
     "ws.lineage.preview": "Preview lineage",
     "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
-    "ws.lineage.previewTitle": "Lineage · {id}"
+    "ws.lineage.previewTitle": "Lineage · {id}",
+    "ws.lineage.result": "Result",
+    "ws.lineage.attempts": "attempts",
+    "ws.lineage.duration": "duration",
+    "ws.lineage.tokens": "tokens"
   }
 }

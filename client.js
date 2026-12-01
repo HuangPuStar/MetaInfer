@@ -1368,6 +1368,10 @@ window.__ModuleLoader__.load({
       "ws.lineage.children": "一级子节点",
       "ws.lineage.timebox": "时间盒",
       "ws.lineage.summary": "摘要",
+      "ws.lineage.result": "运行结果",
+      "ws.lineage.attempts": "尝试",
+      "ws.lineage.duration": "用时",
+      "ws.lineage.tokens": "tokens",
       "ws.lineage.error": "错误",
       "ws.lineage.download": "下载血缘线报告",
       "ws.lineage.preview": "预览血缘线",
@@ -3207,6 +3211,10 @@ window.__ModuleLoader__.load({
       "ws.lineage.children": "First-level children",
       "ws.lineage.timebox": "Timebox",
       "ws.lineage.summary": "Summary",
+      "ws.lineage.result": "Result",
+      "ws.lineage.attempts": "attempts",
+      "ws.lineage.duration": "duration",
+      "ws.lineage.tokens": "tokens",
       "ws.lineage.error": "Error",
       "ws.lineage.download": "Download lineage report",
       "ws.lineage.preview": "Preview lineage",
@@ -4252,7 +4260,8 @@ window.__ModuleLoader__.load({
       '.rl-node-window-tabs { display: flex; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
       '.rl-node-window-tab { padding: 4px 10px; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; cursor: pointer; }',
       '.rl-node-window-tab:hover { color: var(--dsw-alias-label-primary); }',
-      '.rl-node-window-tab-active { border-bottom-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }',
+      '.rl-node-window-tab-active { border-bottom-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); font-weight: 600; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-node-window-tab-active::after { content: \"●\"; margin-left: 4px; font-size: 8px; color: var(--dsw-alias-brand-primary); }',
       '.rl-node-window-main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }',
       '.rl-node-window-panel { flex: 1 1 auto; min-height: 0; overflow: auto; }',
       '.rl-node-window-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--dsw-alias-border-l2) 50%); }',
@@ -7486,7 +7495,16 @@ window.__ModuleLoader__.load({
         const report = nodeReportTextOf(node);
         const summary = firstString(asObject(asObject(node).report).summary);
         const error = firstString(asObject(node).error?.message ?? asObject(node).error);
-        return { id, role, status, title, timebox, summary, report, error };
+        const record = asObject(node);
+        // 运行结果: attempt count, wall duration, head commit, token usage.
+        const attempts = Array.isArray(record.attempts) ? record.attempts.length : (Number(record.currentAttempt) || 0);
+        const startedAt = finiteNumber(record.timestamps?.startedAt);
+        const completedAt = finiteNumber(record.timestamps?.completedAt);
+        const durationMs = startedAt !== null && completedAt !== null ? Math.max(0, completedAt - startedAt) : null;
+        const usage = asObject(record.usage);
+        const totalTokens = finiteNumber(usage.totalTokens);
+        const headCommit = firstString(record.git?.headCommit).slice(0, 12);
+        return { id, role, status, title, timebox, summary, report, error, attempts, durationMs, totalTokens, headCommit };
       };
       const lines = [];
       lines.push('# ' + t('ws.lineage.title', { id: selectedId }));
@@ -7501,6 +7519,12 @@ window.__ModuleLoader__.load({
         lines.push('');
         for (const entry of rows) {
           lines.push('### ' + entry.id + ' · ' + entry.title + ' (' + entry.status + ')');
+          const facts = [];
+          if (entry.attempts > 0) facts.push(t('ws.lineage.attempts') + ' ' + entry.attempts);
+          if (entry.durationMs !== null) facts.push(t('ws.lineage.duration') + ' ' + Math.round(entry.durationMs / 60000) + ' min');
+          if (entry.totalTokens !== null && entry.totalTokens > 0) facts.push(t('ws.lineage.tokens') + ' ' + entry.totalTokens);
+          if (entry.headCommit !== '') facts.push('HEAD ' + entry.headCommit);
+          if (facts.length > 0) lines.push('- ' + t('ws.lineage.result') + ': ' + facts.join(' · '));
           if (entry.timebox !== null) lines.push('- ' + t('ws.lineage.timebox') + ': ' + entry.timebox + ' min');
           if (entry.summary !== '') lines.push('- ' + t('ws.lineage.summary') + ': ' + entry.summary);
           if (entry.error !== '') lines.push('- ' + t('ws.lineage.error') + ': ' + entry.error);
@@ -11840,7 +11864,7 @@ window.__ModuleLoader__.load({
             },
           },
           h('span', { className: 'rl-node-window-grip', 'aria-hidden': true }, '⠿'),
-          h('span', { className: 'rl-node-window-title' }, title),
+          h('span', { className: 'rl-node-window-title', title: String(title ?? '') }, title),
           meta === undefined || meta === null ? null : h('span', { className: 'rl-node-window-id' }, String(meta)),
           h('button', {
             type: 'button',
@@ -14289,7 +14313,13 @@ window.__ModuleLoader__.load({
         ctx.lineWidth = Math.max(1.6 / zoom, 1);
         ctx.beginPath();
         for (const segment of scene.segments) {
-          if (segment.from !== selectedId && segment.to !== selectedId) continue;
+          // The lineage line: every edge whose BOTH endpoints are on the chain
+          // (ancestor -> ... -> selected -> child), not only edges touching the
+          // selected node. Without this the ancestors above the selected node
+          // showed no blue line at all (the wave report's fig.1).
+          const onLine = related !== null && related.has(segment.from) && related.has(segment.to);
+          const direct = segment.from === selectedId || segment.to === selectedId;
+          if (!onLine && !direct) continue;
           ctx.moveTo(segment.x1, segment.y1);
           ctx.bezierCurveTo(segment.x1 + segment.bend, segment.y1, segment.x2 - segment.bend, segment.y2, segment.x2, segment.y2);
         }
@@ -15273,6 +15303,7 @@ window.__ModuleLoader__.load({
       const [lineageBusy, setLineageBusy] = React.useState(false);
       const [lineageError, setLineageError] = React.useState('');
       const [lineagePreview, setLineagePreview] = React.useState(null);
+      const [lineageBox, setLineageBox] = React.useState({ x: 220, y: 96, w: 720, h: 560, min: false, z: 34 });
       const downloadLineage = React.useCallback(async () => {
         if (node === null || lineageBusy) return;
         setLineageBusy(true);
@@ -15863,8 +15894,8 @@ window.__ModuleLoader__.load({
           ? h(LineageModal, {
               open: true,
               report: lineagePreview,
-              geometry: null,
-              onGeometry: () => {},
+              geometry: lineageBox,
+              onGeometry: (patch) => setLineageBox((previous) => ({ ...previous, ...patch })),
               onClose: () => setLineagePreview(null),
               onDownload: downloadLineage,
               busy: lineageBusy,

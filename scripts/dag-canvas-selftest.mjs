@@ -161,6 +161,36 @@ check('hit test finds the card under the cursor', hit?.id === 'n-01234', String(
 check('hit test misses the gap between cards', dag.hitTestDag(scene, { x: target.x + NODE_W + 20, y: target.y - 20 }) === null);
 check('hit test misses beyond the graph', dag.hitTestDag(scene, { x: -500, y: -500 }) === null);
 
+// The lineage accent pass paints every edge whose both endpoints are on the
+// chain, not only edges touching the selected node (fig.1: ancestors had no line).
+const accentScene = dag.buildDagScene({
+  nodes: [
+    { id: 'n-0001', title: 'root', status: 'completed' },
+    { id: 'n-0002', title: 'mid', status: 'completed' },
+    { id: 'n-0003', title: 'self', status: 'running' },
+    { id: 'n-0004', title: 'other', status: 'planned' },
+  ],
+  edges: [
+    { from: 'n-0001', to: 'n-0002' },
+    { from: 'n-0002', to: 'n-0003' },
+    { from: 'n-0004', to: 'n-0003' },
+  ],
+  layout: { positions: new Map([
+    ['n-0001', { x: 0, y: 0 }], ['n-0002', { x: 300, y: 0 }],
+    ['n-0003', { x: 600, y: 0 }], ['n-0004', { x: 600, y: 200 }],
+  ]) },
+  t: (key) => key,
+});
+const chainRelated = new Set(['n-0001', 'n-0002', 'n-0003']);
+const accentCtx = recordingContext();
+dag.paintDag(accentCtx, accentScene, view, size, { theme, selectedId: 'n-0003', hoverId: null, related: chainRelated, highlightIds: [] });
+// Edge strokes: base pass (all edges) + accent pass (chain edges). The accent
+// pass must stroke at least the two chain edges again; with the old
+// selected-only rule it stroked only edges touching n-0003 (one edge).
+const strokeCalls = accentCtx.calls.stroke;
+check('the lineage accent pass paints ancestor edges too', strokeCalls >= 3,
+  `stroke calls: ${strokeCalls}`);
+
 // Keyword search: id ranks before title, prompt matches are included.
 const searchItems = [
   { id: 'n-0001', node: { title: 'root' } },
