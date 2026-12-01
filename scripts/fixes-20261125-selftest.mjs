@@ -148,4 +148,6 @@ check('the cancel dialog covers every non-terminal status', /status !== 'complet
 check('a ghost run can be cancelled directly', /ghost-cancel:/.test(runtime) && /cancelled a running node with no live Host attempt/.test(runtime));
 check('the lead prompt pushes decomposition of big tasks', /Decompose big goals/.test(read('host/orchestrator.js')) && /runningAtRiskNodes/.test(read('host/orchestrator.js')));
 
+check('the copilot keep option shows the current model', /keepCurrent/.test(client) && /modelKeyOf\(controllerModel\) \|\| modelKeyOf\(creationModel\)/.test(client));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

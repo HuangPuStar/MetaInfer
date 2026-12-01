@@ -1066,6 +1066,7 @@ window.__ModuleLoader__.load({
       "ws.copilot.model.current": "当前会话模型",
       "ws.copilot.model.unknown": "未知",
       "ws.copilot.model.keep": "保持不变",
+      "ws.copilot.model.keepCurrent": "保持不变 · {model}",
       "ws.copilot.model.switch": "切换 Copilot 模型",
       "ws.copilot.model.save": "保存模型",
       "ws.copilot.model.created": "创建时的模型 · {model}",
@@ -2911,6 +2912,7 @@ window.__ModuleLoader__.load({
       "ws.copilot.model.current": "Current session model",
       "ws.copilot.model.unknown": "unknown",
       "ws.copilot.model.keep": "Keep current",
+      "ws.copilot.model.keepCurrent": "Keep current · {model}",
       "ws.copilot.model.switch": "Switch Copilot model",
       "ws.copilot.model.save": "Save model",
       "ws.copilot.model.created": "Created with · {model}",
@@ -13362,7 +13364,16 @@ window.__ModuleLoader__.load({
       // The dropdown lists every provider/model the project catalog advertises;
       // the creation model stays selectable even when it is no longer listed.
       const modelChoices = React.useMemo(() => {
-        const choices = [{ value: '', label: t('ws.copilot.model.keep') }];
+        // The "keep" option shows the actual model in use, not a static label:
+        // the operator otherwise cannot tell which model is currently selected
+        // without closing the dropdown.
+        const currentKey = modelKeyOf(controllerModel) || modelKeyOf(creationModel);
+        const choices = [{
+          value: '',
+          label: currentKey !== ''
+            ? t('ws.copilot.model.keepCurrent', { model: currentKey })
+            : t('ws.copilot.model.keep'),
+        }];
         const seen = new Set();
         for (const provider of asArray(modelCatalogProviders)) {
           for (const model of asArray(provider?.models)) {
@@ -13530,7 +13541,7 @@ window.__ModuleLoader__.load({
               'span',
               { className: 'rl-copilot-model', 'data-testid': 'copilot-model-row' },
               h('span', { className: 'rl-hint' }, t('ws.copilot.model.label')),
-              h('span', { className: 'rl-chip rl-chip-mono', title: t('ws.copilot.model.current') },
+              h('span', { className: 'rl-chip rl-chip-mono', title: modelKeyOf(controllerModel) || t('ws.copilot.model.current') },
                 controllerModel !== null && typeof controllerModel === 'object'
                   ? `${firstString(controllerModel?.provider)}/${firstString(controllerModel?.model)}${firstString(controllerModel?.reasoningEffort) !== '' ? ' · ' + firstString(controllerModel?.reasoningEffort) : ''}`
                   : t('ws.copilot.model.unknown')),

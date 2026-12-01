@@ -1845,6 +1845,7 @@
     "ws.lineage.duration": "用时",
     "ws.lineage.tokens": "tokens",
     "status.completed_unmet": "未达成",
-    "status.completed_unmetHint": "节点执行完成，但报告判定目标未达成（success=false）"
+    "status.completed_unmetHint": "节点执行完成，但报告判定目标未达成（success=false）",
+    "ws.copilot.model.keepCurrent": "保持不变 · {model}"
   }
 }
