@@ -7487,20 +7487,44 @@ window.__ModuleLoader__.load({
       const parentOf = new Map();
       const childrenOf = new Map();
       for (const edge of asArray(edges)) {
-        parentOf.set(edge.to, edge.from);
+        const up = parentOf.get(edge.to);
+        if (up === undefined) parentOf.set(edge.to, [edge.from]);
+        else if (!up.includes(edge.from)) up.push(edge.from);
         const list = childrenOf.get(edge.from);
         if (list === undefined) childrenOf.set(edge.from, [edge.to]);
         else list.push(edge.to);
       }
+      // Collect every ancestor chain (multi-parent merge nodes get all of
+      // them), root-first per chain, and record the chain each ancestor is on.
+      // Every direct parent of the selected node gets a chain label (P1, P2, ...).
+      // BFS upward from each; an ancestor that is itself a merge node walks ALL
+      // of its parents too, inheriting the same chain label. Depth 1 = direct
+      // parent, 2 = grandparent, and so on.
       const ancestors = [];
-      let cursor = parentOf.get(selectedId);
-      let guard = 0;
-      while (cursor !== undefined && guard < 10000) {
-        guard += 1;
-        const node = nodeById.get(cursor);
-        if (node !== undefined) ancestors.unshift(node);
-        cursor = parentOf.get(cursor);
-      }
+      const seen = new Set();
+      const directParents = [...new Set([...(parentOf.get(selectedId) ?? [])])];
+      directParents.forEach((parentId, chainIndex) => {
+        const label = 'P' + (chainIndex + 1);
+        const queue = [{ id: parentId, depth: 1 }];
+        const seenChain = new Set();
+        let guard = 0;
+        while (queue.length > 0 && guard < 10000) {
+          guard += 1;
+          const step = queue.shift();
+          if (seenChain.has(step.id + ':' + step.depth)) continue;
+          seenChain.add(step.id + ':' + step.depth);
+          const node = nodeById.get(step.id);
+          if (node === undefined) continue;
+          if (!seen.has(step.id)) {
+            seen.add(step.id);
+            ancestors.push({ node, chain: label, depth: step.depth });
+          }
+          for (const parent of parentOf.get(step.id) ?? []) {
+            if (!seenChain.has(parent + ':' + (step.depth + 1))) queue.push({ id: parent, depth: step.depth + 1 });
+          }
+        }
+      });
+      ancestors.sort((a, b) => b.depth - a.depth || String(nodeIdOf(a.node)).localeCompare(String(nodeIdOf(b.node))));
       const children = (childrenOf.get(selectedId) ?? [])
         .map((id) => nodeById.get(id))
         .filter((node) => node !== undefined);
@@ -7535,7 +7559,8 @@ window.__ModuleLoader__.load({
         lines.push('## ' + label);
         lines.push('');
         for (const entry of rows) {
-          lines.push('### ' + entry.id + ' · ' + entry.title + ' (' + entry.status + ')');
+          const chainLabel = entry.chain !== undefined && entry.chain !== '' ? ' [' + entry.chain + ']' : '';
+          lines.push('### ' + entry.id + ' · ' + entry.title + ' (' + entry.status + ')' + chainLabel);
           const facts = [];
           if (entry.attempts > 0) facts.push(t('ws.lineage.attempts') + ' ' + entry.attempts);
           if (entry.durationMs !== null) facts.push(t('ws.lineage.duration') + ' ' + Math.round(entry.durationMs / 60000) + ' min');
@@ -7552,7 +7577,7 @@ window.__ModuleLoader__.load({
           lines.push('');
         }
       };
-      section(t('ws.lineage.ancestors'), ancestors.map((node) => row(node, 'ancestor')));
+      section(t('ws.lineage.ancestors'), ancestors.map((entry) => ({ ...row(entry.node, 'ancestor'), chain: entry.chain })));
       section(t('ws.lineage.self'), [row(root, 'self')]);
       section(t('ws.lineage.children'), children.map((node) => row(node, 'child')));
       return {
@@ -14466,27 +14491,34 @@ window.__ModuleLoader__.load({
       const scene = React.useMemo(() => buildDagScene({ nodes: safeNodes, edges: safeEdges, layout: safeLayout, t }), [safeNodes, safeEdges, safeLayout, t]);
       sceneRef.current = scene;
 
-      // The lineage "line": every ancestor of the selected node plus its direct
-      // (first-level) children, so a click draws one connected thread through
-      // the DAG instead of a one-hop blob.
+      // The lineage "line": EVERY ancestor of the selected node plus its direct
+      // (first-level) children. A merge node has several parents; each of them
+      // has its own ancestor chain (parents, grandparents, ...), and ALL of
+      // them belong to the lineage — the old Map kept only the last edge per
+      // child, so multi-parent nodes showed exactly one parent's chain.
       const related = React.useMemo(() => {
         if (selectedId === null) return null;
-        const parentOf = new Map();
+        const parentsOf = new Map();
         const childrenOf = new Map();
         for (const edge of safeEdges) {
-          parentOf.set(edge.to, edge.from);
-          const list = childrenOf.get(edge.from);
-          if (list === undefined) childrenOf.set(edge.from, [edge.to]);
-          else list.push(edge.to);
+          const list = parentsOf.get(edge.to);
+          if (list === undefined) parentsOf.set(edge.to, [edge.from]);
+          else if (!list.includes(edge.from)) list.push(edge.from);
+          const down = childrenOf.get(edge.from);
+          if (down === undefined) childrenOf.set(edge.from, [edge.to]);
+          else down.push(edge.to);
         }
         const set = new Set([selectedId]);
-        let cursor = parentOf.get(selectedId);
+        const queue = [...(parentsOf.get(selectedId) ?? [])];
         let guard = 0;
-        while (cursor !== undefined && guard < 10000) {
+        while (queue.length > 0 && guard < 20000) {
           guard += 1;
-          if (set.has(cursor)) break;
-          set.add(cursor);
-          cursor = parentOf.get(cursor);
+          const id = queue.shift();
+          if (set.has(id)) continue;
+          set.add(id);
+          for (const parent of parentsOf.get(id) ?? []) {
+            if (!set.has(parent)) queue.push(parent);
+          }
         }
         for (const child of childrenOf.get(selectedId) ?? []) set.add(child);
         return set;

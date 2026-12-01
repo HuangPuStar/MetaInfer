@@ -203,6 +203,30 @@ check('keyword search finds id prefix and prompt/report hits', JSON.stringify(da
 check('exact id match ranks first', JSON.stringify(dag.matchDagNodes(searchItems, 'n-0100')) === JSON.stringify(['n-0100']));
 check('empty query matches nothing', dag.matchDagNodes(searchItems, '   ').length === 0);
 
+// Multi-parent merge node: every parent chain appears in the report, with labels.
+const mpNodes = [
+  { id: 'n-0001', title: 'rootA', status: 'completed' },
+  { id: 'n-0002', title: 'rootB', status: 'completed' },
+  { id: 'n-0003', title: 'parentA', status: 'completed' },
+  { id: 'n-0004', title: 'parentB', status: 'completed' },
+  { id: 'n-0005', title: 'merge', status: 'failed', error: { message: 'x' }, parentIds: ['n-0003', 'n-0004'] },
+  { id: 'n-0006', title: 'child', status: 'planned' },
+];
+const mpEdges = [
+  { from: 'n-0001', to: 'n-0003' },
+  { from: 'n-0002', to: 'n-0004' },
+  { from: 'n-0003', to: 'n-0005' },
+  { from: 'n-0004', to: 'n-0005' },
+  { from: 'n-0005', to: 'n-0006' },
+];
+const mpT = (key, params) => key + (params ? JSON.stringify(params) : '');
+const mpReport = dag.buildLineageReport({ name: 'p' }, 'n-0005', mpNodes, mpEdges, mpT);
+check('a merge node shows every parent chain in the lineage report', mpReport !== null
+  && mpReport.text.includes('rootA') && mpReport.text.includes('rootB')
+  && mpReport.text.includes('parentA') && mpReport.text.includes('parentB')
+  && mpReport.text.includes('[P1]') && mpReport.text.includes('[P2]'),
+  mpReport === null ? 'null' : mpReport.text.slice(0, 300));
+
 // Lineage report: ancestors + self + first-level children, not all descendants.
 const lineageNodes = [
   { id: 'n-0001', title: 'root', status: 'completed', reportText: 'root report' },
