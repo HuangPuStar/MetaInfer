@@ -656,16 +656,57 @@ await test('Round 43: a branch blocked only by a deferred child pauses as deadlo
   const status = auto.statusOf(projectId);
   auto.dispose();
   kernel.dispose();
+  // The deadlock fallback restores the only deferred child to p2 instead of
+  // pausing forever: the driver keeps working and the child becomes runnable.
   assert.equal(steps, 1);
+  assert.equal(status.pauseReason, null, JSON.stringify(status));
+  assert.equal(status.status, 'running', JSON.stringify(status));
+  assert.match(String(status.lastPlanSkip ?? ''), /deadlock fallback restored deferred-child to p2/);
+  const restored = store.getNode(projectId, 'deferred-child');
+  assert.equal(restored?.priority?.class, 'p2', JSON.stringify(restored?.priority));
+});
+
+await test('Round 43b: a deadlock with an unrestorable blocker still pauses', async () => {
+  const store = await openStore(storeContext(memoryDomain()));
+  const projectId = 'p-deferred-deadlock-stuck';
+  await store.saveProject({
+    id: projectId, name: projectId, mode: 'manual', repo: {}, revision: 0,
+    counters: { eventSeq: 0 },
+    config: { maxRunningNodes: 2, maxNodes: 100, maxDeferred: 20, resourcePools: {}, auto: { idleCycleLimit: 1 } },
+  });
+  await store.saveNode(projectId, {
+    ...node('parent'), status: 'completed', git: { headCommit: 'parent-head' }, review: null,
+    report: { summary: 'parent done' }, timestamps: { createdAt: 1, completedAt: 2 },
+  });
+  const deferredAt = Date.now() - 42 * 60_000;
+  await store.saveNode(projectId, {
+    ...node('deferred-child', 'deferred'), parentId: 'parent',
+    priority: { class: 'deferred', by: 'lab-chief', at: deferredAt, reason: 'defer' },
+    timestamps: { createdAt: deferredAt },
+  });
+  const kernel = createKernel({ store });
+  // A kernel that refuses only the priority restore forces the pause path while
+  // letting ordinary auto commits through.
+  const realCommit = kernel.executor.commit.bind(kernel.executor);
+  kernel.executor.commit = async (pid, spec) => {
+    if (Array.isArray(spec?.mutations) && spec.mutations.some((m) => m?.op === 'node.setPriority')) {
+      return { ok: false, code: 'refused', message: 'refused' };
+    }
+    return realCommit(pid, spec);
+  };
+  const auto = createAutoController({
+    store, kernel, cluster: null,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: { step: async () => ({ created: [], started: [], errors: [], skipped: [] }) },
+    intervalMs: 60_000,
+  });
+  auto.start(projectId);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const status = auto.statusOf(projectId);
+  auto.dispose();
+  kernel.dispose();
   assert.equal(status.pauseReason, 'deadlock', JSON.stringify(status));
-  assert.equal(status.pauseCounts.deadlock, 1);
   assert.equal(status.blockedBy.length, 1);
-  assert.equal(status.blockedBy[0].parentId, 'parent');
-  assert.equal(status.blockedBy[0].childId, 'deferred-child');
-  assert.match(status.lastPlanSkip, /parent parent blocked by deferred child deferred-child \(deferred 42m ago; no other successor\)/);
-  const persisted = store.getProject(projectId)?.autoState;
-  assert.equal(persisted?.pauseReason, 'deadlock');
-  assert.equal(persisted?.blockedBy?.[0]?.childId, 'deferred-child');
 });
 
 process.stdout.write(`${checks - failed}/${checks} auto WIP checks passed\n`);

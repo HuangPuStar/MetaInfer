@@ -130,4 +130,11 @@ check('the lineage report is downloadable from the inspector', /buildLineageRepo
 
 check('the lineage report previews in-app without a download', /function LineageModal/.test(client) && /renderMarkdownBlocks/.test(client) && /ws\.lineage\.preview/.test(client));
 
+check('terminal nodes drop Host ownership at boot', /terminal node still holds Host ownership/.test(read('host/reconcile.js')));
+check('auto_stop cancels running attempts', /cancelRunning !== false/.test(service) && /reason: 'auto_stop'/.test(service));
+check('transient worker failures auto-retry with the same model', /maybeAutoRetry/.test(runtime) && /RETRYABLE_WORKER_CODES/.test(runtime) && /autoRetry/.test(service));
+check('deadlock restores a deferred child to p2 instead of pausing forever', /deadlock fallback restored/.test(read('host/auto.js')) && /auto\/deadlock_restored/.test(read('host/auto.js')));
+check('a resolved merge conflict is committed by the host', /mergeResolutionOf/.test(runtime) && /committedBy: 'host'/.test(runtime));
+check('build byproducts are repo-excluded by default', /__pycache__/.test(read('host/git-engine.js')) && /\*\.so/.test(read('host/git-engine.js')) && /\*\.pyc/.test(read('host/git-engine.js')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

@@ -848,7 +848,9 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     if (lifetime.signal.aborted) return;
     const node = hostCopy(requireNode(entry.projectId, entry.nodeId));
     if (node.currentAttempt !== entry.owner.currentAttempt || node.sessionId !== entry.owner.sessionId || node.status !== 'failed' || hostUnresolved(node)) return;
-    try { await maybeAutoUpgrade(hostCopy(requireProject(entry.projectId)), node, stage); } catch { /* A rejected new admission cannot rewrite the old attempt. */ }
+    const project = hostCopy(requireProject(entry.projectId));
+    try { if (await maybeAutoRetry(project, node, stage)) return; } catch { /* retry rejected */ }
+    try { await maybeAutoUpgrade(project, node, stage); } catch { /* A rejected new admission cannot rewrite the old attempt. */ }
   }
 
   function keyOf(projectId, nodeId) {
@@ -957,6 +959,33 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
    * in, rerun the same node as a NEW attempt with the next more expensive model
    * profile. Budget and maxAttempts are hard guards.
    */
+  // Transient provider failures (request timeout, stream disconnect, provider
+  // unavailable) waste a whole timebox when the worker keeps partial work but
+  // the node never retries (the wave5 report's #3). Retry in place with the
+  // SAME model a bounded number of times; model escalation stays the separate
+  // autoUpgrade path below.
+  const RETRYABLE_WORKER_CODES = new Set(['stream_disconnected', 'run_timeout', 'provider_unavailable', 'provider_rate_limited']);
+  function isTransientWorkerFailure(node) {
+    const code = node?.error?.code ?? node?.attempts?.[node.attempts.length - 1]?.errorCode ?? null;
+    if (code !== null && RETRYABLE_WORKER_CODES.has(code)) return true;
+    const message = String(node?.error?.message ?? '');
+    return /(request timed out|stream disconnected|disconnected before completion|econnreset|etimedout|socket hang up)/i.test(message);
+  }
+
+  async function maybeAutoRetry(project, node, stage) {
+    if (needsSandbox(node)) return false;
+    if (stage !== 'run') return false; // only run-stage transient failures, never timeouts
+    if (project.config.routing?.autoRetry === false) return false;
+    if (!hostAdmission) return false;
+    const maxAttempts = project.config.routing?.maxAttempts ?? 2;
+    const attempts = Array.isArray(node.attempts) ? node.attempts.length : 0;
+    if (attempts >= maxAttempts) return false;
+    if (node.kind === 'merge' || node.status !== 'failed' || hostUnresolved(node)) return false;
+    if (!isTransientWorkerFailure(node)) return false;
+    await hostRetry(project.id, node.id, {});
+    return true;
+  }
+
   async function maybeAutoUpgrade(project, node, stage) {
     if (needsSandbox(node)) return false; // Unknown/cleanup holds must never enter legacy replay.
     if (stage !== 'run' && stage !== 'timeout') return false;
@@ -1311,10 +1340,56 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     });
   }
 
+  /**
+   * Merge-conflict reconciliation: the merge worker is forbidden from running
+   * git write commands, so after it edited the conflict markers away the Host
+   * must notice the tree is resolved and commit. Without this the merge stayed
+   * `state=conflict` forever and every successor of the arm hung (the wave5
+   * report's #4: nine stalls that needed an external script to finish).
+   */
+  async function mergeResolutionOf(node) {
+    if (node.kind !== 'merge' || node.merge?.state !== 'conflict') return null;
+    const worktree = node.git?.worktreePath;
+    if (typeof worktree !== 'string' || worktree === '') return null;
+    try {
+      const unmerged = await git.runGit?.(['-C', worktree, 'diff', '--name-only', '--diff-filter=U'], { cwd: worktree, timeoutMs: 30_000 })
+        ?? null;
+      if (unmerged !== null) {
+        const conflicts = String(unmerged.stdout ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+        if (conflicts.length > 0) return { resolved: false, conflicts };
+      }
+      const mergeHead = await git.runGit?.(['-C', worktree, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: worktree, timeoutMs: 30_000 }) ?? null;
+      if (mergeHead !== null && mergeHead.code !== 0) return { resolved: true, needsCommit: false };
+      return { resolved: true, needsCommit: true };
+    } catch {
+      return null;
+    }
+  }
+
   async function onMergeTurnEnd(projectId, nodeId, result) {
     const key = keyOf(projectId, nodeId);
     const entry = active.get(key);
     if (!entry || entry.phase !== 'running') return;
+    if (entry.hostManaged) {
+      // If the worker finished its turn on a conflicted merge, check whether it
+      // resolved the tree; if so, commit it as a Host merge (committedBy=host).
+      try {
+        const live = hostLive(entry);
+        const resolution = await mergeResolutionOf(live);
+        if (resolution?.resolved === true) {
+          const finished = await git.finishMergeInWorktree(live.git.worktreePath, `dshex(${live.id}): merge ${(live.parentIds ?? []).join(' + ')}`);
+          await hostChange(entry, 'node/merge_turn', (node, project) => {
+            hostLive(entry);
+            node.lastReport = blocksText(result?.output) || node.lastReport || '';
+            applyUsage(project, node, { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
+            node.merge = { ...(node.merge ?? {}), state: 'committed', committedAt: Date.now(), committedBy: 'host', headCommit: finished.head };
+            node.timestamps = { ...(node.timestamps ?? {}), lastActivityAt: Date.now() };
+          });
+          entry.phase = 'idle';
+          return;
+        }
+      } catch { /* fall through to the normal turn record */ }
+    }
     if (entry.hostManaged) {
       if (result?.stopReason !== 'completed') return hostFinish(entry, null, new Error(`merge worker stopped: ${result?.stopReason}`));
       const usage = await sessionUsage(hostLive(entry).sessionId);

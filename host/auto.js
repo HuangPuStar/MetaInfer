@@ -782,6 +782,32 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         const activeWork = atPause.some((node) => node.status === 'proposed');
         const blockers = activeWork ? [] : deferredDeadlockBlockers(atPause, Date.now());
         if (blockers.length > 0) {
+          // Deadlock fallback: if EVERY successor of a blocked parent is
+          // deferred, the branch can never run again and `resume` is a no-op
+          // (the wave5 report's #2). Restore the oldest deferred child to p2 so
+          // the next tick has a runnable node, and only pause when the restore
+          // itself is impossible.
+          const restored = [];
+          for (const blocker of blockers) {
+            const target = atPause.find((node) => node?.id === blocker.deferredChildId);
+            if (target?.status === 'planned' && kernel?.executor) {
+              try {
+                const result = await kernel.executor.commit(projectId, {
+                  actor: { kind: 'system', id: 'auto-deadlock' },
+                  causeId: `deadlock-restore:${target.id}`,
+                  mutations: [{ op: 'node.setPriority', nodeId: target.id,
+                    priority: { class: 'p2', score: 0, by: 'auto', reason: `deadlock fallback: only deferred successor of ${blocker.parentId}` } }],
+                });
+                if (result.ok === true) restored.push(target.id);
+              } catch { /* try the next blocker */ }
+            }
+          }
+          if (restored.length > 0) {
+            state.idleStreak = 0;
+            state.lastPlanSkip = `deadlock fallback restored ${restored.join(', ')} to p2`;
+            await saveEvent(store.getProject(projectId), 'auto/deadlock_restored', { restored, blockers: blockers.length }).catch(() => {});
+            return undefined;
+          }
           const shown = blockers.slice(0, MAX_DEADLOCK_BLOCKERS);
           return pause(projectId, 'deadlock', {
             blockedBy: shown,

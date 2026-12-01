@@ -24,8 +24,14 @@ export async function reconcileRunningNodes({ store, kernel }) {
         // instead of blocking the project behind OWNER_BLOCKED/PENDING_OWNER.
         const localStale = !remote && (node.claim || node.admission || node.lease
           || node.resourcesHeld || node.hostBudgetReservation || node.resourceWait);
+        // A terminal node (completed/failed/cancelled) must never keep Host
+        // ownership either: a leftover reservation counts against quotaUsed
+        // forever and starves every later node on the arm (the wave5 report's
+        // 32-minute stall). Terminal means the attempt is over, so the
+        // reservation is stale by definition.
         if (localStale) {
           const now = Date.now();
+          const terminal = ['completed', 'failed', 'cancelled'].includes(node.status);
           const cleared = {
             claim: Boolean(node.claim),
             admission: Boolean(node.admission),
@@ -47,7 +53,7 @@ export async function reconcileRunningNodes({ store, kernel }) {
             ...(Number.isInteger(node.rev) ? { basis: node.rev } : {}),
             mutations: [{ op: 'node.put', nodeId: node.id, node,
               eventType: 'node/ownership_cleared',
-              eventData: { reason: 'no attempt survived the restart', cleared } }],
+              eventData: { reason: terminal ? 'terminal node still holds Host ownership' : 'no attempt survived the restart', terminal, cleared } }],
           });
           if (result.ok !== true) throw new Error(result.message ?? `reconcile clear ${node.id} failed`);
           reconciled.push(`${project.id}/${node.id}`);

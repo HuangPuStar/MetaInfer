@@ -391,6 +391,9 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     const routing = {
       advisorMaySelectModels: previous.routing?.advisorMaySelectModels ?? false,
       autoUpgrade: previous.routing?.autoUpgrade ?? false,
+      // Transient provider failures retry with the SAME model by default; a
+      // project may opt out with routing.autoRetry=false.
+      autoRetry: previous.routing?.autoRetry ?? true,
       maxAttempts: previous.routing?.maxAttempts ?? 2,
     };
     if (input.routing.advisorMaySelectModels !== undefined) {
@@ -398,6 +401,9 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     }
     if (input.routing.autoUpgrade !== undefined) {
       routing.autoUpgrade = input.routing.autoUpgrade === true;
+    }
+    if (input.routing.autoRetry !== undefined) {
+      routing.autoRetry = input.routing.autoRetry === true;
     }
     if (input.routing.maxAttempts !== undefined) {
       routing.maxAttempts = integer(input.routing.maxAttempts, 'config.routing.maxAttempts', routing.maxAttempts, 1, 3);
@@ -3988,9 +3994,28 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     return auto.start(projectId);
   }
 
-  async function autoStop(projectId) {
+  async function autoStop(projectId, options = {}) {
     if (!auto) throw new LabError('unavailable', 'auto controller is not wired', 503);
-    return auto.stop(projectId);
+    const status = await auto.stop(projectId);
+    // "Stop the experiment" used to stop only the scheduler: running node
+    // attempts kept burning GPU until their own timebox fired, and their late
+    // commits polluted the next wave (the wave5 report's #6). An explicit
+    // auto_stop is the operator closing the window, so cancel the running
+    // attempts too. Nodes already terminal or merely planned are untouched.
+    const cancelled = [];
+    const failed = [];
+    if (options.cancelRunning !== false && runtime && typeof runtime.cancel === 'function') {
+      for (const node of store.listNodes(projectId)) {
+        if (node?.status !== 'running') continue;
+        try {
+          await runtime.cancel(projectId, node.id, { reason: 'auto_stop' });
+          cancelled.push(node.id);
+        } catch (error) {
+          failed.push({ nodeId: node.id, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+    }
+    return { ...status, cancelled, failed };
   }
 
   async function autoResume(projectId) {

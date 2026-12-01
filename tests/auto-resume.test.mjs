@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { openStore } from '../host/store.js';
 import { createKernel } from '../host/kernel/instance.js';
 import { createAutoController } from '../host/auto.js';
+import { createLabService } from '../host/lab-service.js';
 import { memoryDomain, storeContext } from '../scripts/lib/memory-domain.mjs';
 
 async function fixture(autoConfig) {
@@ -71,6 +72,37 @@ test('auto start/stop persists project.mode so a restart keeps the mode', async 
     await auto.stop(projectId);
     assert.equal(store.getProject(projectId).mode, 'manual');
     assert.equal(auto.statusOf(projectId).status, 'off');
+  } finally {
+    auto.dispose();
+    await store.close();
+  }
+});
+
+test('auto_stop cancels running node attempts through the service', async () => {
+  const { store, auto, projectId } = await fixture({ idleCycleLimit: 99, maxCycles: 99 });
+  try {
+    const cancelled = [];
+    const service = createLabService({
+      ctx: { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } },
+      store,
+      kernel: null,
+      git: null,
+      runtime: { cancel: async (pid, nodeId, options) => { cancelled.push([nodeId, options?.reason]); return { ok: true }; } },
+      transcript: null,
+      orchestrator: null,
+      auto,
+      cluster: null,
+      clusterAdmin: null,
+    });
+    await store.saveNode(projectId, {
+      id: 'n-0001', projectId, title: 'runner', prompt: 'runner prompt', status: 'running',
+      needs: { gpu: 1 }, git: { worktreePath: '/nonexistent', branch: 'b', baseCommit: 'x' },
+      timestamps: { createdAt: 1, startedAt: 2 },
+    });
+    auto.start(projectId);
+    const result = await service.autoStop(projectId);
+    assert.deepEqual(cancelled, [['n-0001', 'auto_stop']]);
+    assert.deepEqual(result.cancelled, ['n-0001']);
   } finally {
     auto.dispose();
     await store.close();

@@ -57,6 +57,24 @@ test('a requeued node drops the dead start claim/reservation so it can restart',
   assert.equal(f.node.resourcesHeld, undefined);
 });
 
+test('a completed node that still holds a reservation is cleaned at boot', async () => {
+  const f = setup({
+    id: 'n', projectId: 'p', status: 'completed', currentAttempt: 1,
+    claim: { decisionId: 'leftover' }, admission: { leaseId: 'leftover-lease' },
+    hostBudgetReservation: { reservationId: 'leftover-res', resources: { gpu: 1 } },
+    resourcesHeld: { gpu: 1 },
+  });
+  const reconciled = await reconcileRunningNodes(f);
+  assert.deepEqual(reconciled, ['p/n']);
+  assert.equal(f.node.status, 'completed');
+  assert.equal(f.node.claim, undefined);
+  assert.equal(f.node.admission, undefined);
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  assert.equal(f.node.resourcesHeld, undefined);
+  assert.equal(f.commits[0].mutations[0].eventType, 'node/ownership_cleared');
+  assert.equal(f.commits[0].mutations[0].eventData.terminal, true);
+});
+
 test('stale local ownership on a planned node is cleared at boot', async () => {
   const f = setup({
     id: 'n', projectId: 'p', status: 'planned', currentAttempt: 0,

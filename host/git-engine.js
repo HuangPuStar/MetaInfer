@@ -614,6 +614,15 @@ export function createGitEngine(ctx, options = {}) {
     '*.qdrep',
     'profiler/',
     'traces/',
+    // Build/test byproducts that workers regenerate on every run; tracking them
+    // makes every later merge collide on binary artifacts (the wave5 report's
+    // __pycache__/*.pyc and *.so conflicts).
+    '__pycache__/',
+    '*.pyc',
+    '*.pyo',
+    '*.so',
+    '*.o',
+    '*.out',
   ]);
 
   /** Untracked (not ignored) files inside a worktree with their byte sizes. */
