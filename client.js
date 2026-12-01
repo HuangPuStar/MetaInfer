@@ -617,6 +617,8 @@ window.__ModuleLoader__.load({
       "replay.toggle": "打开或关闭 DAG 生长回放",
       "status.cancelled": "已取消",
       "status.completed": "已完成",
+      "status.completed_unmet": "未达成",
+      "status.completed_unmetHint": "节点执行完成，但报告判定目标未达成（success=false）",
       "status.failed": "失败",
       "status.planned": "待执行",
       "status.proposed": "待确认",
@@ -2460,6 +2462,8 @@ window.__ModuleLoader__.load({
       "replay.toggle": "Open or close DAG growth replay",
       "status.cancelled": "Cancelled",
       "status.completed": "Completed",
+      "status.completed_unmet": "Not achieved",
+      "status.completed_unmetHint": "The run completed but the report marks the goal as not achieved (success=false)",
       "status.failed": "Failed",
       "status.planned": "Planned",
       "status.proposed": "Proposed",
@@ -5504,6 +5508,19 @@ window.__ModuleLoader__.load({
     function nodeStatusOf(node) {
       const status = asObject(node).status;
       return typeof status === 'string' && STATUS_ORDER.indexOf(status) >= 0 ? status : 'planned';
+    }
+    /** The display status: a completed node whose report says the goal was NOT
+     * achieved (report.success === false) must not look like a win. */
+    function nodeDisplayStatusOf(node) {
+      const status = nodeStatusOf(node);
+      if (status !== 'completed') return status;
+      const report = asObject(node)?.report;
+      if (report !== null && typeof report === 'object' && report.success === false) return 'completed_unmet';
+      return status;
+    }
+    function nodeStatusLabelOf(node, t) {
+      const display = nodeDisplayStatusOf(node);
+      return display === 'completed_unmet' ? t('status.completed_unmet') : t('status.' + display);
     }
     function nodePromptOf(node) {
       return firstString(asObject(node).prompt);
@@ -12290,9 +12307,15 @@ window.__ModuleLoader__.load({
       }, [applyCommandResult, projectId, t]);
 
       const handleNodeAction = React.useCallback((type, nodeId, extra) => {
+        // The claims gate requires human confirmation for cancel_running on ANY
+        // node status, not only running: a planned/proposed node goes through
+        // the same L2 gate, and a ghost run (running but no live attempt) can
+        // only be stopped this way. Without the dialog the gate always rejected
+        // the request with human_confirmation_required.
         if (type === 'node.cancel' && extra?.humanConfirmed !== true) {
           const target = nodes.find((node) => nodeIdOf(node) === nodeId) ?? null;
-          if (target !== null && nodeStatusOf(target) === 'running') {
+          const status = target !== null ? nodeStatusOf(target) : null;
+          if (status !== null && status !== 'completed' && status !== 'failed' && status !== 'cancelled') {
             setSelectedId(nodeId);
             setCancelRequest({ nodeId });
             return;
@@ -14158,10 +14181,10 @@ window.__ModuleLoader__.load({
           h: NODE_H,
           status: nodeStatusOf(node),
           // Painted label: the raw status key leaked onto the canvas in non-English UIs.
-          statusLabel: t('status.' + nodeStatusOf(node)),
+          statusLabel: nodeStatusLabelOf(node, t),
           title: nodeTitleOf(node, t),
           subtitle: '',
-          color: DAG_STATUS_COLOR[nodeStatusOf(node)] ?? '#8a93a6',
+          color: DAG_STATUS_COLOR[nodeDisplayStatusOf(node) === 'completed_unmet' ? 'failed' : nodeStatusOf(node)] ?? '#8a93a6',
         };
         items.push(item);
         byId.set(id, item);
@@ -15863,9 +15886,9 @@ window.__ModuleLoader__.load({
           h('h2', { className: 'rl-inspector-title' }, nodeTitleOf(node, t)),
           h(
             'span',
-            { className: 'rl-status-pill' + (status === 'failed' ? ' rl-status-failed' : '') },
-            h(StatusDot, { status }),
-            t('status.' + status),
+            { className: 'rl-status-pill' + (status === 'failed' || nodeDisplayStatusOf(node) === 'completed_unmet' ? ' rl-status-failed' : ''), title: nodeDisplayStatusOf(node) === 'completed_unmet' ? t('status.completed_unmetHint') : undefined },
+            h(StatusDot, { status: nodeDisplayStatusOf(node) === 'completed_unmet' ? 'failed' : status }),
+            nodeStatusLabelOf(node, t),
           ),
           h('span', { className: 'rl-inspector-id' }, nodeIdOf(node)),
           sealedNode ? h('span', { className: 'rl-chip' }, '🔒 ' + t('ws.sealed')) : null,

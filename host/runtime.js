@@ -2431,6 +2431,36 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     if (hostAdmission) {
       const entry = active.get(key);
       if (entry?.hostManaged) return hostEnd(entry, 'cancel', options);
+      // A ghost run (status running but no live Host attempt) cannot be ended
+      // through hostEnd — there is no attempt to terminate. It is exactly the
+      // case the human wants to kill, so cancel it directly and release the
+      // stale ownership instead of throwing node_not_cancellable.
+      if (node.status === 'running') {
+        const now = Date.now();
+        const next = structuredClone(node);
+        const attempt = Array.isArray(next.attempts) ? next.attempts[next.attempts.length - 1] : null;
+        if (attempt && !attempt.endedAt) { attempt.endedAt = now; attempt.status = 'cancelled'; attempt.stopReason = 'cancelled'; }
+        next.status = 'cancelled';
+        next.deadlineAt = null;
+        next.termination = { kind: 'cancelled', requestedAt: now, killedAt: now, verifiedClean: true, leftover: [] };
+        delete next.claim;
+        delete next.admission;
+        delete next.lease;
+        delete next.resourcesHeld;
+        delete next.hostBudgetReservation;
+        delete next.resourceWait;
+        delete next.sandboxGate;
+        next.timestamps = { ...(next.timestamps ?? {}), completedAt: now, lastActivityAt: now };
+        const result = await kernel.executor.commit(projectId, {
+          actor: { kind: 'system', id: 'ghost-cancel' },
+          causeId: `ghost-cancel:${nodeId}`,
+          ...(Number.isInteger(next.rev) ? { basis: next.rev } : {}),
+          mutations: [{ op: 'node.put', nodeId, node: next, eventType: 'node/cancelled',
+            eventData: { ghost: true, message: 'cancelled a running node with no live Host attempt' } }],
+        });
+        if (result.ok !== true) throw new LabError(result.code ?? 'commit_failed', result.message ?? 'cancel failed', 409);
+        return { node: hostCopy(requireNode(projectId, nodeId)), revision: requireProject(projectId).revision };
+      }
       if (node.status !== 'planned') throw new LabError('node_not_cancellable', `node ${nodeId} is ${node.status}`, 409);
       const planned = { projectId, nodeId, owner: hostScope(node), phase: 'cancelling' };
       await hostChange(planned, 'node/cancelled', current => { current.status = 'cancelled'; current.timestamps = { ...(current.timestamps ?? {}), completedAt: Date.now() }; }, options);

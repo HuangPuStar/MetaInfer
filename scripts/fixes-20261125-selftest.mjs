@@ -142,4 +142,9 @@ check('the lineage window is movable and resizable', /setLineageBox\(\(previous\
 check('the lineage report includes run results', /ws\.lineage\.attempts/.test(client) && /entry\.totalTokens/.test(client) && /entry\.headCommit/.test(client));
 check('the active window tab is visibly marked', /rl-node-window-tab-active::after/.test(client) && /rl-node-window-title', title: String/.test(client));
 
+check('completed-unmet nodes show 未达成 not 已完成', /nodeDisplayStatusOf/.test(client) && /completed_unmet/.test(client) && /status\.completed_unmet/.test(client));
+check('the cancel dialog covers every non-terminal status', /status !== 'completed' && status !== 'failed' && status !== 'cancelled'/.test(client));
+check('a ghost run can be cancelled directly', /ghost-cancel:/.test(runtime) && /cancelled a running node with no live Host attempt/.test(runtime));
+check('the lead prompt pushes decomposition of big tasks', /Decompose big goals/.test(read('host/orchestrator.js')) && /runningAtRiskNodes/.test(read('host/orchestrator.js')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

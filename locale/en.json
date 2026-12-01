@@ -1843,6 +1843,8 @@
     "ws.lineage.result": "Result",
     "ws.lineage.attempts": "attempts",
     "ws.lineage.duration": "duration",
-    "ws.lineage.tokens": "tokens"
+    "ws.lineage.tokens": "tokens",
+    "status.completed_unmet": "Not achieved",
+    "status.completed_unmetHint": "The run completed but the report marks the goal as not achieved (success=false)"
   }
 }

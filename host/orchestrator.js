@@ -305,6 +305,24 @@ function childVoteQuotaLine(project) {
   return `Child creation quota: ${quota.remaining}/${quota.limit} childVotes remaining this hour (rolling ${quota.windowMinutes}m${reset === null ? '' : `; next reset in ${reset}m`}).`;
 }
 
+/** Running nodes past half their timebox: candidates for staged decomposition. */
+function runningAtRiskNodes(nodes) {
+  const now = Date.now();
+  return (Array.isArray(nodes) ? nodes : [])
+    .filter((node) => node?.status === 'running')
+    .map((node) => {
+      const timeboxMs = Number(node.timeboxMs ?? 0) || (Number(node.timeboxMinutes) || 0) * 60_000;
+      const startedAt = Number(node.timestamps?.startedAt ?? 0) || null;
+      const elapsedMs = startedAt !== null ? Math.max(0, now - startedAt) : null;
+      const ratio = timeboxMs > 0 && elapsedMs !== null ? elapsedMs / timeboxMs : 0;
+      return { id: node.id, title: typeof node.title === 'string' ? node.title.slice(0, 120) : '', timeboxMs, elapsedMs, ratio };
+    })
+    .filter((row) => row.ratio >= 0.5)
+    .sort((a, b) => b.ratio - a.ratio)
+    .slice(0, 12)
+    .map((row) => ({ id: row.id, title: row.title, elapsedMin: Math.round((row.elapsedMs ?? 0) / 60000), timeboxMin: Math.round(row.timeboxMs / 60000), ratio: Number(row.ratio.toFixed(2)) }));
+}
+
 /** Live resource facts for a role prompt (same arithmetic as status_facts). */
 function resourceFacts(project, nodes = [], cluster = null) {
   const capacity = capacityOf(project, nodes, cluster);
@@ -523,8 +541,10 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
   const candidateBytesBefore = Buffer.byteLength(JSON.stringify(rawCandidates), 'utf8');
   const branchBytesAfter = Buffer.byteLength(JSON.stringify(reports), 'utf8');
   const candidateBytesAfter = Buffer.byteLength(JSON.stringify(candidates), 'utf8');
+  const atRisk = (options.atRiskNodes ?? []).slice(0, 12);
   const text = [
     'You are the L1 lead. Use the bounded L0 BranchReports and the pending candidate queue to materialize the next useful nodes.',
+    'Decompose big goals: a task that cannot finish in one timebox must be split into parallel staged nodes (probe first, then measure, then aggregate), not left as one giant running node. When a running node is likely to time out or a completed node reports partial/unmet results, prefer proposing the smaller next-stage nodes that finish the remaining work instead of one more monolithic retry.',
     'Any completed node may receive a successor, including one that already has children: the DAG is a graph, not a frontier-only tree. Branching from an older node is the supported way to re-open a state whose experiment was missing or wrong.',
     'What is forbidden is duplicate WORK: the same hypothesis (same prompt content) from the same parent is rejected. Return proposals with parentId, title, prompt, rationale.',
     'If a proposal implements one of the pending branch-report candidates, set candidateId to that exact id.',
@@ -544,6 +564,9 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
     '',
     '# Pending branch-report candidates',
     JSON.stringify({ shown: candidates.length, omitted: selection.omitted, dedupedConsumedKinds: selection.dedupedConsumed.length, candidates }),
+    '',
+    '# Running nodes at risk (past half their timebox; propose staged successors that split or finish their work)',
+    JSON.stringify(atRisk),
     '',
     '# Review tree',
     JSON.stringify({ branchCount: review.branchCount, activeBranchCount: review.activeBranchCount, groupedTeams: review.groupedTeams, escalations: review.escalations }),
@@ -2430,7 +2453,8 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       { ...review, escalations: cycle.hierarchy.escalations },
       branchRuns,
       queue.pending,
-      { previousLeadFeedback, resources: resourceFacts(project, store.listNodes(projectId), cluster) },
+      { previousLeadFeedback, resources: resourceFacts(project, store.listNodes(projectId), cluster),
+        atRiskNodes: runningAtRiskNodes(store.listNodes(projectId)) },
     );
     cycle.leadInputBytes = leadParts.stats.inputBytes;
     cycle.leadInputStats = leadParts.stats;
