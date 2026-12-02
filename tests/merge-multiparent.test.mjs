@@ -120,6 +120,41 @@ test('a conflicting parent does not stop the remaining parents from merging', as
   }
 });
 
+test('the union driver resolves append-only NOTES.md conflicts automatically', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'mi-union-'));
+  try {
+    git(root, 'init', '-q', '-b', 'main');
+    git(root, 'config', 'user.name', 'test');
+    git(root, 'config', 'user.email', 'test@local');
+    await writeFile(path.join(root, 'NOTES.md'), 'base\n');
+    git(root, 'add', '-A'); git(root, 'commit', '-qm', 'base');
+    const base = git(root, 'rev-parse', 'HEAD').trim();
+    for (const [branch, note] of [['pa', 'note from A'], ['pb', 'note from B']]) {
+      git(root, 'checkout', '-qb', branch, base);
+      await writeFile(path.join(root, 'NOTES.md'), 'base\n' + note + '\n');
+      git(root, 'add', '-A'); git(root, 'commit', '-qm', branch);
+    }
+    git(root, 'checkout', '-q', 'main');
+    const engine = createGitEngine(ctx, { reposRoot: path.join(root, '..', `cache-${path.basename(root)}`) });
+    // Install the union driver the way prepareMerge does.
+    const { mkdir, writeFile: wf } = await import('node:fs/promises');
+    const gitDir = path.resolve(root, git(root, 'rev-parse', '--git-dir').trim());
+    await mkdir(path.join(gitDir, 'info'), { recursive: true });
+    await wf(path.join(gitDir, 'info', 'attributes'), 'NOTES.md merge=union\n');
+    const merge = await engine.mergeBranchIntoWorktree(root, 'pa');
+    assert.equal(merge.code, 0, merge.stderr);
+    await engine.finishMergeInWorktree(root, 'merge pa');
+    const second = await engine.mergeBranchIntoWorktree(root, 'pb');
+    assert.equal(second.code, 0, second.stderr);
+    assert.deepEqual(second.conflicts, [], 'union driver must resolve the NOTES.md collision');
+    await engine.finishMergeInWorktree(root, 'merge pb');
+    const notes = git(root, 'show', 'HEAD:NOTES.md');
+    assert.ok(notes.includes('note from A') && notes.includes('note from B'), notes);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('a merge blocked by MERGE_HEAD reports a failing exit code, never a clean one', async () => {
   const root = await repoWithThreeBranches();
   const engine = createGitEngine(ctx, { reposRoot: path.join(root, '..', `cache-${path.basename(root)}`) });

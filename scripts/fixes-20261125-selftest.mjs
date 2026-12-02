@@ -173,4 +173,6 @@ check('the budget broker preserves code as a first-class field', /code:reservati
 
 check('startNode retries a retryable held outcome once', /Caller-side double safety/.test(service) && /outcome\?\.retryable === true/.test(service));
 
+check('append-only conflicts resolve via the union driver in info/attributes', /ensureUnionMergeAttributes/.test(runtime) && /NOTES\.md merge=union/.test(runtime) && /results\/\* merge=union/.test(runtime));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

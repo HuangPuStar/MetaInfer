@@ -402,6 +402,30 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     const activation = entry.activation; entry.activation = null;
     try { await activation?.dispose?.(); } finally { await disposeAnchor({ anchorSessionId: entry.owner.anchorSessionId }); }
   }
+  /** Union driver for append-only conflict files, scoped to this worktree. */
+  async function ensureUnionMergeAttributes(worktreePath) {
+    if (typeof worktreePath !== 'string' || worktreePath === '') return;
+    try {
+      const rawGitDir = (await git.runGit(['-C', worktreePath, 'rev-parse', '--git-dir'], { cwd: worktreePath, timeoutMs: 30_000 })).stdout.trim();
+      if (rawGitDir === '') return;
+      // Linked worktrees return an absolute path, the main checkout a relative
+      // one — resolve against the worktree so we never write into the wrong
+      // repository's info/attributes.
+      const gitDir = path.resolve(worktreePath, rawGitDir);
+      const { mkdir, readFile, writeFile } = await import('node:fs/promises');
+      const infoDir = path.join(gitDir, 'info');
+      await mkdir(infoDir, { recursive: true });
+      const attrPath = path.join(infoDir, 'attributes');
+      const rules = ['NOTES.md merge=union', 'results/* merge=union'];
+      let existing = '';
+      try { existing = await readFile(attrPath, 'utf8'); } catch { existing = ''; }
+      const missing = rules.filter((rule) => !existing.split('\n').some((line) => line.trim() === rule));
+      if (missing.length > 0) {
+        await writeFile(attrPath, existing + (existing !== '' && !existing.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n');
+      }
+    } catch { /* the merge still works; conflicts fall back to the worker */ }
+  }
+
   /** #8: is the worktree's HEAD already a valid merge commit for this node?
    * All parents must be ancestors of HEAD, no MERGE_HEAD, no conflict markers. */
   async function probeMergeCommit(node) {
@@ -1356,6 +1380,14 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   }
 
   async function prepareMerge(project, node, managed = null) {
+    // Gap 1 (acceptance report): append-only artifacts — NOTES.md and results/*
+    // checker outputs — collide in virtually every multi-way join, and the
+    // merge worker frequently ends its turn without touching them, parking the
+    // join on the only slot until a human merges by hand. git's union driver
+    // resolves those automatically (both sides concatenated, exactly the append
+    // semantic). It is installed per-worktree via info/attributes so tracked
+    // files stay untouched and genuine conflicts still reach the worker.
+    await ensureUnionMergeAttributes(node.git.worktreePath);
     const others = (node.parentIds ?? [])
       .slice(1)
       .map((id) => store.getNode(project.id, id))
