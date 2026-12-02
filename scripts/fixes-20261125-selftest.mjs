@@ -177,4 +177,6 @@ check('append-only conflicts resolve via the union driver in info/attributes', /
 
 check('proposals referencing unreachable nodes are rejected at materialization', /unreachable_node_reference/.test(read('host/orchestrator.js')) && /export function unreachableNodeReferences/.test(read('host/orchestrator.js')));
 
+check('lead escalations dedup by fingerprint within an epoch', /escalationFingerprint/.test(read('host/orchestrator.js')) && /deduped: true/.test(read('host/orchestrator.js')) && /kind: 'lead_escalation'/.test(read('host/orchestrator.js')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

@@ -545,6 +545,7 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
   const text = [
     'You are the L1 lead. Use the bounded L0 BranchReports and the pending candidate queue to materialize the next useful nodes.',
     'Decompose big goals: a task that cannot finish in one timebox must be split into parallel staged nodes (probe first, then measure, then aggregate), not left as one giant running node. When a running node is likely to time out or a completed node reports partial/unmet results, prefer proposing the smaller next-stage nodes that finish the remaining work instead of one more monolithic retry.',
+    'Do not spawn unbounded derivations from a REFUTED goal: when a completed node reports success=false (goal refuted), propose a successor only if it can change that conclusion (new hypothesis, new method, or closing a specific blocker), and say which one in the rationale. Re-running the same refuted hypothesis with cosmetic changes is duplicate work and will be rejected.',
     'Any completed node may receive a successor, including one that already has children: the DAG is a graph, not a frontier-only tree. Branching from an older node is the supported way to re-open a state whose experiment was missing or wrong.',
     'What is forbidden is duplicate WORK: the same hypothesis (same prompt content) from the same parent is rejected. Return proposals with parentId, title, prompt, rationale.',
     'If a proposal implements one of the pending branch-report candidates, set candidateId to that exact id.',
@@ -2079,17 +2080,29 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
           const reasonCodes = hierarchy?.escalations?.[parentBranchId] ?? [];
           const now = Date.now();
           const epoch = String(project.config?.reviewEpoch ?? project.revision ?? 0);
+          // Dedup (acceptance requirement 三): the same hypothesis must not
+          // escalate twice in one epoch — 246 ms apart, the lead fired the same
+          // escalation twice and only maxEscalationsPerEpoch stopped the flood.
+          // The fingerprint includes the initiator (leadId), branch, source
+          // parent and the sorted reason codes; a repeat is denied WITHOUT
+          // consuming quota, and the record now carries a trigger row so the
+          // labloop gate can consume lead-initiated escalations uniformly.
+          const escalationFingerprint = `${'lab-lead'}:${parentBranchId ?? ''}:${check.parent.id}:${[...reasonCodes].sort().join('+')}:${epoch}`;
+          const alreadyEscalated = (Array.isArray(project.reviewEscalations) ? project.reviewEscalations : [])
+            .some((row) => row?.fingerprint === escalationFingerprint);
           const quota = hierarchy && reasonCodes.length > 0 ? escalationQuota({ project, leadId: 'lab-lead', epoch }) : null;
-          const allowedEscalation = reasonCodes.length > 0 && quota?.allowed === true;
+          const allowedEscalation = reasonCodes.length > 0 && quota?.allowed === true && !alreadyEscalated;
           const evidenceChain = hierarchy?.reports?.find((report) => report.branchId === parentBranchId)?.evidence ?? [];
           const pendingHighReview = allowedEscalation
             ? { reasonCodes, openedAt: now, deadlineAt: now + HIGH_REVIEW_WINDOW_MS, by: 'lab-lead', evidenceChain }
             : null;
           const escalation = allowedEscalation
-            ? { leadId: 'lab-lead', branchId: parentBranchId, codes: reasonCodes, epoch, at: now }
+            ? { leadId: 'lab-lead', branchId: parentBranchId, codes: reasonCodes, epoch, at: now,
+                parentId: check.parent.id, fingerprint: escalationFingerprint,
+                triggers: [{ kind: 'lead_escalation', fingerprint: escalationFingerprint, parentId: check.parent.id, branchId: parentBranchId, codes: reasonCodes, epoch }] }
             : null;
           const escalationDenied = reasonCodes.length > 0 && !allowedEscalation
-            ? { codes: reasonCodes, epoch, quota }
+            ? { codes: reasonCodes, epoch, quota, ...(alreadyEscalated ? { deduped: true, fingerprint: escalationFingerprint } : {}) }
             : null;
           const reviewMeta = {
             createdBy: hierarchy ? 'lab-lead' : 'advisor',
