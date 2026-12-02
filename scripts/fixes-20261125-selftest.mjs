@@ -171,4 +171,6 @@ check('preset regexes accept digits (lab-sandbox-worker-v2)', /lab-\[a-z0-9-\]\+
 check('STALE_NO_WRITE gets a bounded retry and retryable flag', /answer\.reason\?\?answer\.code\)==='STALE_NO_WRITE'/.test(read('host/dispatch/host-admission.js')) && /out\.startOutcome\.retryable=true/.test(read('host/dispatch/host-admission.js')));
 check('the budget broker preserves code as a first-class field', /code:reservation\.code\?\?null/.test(read('host/dispatch/budget-broker.js')));
 
+check('startNode retries a retryable held outcome once', /Caller-side double safety/.test(service) && /outcome\?\.retryable === true/.test(service));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

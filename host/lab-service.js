@@ -2390,7 +2390,18 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
           409);
       }
     }
-    return runtime.start(projectId, nodeId);
+    // Caller-side double safety (j20r1n08's suggestion): an admission outcome
+    // marked retryable (currently STALE_NO_WRITE, a proven benign race) gets one
+    // bounded retry here so even a caller that never re-invokes startNode does
+    // not observe a transient `held`.
+    const first = await runtime.start(projectId, nodeId);
+    const outcome = first?.startOutcome ?? null;
+    if (outcome?.status === 'held' && outcome?.retryable === true) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const second = await runtime.start(projectId, nodeId);
+      return second?.startOutcome?.status === 'held' ? second : (second ?? first);
+    }
+    return first;
   }
 
   async function getCluster(projectId) {
