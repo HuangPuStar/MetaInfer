@@ -31,8 +31,10 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=
    // immediately is safe — the reservation was provably absent. One bounded
    // retry covers the terminal-event backfill racing a manual startNode (the
    // wave6 wake-chain regression), and the outcome is marked retryable either
-   // way so callers can self-heal.
-   if (answer.status==='queued'&&answer.code==='STALE_NO_WRITE'){
+   // way so callers can self-heal. NOTE: the broker reports the code in
+   // `reason` (its `code` field is undefined), so the guard must read
+   // `reason ?? code` — a code-only guard never fires (the j20r1n08 flake).
+   if (answer.status==='queued'&&(answer.reason??answer.code)==='STALE_NO_WRITE'){
     await new Promise((resolve)=>setTimeout(resolve,50));
     answer=await broker.acquire(req);
    }
@@ -40,7 +42,7 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=
     if(answer.status==='queued')await wait(p,n,answer.reason??answer.code??'HOST_QUOTA');
     const code=answer.reason??answer.code??'HOST_BUDGET_HELD';
     const out=outcome(p,n,code);
-    if(answer.code==='STALE_NO_WRITE'||code==='STALE_NO_WRITE')out.startOutcome.retryable=true;
+    if((answer.reason??answer.code)==='STALE_NO_WRITE'||code==='STALE_NO_WRITE')out.startOutcome.retryable=true;
     return out;
    }
    // reserve/bind write Node revisions. Never submit the pre-acquire basis.

@@ -40,7 +40,10 @@ export function createBudgetBroker({raw,budget,readNode}) {
   async function acquire(req) {
     const reservation=await budget.reserve({...clone(req),brokerId:raw.id});
     if(reservation?.status!=='granted')return reservation?.status==='queued'||reservation?.status==='denied'
-      ?{status:reservation.status,reason:reservation.code??reservation.reason??'Host budget unavailable'}:held(reservation?.code??'Host budget held');
+      // Preserve `code` as a first-class field: the old mapping moved it into
+      // `reason` and dropped `code`, so downstream guards keying on `code`
+      // (the STALE_NO_WRITE bounded retry) could never fire.
+      ?{status:reservation.status,code:reservation.code??null,reason:reservation.reason??reservation.code??'Host budget unavailable'}:held(reservation?.code??'Host budget held');
     const token=clone(reservation.token);
     if(raw.id==='cluster'){
       const marker=await budget.markExternal(token);
