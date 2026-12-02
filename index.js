@@ -225,8 +225,12 @@ export async function apply(ctx, config = {}) {
         return;
       }
       gcRunner?.run(projectId, nodeId, termination).catch(() => {});
-      // Backfill immediately instead of waiting for the next 2 s tick.
-      autoDispatch(projectId, { maxStarts: 4 }).catch(() => {});
+      // Backfill immediately instead of waiting for the next 2 s tick — but
+      // only for auto-mode projects. The sandbox branch above already gates on
+      // mode; an unconditional dispatch here raced a manual startNode on the
+      // just-created successor and failed it with STALE_NO_WRITE (the
+      // plugin-smoke regression reported against 3ab7b6e).
+      if (store.getProject(projectId)?.mode === 'auto') autoDispatch(projectId, { maxStarts: 4 }).catch(() => {});
     },
     cluster,
     kernel,

@@ -12,7 +12,7 @@ import path from 'node:path';
 import { apply, name, inject } from '../index.js';
 
 const repoPath = process.env.MIRL_SMOKE_REPO;
-const declaredPresets = new Set([...(await readFile(new URL('../presets.patch.yml', import.meta.url), 'utf8')).matchAll(/^ {8}id: (lab-[a-z-]+)$/gm)].map((match) => match[1]));
+const declaredPresets = new Set([...(await readFile(new URL('../presets.patch.yml', import.meta.url), 'utf8')).matchAll(/^ {8}id: (lab-[a-z0-9-]+)$/gm)].map((match) => match[1]));
 assert.ok(repoPath, 'MIRL_SMOKE_REPO is required');
 const startupRoot = process.env.MIRL_STARTUP_ROOT;
 const home = startupRoot ?? await mkdtemp(path.join(os.tmpdir(), 'mirl-smoke-home-'));

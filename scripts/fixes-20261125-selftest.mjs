@@ -165,4 +165,7 @@ check('a hung planning cycle is bounded and recorded', /cycle_timeout/.test(read
 
 check('every worktree carries the lab identity in local config', /ensureWorktreeIdentity/.test(read('host/git-engine.js')) && /config', '--local', '--get', 'user\.name'/.test(read('host/git-engine.js')));
 
+check('the onTerminated backfill only dispatches for auto projects', /if \(store\.getProject\(projectId\)\?\.mode === 'auto'\) autoDispatch/.test(read('index.js')));
+check('preset regexes accept digits (lab-sandbox-worker-v2)', /lab-\[a-z0-9-\]\+/.test(read('scripts/plugin-smoke-child.mjs')) && /lab-\[a-z0-9-\]\+/.test(read('scripts/hierarchy-selftest.mjs')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

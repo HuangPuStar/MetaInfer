@@ -88,7 +88,7 @@ check('schema gate: the branch schema itself is accepted', (() => { try { assert
 
 // Preset ids are executable references. Parse the bundle's own preset rows so
 // this test cannot silently accept a role preset that was never registered.
-const declaredPresets = new Set([...readFileSync(new URL('../presets.patch.yml', import.meta.url), 'utf8').matchAll(/^ {8}id: (lab-[a-z-]+)$/gm)].map((match) => match[1]));
+const declaredPresets = new Set([...readFileSync(new URL('../presets.patch.yml', import.meta.url), 'utf8').matchAll(/^ {8}id: (lab-[a-z0-9-]+)$/gm)].map((match) => match[1]));
 const presetRegistry = {
   resolve: async (id) => {
     if (!declaredPresets.has(id)) throw new Error(`Unknown agent preset: ${id}`);

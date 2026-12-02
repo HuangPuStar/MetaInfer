@@ -32,7 +32,7 @@ try {
 
   const child = spawn(process.execPath, [path.join(HERE, 'plugin-smoke-child.mjs')], {
     cwd: path.resolve(HERE, '..'),
-    env: { ...process.env, MIRL_SMOKE_REPO: root, DSH_HOME: path.join(root, '.dsh') },
+    env: { ...((({ METAINFER_DEFAULT_SANDBOX: _d1, METAINFER_LOCAL_BRIDGE_PROFILE: _d2, ...rest }) => rest)(process.env)), MIRL_SMOKE_REPO: root, DSH_HOME: path.join(root, '.dsh') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
@@ -81,7 +81,7 @@ try {
   const runStartupChild = () => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(HERE, 'plugin-smoke-child.mjs')], {
       cwd: path.resolve(HERE, '..'),
-      env: { ...process.env, MIRL_SMOKE_REPO: root, MIRL_STARTUP_ROOT: startupHome, DSH_HOME: startupHome },
+      env: { ...((({ METAINFER_DEFAULT_SANDBOX: _d1, METAINFER_LOCAL_BRIDGE_PROFILE: _d2, ...rest }) => rest)(process.env)), MIRL_SMOKE_REPO: root, MIRL_STARTUP_ROOT: startupHome, DSH_HOME: startupHome },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
