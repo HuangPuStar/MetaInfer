@@ -25,8 +25,24 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=
    if(!broker)return outcome(p,n,'BROKER_UNAVAILABLE');
    // A clean reservation can belong to another lane after a conservative CAS hold.
    for (const candidate of brokers.values()) await candidate.releaseOrphans?.();
-   const answer=await broker.acquire(req);
-   if(answer.status!=='granted'){if(answer.status==='queued')await wait(p,n,answer.reason??answer.code??'HOST_QUOTA');return outcome(p,n,answer.reason??answer.code??'HOST_BUDGET_HELD');}
+   let answer=await broker.acquire(req);
+   // STALE_NO_WRITE is a benign transient race: the reservation CAS saw a stale
+   // basis with a fresh no-write proof (a concurrent committer won). Retrying
+   // immediately is safe — the reservation was provably absent. One bounded
+   // retry covers the terminal-event backfill racing a manual startNode (the
+   // wave6 wake-chain regression), and the outcome is marked retryable either
+   // way so callers can self-heal.
+   if (answer.status==='queued'&&answer.code==='STALE_NO_WRITE'){
+    await new Promise((resolve)=>setTimeout(resolve,50));
+    answer=await broker.acquire(req);
+   }
+   if(answer.status!=='granted'){
+    if(answer.status==='queued')await wait(p,n,answer.reason??answer.code??'HOST_QUOTA');
+    const code=answer.reason??answer.code??'HOST_BUDGET_HELD';
+    const out=outcome(p,n,code);
+    if(answer.code==='STALE_NO_WRITE'||code==='STALE_NO_WRITE')out.startOutcome.retryable=true;
+    return out;
+   }
    // reserve/bind write Node revisions. Never submit the pre-acquire basis.
    const fresh=read(p,n);
    const envelope=createDispatchEnvelope({projectId:p,executor:kernel.executor,projection:kernel.projection,brokers,clock,launcher:{start:(pid,nid,granted)=>start(pid,nid,{...opts,...granted})}});

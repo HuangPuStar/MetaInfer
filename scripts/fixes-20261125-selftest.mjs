@@ -168,4 +168,6 @@ check('every worktree carries the lab identity in local config', /ensureWorktree
 check('the onTerminated backfill only dispatches for auto projects', /if \(store\.getProject\(projectId\)\?\.mode === 'auto'\) autoDispatch/.test(read('index.js')));
 check('preset regexes accept digits (lab-sandbox-worker-v2)', /lab-\[a-z0-9-\]\+/.test(read('scripts/plugin-smoke-child.mjs')) && /lab-\[a-z0-9-\]\+/.test(read('scripts/hierarchy-selftest.mjs')));
 
+check('STALE_NO_WRITE gets a bounded retry and retryable flag', /answer\.code==='STALE_NO_WRITE'/.test(read('host/dispatch/host-admission.js')) && /out\.startOutcome\.retryable=true/.test(read('host/dispatch/host-admission.js')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);
