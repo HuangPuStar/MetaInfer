@@ -1105,6 +1105,33 @@ function cycleId() {
 /**
  * @param {{ctx: object, store: object, git: object, runtime: object}} deps
  */
+/** #5B (08 report): node references in a proposal prompt must be ancestors.
+ * The lead sometimes writes "needs the conclusion of n-0105" while wiring the
+ * parent edge to n-0104 — a structural deadlock no fallback can restore,
+ * because the deferred child hangs off the wrong parent. Scan the prompt for
+ * node ids and verify each is reachable through the proposed parents' chains;
+ * an unreachable reference rejects the proposal so the lead re-wires it.
+ * Exported for unit tests. */
+export function unreachableNodeReferences(proposal, nodes, parentIds) {
+  const prompt = `${proposal?.title ?? ''}\n${proposal?.prompt ?? ''}`;
+  const referenced = [...new Set([...prompt.matchAll(/\bn-\d{3,6}\b/g)].map((match) => match[0]))];
+  if (referenced.length === 0) return [];
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const parentsOf = (node) => (Array.isArray(node?.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node?.parentId ? [node.parentId] : []));
+  const reachable = new Set();
+  const queue = [...parentIds];
+  let guard = 0;
+  while (queue.length > 0 && guard < 20000) {
+    guard += 1;
+    const id = queue.shift();
+    if (reachable.has(id)) continue;
+    reachable.add(id);
+    const node = byId.get(id);
+    if (node) queue.push(...parentsOf(node));
+  }
+  return referenced.filter((id) => byId.has(id) && !reachable.has(id));
+}
+
 export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }) {
   /**
    * Review claims (QA Q9): one expert at a time may propose a successor for one
@@ -1463,6 +1490,17 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     const parent = nodes.find((node) => node.id === parentId);
     if (!parent || parent.status !== 'completed') return { ok: false, reason: `parent ${parentId} is not completed` };
     if (!parent.git?.headCommit) return { ok: false, reason: `parent ${parentId} has no commit` };
+    {
+      const parentIds = Array.isArray(proposal?.parentIds) && proposal.parentIds.length > 0 ? proposal.parentIds : [parentId];
+      const unreachable = unreachableNodeReferences(proposal, nodes, parentIds);
+      if (unreachable.length > 0) {
+        return {
+          ok: false,
+          code: 'unreachable_node_reference',
+          reason: `prompt references ${unreachable.join(', ')} but no proposed parent chain reaches it (parentId=${parentId}); re-wire the parent(s) so the referenced node is an ancestor`,
+        };
+      }
+    }
     const parentsOf = (node) => (Array.isArray(node.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node.parentId ? [node.parentId] : []));
     const sourceNodeId = typeof candidate?.sourceNodeId === 'string' ? candidate.sourceNodeId : '';
     const source = sourceNodeId ? nodes.find((node) => node.id === sourceNodeId) ?? null : null;

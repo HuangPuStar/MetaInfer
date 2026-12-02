@@ -175,4 +175,6 @@ check('startNode retries a retryable held outcome once', /Caller-side double saf
 
 check('append-only conflicts resolve via the union driver in info/attributes', /ensureUnionMergeAttributes/.test(runtime) && /NOTES\.md merge=union/.test(runtime) && /results\/\* merge=union/.test(runtime));
 
+check('proposals referencing unreachable nodes are rejected at materialization', /unreachable_node_reference/.test(read('host/orchestrator.js')) && /export function unreachableNodeReferences/.test(read('host/orchestrator.js')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);
