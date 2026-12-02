@@ -163,4 +163,6 @@ check('host-lane terminal transitions fire onTerminated', /onTerminated\?\.\(ent
 check('the auto driver wakes on terminal events', /auto\?\.notifyChange\(projectId\)/.test(read('index.js')));
 check('a hung planning cycle is bounded and recorded', /cycle_timeout/.test(read('host/auto.js')) && /auto\/tick_error/.test(read('host/auto.js')) && /roleTimeoutMs\(project, 'lead'\)/.test(read('host/auto.js')));
 
+check('every worktree carries the lab identity in local config', /ensureWorktreeIdentity/.test(read('host/git-engine.js')) && /config', '--local', '--get', 'user\.name'/.test(read('host/git-engine.js')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

@@ -9,7 +9,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -147,6 +147,38 @@ test('a plain directory is initialised, committed and usable', async () => {
     assert.equal(await engine.headOf(dir), info.baseCommit);
     assert.equal(info.dirty, false);
     assert.match(await readFile(path.join(dir, '.git', 'HEAD'), 'utf8'), /^ref:/);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a new worktree carries the lab identity in its local config', async () => {
+  const { engine, root, cleanup } = await harness();
+  try {
+    const dir = path.join(root, 'repo');
+    await mkdir(dir);
+    await writeFile(path.join(dir, 'notes.md'), '# experiment\n');
+    const info = await engine.prepareRepo(dir);
+    const project = { id: 'p1', repo: { path: dir } };
+    const node = { id: 'n-0001', git: { worktreePath: path.join(root, 'wt'), branch: 'dshex/n-0001', baseCommit: info.baseCommit } };
+    const result = await engine.ensureWorktree(project, node);
+    // The worktree must resolve SOME identity: an existing global config is
+    // respected, a bare container (no global config) gets the lab identity in
+    // the worktree's local config.
+    const name = execFileSync('git', ['-C', result.worktreePath, 'config', '--get', 'user.name'], { encoding: 'utf8' }).trim();
+    const email = execFileSync('git', ['-C', result.worktreePath, 'config', '--get', 'user.email'], { encoding: 'utf8' }).trim();
+    assert.ok(name.length > 0 && email.length > 0, 'worktree must resolve a committer identity');
+    // With the global identity hidden, the local config must carry the lab one.
+    const bareEnv = { ...process.env, HOME: path.join(root, 'empty-home'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+    await mkdir(path.join(root, 'empty-home'));
+    const bareName = execFileSync('git', ['-C', result.worktreePath, 'config', '--get', 'user.name'], { encoding: 'utf8', env: bareEnv }).trim();
+    const bareEmail = execFileSync('git', ['-C', result.worktreePath, 'config', '--get', 'user.email'], { encoding: 'utf8', env: bareEnv }).trim();
+    assert.equal(bareName, 'MetaInfer Research Lab');
+    assert.equal(bareEmail, 'metainfer@localhost');
+    // A commit inside the bare worktree (no global identity) must succeed.
+    await writeFile(path.join(result.worktreePath, 'change.md'), 'worker change\n');
+    execFileSync('git', ['-C', result.worktreePath, 'add', '-A']);
+    execFileSync('git', ['-C', result.worktreePath, '-c', 'init.defaultBranch=main', 'commit', '--no-verify', '-qm', 'worker commit']);
   } finally {
     await cleanup();
   }

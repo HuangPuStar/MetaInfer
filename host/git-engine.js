@@ -562,6 +562,7 @@ export function createGitEngine(ctx, options = {}) {
           409,
         );
       }
+      await ensureWorktreeIdentity(worktreePath);
       return { worktreePath, reused: true };
     }
 
@@ -589,7 +590,31 @@ export function createGitEngine(ctx, options = {}) {
         throw new LabError('worktree_failed', (add.stderr || attach.stderr).trim() || 'git worktree add failed', 422);
       }
     }
+    await ensureWorktreeIdentity(worktreePath);
     return { worktreePath, reused: false };
+  }
+
+  /**
+   * A sandbox container has no global git identity (HOME is empty), so a merge
+   * worker's own `git commit` dies 0.2s in with "Committer identity unknown"
+   * unless the worktree itself carries one. Writing the lab identity into the
+   * worktree's local config travels with the bind mount and never depends on
+   * the container's global config. Host-side commit paths still fall back to
+   * -c flags, so both sides are covered.
+   */
+  async function ensureWorktreeIdentity(worktreePath) {
+    // Check and write the worktree's LOCAL config only: `git config --get`
+    // resolves the global config on the host, so a worktree created on a host
+    // with a global identity would carry no local identity — and a sandbox
+    // container (no global config) mounting it still cannot commit.
+    const existing = await runGit(['-C', worktreePath, 'config', '--local', '--get', 'user.name'], { cwd: worktreePath, timeoutMs: 30_000 });
+    if (existing.code !== 0 || existing.stdout.trim() === '') {
+      await runGit(['-C', worktreePath, 'config', '--local', 'user.name', GIT_IDENTITY.name], { cwd: worktreePath, timeoutMs: 30_000 });
+    }
+    const existingEmail = await runGit(['-C', worktreePath, 'config', '--local', '--get', 'user.email'], { cwd: worktreePath, timeoutMs: 30_000 });
+    if (existingEmail.code !== 0 || existingEmail.stdout.trim() === '') {
+      await runGit(['-C', worktreePath, 'config', '--local', 'user.email', GIT_IDENTITY.email], { cwd: worktreePath, timeoutMs: 30_000 });
+    }
   }
 
   /**
