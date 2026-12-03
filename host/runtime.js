@@ -665,7 +665,13 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         if (!['bound', 'reserved'].includes(staleReservation.state ?? '')) continue;
         const staleKey = keyOf(project.id, stored.id);
         if (active.has(staleKey)) continue;
-        const staleLast = Number(stored.timestamps?.lastActivityAt ?? staleReservation.bound?.grantedAt ?? staleReservation.grantedAt ?? 0) || nowMs;
+        // Timestamps may ALL be empty on the real leak shape (planned node,
+        // attempts:[], bound={brokerId,leaseId} with no grantedAt, no
+        // lastActivityAt): `|| nowMs` then pinned idleMs to 0 and the sweep was
+        // dead code for exactly the case it was built for (j20r1n18's WB3C5
+        // verification). reservation.createdAt always exists — use it.
+        const staleLast = Number(stored.timestamps?.lastActivityAt ?? staleReservation.bound?.grantedAt
+          ?? staleReservation.grantedAt ?? staleReservation.createdAt ?? stored.timestamps?.updatedAt ?? 0) || nowMs;
         const staleIdleMs = Math.max(0, nowMs - staleLast);
         if (staleIdleMs < noEffectTtlMs) continue;
         // Best-effort broker-side release; the node commit below is the authority.

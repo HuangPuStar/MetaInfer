@@ -208,6 +208,34 @@ test('a bound no-effect reservation on a planned node is swept after the TTL', a
   await f.runtime.dispose();
 });
 
+test('the real leak shape (no lastActivityAt/grantedAt, only reservation.createdAt) is swept', async () => {
+  const f = fixture();
+  const base = Date.now();
+  // dsa8/prj-71d193a7/n-0004 shape: planned, attempts:[], bound={brokerId,
+  // leaseId} WITHOUT grantedAt, no lastActivityAt, no top-level grantedAt —
+  // only reservation.createdAt proves the age.
+  f.replace({
+    status: 'planned',
+    attempts: [],
+    claim: undefined,
+    admission: undefined,
+    resourcesHeld: undefined,
+    timestamps: { createdAt: base - 20 * 60_000 },
+    hostBudgetReservation: {
+      reservationId: 'rsv-real-leak', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'bound', effectStarted: false, createdAt: base - 12 * 60_000,
+      bound: { brokerId: 'local-pool', leaseId: 'local-1' },
+    },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.equal(outcomes.filter((row) => row.action === 'no_effect_released').length, 1,
+    `the real leak shape must be swept, got ${JSON.stringify(outcomes)}`);
+  const idle = outcomes.find((row) => row.action === 'no_effect_released')?.idleMs ?? 0;
+  assert.ok(idle >= 10 * 60_000, `idleMs must come from reservation.createdAt (${idle})`);
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  await f.runtime.dispose();
+});
+
 test('a no-effect reservation with a live attempt is never swept', async () => {
   const f = fixture();
   await f.grant();

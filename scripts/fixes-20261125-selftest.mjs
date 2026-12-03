@@ -180,6 +180,7 @@ check('proposals referencing unreachable nodes are rejected at materialization',
 check('lead escalations dedup by fingerprint within an epoch', /escalationFingerprint/.test(read('host/orchestrator.js')) && /deduped: true/.test(read('host/orchestrator.js')) && /kind: 'lead_escalation'/.test(read('host/orchestrator.js')));
 
 check('bound no-effect reservations are swept after a TTL', /no_effect_released/.test(runtime) && /reservationNoEffectTtlMinutes/.test(runtime) && /bound\/reserved reservation with effectStarted=false/.test(runtime));
+check('the no-effect idle fallback uses reservation.createdAt', /staleReservation\.createdAt \?\? stored\.timestamps\?\.updatedAt/.test(runtime));
 
 check('the no-effect TTL key is registered in normalizeConfig', /reservationNoEffectTtlMinutes: integer/.test(service));
 check('unknown config keys surface as warnings instead of vanishing', /unknown config keys dropped/.test(service));
