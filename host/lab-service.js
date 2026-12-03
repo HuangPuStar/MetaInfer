@@ -214,6 +214,12 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     // L2-3: a reservation that shows no activity for this long gets a warning,
     // and twice this long without activity releases it. 0 disables the sweep.
     leaseTtlMinutes: integer(input.leaseTtlMinutes, 'config.leaseTtlMinutes', previous.leaseTtlMinutes ?? 30, 0, 1440),
+    // No-effect reservation sweep TTL (bound/reserved with effectStarted=false).
+    // Must be registered here: normalizeConfig builds the config key-by-key,
+    // so an unlisted key was silently dropped on every project.update (the
+    // j20r1n18 retest found TTL writes echoing None while the sweep stayed at
+    // the 5-minute default).
+    reservationNoEffectTtlMinutes: integer(input.reservationNoEffectTtlMinutes, 'config.reservationNoEffectTtlMinutes', previous.reservationNoEffectTtlMinutes ?? 5, 1, 1440),
     // Multi-parent Join can silently merge only the first parent on some Git
     // versions; a project may forbid it entirely and use single-parent
     // successors with document-level synthesis instead.
@@ -2212,6 +2218,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   async function updateProject(projectId, input) {
     return store.withProjectLock(projectId, async () => {
       const project = structuredClone(requireProject(projectId));
+      const warnings = [];
       let changed = false;
       if (input?.name !== undefined) {
         project.name = text(input.name, 'name', { required: true, max: 120 });
@@ -2223,6 +2230,20 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       }
       if (input?.config !== undefined) {
         const nextConfig = normalizeConfig(input.config, project.config);
+        // Unknown config keys are dropped by normalizeConfig; surface them so a
+        // caller can see its write was ignored instead of wondering why the
+        // setting never takes effect (j20r1n18's retest-channel request).
+        const knownTopLevel = new Set(['resourcePools', 'maxRunningNodes', 'maxNodes', 'maxDeferred', 'clusterPriority',
+          'nodeTimeoutMinutes', 'maxNodeTimeoutMinutes', 'leaseTtlMinutes', 'reservationNoEffectTtlMinutes',
+          'mergePolicy', 'diskPolicy', 'workerSandboxMode', 'execution', 'models', 'auto', 'advisor', 'routing',
+          'merge', 'disputes', 'disputeEscalationQuota', 'maxEscalationsPerEpoch', 'migration', 'reviewEpoch',
+          'defaultEffort', 'review', 'contest', 'copilot', 'dashboard', 'experts', 'highReview', 'chief',
+          'planner', 'scheduling', 'quotas', 'budgets', 'lease', 'timeoutMinutes', 'timeboxMinutes']);
+        const unknownConfigKeys = Object.keys(input.config ?? {})
+          .filter((key) => !knownTopLevel.has(key) && !(key in (project.config ?? {})));
+        if (unknownConfigKeys.length > 0) {
+          warnings.push(`unknown config keys dropped: ${unknownConfigKeys.join(', ')}`);
+        }
         if (input.config?.execution !== undefined) {
           for (const node of store.listNodes(projectId)) {
             if (!(holdsResources(node) || node.claim || node.admission || sandboxAdmissionBlock(node))) continue;
@@ -2243,7 +2264,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         brief: project.brief,
         config: project.config,
       }, { eventType: 'project/edited', eventData: { revision: (project.revision ?? 0) + 1 } });
-      return { project: requireProject(projectId), revision: result.revision };
+      return { project: requireProject(projectId), revision: result.revision, ...(warnings.length > 0 ? { warnings } : {}) };
     });
   }
 

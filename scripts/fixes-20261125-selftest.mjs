@@ -181,4 +181,8 @@ check('lead escalations dedup by fingerprint within an epoch', /escalationFinger
 
 check('bound no-effect reservations are swept after a TTL', /no_effect_released/.test(runtime) && /reservationNoEffectTtlMinutes/.test(runtime) && /bound\/reserved reservation with effectStarted=false/.test(runtime));
 
+check('the no-effect TTL key is registered in normalizeConfig', /reservationNoEffectTtlMinutes: integer/.test(service));
+check('unknown config keys surface as warnings instead of vanishing', /unknown config keys dropped/.test(service));
+check('a test-only fault injection can produce bound no-effect reservations', /METAINER_FAULT|METAINFER_FAULT==='no-effect-after-bind'/.test(read('host/dispatch/host-admission.js')) || /METAINFER_FAULT==='no-effect-after-bind'/.test(read('host/dispatch/host-admission.js')));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);
