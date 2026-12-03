@@ -124,6 +124,41 @@ test('a project default unsupported by the model degrades instead of failing', a
   assert.equal(checked.effortFallbackFrom, 'max');
 });
 
+test('an unsupported LOW default downgrades to the nearest weaker gear, never to max', async () => {
+  const { validateModelSelection } = await import('../host/models.js');
+  const ctx = fakeCtx([]);
+  ctx.agentDefaultModel = { currentSelection: () => ({ ...DEFAULT_SELECTION, model: 'deepseek/effort-downgrade-probe' }) };
+  ctx.llm.resolveModelInfo = async (provider, model) => ({
+    provider,
+    id: model,
+    capabilities: {},
+    // The wave9 report's exact shape: the model skips low/medium entirely.
+    reasoning: { efforts: [{ id: 'off' }, { id: 'high' }, { id: 'max' }], defaultEffort: 'high' },
+  });
+  const project = projectWithRoles({ defaultEffort: 'low', roles: {} });
+  const selection = resolveModelSelection(ctx, project, null, 'worker');
+  const checked = await validateModelSelection(ctx, project, selection);
+  assert.equal(checked.reasoningEffort, 'off', `low must downgrade to off, not upgrade to max: ${JSON.stringify(checked)}`);
+  assert.equal(checked.effortFallbackFrom, 'low');
+});
+
+test('an unsupported MEDIUM default downgrades to low when low is supported', async () => {
+  const { validateModelSelection } = await import('../host/models.js');
+  const ctx = fakeCtx([]);
+  ctx.agentDefaultModel = { currentSelection: () => ({ ...DEFAULT_SELECTION, model: 'deepseek/effort-downgrade-probe-2' }) };
+  ctx.llm.resolveModelInfo = async (provider, model) => ({
+    provider,
+    id: model,
+    capabilities: {},
+    reasoning: { efforts: [{ id: 'off' }, { id: 'low' }, { id: 'max' }], defaultEffort: 'low' },
+  });
+  const project = projectWithRoles({ defaultEffort: 'medium', roles: {} });
+  const selection = resolveModelSelection(ctx, project, null, 'worker');
+  const checked = await validateModelSelection(ctx, project, selection);
+  assert.equal(checked.reasoningEffort, 'low', `medium must downgrade to low: ${JSON.stringify(checked)}`);
+  assert.equal(checked.effortFallbackFrom, 'medium');
+});
+
 test('a role can pin only the thinking effort and keep the inherited model', () => {
   const project = projectWithRoles({ roles: { worker: { reasoningEffort: 'low' }, scheduler: { reasoningEffort: 'max' } } });
   const ctx = fakeCtx([]);

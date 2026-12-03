@@ -186,4 +186,8 @@ check('the no-effect TTL key is registered in normalizeConfig', /reservationNoEf
 check('unknown config keys surface as warnings instead of vanishing', /unknown config keys dropped/.test(service));
 check('a test-only fault injection can produce bound no-effect reservations', /METAINFER_FAULT === 'no-effect-after-bind'/.test(runtime) && /FAULT_INJECTED_NO_EFFECT/.test(runtime));
 
+check('a merge with the same parent set is rejected as duplicate', /merge_duplicate/.test(read('host/orchestrator.js')) && /parentsMoved/.test(read('host/orchestrator.js')));
+check('an unsupported project default effort downgrades to the nearest weaker gear', /GEAR_ORDER = \['off', 'minimal', 'low', 'medium', 'high', 'max'\]/.test(read('host/models.js')) && /rank\(gear\) <= requested/.test(read('host/models.js')));
+check('an effort downgrade is visible on the attempt and the started event', /effortFallbackFrom: selection\.effortFallbackFrom/.test(runtime) && /model_effort_fallback/.test(runtime));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

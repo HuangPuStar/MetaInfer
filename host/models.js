@@ -245,11 +245,19 @@ export async function validateModelSelection(ctx, project, selection) {
       if (!capabilities.efforts.includes(effective.reasoningEffort)) {
         const fromProjectDefault = effective.effortSource === 'project-default';
         if (fromProjectDefault) {
-          // The project default ("max") must not break models that do not offer
-          // it: fall back to the model default / the strongest advertised effort.
-          const fallbackEffort = capabilities.defaultEffort && capabilities.efforts.includes(capabilities.defaultEffort)
-            ? capabilities.defaultEffort
-            : capabilities.efforts[capabilities.efforts.length - 1];
+          // The project default must not break models that do not offer it —
+          // but falling back to the STRONGEST gear silently turned "weak
+          // thinking" (low) into "max" on models whose gears skip it (the
+          // wave9 report: slower, pricier, invisible). Downgrade to the nearest
+          // WEAKER supported gear instead; only when nothing weaker exists does
+          // the weakest supported gear apply.
+          const GEAR_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'max'];
+          const rank = (gear) => { const i = GEAR_ORDER.indexOf(gear); return i >= 0 ? i : GEAR_ORDER.length; };
+          const requested = rank(effective.reasoningEffort);
+          const supported = capabilities.efforts.filter((gear) => rank(gear) <= requested);
+          const fallbackEffort = supported.length > 0
+            ? supported.sort((a, b) => rank(b) - rank(a))[0]
+            : [...capabilities.efforts].sort((a, b) => rank(a) - rank(b))[0];
           return {
             ...effective,
             reasoningEffort: fallbackEffort,

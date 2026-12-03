@@ -908,7 +908,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         if (n.deadlineAt <= Date.now()) throw new LabError('host_deadline', 'Host admission deadline elapsed', 409);
         for (const field of ['error', 'termination', 'resourceWait', 'hostBudgetCleanup']) delete n[field];
         n.timestamps = { ...(n.timestamps ?? {}), startedAt: Date.now(), lastActivityAt: Date.now() };
-      }, options);
+      }, { ...options, ...(selection?.effortFallbackFrom ? { data: { model_effort_fallback: { from: selection.effortFallbackFrom, to: selection.reasoningEffort, provider: selection.provider, model: selection.model } } } : {}) });
       entry.owner = hostScope(started); entry.node = started; entry.phase = 'preparing';
       deadlines.set(key, started.deadlineAt);
       hostLive(entry);
@@ -1062,6 +1062,9 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
         ...(selection.profileId ? { profileId: selection.profileId } : {}),
         source: selection.source ?? 'user',
+        // Visible instead of silent: the operator must see when the requested
+        // project-default effort was downgraded for this model (wave9 report).
+        ...(selection.effortFallbackFrom ? { effortFallbackFrom: selection.effortFallbackFrom } : {}),
       },
       startedAt: Date.now(),
     };

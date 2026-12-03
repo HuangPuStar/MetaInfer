@@ -3074,6 +3074,30 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       if (parents.some((parent) => !parent.git?.headCommit)) {
         throw new LabError('merge_parent_not_ready', 'all merge parents must have a commit', 409);
       }
+      // Duplicate join guard (wave9 report): two merge nodes with the SAME
+      // parent set were both created and both committed — the same merge done
+      // twice, each holding a worker slot. An identical live merge (any
+      // non-terminal status, or a completed one with the same parents) makes
+      // the new one duplicate work by definition.
+      const parentSet = [...ids].sort().join('+');
+      const duplicate = nodes.find((node) => node.kind === 'merge' && node.status !== 'cancelled' && node.status !== 'failed'
+        && Array.isArray(node.parentIds) && [...node.parentIds].sort().join('+') === parentSet);
+      if (duplicate) {
+        // A COMPLETED merge only blocks when nothing changed since: if any
+        // parent's headCommit moved past what that merge prepared, this is a
+        // legitimate re-merge of updated inputs, not duplicate work.
+        const prepared = Array.isArray(duplicate.merge?.prepared) ? duplicate.merge.prepared : [];
+        const parentsMoved = duplicate.status === 'completed' && prepared.length > 0
+          && parents.some((parent) => {
+            const prep = prepared.find((row) => row?.parentId === parent.id);
+            return prep?.headCommit && parent.git?.headCommit && prep.headCommit !== parent.git.headCommit;
+          });
+        if (!parentsMoved) {
+          throw new LabError('merge_duplicate',
+            `a merge with the same parents already exists: ${duplicate.id} (status=${duplicate.status}); cancel it first if a re-merge is intended, or let a parent advance before re-merging`,
+            409);
+        }
+      }
       if (nodes.length >= (project.config.maxNodes ?? 1024)) {
         throw new LabError('max_nodes', 'maxNodes reached for this project', 409);
       }
