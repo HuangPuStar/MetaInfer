@@ -16,7 +16,12 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { dshHome } from '../host/store.js';
+import os from 'node:os';
+
+/** DSH home, without importing host/store.js (that module pulls runtime deps). */
+function dshHome() {
+  return process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+}
 
 const args = process.argv.slice(2);
 const argOf = (name, fallback = null) => {
