@@ -1122,13 +1122,25 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
 
   async function maybeAutoRetry(project, node, stage) {
     if (needsSandbox(node)) return false;
-    if (stage !== 'run') return false; // only run-stage transient failures, never timeouts
     if (project.config.routing?.autoRetry === false) return false;
     if (!hostAdmission) return false;
     const maxAttempts = project.config.routing?.maxAttempts ?? 2;
     const attempts = Array.isArray(node.attempts) ? node.attempts.length : 0;
     if (attempts >= maxAttempts) return false;
     if (node.kind === 'merge' || node.status !== 'failed' || hostUnresolved(node)) return false;
+    if (stage === 'timeout') {
+      // A timeout that left a WIP checkpoint commit is not "no progress": the
+      // worktree advanced, so retrying resumes from real work instead of
+      // pausing the whole arm as noProgress (the wave10 report: one short
+      // timebox stalled the arm forever).
+      const head = node.git?.headCommit ?? null;
+      const base = node.git?.baseCommit ?? null;
+      const hasCheckpoint = head !== null && base !== null && head !== base;
+      if (!hasCheckpoint) return false;
+      await hostRetry(project.id, node.id, {});
+      return true;
+    }
+    if (stage !== 'run') return false; // only run-stage transient failures otherwise
     if (!isTransientWorkerFailure(node)) return false;
     await hostRetry(project.id, node.id, {});
     return true;

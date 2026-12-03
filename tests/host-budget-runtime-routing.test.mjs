@@ -181,6 +181,23 @@ test('lease TTL warns once, then releases an idle attempt', async () => {
   await f.runtime.dispose();
 });
 
+test('a timeout failure with a checkpoint commit retries cleanly from the WIP state', async () => {
+  // The wave10 shape: a timed-out node whose worktree has a WIP checkpoint
+  // (headCommit != baseCommit) must retry from it instead of being stuck.
+  const f = fixture({ node: {
+    status: 'failed', currentAttempt: 1,
+    error: { stage: 'timeout', message: 'Host deadline exceeded' },
+    git: { worktreePath: '/inert/host-budget-n', branch: 'b', baseCommit: 'base-1', headCommit: 'wip-checkpoint-1' },
+  } });
+  const retried = await f.runtime.retry('p', 'n', {});
+  // The retry commit lands (node/retried → planned, timeout error cleared);
+  // the fixture's admission mock then holds the new start, which is fine.
+  assert.equal(f.node.status, 'planned', `checkpoint timeout must be retryable: ${f.node.status}`);
+  assert.equal(f.node.error, undefined, 'the timeout error is cleared on retry');
+  assert.ok(f.calls.includes('node/retried'), `expected a node/retried commit: ${f.calls.join(',')}`);
+  await f.runtime.dispose();
+});
+
 test('a bound no-effect reservation on a planned node is swept after the TTL', async () => {
   const f = fixture();
   const base = Date.now();

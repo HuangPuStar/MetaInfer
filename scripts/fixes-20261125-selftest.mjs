@@ -190,4 +190,7 @@ check('a merge with the same parent set is rejected as duplicate', /merge_duplic
 check('an unsupported project default effort downgrades to the nearest weaker gear', /GEAR_ORDER = \['off', 'minimal', 'low', 'medium', 'high', 'max'\]/.test(read('host/models.js')) && /rank\(gear\) <= requested/.test(read('host/models.js')));
 check('an effort downgrade is visible on the attempt and the started event', /effortFallbackFrom: selection\.effortFallbackFrom/.test(runtime) && /model_effort_fallback/.test(runtime));
 
+check('running timebox extension is exempt from execution_in_use', /!extendingRunningTimebox && \(node\.claim \|\| node\.admission/.test(service));
+check('a timeout with a checkpoint commit auto-retries', /stage === 'timeout'/.test(runtime) && /hasCheckpoint/.test(runtime) && /the whole arm as noProgress/.test(runtime));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

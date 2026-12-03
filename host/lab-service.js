@@ -2332,7 +2332,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       if (hasFieldEdits && node.status !== 'planned' && node.status !== 'proposed' && !extendingRunningTimebox) {
         throw new LabError('node_not_editable', 'only planned or proposed nodes can be edited (running nodes may extend timeboxMinutes)', 409);
       }
-      if (hasFieldEdits && (node.claim || node.admission || sandboxAdmissionBlock(node))) {
+      // The running timebox extension passed the guard above; a running node
+      // ALWAYS carries claim/admission, so without this exemption the second
+      // guard made every timebox extension on a running node a 409 (the wave10
+      // report: a too-short timebox could never be extended mid-run).
+      if (hasFieldEdits && !extendingRunningTimebox && (node.claim || node.admission || sandboxAdmissionBlock(node))) {
         throw new LabError('execution_in_use', 'execution fields are in use by a claimed, reserved or unresolved sandbox node', 409);
       }
       let changed = false;
