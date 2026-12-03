@@ -880,6 +880,17 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         selection = await validateModelSelection(ctx, project, cleanModelRef(requested));
       } else selection = await resolveNodeSelection(project, node, node.kind === 'merge' ? 'merge' : 'worker');
       hostNode(entry);
+      // Test-only fault injection (j20r1n18 retest channel): the real wave8
+      // leak shape is `planned + bound && !effectStarted` — the admission
+      // already bound the reservation on the node, and the node/started commit
+      // never landed. METAINFER_FAULT=no-effect-after-bind dies exactly there;
+      // the no-effect sweep (planned nodes only) can then be observed end to
+      // end. (The earlier beforeEffects injection fired after node/started and
+      // produced the wrong, already-running shape.)
+      if (process.env.METAINFER_FAULT === 'no-effect-after-bind') {
+        active.delete(key);
+        return hostResult(entry, 'held', 'FAULT_INJECTED_NO_EFFECT');
+      }
       const started = await hostChange(entry, 'node/started', n => {
         if (n.status !== 'planned' || entry.phase !== 'authorizing') throw new LabError('host_budget_held', 'Host start was cancelled', 409);
         n.sessionId = newSessionId(); n.anchorSessionId = newSessionId();

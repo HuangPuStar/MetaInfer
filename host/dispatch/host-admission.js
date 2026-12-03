@@ -84,14 +84,7 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=
   effects.add(id);const attempt=node.currentAttempt,sessionId=node.sessionId;
   const bound=await budget.bind(token,{brokerId:broker.id,leaseId:lease.leaseId,...(lease.launchGeneration?{launchGeneration:lease.launchGeneration}:{}),attempt,sessionId});
   let current=read(p,n);if(bound?.ok!==true||current?.status!=='running'||current.currentAttempt!==attempt||current.sessionId!==sessionId||await broker.verify(lease,{projectId:p,nodeId:n})!==true)return {ok:false,held:true,code:'HOST_BIND_UNCONFIRMED'};
-  if(current.hostBudgetReservation?.effectStarted!==true){
-   // Test-only fault injection (j20r1n18 retest channel): with
-   // METAINFER_FAULT=no-effect-after-bind the attempt dies AFTER the lease is
-   // bound but BEFORE the effect starts, deterministically producing the
-   // `bound && !effectStarted` reservation the no-effect sweep exists to clear.
-   if (process.env.METAINFER_FAULT==='no-effect-after-bind') return {ok:false,held:true,code:'FAULT_INJECTED_NO_EFFECT'};
-   const marker=await budget.markExternal(token);if(marker?.ok!==true)return {ok:false,held:true,code:'HOST_EFFECT_UNCONFIRMED'};
-  }
+  if(current.hostBudgetReservation?.effectStarted!==true){const marker=await budget.markExternal(token);if(marker?.ok!==true)return {ok:false,held:true,code:'HOST_EFFECT_UNCONFIRMED'};}
   current=read(p,n);
   if(current?.status!=='running'||current.currentAttempt!==attempt||current.sessionId!==sessionId||(await budget.verify(token))?.ok!==true)return {ok:false,held:true,code:'HOST_EFFECT_OWNER_CHANGED'};
   return {ok:true,node:current};
