@@ -181,6 +181,42 @@ test('lease TTL warns once, then releases an idle attempt', async () => {
   await f.runtime.dispose();
 });
 
+test('a bound no-effect reservation on a planned node is swept after the TTL', async () => {
+  const f = fixture();
+  const base = Date.now();
+  // Bind succeeded but the effect never started, then the start died: the node
+  // is planned again with state='bound', effectStarted=false.
+  f.replace({
+    status: 'planned',
+    claim: undefined,
+    admission: undefined,
+    resourcesHeld: undefined,
+    timestamps: { createdAt: base, lastActivityAt: base, runnableAt: base },
+    hostBudgetReservation: {
+      reservationId: 'rsv-noeffect', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'bound', effectStarted: false,
+      bound: { brokerId: 'local-pool', leaseId: 'local-1', grantedAt: base },
+    },
+  });
+  const early = await f.runtime.sweepGhostAttempts(base + 2 * 60_000);
+  assert.deepEqual(early.filter((row) => row.action === 'no_effect_released'), [], 'a fresh no-effect reservation must survive');
+  assert.ok(f.node.hostBudgetReservation, 'fresh reservation kept');
+  const outcomes = await f.runtime.sweepGhostAttempts(base + 6 * 60_000);
+  assert.equal(outcomes.filter((row) => row.action === 'no_effect_released').length, 1, JSON.stringify(outcomes));
+  assert.equal(f.node.hostBudgetReservation, undefined, 'stale no-effect reservation cleared');
+  assert.equal(f.node.status, 'planned', 'node stays planned and can start again');
+  await f.runtime.dispose();
+});
+
+test('a no-effect reservation with a live attempt is never swept', async () => {
+  const f = fixture();
+  await f.grant();
+  const base = Date.now();
+  const outcomes = await f.runtime.sweepGhostAttempts(base + 60 * 60_000);
+  assert.deepEqual(outcomes.filter((row) => row.action === 'no_effect_released'), [], 'live attempt must not be touched');
+  await f.runtime.dispose();
+});
+
 test('changing needs on a running node requeues it with the new resources', async () => {
   const f = fixture(); await f.grant();
   const result = await f.runtime.requeueWithNeeds('p', 'n', { gpu: 2 });

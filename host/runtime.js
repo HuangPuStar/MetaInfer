@@ -648,6 +648,45 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       let ttlMinutes = 30;
       try { ttlMinutes = Number(project.config?.leaseTtlMinutes ?? 30); } catch { ttlMinutes = 30; }
       const ttlMs = Math.max(5, Number.isFinite(ttlMinutes) && ttlMinutes > 0 ? ttlMinutes : 30) * 60_000;
+      // No-effect reservation sweep (wave8 defect): a start that bound its
+      // lease but died before the effect ever started leaves
+      // `bound && !effectStarted` on the node forever — snapshot() counts it
+      // against quotaUsed and a single-slot pool starves the whole arm
+      // silently (no failed node, so retry/terminal cleanup never touch it).
+      // Bind is just a lease binding and the effect provably never ran, so
+      // after a short TTL the reservation is released with node/ownership_cleared.
+      let noEffectTtlMinutes = 5;
+      try { noEffectTtlMinutes = Number(project.config?.reservationNoEffectTtlMinutes ?? 5); } catch { noEffectTtlMinutes = 5; }
+      const noEffectTtlMs = Math.max(1, Number.isFinite(noEffectTtlMinutes) && noEffectTtlMinutes > 0 ? noEffectTtlMinutes : 5) * 60_000;
+      for (const stored of store.listNodes(project.id)) {
+        if (stored.status !== 'planned') continue;
+        const staleReservation = stored.hostBudgetReservation;
+        if (!staleReservation || staleReservation.effectStarted === true) continue;
+        if (!['bound', 'reserved'].includes(staleReservation.state ?? '')) continue;
+        const staleKey = keyOf(project.id, stored.id);
+        if (active.has(staleKey)) continue;
+        const staleLast = Number(stored.timestamps?.lastActivityAt ?? staleReservation.bound?.grantedAt ?? staleReservation.grantedAt ?? 0) || nowMs;
+        const staleIdleMs = Math.max(0, nowMs - staleLast);
+        if (staleIdleMs < noEffectTtlMs) continue;
+        // Best-effort broker-side release; the node commit below is the authority.
+        try { await hostAdmission?.release?.(project.id, stored.id); } catch { /* orphan cleanup handles it */ }
+        const next = structuredClone(stored);
+        delete next.claim;
+        delete next.admission;
+        delete next.hostBudgetReservation;
+        delete next.resourceWait;
+        next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
+        try {
+          const result = await kernel.executor.commit(project.id, {
+            actor: { kind: 'system', id: 'reaper' },
+            causeId: `no-effect-reservation:${stored.id}`,
+            ...(Number.isInteger(next.rev) ? { basis: next.rev } : {}),
+            mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/ownership_cleared',
+              eventData: { reason: 'bound/reserved reservation with effectStarted=false exceeded the no-effect TTL', reservationState: staleReservation.state, idleMs: staleIdleMs } }],
+          });
+          if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'no_effect_released', idleMs: staleIdleMs });
+        } catch { /* a changed owner is handled by the next sweep */ }
+      }
       for (const stored of store.listNodes(project.id)) {
         if (stored.status !== 'running') continue;
         if (stored.sandbox || needsSandbox(stored)) continue;

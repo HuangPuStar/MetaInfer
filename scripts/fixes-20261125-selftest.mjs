@@ -179,4 +179,6 @@ check('proposals referencing unreachable nodes are rejected at materialization',
 
 check('lead escalations dedup by fingerprint within an epoch', /escalationFingerprint/.test(read('host/orchestrator.js')) && /deduped: true/.test(read('host/orchestrator.js')) && /kind: 'lead_escalation'/.test(read('host/orchestrator.js')));
 
+check('bound no-effect reservations are swept after a TTL', /no_effect_released/.test(runtime) && /reservationNoEffectTtlMinutes/.test(runtime) && /bound\/reserved reservation with effectStarted=false/.test(runtime));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);
