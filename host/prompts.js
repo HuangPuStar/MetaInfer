@@ -39,7 +39,13 @@ export const WORKER_RULES = `- You execute exactly one experiment node and then 
 - Finish by calling structured_output exactly once with the report schema.
 - The report \`summary\` field must be at most 500 characters. Put evidence, numbers
   and narrative detail in \`changes\` / \`metrics\` / \`reproduce\`; a longer summary
-  is rejected by the Host. The Host derives the 300-character headline, not you.`;
+  is rejected by the Host. The Host derives the 300-character headline, not you.
+- If your node produces NUMERIC results (simulations, measurements, model outputs),
+  \`metrics\` MUST include the correctness fields versus the reference: \`rel_rms\` and
+  \`cos\` for every output quantity you claim. A "success" report whose rel_rms > 3e-2
+  or cos < 0.999 is flagged \`correctness_suspect\` by the platform and cannot become a
+  merge parent. Run the check BEFORE reporting success — speed of a wrong answer is
+  not a result.`;
 
 export const PROMPT_PLACEHOLDERS = [
   '{{project.name}}',

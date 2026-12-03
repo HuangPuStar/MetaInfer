@@ -9,6 +9,7 @@ import { readFile, readdir, readlink } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { LabError } from './git-engine.js';
+import { correctnessSuspectOfReport } from './correctness-gate.js';
 import {
   cleanModelRef,
   costOfUsage,
@@ -518,6 +519,13 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       if (!['planned', 'running'].includes(n.status)) throw new LabError('host_budget_held', 'Host attempt is already terminal', 409);
       if (terminalStatus === 'completed') {
         hostLive(entry);
+        {
+          const gate = hostCopy(entry.project?.config?.correctnessGate ?? {});
+          const suspect = correctnessSuspectOfReport(details.report ?? null, gate);
+          if (suspect) {
+            n.correctnessSuspect = { at: Date.now(), violations: suspect, gate: { relRmsMax: gate.relRmsMax ?? 3e-2, cosMin: gate.cosMin ?? 0.999 } };
+          }
+        }
         if (mergeProbe?.valid === true) {
           // The worktree already carries the result: adopt it as the report.
           n.report = normalizeNodeReport({ summary: `merge completed in the worktree before the timebox fired (adopted from HEAD ${mergeProbe.head ?? 'unknown'})`, success: true }) ?? n.report ?? { summary: 'merge completed in the worktree before the timebox fired', success: true };
@@ -551,6 +559,21 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       try { final = await hostAdmission.finalize(entry.projectId, entry.nodeId); } catch { /* Budget remains held. */ }
     }
     if (final?.released !== true) return hostResult(entry, 'held', 'HOST_CLEANUP_UNCONFIRMED');
+    // wave12 numeric gate: the completed node carrying correctnessSuspect gets
+    // its own durable event so the board, reports and the merge guard all key
+    // off the same signal (the tag alone only shows in the node record).
+    {
+      const finishedNode = requireNode(entry.projectId, entry.nodeId);
+      if (finishedNode?.status === 'completed' && finishedNode.correctnessSuspect) {
+        try {
+          await kernel.executor.commit(entry.projectId, {
+            actor: { kind: 'system', id: 'host-runtime' },
+            causeId: `correctness-suspect:${entry.nodeId}`,
+            mutations: [{ op: 'event.record', nodeId: entry.nodeId, type: 'node/correctness_suspect', data: finishedNode.correctnessSuspect }],
+          });
+        } catch { /* the tag on the node record is the authority; the event is convenience */ }
+      }
+    }
     // ① The host-budget lane never fired onTerminated, so a completed/failed/
     // cancelled node produced no immediate autoDispatch backfill and no wake
     // for a waiting auto driver (the legacy terminate path has it; the wave6

@@ -220,6 +220,14 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     // j20r1n18 retest found TTL writes echoing None while the sweep stayed at
     // the 5-minute default).
     reservationNoEffectTtlMinutes: integer(input.reservationNoEffectTtlMinutes, 'config.reservationNoEffectTtlMinutes', previous.reservationNoEffectTtlMinutes ?? 5, 1, 1440),
+    // wave12 numeric gate thresholds (must be registered here or normalizeConfig
+    // silently drops them — the reservationNoEffectTtlMinutes lesson).
+    correctnessGate: {
+      relRmsMax: Number(input.correctnessGate?.relRmsMax) === 0 ? 0 : (Number.isFinite(Number(input.correctnessGate?.relRmsMax)) && Number(input.correctnessGate?.relRmsMax) > 0
+        ? Number(input.correctnessGate?.relRmsMax) : (previous.correctnessGate?.relRmsMax ?? 0.03)),
+      cosMin: Number.isFinite(Number(input.correctnessGate?.cosMin)) && Number(input.correctnessGate?.cosMin) > 0
+        ? Number(input.correctnessGate?.cosMin) : (previous.correctnessGate?.cosMin ?? 0.999),
+    },
     // Multi-parent Join can silently merge only the first parent on some Git
     // versions; a project may forbid it entirely and use single-parent
     // successors with document-level synthesis instead.
@@ -2235,7 +2243,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         // setting never takes effect (j20r1n18's retest-channel request).
         const knownTopLevel = new Set(['resourcePools', 'maxRunningNodes', 'maxNodes', 'maxDeferred', 'clusterPriority',
           'nodeTimeoutMinutes', 'maxNodeTimeoutMinutes', 'leaseTtlMinutes', 'reservationNoEffectTtlMinutes',
-          'mergePolicy', 'diskPolicy', 'workerSandboxMode', 'execution', 'models', 'auto', 'advisor', 'routing',
+          'mergePolicy', 'diskPolicy', 'workerSandboxMode', 'execution', 'models', 'auto', 'advisor', 'routing', 'correctnessGate',
           'merge', 'disputes', 'disputeEscalationQuota', 'maxEscalationsPerEpoch', 'migration', 'reviewEpoch',
           'defaultEffort', 'review', 'contest', 'copilot', 'dashboard', 'experts', 'highReview', 'chief',
           'planner', 'scheduling', 'quotas', 'budgets', 'lease', 'timeoutMinutes', 'timeboxMinutes']);
