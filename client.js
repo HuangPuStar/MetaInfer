@@ -1326,6 +1326,7 @@ window.__ModuleLoader__.load({
       "ws.history.open": "历史",
       "ws.history.openHint": "打开变更日志（WAL）与 DAG 生长回放",
       "ws.history.replayHint": "回放按时间重建当时的 DAG；拖动时间轴或在下方标签页里切换。",
+      "ws.history.tab.process": "过程",
       "ws.history.tab.replay": "DAG 回放",
       "ws.history.tab.wal": "变更日志",
       "ws.history.title": "历史：变更日志与回放",
@@ -1572,6 +1573,7 @@ window.__ModuleLoader__.load({
       "ws.priority.deferred": "deferred（变体）",
       "ws.priority.lower": "↓ 降低优先级",
       "ws.priority.raise": "↑ 提高优先级",
+      "ws.process.empty": "还没有可回放的过程操作（提问、建簇、切片、收藏、标签）。",
       "ws.project.unknown": "未命名项目",
       "ws.projectMenu": "项目操作",
       "ws.projectMenu.close": "关闭项目菜单",
@@ -3223,6 +3225,7 @@ window.__ModuleLoader__.load({
       "ws.history.open": "History",
       "ws.history.openHint": "Open the DAG change log (WAL) and the growth replay",
       "ws.history.replayHint": "Replay rebuilds the graph at a past moment; scrub the timeline below.",
+      "ws.history.tab.process": "Process",
       "ws.history.tab.replay": "DAG replay",
       "ws.history.tab.wal": "Change log",
       "ws.history.title": "History: change log and replay",
@@ -3469,6 +3472,7 @@ window.__ModuleLoader__.load({
       "ws.priority.deferred": "deferred (variant)",
       "ws.priority.lower": "↓ Lower priority",
       "ws.priority.raise": "↑ Raise priority",
+      "ws.process.empty": "No process actions yet (questions, clusters, slices, favorites, tags).",
       "ws.project.unknown": "Untitled project",
       "ws.projectMenu": "Project actions",
       "ws.projectMenu.close": "Close project menu",
@@ -4408,6 +4412,12 @@ window.__ModuleLoader__.load({
       '.rl-slice-row:hover { background: var(--dsw-alias-bg-layer-2); }',
       '.rl-slice-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
       '.rl-slice-count { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-process-list { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-process-row { display: grid; grid-template-columns: 56px 132px 150px minmax(0, 1fr); gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; font-size: 11.5px; }',
+      '.rl-process-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-process-seq { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); }',
+      '.rl-process-time { color: var(--dsw-alias-label-secondary); }',
+      '.rl-process-payload { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -11552,13 +11562,50 @@ window.__ModuleLoader__.load({
      * one dialog, because they answer the same question from two directions
      * (what changed vs what the graph looked like at a moment).
      */
-    function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, geometry, onGeometry, t }) {
+    /** Process replay: the browsing/research actions in order (not node state). */
+    function ProcessTimeline({ projectId, t }) {
+      const [rows, setRows] = React.useState([]);
+      const [error, setError] = React.useState('');
+      React.useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+        (async () => {
+          try {
+            const data = await api.fetchWal(projectId, {
+              kinds: ['question.created', 'question.answered', 'collection.created', 'slice.created', 'favorite.added', 'attribute.set'],
+              limit: 200,
+              order: 'desc',
+            }, t);
+            if (cancelled) return;
+            setRows(asArray(asObject(data).entries));
+          } catch (reason) {
+            if (!cancelled && !isAbortError(reason)) setError(describeError(reason, t));
+          }
+        })();
+        return () => { cancelled = true; controller.abort(); };
+      }, [projectId, t]);
+      if (error !== '') return h('p', { className: 'rl-error-text', role: 'alert' }, error);
+      if (rows.length === 0) return h('p', { className: 'rl-hint' }, t('ws.process.empty'));
+      return h(
+        'div',
+        { className: 'rl-process-list', 'data-testid': 'process-timeline' },
+        rows.map((row) => h('div', { key: 'process-' + row.seq, className: 'rl-process-row' },
+          h('span', { className: 'rl-process-seq' }, String(row.projectSeq ?? row.seq)),
+          h('span', { className: 'rl-process-time' }, formatDateTime(Number(row.at) || 0, t)),
+          h('span', { className: 'rl-chip rl-chip-mono' }, firstString(row.kind)),
+          h('span', { className: 'rl-process-payload' }, JSON.stringify(asObject(row.payload))),
+        )),
+      );
+    }
+
+    function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, processPanel, geometry, onGeometry, t }) {
       if (open !== true) return null;
       const tabs = [
         { id: 'wal', label: t('ws.history.tab.wal') },
+        { id: 'process', label: t('ws.history.tab.process') },
         { id: 'replay', label: t('ws.history.tab.replay') },
       ];
-      const active = tab === 'replay' ? 'replay' : 'wal';
+      const active = tab === 'replay' ? 'replay' : (tab === 'process' ? 'process' : 'wal');
       const box = geometry !== null && typeof geometry === 'object'
         ? geometry
         : { x: 180, y: 96, w: 820, h: 560 };
@@ -11575,7 +11622,7 @@ window.__ModuleLoader__.load({
         onGeometry,
         onClose,
         onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
-      }, active === 'wal' ? walPanel : replayPanel);
+      }, active === 'wal' ? walPanel : (active === 'process' ? processPanel : replayPanel));
     }
 
     function replaySnapshot(data, at) {
@@ -13439,6 +13486,7 @@ window.__ModuleLoader__.load({
             onDetail: (entry) => { setWalDetail(entry); setWalDetailBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })); },
             t,
           }),
+          processPanel: h(ProcessTimeline, { projectId, t }),
           replayPanel: h(
             'div',
             { className: 'rl-history-replay' },

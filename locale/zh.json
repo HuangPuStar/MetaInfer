@@ -1897,6 +1897,8 @@
     "ws.slices.short": "切片",
     "ws.slices.empty": "还没有切片。框选节点后点「存为切片」。",
     "ws.slices.delete": "删除切片",
-    "ws.slices.namePlaceholder": "切片名称"
+    "ws.slices.namePlaceholder": "切片名称",
+    "ws.history.tab.process": "过程",
+    "ws.process.empty": "还没有可回放的过程操作（提问、建簇、切片、收藏、标签）。"
   }
 }

@@ -9,8 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import React from 'react';
-import { createRoot } from 'react-dom/client';
+
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost/?project=p1',
@@ -30,6 +29,12 @@ globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 window.__METAINFER_TEST__ = true;
 globalThis.__METAINFER_OPERATOR_TOKEN__ = 'tag-ui-token';
+
+// Import React only after the DOM exists: its input-event support is detected at
+// module load, and importing it against a missing document makes React fall back to
+// the IE polyfill (which then crashes on jsdom's activeElement).
+const React = (await import('react')).default;
+const { createRoot } = await import('react-dom/client');
 
 const failures = [];
 function check(name, condition, detail = '') {

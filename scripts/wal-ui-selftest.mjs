@@ -15,8 +15,7 @@
  */
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import React from 'react';
-import { createRoot } from 'react-dom/client';
+
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost/?project=p1&tab=dag',
@@ -36,6 +35,12 @@ globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 window.__METAINFER_TEST__ = true;
 globalThis.__METAINFER_OPERATOR_TOKEN__ = 'wal-ui-token';
+
+// Import React only after the DOM exists: its input-event support is detected at
+// module load, and importing it against a missing document makes React fall back to
+// the IE polyfill (which then crashes on jsdom's activeElement).
+const React = (await import('react')).default;
+const { createRoot } = await import('react-dom/client');
 
 const failures = [];
 function check(name, condition, detail = '') {
@@ -582,7 +587,7 @@ const renderModal = async () => {
 await renderModal();
 check('the history modal opens on the change log', modalHost.querySelector('[data-panel="wal"]') !== null);
 const modalTabs = [...modalHost.querySelectorAll('[data-testid="history-modal"] .rl-node-window-tab')];
-check('the modal offers both modules', modalTabs.length === 2, String(modalTabs.length));
+check('the modal offers the three modules (change log, process, replay)', modalTabs.length === 3, String(modalTabs.length));
 const replayTab = modalTabs.find((button) => (button.textContent ?? '').includes('ws.history.tab.replay'));
 await React.act(async () => { replayTab.click(); await wait(40); });
 await renderModal();

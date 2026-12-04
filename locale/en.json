@@ -1897,6 +1897,8 @@
     "ws.slices.short": "Slices",
     "ws.slices.empty": "No slice yet. Select nodes and press Save slice.",
     "ws.slices.delete": "Delete slice",
-    "ws.slices.namePlaceholder": "Slice name"
+    "ws.slices.namePlaceholder": "Slice name",
+    "ws.history.tab.process": "Process",
+    "ws.process.empty": "No process actions yet (questions, clusters, slices, favorites, tags)."
   }
 }
