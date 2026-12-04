@@ -33,8 +33,14 @@ const service = createLabService({
 // through the kernel permit, exactly like a DAG commit.
 store.setStrictWrites('throw');
 const walStart = store.walLatestSeq(projectId).seq;
-const created = await service.sliceCreate(projectId, { name: 'night run', query: { nodeIds: ['n-1', 'n-2'] } });
-check('a slice stores its query', created.id?.startsWith('sl-') && created.query?.nodeIds?.length === 2, JSON.stringify(created));
+const created = await service.sliceCreate(projectId, {
+  name: 'night run',
+  query: { nodeIds: ['n-1', 'n-2'] },
+  pins: { 'n-1': { x: 120, y: 340 } },
+});
+check('a slice stores its query and pins',
+  created.id?.startsWith('sl-') && created.query?.nodeIds?.length === 2 && created.pins?.['n-1']?.x === 120,
+  JSON.stringify(created.pins));
 
 const listed = await service.sliceList(projectId);
 check('slices are listed', listed.slices.length === 1 && listed.slices[0].name === 'night run');

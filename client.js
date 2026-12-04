@@ -11276,6 +11276,18 @@ window.__ModuleLoader__.load({
       return () => { current += 1; return current; };
     }
 
+    /** Coordinates of `ids` in a layout, rounded, as a view's pins map. */
+    function pinsForNodes(positions, ids) {
+      const pins = {};
+      if (!(positions instanceof Map)) return pins;
+      for (const id of asArray(ids)) {
+        const point = positions.get(firstString(id));
+        if (point === undefined) continue;
+        pins[firstString(id)] = { x: Math.round(point.x), y: Math.round(point.y) };
+      }
+      return pins;
+    }
+
     /**
      * Overlay a view's pins on the computed layout.
      *
@@ -12383,12 +12395,16 @@ window.__ModuleLoader__.load({
         void reloadSlices(controller.signal);
         return () => controller.abort();
       }, [reloadSlices]);
+      const viewPositionsRef = React.useRef(null);
       const saveSliceFromSelection = React.useCallback(async (name) => {
         const clean = firstString(name).trim();
         const ids = [...selectedIds];
         if (clean === '' || ids.length === 0) return;
+        // A slice captures where the nodes are *now*: applying it later restores the
+        // coordinates the operator saw when pressing save, not the automatic layout.
+        const pins = pinsForNodes(viewPositionsRef.current, ids);
         try {
-          const created = await api.command({ type: 'slice.create', projectId, name: clean, query: { nodeIds: ids } }, undefined, t);
+          const created = await api.command({ type: 'slice.create', projectId, name: clean, query: { nodeIds: ids }, pins }, undefined, t);
           const row = asObject(asObject(created).slice ?? created);
           setSlices((previous) => [...previous, row]);
           setSlicesOpen(true);
@@ -12662,6 +12678,7 @@ window.__ModuleLoader__.load({
         () => applyPinnedLayout(layout, activeSlice?.pins),
         [layout, activeSlice],
       );
+      viewPositionsRef.current = pinnedLayout.positions;
       const pinNode = React.useCallback((nodeId, position) => {
         const id = firstString(nodeId);
         if (id === '') return;
@@ -14017,7 +14034,9 @@ window.__ModuleLoader__.load({
                   },
                 }),
                 h(LabButton, {
-                  label: namingMode === 'question' ? t('ws.questions.ask') : t('ws.collections.create'),
+                  label: namingMode === 'question'
+                    ? t('ws.questions.ask')
+                    : (namingMode === 'slice' ? t('ws.select.slice') : (namingMode === 'idea' ? t('ws.select.idea') : t('ws.collections.create'))),
                   variant: 'primary',
                   onClick: () => {
                     if (namingMode === 'question') onAskQuestion(name);
@@ -16539,11 +16558,6 @@ window.__ModuleLoader__.load({
             title: t('ws.search.title'),
             onClick: onOpenPalette,
           }) : null,
-          h('span', {
-            className: 'rl-chip rl-chip-view',
-            'data-testid': 'active-slice-chip',
-            title: t('ws.slices.dragHint'),
-          }, '🗂 ' + (viewActive === true ? String(activeSliceName ?? '') : t('ws.slices.autoView')) + ' · ' + t('ws.slices.dragHint')),
           typeof onOpenSlices === 'function' ? h(LabButton, {
             label: t('ws.slices.short') + ' ' + String(slicesCount ?? 0),
             variant: 'ghost',
@@ -24603,7 +24617,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

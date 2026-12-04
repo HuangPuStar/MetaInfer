@@ -154,6 +154,16 @@ const zoomed = dag.paintDag(recordingContext(), scene, zoomView, size, { theme, 
 check('zooming in culls off-screen cards', zoomed.items < 200, String(zoomed.items));
 check('zooming in restores text detail', zoomed.labels === true);
 
+// Saving a slice snapshots the coordinates the operator currently sees.
+{
+  const positions = new Map([['n-1', { x: 12.4, y: 30.6 }], ['n-2', { x: 40, y: 50 }]]);
+  const pins = dag.pinsForNodes(positions, ['n-1', 'n-2', 'n-missing']);
+  check('saving a slice snapshots selected coordinates',
+    pins['n-1'].x === 12 && pins['n-1'].y === 31 && pins['n-2'].x === 40 && !('n-missing' in pins),
+    JSON.stringify(pins));
+  check('a missing layout yields no pins', Object.keys(dag.pinsForNodes(null, ['n-1'])).length === 0);
+}
+
 // Pinned views: a slice's pins override only the nodes they name.
 {
   const layoutLike = { positions: new Map([['n-0001', { x: 10, y: 20 }], ['n-0002', { x: 30, y: 40 }]]), width: 100, height: 100 };
