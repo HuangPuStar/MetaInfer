@@ -193,4 +193,10 @@ check('an effort downgrade is visible on the attempt and the started event', /ef
 check('running timebox extension is exempt from execution_in_use', /!extendingRunningTimebox && \(node\.claim \|\| node\.admission/.test(service));
 check('a timeout with a checkpoint commit auto-retries', /stage === 'timeout'/.test(runtime) && /hasCheckpoint/.test(runtime) && /the whole arm as noProgress/.test(runtime));
 
+const storeSrc = read('host/store.js');
+check('boot only switches the panel for an explicit deep-link, not the persisted last route (默认进 MetaInfer fix)', /explicitBootRoute/.test(client) && /__persisted/.test(client));
+check('the hot event table default is small so storageDomain.open stays fast', /hotEvents: cfg\?\.kernel\?\.hotEvents \?\? 1_000/.test(storeSrc));
+check('an activation drain migrates oversized hot event tables into the archive', /async function drainEvents/.test(storeSrc) && /drainEvents/.test(read('index.js')));
+check('pageEvents loads the lazily-indexed hot tail before paging (hot-tail drop regression)', /function pageEvents[\s\S]{0,260}ensureEvents\(projectId\)/.test(storeSrc));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

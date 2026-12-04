@@ -217,7 +217,13 @@ export async function openStore(ctx, config = {}) {
   }
   const archive = createEventArchive({
     root: cfg?.kernel?.eventArchiveRoot ?? path.join(dshHome(), 'metainfer-research-lab', 'eventlog'),
-    hotEvents: cfg?.kernel?.hotEvents ?? 50_000,
+    // The wave9 startup report: a long-lived install keeps ~95k event records in
+    // the per-record hot table, and storageDomain.open() parses ALL of them at
+    // activation (the ~2 min boot stall). The archive already pages cold events
+    // without loading them; keeping the hot table small is what makes activation
+    // fast. hotEvents is PER PROJECT, so the table tops out near projects×hotEvents;
+    // 1000 keeps a multi-project install's open parse well under a second.
+    hotEvents: cfg?.kernel?.hotEvents ?? 1_000,
     segmentSize: cfg?.kernel?.eventArchiveSegment ?? 10_000,
   });
   const coldCache = new Map();
@@ -294,6 +300,15 @@ export async function openStore(ctx, config = {}) {
     list.splice(low, 0, value);
   }
 
+  /**
+   * Build the per-project indexes. Nodes/runs/cycles are needed for projection
+   * load and task recovery, so they are built eagerly; the EVENT table (the
+   * dominant cost on a long-lived install — tens of thousands of JSON records)
+   * is NOT scanned here: it is loaded lazily per project via ensureEvents(),
+   * when the user actually opens a project's history/explain/event pages. This
+   * is what keeps activation fast on a machine with ~95k event records without
+   * dropping or trimming any history (the wave9 startup report).
+   */
   function buildIndexes() {
     if (indexesBuilt) return;
     indexesBuilt = true;
@@ -314,12 +329,6 @@ export async function openStore(ctx, config = {}) {
         }
       }
     }
-    for (const [key, value] of tables.events.entries()) {
-      const projectId = key.split('__')[0];
-      if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex());
-      indexes.get(projectId).events.push(value);
-    }
-    for (const entry of indexes.values()) entry.events.sort((a, b) => (a?.seq ?? 0) - (b?.seq ?? 0));
     for (const [key, value] of tables.runs.entries()) {
       const projectId = key.split('__')[0];
       if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex());
@@ -334,6 +343,24 @@ export async function openStore(ctx, config = {}) {
       indexes.get(projectId).cycles.push(cycle);
     }
     for (const entry of indexes.values()) entry.cycles.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+  }
+
+  /** True when events for every project are already loaded into the index. */
+  const eventsLoadedProjects = new Set();
+  /**
+   * Lazy-load a single project's event rows into its index (sorted by seq).
+   * Called only by the event read paths; activation never pays this cost.
+   */
+  function ensureEvents(projectId) {
+    if (eventsLoadedProjects.has(projectId)) return;
+    const entry = indexFor(projectId);
+    const prefix = projectId + '__';
+    for (const [key, value] of tables.events.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      entry.events.push(value);
+    }
+    entry.events.sort((a, b) => (a?.seq ?? 0) - (b?.seq ?? 0));
+    eventsLoadedProjects.add(projectId);
   }
 
   function indexFor(projectId) {
@@ -560,7 +587,9 @@ export async function openStore(ctx, config = {}) {
     }
     // Build the in-memory index before inserting the row; otherwise the first
     // append can make buildIndexes() load the row and then push it a second time.
+    // ensureEvents loads this project's existing event rows lazily (once).
     const entry = indexFor(project.id);
+    ensureEvents(project.id);
     await tables.events.put(eventStorageKey(project.id, seq), event);
     if ((entry.events[entry.events.length - 1]?.seq ?? 0) < seq) entry.events.push(event);
     else insertSorted(entry.events, event, (a, b) => (a?.seq ?? 0) - (b?.seq ?? 0));
@@ -584,6 +613,7 @@ export async function openStore(ctx, config = {}) {
     if (seq <= acknowledged) throw new Error(`refusing to delete acknowledged event ${projectId}#${seq}`);
     await tables.events.delete(eventStorageKey(projectId, seq));
     const entry = indexFor(projectId);
+    ensureEvents(projectId);
     const at = entry.events.findIndex((event) => event.seq === seq);
     if (at >= 0) entry.events.splice(at, 1);
   }
@@ -595,6 +625,7 @@ export async function openStore(ctx, config = {}) {
   }
 
   function rebuildTimeline(projectId, cold) {
+    ensureEvents(projectId);
     const hot = indexFor(projectId).events;
     const merged = [...cold, ...hot].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
     timelineCache.set(projectId, { cold, hotLength: hot.length, events: merged });
@@ -603,6 +634,7 @@ export async function openStore(ctx, config = {}) {
 
   function allEvents(projectId) {
     const cold = coldEvents(projectId);
+    ensureEvents(projectId);
     if (cold.length === 0) return indexFor(projectId).events;
     const hot = indexFor(projectId).events;
     const cached = timelineCache.get(projectId);
@@ -626,6 +658,7 @@ export async function openStore(ctx, config = {}) {
    */
   async function archiveEvents(projectId) {
     const entry = indexFor(projectId);
+    ensureEvents(projectId);
     if (entry.events.length <= archive.hotEvents) return { archived: 0, segments: (await archive.listSegments(projectId)).length };
     const segment = entry.events.slice(0, archive.segmentSize);
     if (segment.length === 0) return { archived: 0, segments: (await archive.listSegments(projectId)).length };
@@ -639,6 +672,25 @@ export async function openStore(ctx, config = {}) {
     const cold = coldEvents(projectId);
     if (cold.length > 0) rebuildTimeline(projectId, cold);
     return { archived: segment.length, ...descriptor, segments: (await archive.listSegments(projectId)).length };
+  }
+
+  /**
+   * Archive a project's hot events down to the hotEvents threshold. Runs in the
+   * background at activation so a long-lived install migrates its existing hot
+   * history into the paged archive once, after which every startup only loads
+   * the small hot tail. Idempotent and append-safe: it only ever moves the
+   * OLDEST events, which concurrent appends (which push to the tail) never touch.
+   */
+  async function drainEvents(projectId) {
+    let total = 0;
+    for (let guard = 0; guard < 100_000; guard += 1) {
+      const before = indexFor(projectId).events.length;
+      if (before <= archive.hotEvents) break;
+      const result = await archiveEvents(projectId);
+      if (!result || (result.archived ?? 0) === 0) break;
+      total += result.archived;
+    }
+    return total;
   }
 
   function firstEventAfter(events, after) {
@@ -669,6 +721,8 @@ export async function openStore(ctx, config = {}) {
 
   function pageEvents(projectId, { after = 0, limit = 100 } = {}) {
     const size = Math.max(1, Math.min(1_000, Number.isFinite(limit) ? limit : 100));
+    // The hot tail lives in the lazily-loaded event index; load it before paging.
+    ensureEvents(projectId);
     const descriptors = archive.listSegmentsSync(projectId);
     if (descriptors.length === 0) {
       const events = allEvents(projectId);
@@ -853,6 +907,7 @@ export async function openStore(ctx, config = {}) {
     deleteProject,
     appendEvent,
     archiveEvents,
+    drainEvents,
     listEventSegments: (projectId) => archive.listSegments(projectId),
     deleteEventRecord,
     listEvents,

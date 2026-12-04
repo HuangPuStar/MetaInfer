@@ -22887,8 +22887,15 @@ window.__ModuleLoader__.load({
         };
         // Boot recovery happens even when no Lab page is mounted yet: without
         // selecting the main panel the shell stays on its default home view.
-        const bootRoute = readBootLabRoute();
-        if (bootRoute.projectId !== '' && ctx.layout !== null && ctx.layout !== undefined
+        // Only an EXPLICIT deep-link (?project=...) may switch the panel on boot.
+        // The persisted last-route fallback must NOT: it is exactly why every DSH
+        // cold-start jumped into MetaInfer instead of restoring the conversation
+        // the user left (the wave9 "默认进 MetaInfer" complaint). The in-memory
+        // labNavigation still keeps the last route so opening the Lab resumes
+        // where the user left off.
+        const explicitBootRoute = readLabLocation();
+        const bootRoute = explicitBootRoute.projectId !== '' ? explicitBootRoute : { ...readBootLabRoute(), __persisted: true };
+        if (bootRoute.projectId !== '' && bootRoute.__persisted !== true && ctx.layout !== null && ctx.layout !== undefined
           && typeof ctx.layout.selectPanel === 'function') {
           let bootAttempts = 0;
           const selectBootPanel = () => {
