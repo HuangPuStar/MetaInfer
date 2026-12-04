@@ -5,6 +5,7 @@
  * uses, and later phases expose the same operations to agent tools.
  */
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { mkdir, realpath, rename, stat } from 'node:fs/promises';
@@ -1085,6 +1086,134 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const hasChildren = store.childrenOf(projectId, node.id)
       .some((candidate) => candidate.id !== node.id && !isNonBlockingSuccessor(candidate));
     return publicView({ ok: true, node, sealed: hasChildren, isLeaf: !hasChildren });
+  }
+
+  /** Coerce to a trimmed string; null/undefined become ''. */
+  function firstString(value) {
+    if (typeof value === 'string') return value;
+    if (value === null || value === undefined) return '';
+    return String(value);
+  }
+
+  /** Ids from an array or a comma-separated string, empty entries dropped. */
+  function asStringArray(value) {
+    if (Array.isArray(value)) return value.map((entry) => firstString(entry)).filter((entry) => entry !== '');
+    if (typeof value === 'string') return value.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '');
+    return [];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Collections (clusters): named, nestable sets of records. Dynamic collections
+  // carry a query; the UI evaluates them instead of materialising membership.
+  // ---------------------------------------------------------------------------
+  function collectionView(project) {
+    return (collection) => {
+      const members = collection.kind === 'dynamic' ? [] : store.listCollectionMembers(project.id, collection.id);
+      return {
+        ...collection,
+        memberCount: members.length,
+        nodeCount: members.filter((member) => member.memberType === 'node').length,
+        collectionCount: members.filter((member) => member.memberType === 'collection').length,
+        members: members.map((member) => ({ type: member.memberType, id: member.memberId, addedAt: member.addedAt })),
+      };
+    };
+  }
+
+  function listCollections(projectId) {
+    const project = requireProject(projectId);
+    const view = collectionView(project);
+    return publicView({ projectId: project.id, collections: store.listCollections(project.id).map(view) });
+  }
+
+  function getCollection(projectId, collectionId) {
+    const project = requireProject(projectId);
+    const collection = store.getCollection(project.id, collectionId);
+    if (collection === undefined) throw new LabError('collection_not_found', `collection not found: ${collectionId}`, 404);
+    return publicView(collectionView(project)(collection));
+  }
+
+  async function createCollection(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const name = firstString(input.name);
+    if (name === '') throw new LabError('bad_request', 'collection name is required', 400);
+    const kind = input.kind === 'dynamic' ? 'dynamic' : 'static';
+    const collection = {
+      id: 'col-' + randomUUID().slice(0, 8),
+      projectId: project.id,
+      name,
+      kind,
+      query: kind === 'dynamic' && input.query !== null && typeof input.query === 'object' ? input.query : null,
+      createdBy: input.by ?? null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      __created: true,
+    };
+    await store.saveCollection(project.id, collection);
+    const nodeIds = asStringArray(input.nodeIds ?? input.memberIds ?? input.nodes);
+    for (const nodeId of nodeIds) {
+      if (store.getNode(project.id, nodeId) === undefined) continue;
+      await store.addCollectionMember(project.id, collection.id, 'node', nodeId, input.by ?? null);
+    }
+    const childIds = asStringArray(input.collectionIds ?? input.collections);
+    for (const childId of childIds) {
+      if (store.getCollection(project.id, childId) === undefined) continue;
+      await store.addCollectionMember(project.id, collection.id, 'collection', childId, input.by ?? null);
+    }
+    return publicView(collectionView(project)(store.getCollection(project.id, collection.id)));
+  }
+
+  async function renameCollection(projectId, collectionId, input = {}) {
+    const project = requireProject(projectId);
+    const current = store.getCollection(project.id, collectionId);
+    if (current === undefined) throw new LabError('collection_not_found', `collection not found: ${collectionId}`, 404);
+    const name = firstString(input.name);
+    if (name === '') throw new LabError('bad_request', 'collection name is required', 400);
+    const next = { ...current, name, updatedAt: Date.now() };
+    delete next.__created;
+    await store.saveCollection(project.id, next);
+    return publicView(collectionView(project)(next));
+  }
+
+  async function addCollectionMembers(projectId, collectionId, input = {}) {
+    const project = requireProject(projectId);
+    if (store.getCollection(project.id, collectionId) === undefined) {
+      throw new LabError('collection_not_found', `collection not found: ${collectionId}`, 404);
+    }
+    const entries = [];
+    for (const nodeId of asStringArray(input.nodeIds ?? input.nodes)) entries.push(['node', nodeId]);
+    for (const childId of asStringArray(input.collectionIds ?? input.collections)) entries.push(['collection', childId]);
+    for (const [type, id] of entries) {
+      if (type === 'node' && store.getNode(project.id, id) === undefined) continue;
+      try {
+        await store.addCollectionMember(project.id, collectionId, type, id, input.by ?? null);
+      } catch (error) {
+        // Cycle or missing child: surface it instead of silently dropping the member.
+        throw new LabError('bad_request', error?.message ?? 'cannot add member', 400);
+      }
+    }
+    return publicView(collectionView(project)(store.getCollection(project.id, collectionId)));
+  }
+
+  async function removeCollectionMembers(projectId, collectionId, input = {}) {
+    const project = requireProject(projectId);
+    if (store.getCollection(project.id, collectionId) === undefined) {
+      throw new LabError('collection_not_found', `collection not found: ${collectionId}`, 404);
+    }
+    for (const nodeId of asStringArray(input.nodeIds ?? input.nodes)) {
+      await store.removeCollectionMember(project.id, collectionId, 'node', nodeId);
+    }
+    for (const childId of asStringArray(input.collectionIds ?? input.collections)) {
+      await store.removeCollectionMember(project.id, collectionId, 'collection', childId);
+    }
+    return publicView(collectionView(project)(store.getCollection(project.id, collectionId)));
+  }
+
+  async function deleteCollection(projectId, collectionId) {
+    const project = requireProject(projectId);
+    if (store.getCollection(project.id, collectionId) === undefined) {
+      throw new LabError('collection_not_found', `collection not found: ${collectionId}`, 404);
+    }
+    return publicView(await store.deleteCollection(project.id, collectionId));
   }
 
   // ---------------------------------------------------------------------------
@@ -6996,6 +7125,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'changes_since') return changesSince(input?.projectId, input?.sinceRevision);
     if (action === 'wal_query') return walQuery(input);
     if (action === 'wal_latest') return walLatest(input?.projectId);
+    if (action === 'collection_list') return listCollections(input?.projectId);
+    if (action === 'collection_get') return getCollection(input?.projectId, input?.collectionId);
+    if (action === 'collection_create') return createCollection(input?.projectId, input ?? {});
+    if (action === 'collection_add') return addCollectionMembers(input?.projectId, input?.collectionId, input ?? {});
+    if (action === 'collection_remove') return removeCollectionMembers(input?.projectId, input?.collectionId, input ?? {});
     if (action === 'get_node') return getNode(input?.projectId, input?.nodeId);
     if (action === 'update_project') return updateProject(input?.projectId, input ?? {});
     if (action === 'update_node') return updateNode(input?.projectId, input?.nodeId, input ?? {}, actor);
@@ -7234,6 +7368,13 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     addFavorite,
     removeFavorite,
     searchProject,
+    listCollections,
+    getCollection,
+    createCollection,
+    renameCollection,
+    addCollectionMembers,
+    removeCollectionMembers,
+    deleteCollection,
     nodeTraceIndex,
     nodeTraceCandidates,
     resolveNodeTrace,

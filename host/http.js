@@ -94,10 +94,12 @@ export const ROUTE_POLICY = Object.freeze([
   Object.freeze({ method: 'GET', path: `${PREFIX}/favorites`, policy: 'read-only' }),
   // Global search: titles, prompts, criteria, report text, commit hashes.
   Object.freeze({ method: 'GET', path: `${PREFIX}/search`, policy: 'read-only' }),
+  // Collections (clusters): list/read here, mutate through POST /commands.
+  Object.freeze({ method: 'GET', path: `${PREFIX}/collections`, policy: 'read-only' }),
 ]);
 
 const ROUTE_POLICY_BY_KEY = new Map(ROUTE_POLICY.map((row) => [`${row.method} ${row.path}`, row]));
-if (ROUTE_POLICY.length !== 57 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
+if (ROUTE_POLICY.length !== 58 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
   throw new Error(`HTTP route policy must contain exactly ${ROUTE_POLICY.length} unique method+path pairs`);
 }
 
@@ -658,6 +660,15 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
 
   // Issue #94: read one opened profiling trace. Opening/closing and node
   // materialisation stay on POST /commands, so this route cannot mutate state.
+  route(`${PREFIX}/collections`, ['GET'], async (request) => {
+    const params = query(request);
+    const collectionId = params.get('collectionId');
+    if (collectionId !== null && collectionId !== '') {
+      return ok(service.getCollection(params.get('projectId'), collectionId));
+    }
+    return ok(service.listCollections(params.get('projectId')));
+  });
+
   route(`${PREFIX}/search`, ['GET'], async (request) => {
     const params = query(request);
     return ok(service.searchProject(params.get('projectId'), {
@@ -780,6 +791,21 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
   route(`${PREFIX}/commands`, ['POST'], async (request, actor) => {
     const body = await readJsonBody(request);
     const type = body.type;
+    if (type === 'collection.create') {
+      return ok(await service.createCollection(body.projectId, body));
+    }
+    if (type === 'collection.rename') {
+      return ok(await service.renameCollection(body.projectId, body.collectionId, body));
+    }
+    if (type === 'collection.add') {
+      return ok(await service.addCollectionMembers(body.projectId, body.collectionId, body));
+    }
+    if (type === 'collection.remove') {
+      return ok(await service.removeCollectionMembers(body.projectId, body.collectionId, body));
+    }
+    if (type === 'collection.delete') {
+      return ok(await service.deleteCollection(body.projectId, body.collectionId));
+    }
     if (type === 'favorite.add') {
       return ok(await service.addFavorite(body.projectId, body));
     }

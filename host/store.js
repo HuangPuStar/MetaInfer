@@ -57,6 +57,8 @@ export const DOMAIN_TABLE_NAMES = Object.freeze([
   'cycles',
   'events',
   'favorites',
+  'collections',
+  'collection_members',
   'actor_keys',
 ]);
 export const STORAGE_NAME_RE = /^[a-z][a-z0-9_]*$/;
@@ -754,6 +756,121 @@ export async function openStore(ctx, config = {}) {
 
   /** Changes since a project revision (S10). `full` means the journal cannot answer. */
   // ---------------------------------------------------------------------------
+  // Collections (clusters): a named set with membership. Static collections store
+  // membership rows; dynamic ones carry a query and evaluate it on read, so they
+  // never drift. Collections can contain collections (multi-level index).
+  // ---------------------------------------------------------------------------
+  const collectionKeyOf = (projectId, id) => `${projectId}__${id}`;
+  const memberKeyOf = (projectId, collectionId, type, id) => `${projectId}__${collectionId}__${type}__${id}`;
+
+  function listCollections(projectId) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.collections.entries()) {
+      if (key.startsWith(prefix)) out.push(value);
+    }
+    return out.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+  }
+
+  function getCollection(projectId, id) {
+    return tables.collections.get(collectionKeyOf(projectId, id));
+  }
+
+  function listCollectionMembers(projectId, collectionId) {
+    const prefix = `${projectId}__${collectionId}__`;
+    const out = [];
+    for (const [key, value] of tables.collection_members.entries()) {
+      if (key.startsWith(prefix)) out.push(value);
+    }
+    return out.sort((a, b) => (Number(a.addedAt) || 0) - (Number(b.addedAt) || 0));
+  }
+
+  function collectionsOfMember(projectId, memberType, memberId) {
+    const suffix = `__${memberType}__${memberId}`;
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.collection_members.entries()) {
+      if (key.startsWith(prefix) && key.endsWith(suffix)) out.push(value);
+    }
+    return out;
+  }
+
+  /** True when `candidateId` is `ancestorId` or nested below it (cycle guard). */
+  function collectionReaches(projectId, candidateId, ancestorId) {
+    if (candidateId === ancestorId) return true;
+    const seen = new Set();
+    const queue = [candidateId];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (seen.has(current)) continue;
+      seen.add(current);
+      for (const member of listCollectionMembers(projectId, current)) {
+        if (member.memberType !== 'collection') continue;
+        if (member.memberId === ancestorId) return true;
+        queue.push(member.memberId);
+      }
+    }
+    return false;
+  }
+
+  async function saveCollection(projectId, collection) {
+    guardWrite('saveCollection');
+    await tables.collections.put(collectionKeyOf(projectId, collection.id), collection);
+    try {
+      wal.append({ projectId, kind: collection.__created === true ? 'collection.created' : 'collection.updated', payload: { id: collection.id, name: collection.name } });
+    } catch { /* ignore */ }
+    return collection;
+  }
+
+  async function deleteCollection(projectId, id) {
+    guardWrite('deleteCollection');
+    await tables.collections.delete(collectionKeyOf(projectId, id));
+    const prefix = `${projectId}__${id}__`;
+    for (const key of [...tables.collection_members.keys()]) {
+      if (key.startsWith(prefix)) await tables.collection_members.delete(key);
+    }
+    try {
+      wal.append({ projectId, kind: 'collection.deleted', payload: { id } });
+    } catch { /* ignore */ }
+    return { deleted: true };
+  }
+
+  async function addCollectionMember(projectId, collectionId, memberType, memberId, addedBy = null) {
+    guardWrite('addCollectionMember');
+    if (!getCollection(projectId, collectionId)) throw new Error(`collection not found: ${collectionId}`);
+    if (memberType === 'collection') {
+      // Adding `memberId` under `collectionId` is a cycle when memberId already
+      // (transitively) contains collectionId.
+      if (collectionReaches(projectId, memberId, collectionId)) {
+        throw new Error('collection cycle: a collection cannot contain itself');
+      }
+      if (!getCollection(projectId, memberId)) throw new Error(`collection not found: ${memberId}`);
+    }
+    const record = {
+      projectId,
+      collectionId,
+      memberType: String(memberType),
+      memberId: String(memberId),
+      addedBy,
+      addedAt: Date.now(),
+    };
+    await tables.collection_members.put(memberKeyOf(projectId, collectionId, memberType, memberId), record);
+    try {
+      wal.append({ projectId, nodeId: memberType === 'node' ? String(memberId) : null, kind: 'collection.member.added', payload: { collectionId, memberType, memberId } });
+    } catch { /* ignore */ }
+    return record;
+  }
+
+  async function removeCollectionMember(projectId, collectionId, memberType, memberId) {
+    guardWrite('removeCollectionMember');
+    await tables.collection_members.delete(memberKeyOf(projectId, collectionId, memberType, memberId));
+    try {
+      wal.append({ projectId, nodeId: memberType === 'node' ? String(memberId) : null, kind: 'collection.member.removed', payload: { collectionId, memberType, memberId } });
+    } catch { /* ignore */ }
+    return { removed: true };
+  }
+
+  // ---------------------------------------------------------------------------
   // Favorites: project-scoped bookmarks (node | cluster | question | commit).
   // ---------------------------------------------------------------------------
   const favoriteKeyOf = (projectId, type, id) => `${projectId}__${String(type)}__${String(id)}`;
@@ -906,6 +1023,14 @@ export async function openStore(ctx, config = {}) {
     listFavorites,
     addFavorite,
     removeFavorite,
+    listCollections,
+    getCollection,
+    listCollectionMembers,
+    collectionsOfMember,
+    saveCollection,
+    deleteCollection,
+    addCollectionMember,
+    removeCollectionMember,
     /**
      * Read the DAG write-ahead log.
      * `fromSeq` is exclusive (cursor semantics); `toSeq` is inclusive.
