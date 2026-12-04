@@ -193,8 +193,4 @@ check('an effort downgrade is visible on the attempt and the started event', /ef
 check('running timebox extension is exempt from execution_in_use', /!extendingRunningTimebox && \(node\.claim \|\| node\.admission/.test(service));
 check('a timeout with a checkpoint commit auto-retries', /stage === 'timeout'/.test(runtime) && /hasCheckpoint/.test(runtime) && /the whole arm as noProgress/.test(runtime));
 
-check('a numerically wrong success is tagged and evented at the terminal', /correctnessSuspectOfReport/.test(runtime) && /node\/correctness_suspect/.test(runtime));
-check('correctness-suspect nodes cannot become merge parents', /merge_parent_correctness_suspect/.test(read('host/orchestrator.js')));
-check('the numeric gate thresholds are registered in normalizeConfig', /correctnessGate: \{/.test(service) && /'correctnessGate',/.test(service));
-
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

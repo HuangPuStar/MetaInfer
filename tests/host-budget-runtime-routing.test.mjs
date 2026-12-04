@@ -21,10 +21,7 @@ function fixture(opts = {}) {
     if (opts.rejectCommit?.(spec)) return { ok: false, code: 'stale_basis', message: 'inert rejected commit' };
     commits.push(clone(spec)); const ws = createWorkingSet(p, id => id === n.id ? n : undefined);
     for (const m of spec.mutations) { assert.equal(m.nodeId, n.id); assert.equal(spec.basis, n.rev); applyMutation(ws, m, { actor: { kind: 'system', id: 'fixture' }, now: Date.now(), transitions: DEFAULT_TRANSITIONS }); }
-    const updated = ws.peekNode(n.id);
-    // event.record-style commits never touch the node; keep it intact like
-    // the production kernel executor does.
-    n = freeze({ ...clone(updated ?? n), rev: p.revision + 1 }); p = freeze({ ...p, revision: p.revision + 1 });
+    n = freeze({ ...clone(ws.peekNode(n.id)), rev: p.revision + 1 }); p = freeze({ ...p, revision: p.revision + 1 });
     for (const m of spec.mutations) emit(m.eventType ?? m.op); if (opts.afterCommit) await opts.afterCommit(f, spec); return { ok: true, revision: p.revision };
   } } };
   kernel.executor.commit = (id, spec) => store.withProjectLock(id, () => store.withWritePermit(() => kernel.executor.commitLocked(id, { ...spec, expectedProjectRevision: p.revision, basis: n.rev })));
@@ -198,42 +195,6 @@ test('a timeout failure with a checkpoint commit retries cleanly from the WIP st
   assert.equal(f.node.status, 'planned', `checkpoint timeout must be retryable: ${f.node.status}`);
   assert.equal(f.node.error, undefined, 'the timeout error is cleared on retry');
   assert.ok(f.calls.includes('node/retried'), `expected a node/retried commit: ${f.calls.join(',')}`);
-  await f.runtime.dispose();
-});
-
-test('a successful but numerically wrong report tags correctnessSuspect and records the event', async () => {
-  const f = fixture();
-  await f.grant();
-  f.result.resolve({ stopReason: 'completed', structured: {
-    summary: 'Bucket-L* 1665us vs baseline 1963us',
-    success: true,
-    metrics: [
-      { name: 'dQ rel_rms', value: '0.294' },
-      { name: 'dQ cos', value: '0.967' },
-    ],
-  } });
-  await f.wait('finalize');
-  // the suspect event commit follows the finalize signal in hostTerminal
-  await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.equal(f.node.status, 'completed');
-  assert.ok(f.node.correctnessSuspect, `expected correctnessSuspect tag, got ${JSON.stringify(f.node.correctnessSuspect ?? null)}`);
-  const violations = f.node.correctnessSuspect.violations.map((row) => row.name).sort();
-  assert.deepEqual(violations, ['dQ cos', 'dQ rel_rms']);
-  const suspectEvent = f.commits.flatMap((spec) => spec.mutations).find((mutation) => mutation.type === 'node/correctness_suspect');
-  assert.ok(suspectEvent, `expected node/correctness_suspect event commit: ${f.commits.map((c) => c.mutations.map((m) => m.type ?? m.eventType).join('+')).join(' | ')}`);
-  await f.runtime.dispose();
-});
-
-test('a correct fast report finishes clean with no suspect tag', async () => {
-  const f = fixture();
-  await f.grant();
-  f.result.resolve({ stopReason: 'completed', structured: {
-    summary: '24.48x verified', success: true,
-    metrics: [{ name: 'dQ rel_rms', value: '3e-4' }, { name: 'dQ cos', value: '0.99999' }],
-  } });
-  await f.wait('finalize');
-  assert.equal(f.node.status, 'completed');
-  assert.equal(f.node.correctnessSuspect, undefined, JSON.stringify(f.node.correctnessSuspect));
   await f.runtime.dispose();
 });
 

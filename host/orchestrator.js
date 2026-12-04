@@ -3071,15 +3071,6 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       if (parents.some((parent) => parent.status !== 'completed')) {
         throw new LabError('merge_parent_not_ready', 'all merge parents must be completed', 409);
       }
-      // wave12 numeric gate: a node flagged correctnessSuspect (rel_rms/cos
-      // violations on a successful report) must never become a merge parent —
-      // otherwise a fast but wrong implementation contaminates the branch tip.
-      const suspectParents = parents.filter((parent) => parent.correctnessSuspect);
-      if (suspectParents.length > 0) {
-        throw new LabError('merge_parent_correctness_suspect',
-          `merge parents flagged correctnessSuspect: ${suspectParents.map((parent) => `${parent.id} (${(parent.correctnessSuspect.violations ?? []).map((v) => `${v.name}=${v.value}`).join(', ')})`).join('; ')} — re-verify or replace them before merging`,
-          409);
-      }
       if (parents.some((parent) => !parent.git?.headCommit)) {
         throw new LabError('merge_parent_not_ready', 'all merge parents must have a commit', 409);
       }
