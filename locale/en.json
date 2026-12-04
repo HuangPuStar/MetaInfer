@@ -1863,6 +1863,13 @@
     "ws.search.title": "Search experiment records",
     "ws.search.placeholder": "Search titles, ids, prompts, reports, commits…",
     "ws.search.empty": "No matching record",
-    "ws.search.hint": "↑↓ to move · Enter to open · Esc to close"
+    "ws.search.hint": "↑↓ to move · Enter to open · Esc to close",
+    "ws.collections.title": "Collections",
+    "ws.collections.short": "Clusters",
+    "ws.collections.empty": "No collection yet. Select nodes and press Cluster.",
+    "ws.collections.delete": "Delete collection",
+    "ws.collections.create": "Create",
+    "ws.collections.namePlaceholder": "Collection name",
+    "ws.select.cluster": "Cluster"
   }
 }

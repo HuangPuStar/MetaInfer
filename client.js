@@ -41,6 +41,7 @@ window.__ModuleLoader__.load({
       wal: 'api/metainfer-research-lab/wal',
       favorites: 'api/metainfer-research-lab/favorites',
       search: 'api/metainfer-research-lab/search',
+      collections: 'api/metainfer-research-lab/collections',
       commands: 'api/metainfer-research-lab/commands',
       runs: 'api/metainfer-research-lab/runs',
       execution: 'api/metainfer-research-lab/execution',
@@ -1022,6 +1023,12 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.urlHint": "客户端角色需要填写协调器地址，例如 {example}",
       "ws.clusterConfig.userId": "userId",
       "ws.clusterConfig.warning.title": "警告",
+      "ws.collections.create": "建簇",
+      "ws.collections.delete": "删除簇",
+      "ws.collections.empty": "还没有簇。框选节点后点「建簇」。",
+      "ws.collections.namePlaceholder": "簇名称",
+      "ws.collections.short": "簇",
+      "ws.collections.title": "簇",
       "ws.compact.nodes": "{count}/{max}",
       "ws.compact.pending": "待确认 {count}",
       "ws.composer.disabled.notLeaf": "该节点已有后继节点，对话已封存只读。",
@@ -1674,6 +1681,7 @@ window.__ModuleLoader__.load({
       "ws.search.placeholder": "搜索标题、ID、prompt、报告、提交…",
       "ws.search.title": "搜索实验记录",
       "ws.select.clear": "清除",
+      "ws.select.cluster": "建簇",
       "ws.select.copy": "复制 ID",
       "ws.select.count": "已选 {count} 个",
       "ws.select.favorite": "收藏",
@@ -2885,6 +2893,12 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.urlHint": "The client role needs a coordinator URL, e.g. {example}",
       "ws.clusterConfig.userId": "userId",
       "ws.clusterConfig.warning.title": "Warnings",
+      "ws.collections.create": "Create",
+      "ws.collections.delete": "Delete collection",
+      "ws.collections.empty": "No collection yet. Select nodes and press Cluster.",
+      "ws.collections.namePlaceholder": "Collection name",
+      "ws.collections.short": "Clusters",
+      "ws.collections.title": "Collections",
       "ws.compact.nodes": "{count}/{max}",
       "ws.compact.pending": "{count} pending",
       "ws.composer.disabled.notLeaf": "This node already has successors, so its conversation is sealed read-only.",
@@ -3537,6 +3551,7 @@ window.__ModuleLoader__.load({
       "ws.search.placeholder": "Search titles, ids, prompts, reports, commits…",
       "ws.search.title": "Search experiment records",
       "ws.select.clear": "Clear",
+      "ws.select.cluster": "Cluster",
       "ws.select.copy": "Copy ids",
       "ws.select.count": "{count} selected",
       "ws.select.favorite": "Favorite",
@@ -4304,6 +4319,13 @@ window.__ModuleLoader__.load({
       '.rl-palette-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
       '.rl-palette-snippet { color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-palette-foot { padding: 6px 12px 10px; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-collections-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
+      '.rl-collection-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
+      '.rl-collection-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-collection-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-collection-count { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-selection-naming { display: flex; align-items: center; gap: 4px; }',
+      '.rl-selection-naming .rl-input { width: 140px; height: 24px; font-size: 12px; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -5430,6 +5452,10 @@ window.__ModuleLoader__.load({
       },
       fetchReplayAll(projectId, signal, t, options) {
         return fetchReplayAll(projectId, signal, t, options);
+      },
+      /** Collections (clusters) of a project. */
+      fetchCollections(projectId, signal, t) {
+        return requestJson(ROUTES.collections + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
       },
       /** Global search across a project's records. */
       fetchSearch(projectId, query, signal, t) {
@@ -12071,6 +12097,35 @@ window.__ModuleLoader__.load({
       const [favoritesOpen, setFavoritesOpen] = React.useState(false);
       const [favoritesBox, setFavoritesBox] = React.useState({ x: 280, y: 96, w: 360, h: 420, min: false, z: 34 });
       const [paletteOpen, setPaletteOpen] = React.useState(false);
+      const [collections, setCollections] = React.useState([]);
+      const [collectionsOpen, setCollectionsOpen] = React.useState(false);
+      const [collectionsBox, setCollectionsBox] = React.useState({ x: 320, y: 110, w: 340, h: 420, min: false, z: 36 });
+      const reloadCollections = React.useCallback(async (signal) => {
+        try {
+          const data = await api.fetchCollections(projectId, signal, t);
+          setCollections(asArray(asObject(data).collections));
+        } catch (error) {
+          if (!isAbortError(error)) setCollections([]);
+        }
+      }, [projectId, t]);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        void reloadCollections(controller.signal);
+        return () => controller.abort();
+      }, [reloadCollections]);
+      const createCollectionFromSelection = React.useCallback(async (name) => {
+        const ids = [...selectedIds];
+        const clean = firstString(name).trim();
+        if (clean === '' || ids.length === 0) return;
+        try {
+          const created = await api.command({ type: 'collection.create', projectId, name: clean, nodeIds: ids }, undefined, t);
+          const row = asObject(asObject(created).collection ?? created);
+          setCollections((previous) => [...previous, row]);
+          setCollectionsOpen(true);
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, selectedIds, t]);
       React.useEffect(() => {
         if (typeof window === 'undefined') return undefined;
         const onKey = (event) => {
@@ -12959,6 +13014,12 @@ window.__ModuleLoader__.load({
               setFavoritesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
             },
             onOpenPalette: () => setPaletteOpen(true),
+            collectionsCount: collections.length,
+            onOpenCollections: () => {
+              setCollectionsOpen((value) => value !== true);
+              setCollectionsBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+            },
+            onCreateCollection: (name) => { void createCollectionFromSelection(name); },
             favoritesOpen,
             onSelectionChange: applySelection,
             onToggleSelectionLock: () => setSelectionLocked((value) => !value),
@@ -12973,6 +13034,7 @@ window.__ModuleLoader__.load({
               onClear: clearSelection,
               onCopy: () => { void copyTextToClipboard([...selectedIds].join('\n')); },
               onFavorite: toggleFavoritesOfSelection,
+              onCreateCollection,
             }),
             now: displayNow,
             busyKey,
@@ -13168,6 +13230,26 @@ window.__ModuleLoader__.load({
           onRemove: (nodeId) => { void toggleFavorite(nodeId); },
           onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setFavoritesOpen(false),
+        }),
+        h(CollectionsWindow, {
+          open: collectionsOpen,
+          geometry: collectionsBox,
+          zIndex: collectionsBox.z,
+          collections,
+          t,
+          onPick: (row) => {
+            const members = asArray(asObject(row).members).filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id));
+            if (members.length > 0) applySelection(members, members[0]);
+          },
+          onDelete: (row) => {
+            const id = firstString(row.id);
+            if (id === '') return;
+            void api.command({ type: 'collection.delete', projectId, collectionId: id }, undefined, t)
+              .then(() => setCollections((previous) => previous.filter((entry) => entry.id !== id)))
+              .catch((error) => setActionError(describeError(error, t)));
+          },
+          onGeometry: (patch) => setCollectionsBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setCollectionsOpen(false),
         }),
         h(CommandPalette, {
           open: paletteOpen,
@@ -13399,7 +13481,9 @@ window.__ModuleLoader__.load({
      * Selection tray: what is selected, how much of it, and the few actions that
      * make sense for a set. It never clears on its own — the operator decides.
      */
-    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite }) {
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite, onCreateCollection }) {
+      const [naming, setNaming] = React.useState(false);
+      const [name, setName] = React.useState('');
       const list = Array.from(ids ?? []);
       if (list.length === 0) return null;
       const byStatus = new Map();
@@ -13424,6 +13508,24 @@ window.__ModuleLoader__.load({
             onClick: onToggleLock,
           }),
           typeof onFavorite === 'function' ? h(LabButton, { label: t('ws.select.favorite'), variant: 'ghost', onClick: onFavorite }) : null,
+          typeof onCreateCollection === 'function'
+            ? (naming
+              ? h('span', { className: 'rl-selection-naming' },
+                  h('input', {
+                    className: 'rl-input',
+                    value: name,
+                    placeholder: t('ws.collections.namePlaceholder'),
+                    'aria-label': t('ws.collections.namePlaceholder'),
+                    onInput: (event) => setName(event.target.value),
+                    onChange: (event) => setName(event.target.value),
+                    onKeyDown: (event) => {
+                      if (event.key === 'Enter') { event.preventDefault(); onCreateCollection(name); setNaming(false); setName(''); }
+                      if (event.key === 'Escape') { event.preventDefault(); setNaming(false); setName(''); }
+                    },
+                  }),
+                  h(LabButton, { label: t('ws.collections.create'), variant: 'primary', onClick: () => { onCreateCollection(name); setNaming(false); setName(''); } }))
+              : h(LabButton, { label: t('ws.select.cluster'), variant: 'ghost', onClick: () => setNaming(true) }))
+            : null,
           h(LabButton, { label: t('ws.select.copy'), variant: 'ghost', onClick: onCopy }),
           h(LabButton, { label: t('ws.select.clear'), variant: 'ghost', onClick: onClear })),
       );
@@ -13556,6 +13658,44 @@ window.__ModuleLoader__.load({
           h('div', { className: 'rl-palette-foot' }, t('ws.search.hint')),
         ),
       );
+    }
+
+    /**
+     * Collections (clusters) window: the index above the DAG. Picking one selects
+     * its member nodes; counts show how much each cluster covers.
+     */
+    function CollectionsWindow({ geometry, zIndex, open, collections, t, onPick, onDelete, onGeometry, onClose }) {
+      const rows = asArray(collections ?? []);
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 320, y: 110, w: 340, h: 420 },
+        zIndex,
+        title: t('ws.collections.title'),
+        meta: String(rows.length),
+        t,
+        testId: 'collections-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+      }, h(
+        'div',
+        { className: 'rl-collections-body' },
+        open !== true ? null : (rows.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.collections.empty'))
+          : rows.map((row) => h('div', { key: 'col-' + row.id, className: 'rl-collection-row' },
+            h('button', {
+              type: 'button',
+              className: 'rl-collection-name',
+              title: row.name,
+              onClick: () => onPick(row),
+            }, row.name),
+            h('span', { className: 'rl-collection-count' }, String(row.nodeCount ?? row.memberCount ?? 0)),
+            h('button', {
+              type: 'button',
+              className: 'rl-node-window-btn',
+              title: t('ws.collections.delete'),
+              onClick: () => onDelete(row),
+            }, '✕')))),
+      ));
     }
 
     /** Top bar: project identity, repo chip, resources, running count, mode, runs and Step. */
@@ -14857,7 +14997,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -15723,6 +15863,12 @@ window.__ModuleLoader__.load({
             variant: 'ghost',
             title: t('ws.search.title'),
             onClick: onOpenPalette,
+          }) : null,
+          typeof onOpenCollections === 'function' ? h(LabButton, {
+            label: t('ws.collections.short') + ' ' + String(collectionsCount ?? 0),
+            variant: 'ghost',
+            title: t('ws.collections.title'),
+            onClick: onOpenCollections,
           }) : null,
           typeof onOpenFavorites === 'function' ? h(LabButton, {
             label: '★ ' + String(favoriteIds instanceof Set ? favoriteIds.size : 0),
@@ -23704,6 +23850,8 @@ window.__ModuleLoader__.load({
         WalDetailDialog,
         CommandPalette,
         FavoritesWindow,
+        CollectionsWindow,
+        SelectionBar,
         HistoryModal,
         ReplayBar,
         ProjectTabBar,

@@ -1863,6 +1863,13 @@
     "ws.search.title": "搜索实验记录",
     "ws.search.placeholder": "搜索标题、ID、prompt、报告、提交…",
     "ws.search.empty": "没有匹配的记录",
-    "ws.search.hint": "↑↓ 选择 · Enter 跳转 · Esc 关闭"
+    "ws.search.hint": "↑↓ 选择 · Enter 跳转 · Esc 关闭",
+    "ws.collections.title": "簇",
+    "ws.collections.short": "簇",
+    "ws.collections.empty": "还没有簇。框选节点后点「建簇」。",
+    "ws.collections.delete": "删除簇",
+    "ws.collections.create": "建簇",
+    "ws.collections.namePlaceholder": "簇名称",
+    "ws.select.cluster": "建簇"
   }
 }

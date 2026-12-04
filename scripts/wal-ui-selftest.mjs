@@ -290,6 +290,91 @@ host.remove();
   paletteHost.remove();
 }
 
+// --- collections window ------------------------------------------------------
+{
+  const CollectionsWindow = mod.__components.CollectionsWindow;
+  assert.equal(typeof CollectionsWindow, 'function', 'CollectionsWindow is exported');
+  const colHost = window.document.createElement('div');
+  window.document.body.appendChild(colHost);
+  const colRoot = createRoot(colHost);
+  let picked = null;
+  let deleted = null;
+  const rows = [
+    { id: 'col-1', name: 'TN optimization', nodeCount: 3, members: [{ type: 'node', id: 'n-1' }, { type: 'node', id: 'n-2' }] },
+    { id: 'col-2', name: '200us reachability', nodeCount: 0, memberCount: 1 },
+  ];
+  await React.act(async () => {
+    colRoot.render(React.createElement(CollectionsWindow, {
+      open: true,
+      geometry: { x: 100, y: 80, w: 340, h: 400, min: false },
+      zIndex: 30,
+      collections: rows,
+      t,
+      onPick: (row) => { picked = row; },
+      onDelete: (row) => { deleted = row; },
+      onGeometry: () => {},
+      onClose: () => {},
+    }));
+    await wait(40);
+  });
+  const colRows = [...colHost.querySelectorAll('.rl-collection-row')];
+  check('the collections window lists every cluster', colRows.length === 2, String(colRows.length));
+  check('a cluster shows its member count', (colRows[0].textContent ?? '').includes('3'), colRows[0].textContent ?? '');
+  await React.act(async () => { colRows[0].querySelector('.rl-collection-name').click(); await wait(20); });
+  check('picking a cluster reports it', picked !== null && picked.id === 'col-1');
+  await React.act(async () => { colRows[0].querySelector('.rl-node-window-btn').click(); await wait(20); });
+  check('deleting a cluster reports it', deleted !== null && deleted.id === 'col-1');
+  await React.act(async () => { colRoot.unmount(); });
+  colHost.remove();
+}
+
+// --- selection tray ----------------------------------------------------------
+{
+  const SelectionBar = mod.__components.SelectionBar;
+  assert.equal(typeof SelectionBar, 'function', 'SelectionBar is exported');
+  const barHost = window.document.createElement('div');
+  window.document.body.appendChild(barHost);
+  const barRoot = createRoot(barHost);
+  let created = null;
+  const ids = new Set(['n-1', 'n-2']);
+  const nodes = [
+    { id: 'n-1', title: 'one', status: 'completed' },
+    { id: 'n-2', title: 'two', status: 'failed' },
+  ];
+  await React.act(async () => {
+    barRoot.render(React.createElement(SelectionBar, {
+      ids,
+      nodes,
+      locked: false,
+      t,
+      onFocus: () => {},
+      onToggleLock: () => {},
+      onClear: () => {},
+      onCopy: () => {},
+      onFavorite: () => {},
+      onCreateCollection: (name) => { created = name; },
+    }));
+    await wait(40);
+  });
+  check('the tray counts the selection', (barHost.textContent ?? '').includes('ws.select.count'), barHost.textContent ?? '');
+  check('the tray groups by status', (barHost.textContent ?? '').includes('status.completed 1') && (barHost.textContent ?? '').includes('status.failed 1'), barHost.textContent ?? '');
+  const clusterButton = [...barHost.querySelectorAll('button')].find((button) => (button.textContent ?? '').includes('ws.select.cluster'));
+  await React.act(async () => { clusterButton.click(); await wait(20); });
+  const nameInput = barHost.querySelector('.rl-selection-naming input');
+  check('the cluster action asks for a name', nameInput !== null);
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+  await React.act(async () => {
+    setter.call(nameInput, 'my cluster');
+    nameInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await wait(20);
+  });
+  const confirm = [...barHost.querySelectorAll('.rl-selection-naming button')].find((button) => (button.textContent ?? '').includes('ws.collections.create'));
+  await React.act(async () => { confirm.click(); await wait(20); });
+  check('confirming creates the cluster from the selection', created === 'my cluster', String(created));
+  await React.act(async () => { barRoot.unmount(); });
+  barHost.remove();
+}
+
 // --- the history module ------------------------------------------------------
 const modalHost = window.document.createElement('div');
 window.document.body.appendChild(modalHost);
