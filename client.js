@@ -12679,6 +12679,12 @@ window.__ModuleLoader__.load({
             return;
           }
           const pins = { [id]: point };
+          // Optimistic: the node must stay where it was dropped while the command is
+          // in flight, otherwise it snaps back for a frame.
+          const localId = 'local-' + String(Date.now());
+          const localSlice = { id: localId, name: t('ws.slices.defaultName'), query: {}, pins, local: true };
+          setSlices((previous) => [...previous, localSlice]);
+          setActiveSliceId(localId);
           void api.command({
             type: 'slice.create',
             projectId,
@@ -12689,10 +12695,14 @@ window.__ModuleLoader__.load({
             .then((created) => {
               const row = asObject(asObject(created).slice ?? created);
               if (firstString(row.id) === '') return;
-              setSlices((previous) => [...previous, row]);
-              setActiveSliceId(row.id);
+              setSlices((previous) => previous.map((entry) => (entry.id === localId ? row : entry)));
+              setActiveSliceId((current) => (current === localId ? row.id : current));
             })
-            .catch((error) => setActionError(describeError(error, t)));
+            .catch((error) => {
+              setSlices((previous) => previous.filter((entry) => entry.id !== localId));
+              setActiveSliceId((current) => (current === localId ? null : current));
+              setActionError(describeError(error, t));
+            });
           return;
         }
         const pins = { ...asObject(activeSlice.pins), [id]: point };
