@@ -59,6 +59,8 @@ export const DOMAIN_TABLE_NAMES = Object.freeze([
   'favorites',
   'collections',
   'collection_members',
+  'attributes',
+  'namespaces',
   'actor_keys',
 ]);
 export const STORAGE_NAME_RE = /^[a-z][a-z0-9_]*$/;
@@ -756,6 +758,102 @@ export async function openStore(ctx, config = {}) {
 
   /** Changes since a project revision (S10). `full` means the journal cannot answer. */
   // ---------------------------------------------------------------------------
+  // Attributes (tags): namespaced, multi-valued annotations on any subject. The
+  // namespace registry decides cardinality/visibility; the store only persists.
+  // ---------------------------------------------------------------------------
+  const attributeKeyOf = (projectId, subjectType, subjectId, key) => `${projectId}__${subjectType}__${subjectId}__${key}`;
+
+  function listNamespaces(projectId) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.namespaces.entries()) {
+      if (key.startsWith(prefix)) out.push(value);
+    }
+    return out.sort((a, b) => String(a.prefix).localeCompare(String(b.prefix)));
+  }
+
+  function getNamespace(projectId, prefix) {
+    return tables.namespaces.get(`${projectId}__${prefix}`);
+  }
+
+  async function saveNamespace(projectId, record) {
+    guardWrite('saveNamespace');
+    await tables.namespaces.put(`${projectId}__${record.prefix}`, record);
+    try { wal.append({ projectId, kind: 'namespace.registered', payload: { prefix: record.prefix } }); } catch { /* ignore */ }
+    return record;
+  }
+
+  function listAttributes(projectId, subjectType = null, subjectId = null) {
+    const prefix = projectId + '__';
+    const scoped = subjectType !== null && subjectId !== null ? `${prefix}${subjectType}__${subjectId}__` : prefix;
+    const out = [];
+    for (const [key, value] of tables.attributes.entries()) {
+      if (key.startsWith(scoped)) out.push(value);
+    }
+    return out;
+  }
+
+  async function setAttribute(projectId, entry = {}) {
+    guardWrite('setAttribute');
+    const subjectType = String(entry.subjectType ?? '');
+    const subjectId = String(entry.subjectId ?? '');
+    const key = String(entry.key ?? '');
+    if (subjectType === '' || subjectId === '' || key === '') throw new Error('attribute needs subjectType, subjectId and key');
+    const recordKey = attributeKeyOf(projectId, subjectType, subjectId, key);
+    const previous = tables.attributes.get(recordKey);
+    const incoming = Array.isArray(entry.values) ? entry.values : [entry.value];
+    const values = entry.append === true
+      ? [...new Set([...(previous?.values ?? []), ...incoming.filter((value) => value !== null && value !== undefined && value !== '')])]
+      : incoming.filter((value) => value !== null && value !== undefined && value !== '');
+    const record = {
+      projectId,
+      subjectType,
+      subjectId,
+      key,
+      values,
+      by: entry.by ?? null,
+      at: Date.now(),
+    };
+    await tables.attributes.put(recordKey, record);
+    try {
+      wal.append({
+        projectId,
+        nodeId: subjectType === 'node' ? subjectId : null,
+        kind: 'attribute.set',
+        payload: { subjectType, subjectId, key, values },
+      });
+    } catch { /* ignore */ }
+    return record;
+  }
+
+  async function removeAttribute(projectId, subjectType, subjectId, key, value) {
+    guardWrite('removeAttribute');
+    const recordKey = attributeKeyOf(projectId, subjectType, subjectId, key);
+    const previous = tables.attributes.get(recordKey);
+    let removed = false;
+    if (previous !== undefined) {
+      if (value === undefined || value === null || value === '') {
+        await tables.attributes.delete(recordKey);
+        removed = true;
+      } else {
+        const values = (previous.values ?? []).filter((entry) => entry !== value);
+        if (values.length === 0) await tables.attributes.delete(recordKey);
+        else await tables.attributes.put(recordKey, { ...previous, values, at: Date.now() });
+        removed = values.length !== (previous.values ?? []).length;
+      }
+    }
+    try {
+      wal.append({
+        projectId,
+        nodeId: subjectType === 'node' ? String(subjectId) : null,
+        kind: 'attribute.removed',
+        payload: { subjectType, subjectId, key, value: value ?? null },
+      });
+    } catch { /* ignore */ }
+    return { removed };
+  }
+
+  // ---------------------------------------------------------------------------
   // Collections (clusters): a named set with membership. Static collections store
   // membership rows; dynamic ones carry a query and evaluate it on read, so they
   // never drift. Collections can contain collections (multi-level index).
@@ -1023,6 +1121,12 @@ export async function openStore(ctx, config = {}) {
     listFavorites,
     addFavorite,
     removeFavorite,
+    listAttributes,
+    setAttribute,
+    removeAttribute,
+    listNamespaces,
+    getNamespace,
+    saveNamespace,
     listCollections,
     getCollection,
     listCollectionMembers,

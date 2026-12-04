@@ -1103,6 +1103,118 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   }
 
   // ---------------------------------------------------------------------------
+  // Attributes (tags) with a namespace registry.
+  //
+  // A key is `prefix:name`. The prefix decides cardinality/visibility and whether
+  // an unknown prefix is accepted (observe), flagged (warn) or rejected (reject).
+  // Core fields (status, priority, ...) stay typed fields; they may be projected
+  // into `sys:` read-only attributes by the caller, never written here.
+  // ---------------------------------------------------------------------------
+  const BUILTIN_NAMESPACES = [
+    { prefix: 'sys', cardinality: 'single', type: 'any', visibility: 'hidden', mode: 'reject', writableBy: ['host'] },
+    { prefix: 'user', cardinality: 'multi', type: 'any', visibility: 'visible', mode: 'reject', writableBy: ['human'] },
+    { prefix: 'agent', cardinality: 'multi', type: 'any', visibility: 'visible', mode: 'reject', writableBy: ['agent'] },
+  ];
+
+  function ensureNamespaces(projectId) {
+    const existing = store.listNamespaces(projectId);
+    if (existing.length > 0) return existing;
+    return BUILTIN_NAMESPACES.map((entry) => ({
+      projectId,
+      ...entry,
+      createdAt: Date.now(),
+      builtin: true,
+    }));
+  }
+
+  function namespaceList(projectId) {
+    const project = requireProject(projectId);
+    const rows = ensureNamespaces(project.id);
+    // Builtins are declared in code; persist them lazily so registry edits are visible.
+    for (const row of rows) {
+      if (store.getNamespace(project.id, row.prefix) === undefined) void store.saveNamespace(project.id, row);
+    }
+    return publicView({ projectId: project.id, namespaces: rows });
+  }
+
+  async function namespaceRegister(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const prefix = firstString(input.prefix).replace(/:$/, '');
+    if (!/^[a-z][a-z0-9_-]*$/.test(prefix)) throw new LabError('bad_request', 'prefix must match [a-z][a-z0-9_-]*', 400);
+    if (prefix === 'sys') throw new LabError('bad_request', 'sys is reserved', 400);
+    const record = {
+      projectId: project.id,
+      prefix,
+      cardinality: input.cardinality === 'single' ? 'single' : 'multi',
+      type: ['number', 'ref', 'text', 'any'].includes(input.type) ? input.type : 'any',
+      visibility: input.visibility === 'hidden' ? 'hidden' : 'visible',
+      mode: ['observe', 'warn', 'reject'].includes(input.mode) ? input.mode : 'warn',
+      writableBy: Array.isArray(input.writableBy) ? input.writableBy.map((entry) => firstString(entry)).filter(Boolean) : ['human', 'agent'],
+      createdAt: Date.now(),
+      builtin: false,
+    };
+    return publicView(await store.saveNamespace(project.id, record));
+  }
+
+  function attributesOf(projectId, subjectType, subjectId) {
+    const project = requireProject(projectId);
+    return publicView({
+      projectId: project.id,
+      subjectType,
+      subjectId,
+      attributes: store.listAttributes(project.id, subjectType, subjectId),
+    });
+  }
+
+  async function attributeSet(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const subjectType = firstString(input.subjectType) || 'node';
+    const subjectId = firstString(input.subjectId);
+    const key = firstString(input.key);
+    if (subjectId === '' || key === '') throw new LabError('bad_request', 'subjectId and key are required', 400);
+    const match = /^([a-z][a-z0-9_-]*):(.+)$/.exec(key);
+    if (match === null) throw new LabError('bad_request', 'key must look like prefix:name', 400);
+    const prefix = match[1];
+    const namespaces = ensureNamespaces(project.id);
+    const namespace = namespaces.find((entry) => entry.prefix === prefix) ?? store.getNamespace(project.id, prefix);
+    if (namespace === undefined) {
+      // An unregistered prefix must be registered first (that is the only hard rule
+      // that keeps the vocabulary from exploding). A project may relax it explicitly.
+      const policy = firstString(asObject(asObject(project.config).attributes).unknownPrefixMode) || 'reject';
+      if (policy !== 'observe' && policy !== 'warn') {
+        throw new LabError('bad_request', `unknown attribute prefix: ${prefix} (register it first)`, 400);
+      }
+    } else if (namespace.mode === 'reject' && namespace.projection === true) {
+      throw new LabError('bad_request', `${prefix} is a read-only projection`, 400);
+    }
+    if (namespace !== undefined && namespace.cardinality === 'single' && Array.isArray(input.values) && input.values.length > 1) {
+      throw new LabError('bad_request', `${prefix} is single-valued`, 400);
+    }
+    if (subjectType === 'node' && store.getNode(project.id, subjectId) === undefined) {
+      throw new LabError('node_not_found', `node not found: ${subjectId}`, 404);
+    }
+    const record = await store.setAttribute(project.id, {
+      subjectType,
+      subjectId,
+      key,
+      values: input.values,
+      value: input.value,
+      append: input.append === true || (namespace !== undefined && namespace.cardinality === 'multi'),
+      by: input.by ?? null,
+    });
+    return publicView(record);
+  }
+
+  async function attributeRemove(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const subjectType = firstString(input.subjectType) || 'node';
+    const subjectId = firstString(input.subjectId);
+    const key = firstString(input.key);
+    if (subjectId === '' || key === '') throw new LabError('bad_request', 'subjectId and key are required', 400);
+    return publicView(await store.removeAttribute(project.id, subjectType, subjectId, key, input.value));
+  }
+
+  // ---------------------------------------------------------------------------
   // Collections (clusters): named, nestable sets of records. Dynamic collections
   // carry a query; the UI evaluates them instead of materialising membership.
   // ---------------------------------------------------------------------------
@@ -7125,6 +7237,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'changes_since') return changesSince(input?.projectId, input?.sinceRevision);
     if (action === 'wal_query') return walQuery(input);
     if (action === 'wal_latest') return walLatest(input?.projectId);
+    if (action === 'namespace_list') return namespaceList(input?.projectId);
+    if (action === 'namespace_register') return namespaceRegister(input?.projectId, input ?? {});
+    if (action === 'attribute_list') return attributesOf(input?.projectId, firstString(input?.subjectType) || 'node', firstString(input?.subjectId));
+    if (action === 'attribute_set') return attributeSet(input?.projectId, input ?? {});
+    if (action === 'attribute_remove') return attributeRemove(input?.projectId, input ?? {});
     if (action === 'collection_list') return listCollections(input?.projectId);
     if (action === 'collection_get') return getCollection(input?.projectId, input?.collectionId);
     if (action === 'collection_create') return createCollection(input?.projectId, input ?? {});
@@ -7368,6 +7485,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     addFavorite,
     removeFavorite,
     searchProject,
+    namespaceList,
+    namespaceRegister,
+    attributesOf,
+    attributeSet,
+    attributeRemove,
     listCollections,
     getCollection,
     createCollection,

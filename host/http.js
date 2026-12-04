@@ -96,10 +96,13 @@ export const ROUTE_POLICY = Object.freeze([
   Object.freeze({ method: 'GET', path: `${PREFIX}/search`, policy: 'read-only' }),
   // Collections (clusters): list/read here, mutate through POST /commands.
   Object.freeze({ method: 'GET', path: `${PREFIX}/collections`, policy: 'read-only' }),
+  // Attributes (tags) and the namespace registry.
+  Object.freeze({ method: 'GET', path: `${PREFIX}/attributes`, policy: 'read-only' }),
+  Object.freeze({ method: 'GET', path: `${PREFIX}/namespaces`, policy: 'read-only' }),
 ]);
 
 const ROUTE_POLICY_BY_KEY = new Map(ROUTE_POLICY.map((row) => [`${row.method} ${row.path}`, row]));
-if (ROUTE_POLICY.length !== 58 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
+if (ROUTE_POLICY.length !== 60 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
   throw new Error(`HTTP route policy must contain exactly ${ROUTE_POLICY.length} unique method+path pairs`);
 }
 
@@ -660,6 +663,16 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
 
   // Issue #94: read one opened profiling trace. Opening/closing and node
   // materialisation stay on POST /commands, so this route cannot mutate state.
+  route(`${PREFIX}/attributes`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.attributesOf(params.get('projectId'), params.get('subjectType') ?? 'node', params.get('subjectId') ?? ''));
+  });
+
+  route(`${PREFIX}/namespaces`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.namespaceList(params.get('projectId')));
+  });
+
   route(`${PREFIX}/collections`, ['GET'], async (request) => {
     const params = query(request);
     const collectionId = params.get('collectionId');
@@ -791,6 +804,15 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
   route(`${PREFIX}/commands`, ['POST'], async (request, actor) => {
     const body = await readJsonBody(request);
     const type = body.type;
+    if (type === 'attribute.set') {
+      return ok(await service.attributeSet(body.projectId, body));
+    }
+    if (type === 'attribute.remove') {
+      return ok(await service.attributeRemove(body.projectId, body));
+    }
+    if (type === 'namespace.register') {
+      return ok(await service.namespaceRegister(body.projectId, body));
+    }
     if (type === 'collection.create') {
       return ok(await service.createCollection(body.projectId, body));
     }
