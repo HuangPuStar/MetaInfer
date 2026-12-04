@@ -247,6 +247,53 @@ host.remove();
   detailHost.remove();
 }
 
+// --- attention digest --------------------------------------------------------
+{
+  const { walTierOf, summarizeWalTiers } = dag;
+  assert.equal(typeof walTierOf, 'function', 'walTierOf is exported');
+  const entries = [
+    { kind: 'node.status', payload: { after: { status: 'failed' } } },
+    { kind: 'node.status', payload: { after: { status: 'completed' } } },
+    { kind: 'question.created', payload: {} },
+    { kind: 'favorite.added', payload: {} },
+    { kind: 'collection.created', payload: {} },
+  ];
+  check('failures and new questions are interrupt tier',
+    walTierOf(entries[0]) === 'interrupt' && walTierOf(entries[2]) === 'interrupt');
+  check('completions are summary tier', walTierOf(entries[1]) === 'summary');
+  check('bookkeeping folds', walTierOf(entries[3]) === 'fold');
+  const counts = summarizeWalTiers(entries);
+  check('the digest counts every tier',
+    counts.total === 5 && counts.interrupt === 2 && counts.summary === 2 && counts.fold === 1,
+    JSON.stringify(counts));
+
+  const AttentionBanner = mod.__components.AttentionBanner;
+  assert.equal(typeof AttentionBanner, 'function', 'AttentionBanner is exported');
+  const bannerHost = window.document.createElement('div');
+  window.document.body.appendChild(bannerHost);
+  const bannerRoot = createRoot(bannerHost);
+  let opened = 0;
+  let dismissed = 0;
+  await React.act(async () => {
+    bannerRoot.render(React.createElement(AttentionBanner, {
+      counts, t, onOpen: () => { opened += 1; }, onDismiss: () => { dismissed += 1; },
+    }));
+    await wait(30);
+  });
+  check('the banner renders the digest', (bannerHost.textContent ?? '').includes('ws.attention.title'), bannerHost.textContent ?? '');
+  const buttons = [...bannerHost.querySelectorAll('button')];
+  await React.act(async () => {
+    buttons[0].click();
+    buttons[1].click();
+    await wait(20);
+  });
+  check('the banner opens history and can be dismissed', opened === 1 && dismissed === 1);
+  await React.act(async () => { bannerRoot.render(React.createElement(AttentionBanner, { counts: null, t, onOpen: () => {}, onDismiss: () => {} })); await wait(20); });
+  check('an empty digest renders nothing', bannerHost.querySelector('[data-testid="attention-banner"]') === null);
+  await React.act(async () => { bannerRoot.unmount(); });
+  bannerHost.remove();
+}
+
 // --- command palette ---------------------------------------------------------
 {
   mode = 'ok';

@@ -1885,6 +1885,12 @@
     "ws.questions.resolve": "标记已解决",
     "ws.questions.status.open": "待回答",
     "ws.questions.status.answered": "已回答",
-    "ws.questions.status.resolved": "已解决"
+    "ws.questions.status.resolved": "已解决",
+    "ws.attention.title": "离开期间 {count} 条变更",
+    "ws.attention.interrupt": "🔴 需处理 {count}",
+    "ws.attention.summary": "🟡 摘要 {count}",
+    "ws.attention.fold": "⚪ 其他 {count}",
+    "ws.attention.open": "查看",
+    "ws.attention.dismiss": "全部已读"
   }
 }

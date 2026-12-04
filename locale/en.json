@@ -1885,6 +1885,12 @@
     "ws.questions.resolve": "Mark resolved",
     "ws.questions.status.open": "open",
     "ws.questions.status.answered": "answered",
-    "ws.questions.status.resolved": "resolved"
+    "ws.questions.status.resolved": "resolved",
+    "ws.attention.title": "{count} changes while you were away",
+    "ws.attention.interrupt": "🔴 action {count}",
+    "ws.attention.summary": "🟡 digest {count}",
+    "ws.attention.fold": "⚪ other {count}",
+    "ws.attention.open": "Open",
+    "ws.attention.dismiss": "Mark read"
   }
 }

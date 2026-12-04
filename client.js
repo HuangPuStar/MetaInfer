@@ -748,6 +748,12 @@ window.__ModuleLoader__.load({
       "ws.attempts.stopReason": "终止：{reason}",
       "ws.attempts.title": "尝试记录",
       "ws.attempts.tokens": "Tokens",
+      "ws.attention.dismiss": "全部已读",
+      "ws.attention.fold": "⚪ 其他 {count}",
+      "ws.attention.interrupt": "🔴 需处理 {count}",
+      "ws.attention.open": "查看",
+      "ws.attention.summary": "🟡 摘要 {count}",
+      "ws.attention.title": "离开期间 {count} 条变更",
       "ws.audit.disputes": "争议",
       "ws.audit.highReview.deadline": "截止 {at}",
       "ws.audit.highReview.empty": "还没有高审记录；高审触发后会出现在这里。",
@@ -2633,6 +2639,12 @@ window.__ModuleLoader__.load({
       "ws.attempts.stopReason": "Stop: {reason}",
       "ws.attempts.title": "Attempt history",
       "ws.attempts.tokens": "Tokens",
+      "ws.attention.dismiss": "Mark read",
+      "ws.attention.fold": "⚪ other {count}",
+      "ws.attention.interrupt": "🔴 action {count}",
+      "ws.attention.open": "Open",
+      "ws.attention.summary": "🟡 digest {count}",
+      "ws.attention.title": "{count} changes while you were away",
       "ws.audit.disputes": "Disputes",
       "ws.audit.highReview.deadline": "Due {at}",
       "ws.audit.highReview.empty": "No high-review records yet. They appear when a review is triggered.",
@@ -4372,6 +4384,12 @@ window.__ModuleLoader__.load({
       '.rl-node-tag { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
       '.rl-node-tag-remove { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 1; cursor: pointer; padding: 0 0 0 2px; }',
       '.rl-node-tag-input { width: 150px; height: 22px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 11px; }',
+      '.rl-attention-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent); font-size: 12px; }',
+      '.rl-attention-title { font-weight: 600; }',
+      '.rl-attention-tier { color: var(--dsw-alias-label-secondary); }',
+      '.rl-attention-interrupt { color: var(--dsw-alias-state-error-primary); font-weight: 600; }',
+      '.rl-attention-summary { color: var(--dsw-alias-label-primary); }',
+      '.rl-attention-actions { display: flex; gap: 4px; margin-left: auto; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -5514,6 +5532,11 @@ window.__ModuleLoader__.load({
       /** Collections (clusters) of a project. */
       fetchCollections(projectId, signal, t) {
         return requestJson(ROUTES.collections + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+      },
+      /** Newest WAL sequence for a project (one row, descending). */
+      fetchWalLatest(projectId, signal, t) {
+        const search = new URLSearchParams({ projectId, limit: '1', order: 'desc' });
+        return requestJson(ROUTES.wal + '?' + search.toString(), { signal }, t);
       },
       /** Global search across a project's records. */
       fetchSearch(projectId, query, signal, t) {
@@ -11191,6 +11214,39 @@ window.__ModuleLoader__.load({
     // #region workspace
     /** Full workspace: top bar, node rail, DAG canvas, inspector, log and transcript drawer. */
     /** Reconstruct the visible DAG at a point in time from node/event timestamps. */
+    /**
+     * Attention tiers for the change digest (docs/12 §8).
+     *
+     * interrupt: the operator may need to act now (a failure, a proposal, a question).
+     * summary:   worth reading on return (new conclusions, answers, clusters).
+     * fold:      everything else, collapsed by default.
+     */
+    function walTierOf(entry) {
+      const kind = firstString(asObject(entry).kind);
+      const payload = asObject(asObject(entry).payload);
+      if (kind === 'node.status') {
+        const next = firstString(asObject(payload.after).status);
+        if (next === 'failed' || next === 'cancelled') return 'interrupt';
+        if (next === 'completed') return 'summary';
+        return 'fold';
+      }
+      if (kind === 'question.created') return 'interrupt';
+      if (kind === 'question.answered' || kind === 'collection.created' || kind === 'node.created') return 'summary';
+      if (kind === 'favorite.added' || kind === 'favorite.removed' || kind === 'attribute.set') return 'fold';
+      return 'fold';
+    }
+
+    /** Counts per tier for a list of WAL entries. */
+    function summarizeWalTiers(entries) {
+      const out = { interrupt: 0, summary: 0, fold: 0, total: 0 };
+      for (const entry of asArray(entries)) {
+        const tier = walTierOf(entry);
+        out[tier] = (out[tier] ?? 0) + 1;
+        out.total += 1;
+      }
+      return out;
+    }
+
     /** Kind chips offered by the WAL query form (matches host/wal.js). */
     const WAL_KIND_OPTIONS = Object.freeze([
       'node.created', 'node.status', 'node.priority', 'node.title', 'node.updated', 'node.removed', 'node.snapshot',
@@ -12155,6 +12211,42 @@ window.__ModuleLoader__.load({
       const [favoritesOpen, setFavoritesOpen] = React.useState(false);
       const [favoritesBox, setFavoritesBox] = React.useState({ x: 280, y: 96, w: 360, h: 420, min: false, z: 34 });
       const [paletteOpen, setPaletteOpen] = React.useState(false);
+      const [attention, setAttention] = React.useState(null);
+      const [attentionLatest, setAttentionLatest] = React.useState(0);
+      const attentionCursorKey = 'dsw.metainfer.walCursor.' + projectId;
+      const readCursor = () => {
+        try {
+          const raw = typeof localStorage !== 'undefined' && localStorage !== null ? localStorage.getItem(attentionCursorKey) : null;
+          const value = Number(raw);
+          return Number.isFinite(value) && value >= 0 ? value : 0;
+        } catch { return 0; }
+      };
+      const writeCursor = (value) => {
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem(attentionCursorKey, String(value));
+        } catch { /* best effort */ }
+      };
+      React.useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+        (async () => {
+          try {
+            const latestData = await api.fetchWalLatest(projectId, controller.signal, t);
+            const latest = Number(asObject(latestData).latestSeq) || 0;
+            if (cancelled || latest === 0) return;
+            setAttentionLatest(latest);
+            const cursor = readCursor();
+            if (cursor >= latest) return;
+            const data = await api.fetchWal(projectId, { fromSeq: cursor, limit: 200 }, t);
+            if (cancelled) return;
+            const counts = summarizeWalTiers(asArray(asObject(data).entries));
+            setAttention(counts.total === 0 ? null : counts);
+          } catch (error) {
+            if (!isAbortError(error)) setAttention(null);
+          }
+        })();
+        return () => { cancelled = true; controller.abort(); };
+      }, [projectId, t]);
       const [questions, setQuestions] = React.useState([]);
       const [questionsOpen, setQuestionsOpen] = React.useState(false);
       const [questionsBox, setQuestionsBox] = React.useState({ x: 360, y: 130, w: 420, h: 460, min: false, z: 38 });
@@ -13413,6 +13505,12 @@ window.__ModuleLoader__.load({
           t,
         }),
         offline !== null ? h(PollBanner, { offline, onRetry: retry, t }) : null,
+        h(AttentionBanner, {
+          counts: attention,
+          t,
+          onOpen: () => setHistoryOpen(true),
+          onDismiss: () => { writeCursor(attentionLatest); setAttention(null); },
+        }),
         snapshot?.nextCursor
           ? h(
               'div',
@@ -13756,6 +13854,25 @@ window.__ModuleLoader__.load({
           );
         }),
       ));
+    }
+
+    /**
+     * Attention banner: what changed while the operator was away, in three tiers.
+     * The cursor lives in localStorage per project; "全部已读" advances it.
+     */
+    function AttentionBanner({ counts, onOpen, onDismiss, t }) {
+      if (counts === null || counts.total === 0) return null;
+      return h(
+        'div',
+        { className: 'rl-attention-banner', 'data-testid': 'attention-banner', role: 'status' },
+        h('span', { className: 'rl-attention-title' }, t('ws.attention.title', { count: counts.total })),
+        counts.interrupt > 0 ? h('span', { className: 'rl-attention-tier rl-attention-interrupt' }, t('ws.attention.interrupt', { count: counts.interrupt })) : null,
+        counts.summary > 0 ? h('span', { className: 'rl-attention-tier rl-attention-summary' }, t('ws.attention.summary', { count: counts.summary })) : null,
+        counts.fold > 0 ? h('span', { className: 'rl-attention-tier' }, t('ws.attention.fold', { count: counts.fold })) : null,
+        h('span', { className: 'rl-attention-actions' },
+          h(LabButton, { label: t('ws.attention.open'), variant: 'ghost', onClick: onOpen }),
+          h(LabButton, { label: t('ws.attention.dismiss'), variant: 'ghost', onClick: onDismiss })),
+      );
     }
 
     /**
@@ -24106,7 +24223,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
@@ -24124,6 +24241,7 @@ window.__ModuleLoader__.load({
         SelectionBar,
         NodeTags,
         QuestionsWindow,
+        AttentionBanner,
         HistoryModal,
         ReplayBar,
         ProjectTabBar,
