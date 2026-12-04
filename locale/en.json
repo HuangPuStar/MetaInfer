@@ -1870,6 +1870,10 @@
     "ws.collections.delete": "Delete collection",
     "ws.collections.create": "Create",
     "ws.collections.namePlaceholder": "Collection name",
-    "ws.select.cluster": "Cluster"
+    "ws.select.cluster": "Cluster",
+    "ws.tags.title": "Tags",
+    "ws.tags.add": "Add",
+    "ws.tags.remove": "Remove tag",
+    "ws.tags.placeholder": "prefix:name=value (e.g. user:topic=tn)"
   }
 }

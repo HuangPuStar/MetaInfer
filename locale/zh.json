@@ -1870,6 +1870,10 @@
     "ws.collections.delete": "删除簇",
     "ws.collections.create": "建簇",
     "ws.collections.namePlaceholder": "簇名称",
-    "ws.select.cluster": "建簇"
+    "ws.select.cluster": "建簇",
+    "ws.tags.title": "标签",
+    "ws.tags.add": "添加",
+    "ws.tags.remove": "移除标签",
+    "ws.tags.placeholder": "前缀:名称=值（如 user:topic=tn）"
   }
 }

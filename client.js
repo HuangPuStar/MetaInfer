@@ -42,6 +42,8 @@ window.__ModuleLoader__.load({
       favorites: 'api/metainfer-research-lab/favorites',
       search: 'api/metainfer-research-lab/search',
       collections: 'api/metainfer-research-lab/collections',
+      attributes: 'api/metainfer-research-lab/attributes',
+      namespaces: 'api/metainfer-research-lab/namespaces',
       commands: 'api/metainfer-research-lab/commands',
       runs: 'api/metainfer-research-lab/runs',
       execution: 'api/metainfer-research-lab/execution',
@@ -1903,6 +1905,10 @@ window.__ModuleLoader__.load({
       "ws.tabs.sessions": "会话记录",
       "ws.tabs.settings": "设置",
       "ws.tabs.trace": "Profile 追踪",
+      "ws.tags.add": "添加",
+      "ws.tags.placeholder": "前缀:名称=值（如 user:topic=tn）",
+      "ws.tags.remove": "移除标签",
+      "ws.tags.title": "标签",
       "ws.termination.gpuFreed": "GPU 已释放",
       "ws.termination.jobs": "终止任务",
       "ws.termination.killedAt": "终止时间",
@@ -3773,6 +3779,10 @@ window.__ModuleLoader__.load({
       "ws.tabs.sessions": "Sessions",
       "ws.tabs.settings": "Settings",
       "ws.tabs.trace": "Profiling",
+      "ws.tags.add": "Add",
+      "ws.tags.placeholder": "prefix:name=value (e.g. user:topic=tn)",
+      "ws.tags.remove": "Remove tag",
+      "ws.tags.title": "Tags",
       "ws.termination.gpuFreed": "GPU released",
       "ws.termination.jobs": "Killed jobs",
       "ws.termination.killedAt": "Terminated at",
@@ -4326,6 +4336,11 @@ window.__ModuleLoader__.load({
       '.rl-collection-count { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
       '.rl-selection-naming { display: flex; align-items: center; gap: 4px; }',
       '.rl-selection-naming .rl-input { width: 140px; height: 24px; font-size: 12px; }',
+      '.rl-node-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 12px 0; }',
+      '.rl-node-tags-label { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-node-tag { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-node-tag-remove { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 1; cursor: pointer; padding: 0 0 0 2px; }',
+      '.rl-node-tag-input { width: 150px; height: 22px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 11px; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -5453,6 +5468,11 @@ window.__ModuleLoader__.load({
       },
       fetchReplayAll(projectId, signal, t, options) {
         return fetchReplayAll(projectId, signal, t, options);
+      },
+      /** Attributes (tags) of one subject. */
+      fetchAttributes(projectId, subjectType, subjectId, signal, t) {
+        const search = new URLSearchParams({ projectId, subjectType, subjectId });
+        return requestJson(ROUTES.attributes + '?' + search.toString(), { signal }, t);
       },
       /** Collections (clusters) of a project. */
       fetchCollections(projectId, signal, t) {
@@ -16833,6 +16853,9 @@ window.__ModuleLoader__.load({
           ),
         ),
 
+        section === null || section === 'summary'
+          ? h(NodeTags, { projectId: project?.id ?? '', nodeId: nodeIdOf(node), t })
+          : null,
         ...visibleSections,
         lineagePreview !== null
           ? h(LineageModal, {
@@ -16878,6 +16901,78 @@ window.__ModuleLoader__.load({
           }),
         ),
       }, h('div', { className: 'rl-md' }, content));
+    }
+
+    /**
+     * Tags of one node: namespaced, editable inline. `key=value` adds a tag; the ✕
+     * removes the whole key. Prefixes must be registered (user:, agent:, topic: …).
+     */
+    function NodeTags({ projectId, nodeId, t }) {
+      const [state, setState] = React.useState({ phase: 'loading', rows: [] });
+      const [draft, setDraft] = React.useState('');
+      const [error, setError] = React.useState('');
+      const reload = React.useCallback(async (signal) => {
+        try {
+          const data = await api.fetchAttributes(projectId, 'node', nodeId, signal, t);
+          setState({ phase: 'ready', rows: asArray(asObject(data).attributes) });
+        } catch (reason) {
+          if (isAbortError(reason)) return;
+          setState({ phase: 'ready', rows: [] });
+        }
+      }, [projectId, nodeId, t]);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        void reload(controller.signal);
+        return () => controller.abort();
+      }, [reload]);
+      const add = async () => {
+        const text = draft.trim();
+        if (text === '') return;
+        const at = text.indexOf('=');
+        const key = (at >= 0 ? text.slice(0, at) : text).trim();
+        const value = at >= 0 ? text.slice(at + 1).trim() : 'true';
+        if (key === '') return;
+        setError('');
+        try {
+          await api.command({ type: 'attribute.set', projectId, subjectType: 'node', subjectId: nodeId, key, value }, undefined, t);
+          setDraft('');
+          void reload();
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      };
+      const remove = async (key) => {
+        setError('');
+        try {
+          await api.command({ type: 'attribute.remove', projectId, subjectType: 'node', subjectId: nodeId, key }, undefined, t);
+          void reload();
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      };
+      return h(
+        'div',
+        { className: 'rl-node-tags', 'data-testid': 'node-tags' },
+        // Keyed children: without keys the input is remounted whenever the chip list
+        // grows, which drops focus and loses the in-flight value.
+        h('span', { key: 'label', className: 'rl-node-tags-label' }, t('ws.tags.title')),
+        h('span', { key: 'chips', className: 'rl-node-tags-chips' },
+          state.rows.map((row) => h('span', { key: 'tag-' + row.key, className: 'rl-node-tag' },
+            h('span', { className: 'rl-node-tag-text' }, row.key + (asArray(row.values).length > 0 ? '=' + asArray(row.values).join(',') : '')),
+            h('button', { type: 'button', className: 'rl-node-tag-remove', title: t('ws.tags.remove'), onClick: () => { void remove(row.key); } }, '×')))),
+        h('input', {
+          key: 'input',
+          className: 'rl-node-tag-input',
+          value: draft,
+          placeholder: t('ws.tags.placeholder'),
+          'aria-label': t('ws.tags.placeholder'),
+          onInput: (event) => setDraft(event.target.value),
+          onChange: (event) => setDraft(event.target.value),
+          onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); void add(); } },
+        }),
+        h('button', { key: 'add', type: 'button', className: 'rl-link-btn', onClick: () => { void add(); } }, t('ws.tags.add')),
+        error === '' ? null : h('span', { key: 'error', className: 'rl-error-text' }, error),
+      );
     }
 
     /** Structured NodeReport card: summary, blockers, metrics and lists. */
@@ -23863,6 +23958,7 @@ window.__ModuleLoader__.load({
         FavoritesWindow,
         CollectionsWindow,
         SelectionBar,
+        NodeTags,
         HistoryModal,
         ReplayBar,
         ProjectTabBar,
