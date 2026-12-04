@@ -297,6 +297,41 @@ host.remove();
   paletteHost.remove();
 }
 
+// --- favorites window close behaviour ---------------------------------------
+{
+  const FavoritesWindow = mod.__components.FavoritesWindow;
+  assert.equal(typeof FavoritesWindow, 'function', 'FavoritesWindow is exported');
+  const favWinHost = window.document.createElement('div');
+  window.document.body.appendChild(favWinHost);
+  const favWinRoot = createRoot(favWinHost);
+  const favNodes = [{ id: 'n-1', title: 'one', status: 'completed' }];
+  await React.act(async () => {
+    favWinRoot.render(React.createElement(FavoritesWindow, {
+      open: false, geometry: { x: 10, y: 10, w: 360, h: 420 }, zIndex: 30,
+      nodes: favNodes, favoriteIds: new Set(['n-1']), t,
+      onJump: () => {}, onRemove: () => {}, onGeometry: () => {}, onClose: () => {},
+    }));
+    await wait(40);
+  });
+  check('a closed favorites window renders nothing', favWinHost.querySelector('[data-testid="favorites-window"]') === null);
+  let favClosed = 0;
+  await React.act(async () => {
+    favWinRoot.render(React.createElement(FavoritesWindow, {
+      open: true, geometry: { x: 10, y: 10, w: 360, h: 420 }, zIndex: 30,
+      nodes: favNodes, favoriteIds: new Set(['n-1']), t,
+      onJump: () => {}, onRemove: () => {}, onGeometry: () => {}, onClose: () => { favClosed += 1; },
+    }));
+    await wait(40);
+  });
+  check('an open favorites window lists the starred node',
+    favWinHost.querySelector('[data-testid="favorites-window"]') !== null && (favWinHost.textContent ?? '').includes('one'));
+  const favClose = [...favWinHost.querySelectorAll('[data-testid="favorites-window"] .rl-node-window-head .rl-node-window-btn')].pop();
+  await React.act(async () => { favClose.click(); await wait(20); });
+  check('the favorites window close button reports a close', favClosed === 1);
+  await React.act(async () => { favWinRoot.unmount(); });
+  favWinHost.remove();
+}
+
 // --- collections window ------------------------------------------------------
 {
   const CollectionsWindow = mod.__components.CollectionsWindow;
@@ -310,6 +345,16 @@ host.remove();
     { id: 'col-1', name: 'TN optimization', nodeCount: 3, members: [{ type: 'node', id: 'n-1' }, { type: 'node', id: 'n-2' }] },
     { id: 'col-2', name: '200us reachability', nodeCount: 0, memberCount: 1 },
   ];
+  // Closed windows must unmount entirely: the ✕ clears the state, and a lingering
+  // shell would look like "the window cannot be closed".
+  await React.act(async () => {
+    colRoot.render(React.createElement(CollectionsWindow, {
+      open: false, geometry: { x: 100, y: 80, w: 340, h: 400 }, zIndex: 30,
+      collections: rows, t, onPick: () => {}, onDelete: () => {}, onGeometry: () => {}, onClose: () => {},
+    }));
+    await wait(40);
+  });
+  check('a closed collections window renders nothing', colHost.querySelector('[data-testid="collections-window"]') === null);
   await React.act(async () => {
     colRoot.render(React.createElement(CollectionsWindow, {
       open: true,
@@ -331,6 +376,18 @@ host.remove();
   check('picking a cluster reports it', picked !== null && picked.id === 'col-1');
   await React.act(async () => { colRows[0].querySelector('.rl-node-window-btn').click(); await wait(20); });
   check('deleting a cluster reports it', deleted !== null && deleted.id === 'col-1');
+  let colClosed = 0;
+  await React.act(async () => {
+    colRoot.render(React.createElement(CollectionsWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 340, h: 400 }, zIndex: 30,
+      collections: rows, t, onPick: () => {}, onDelete: () => {},
+      onGeometry: () => {}, onClose: () => { colClosed += 1; },
+    }));
+    await wait(40);
+  });
+  const colClose = [...colHost.querySelectorAll('[data-testid="collections-window"] .rl-node-window-head .rl-node-window-btn')].pop();
+  await React.act(async () => { colClose.click(); await wait(20); });
+  check('the collections window close button reports a close', colClosed === 1);
   await React.act(async () => { colRoot.unmount(); });
   colHost.remove();
 }

@@ -13539,6 +13539,9 @@ window.__ModuleLoader__.load({
      * find again; favorites are the deliberate counterweight to search.
      */
     function FavoritesWindow({ geometry, zIndex, open, nodes, favoriteIds, t, onJump, onRemove, onGeometry, onClose }) {
+      // The shell is mounted by the workspace unconditionally; without this the ✕
+      // would clear the state but leave an empty title bar on screen.
+      if (open !== true) return null;
       const ids = favoriteIds instanceof Set ? favoriteIds : new Set();
       const rows = asArray(nodes ?? []).filter((node) => ids.has(nodeIdOf(node)));
       return h(FloatWindow, {
@@ -13554,7 +13557,7 @@ window.__ModuleLoader__.load({
       }, h(
         'div',
         { className: 'rl-favorites-body' },
-        open !== true ? null : (rows.length === 0
+        rows.length === 0
           ? h('p', { className: 'rl-hint' }, t('ws.fav.empty'))
           : rows.map((node) => {
             const id = nodeIdOf(node);
@@ -13574,7 +13577,7 @@ window.__ModuleLoader__.load({
                 onClick: () => onRemove(id),
               }, '✕'));
           })),
-      ));
+      );
     }
 
     /**
@@ -13672,6 +13675,7 @@ window.__ModuleLoader__.load({
      * its member nodes; counts show how much each cluster covers.
      */
     function CollectionsWindow({ geometry, zIndex, open, collections, t, onPick, onDelete, onGeometry, onClose }) {
+      if (open !== true) return null;
       const rows = asArray(collections ?? []);
       return h(FloatWindow, {
         geometry: geometry ?? { x: 320, y: 110, w: 340, h: 420 },
