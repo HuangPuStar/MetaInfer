@@ -2791,11 +2791,11 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     if (failure !== null && failure !== undefined) return;
     const output = record?.output ?? null;
     if (output === null || typeof output !== 'object' || typeof output.answer !== 'string' || output.answer.trim() === '') return;
-    await store.answerQuestion(projectId, question.id, {
+    await store.withWritePermit(() => store.answerQuestion(projectId, question.id, {
       text: output.answer,
       evidence: Array.isArray(output.evidence) ? output.evidence : [],
       by: 'agent:advisor',
-    });
+    }));
   }
 
   async function runCycle(projectId, trigger) {

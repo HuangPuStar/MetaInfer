@@ -47,6 +47,7 @@ const service = createLabService({
   cluster: null, clusterAdmin: null, operatorAuthority: createOperatorAuthority(),
 });
 
+store.setStrictWrites('throw');
 const walBefore = store.walLatestSeq(projectId).seq;
 const alpha = await service.createCollection(projectId, { name: 'TN optimization', nodeIds: ['n-1', 'n-2'] });
 check('a collection is created with its initial members',

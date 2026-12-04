@@ -39,6 +39,7 @@ check('builtin namespaces are seeded (sys/user/agent)',
   ['sys', 'user', 'agent'].every((prefix) => namespaces.namespaces.some((row) => row.prefix === prefix)),
   JSON.stringify(namespaces.namespaces.map((row) => row.prefix)));
 
+store.setStrictWrites('throw');
 const walStart = store.walLatestSeq(projectId).seq;
 const set = await service.attributeSet(projectId, { subjectType: 'node', subjectId: 'n-1', key: 'user:topic', value: 'tn' });
 check('a multi-valued namespace stores a value', set.attribute?.values?.[0] === 'tn' || set.values?.[0] === 'tn', JSON.stringify(set));

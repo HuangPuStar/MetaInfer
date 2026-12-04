@@ -29,6 +29,9 @@ const service = createLabService({
   cluster: null, clusterAdmin: null, operatorAuthority: createOperatorAuthority(),
 });
 
+// The Host runs with kernel.strictWrites=throw: every browsing write must travel
+// through the kernel permit, exactly like a DAG commit.
+store.setStrictWrites('throw');
 const walStart = store.walLatestSeq(projectId).seq;
 const created = await service.sliceCreate(projectId, { name: 'night run', query: { nodeIds: ['n-1', 'n-2'] } });
 check('a slice stores its query', created.id?.startsWith('sl-') && created.query?.nodeIds?.length === 2, JSON.stringify(created));

@@ -35,6 +35,7 @@ const service = createLabService({
   cluster: null, clusterAdmin: null, operatorAuthority: createOperatorAuthority(),
 });
 
+store.setStrictWrites('throw');
 const walStart = store.walLatestSeq(projectId).seq;
 const first = await service.questionAsk(projectId, {
   text: 'why did n-1 switch to TN layout?',

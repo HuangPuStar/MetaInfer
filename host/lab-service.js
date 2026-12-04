@@ -1102,6 +1102,16 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     return [];
   }
 
+  /**
+   * Browsing-layer writes (favorites, collections, tags, questions, slices) are still
+   * single-writer writes: they go through the kernel permit so `strictWrites=throw`
+   * keeps holding for every mutation, not only for DAG commits.
+   */
+  function permitted(fn) {
+    const run = store.withWritePermit;
+    return typeof run === 'function' ? run.call(store, fn) : fn();
+  }
+
   // ---------------------------------------------------------------------------
   // Slices: named views of the project (a selection, a status filter, future pins).
   // ---------------------------------------------------------------------------
@@ -1127,7 +1137,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       updatedAt: Date.now(),
       __created: true,
     };
-    await store.saveSlice(project.id, slice);
+    await permitted(() => store.saveSlice(project.id, slice));
     return publicView(slice);
   }
 
@@ -1143,7 +1153,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       updatedAt: Date.now(),
     };
     delete next.__created;
-    await store.saveSlice(project.id, next);
+    await permitted(() => store.saveSlice(project.id, next));
     return publicView(next);
   }
 
@@ -1152,7 +1162,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (store.getSlice(project.id, sliceId) === undefined) {
       throw new LabError('slice_not_found', `slice not found: ${sliceId}`, 404);
     }
-    return publicView(await store.deleteSlice(project.id, sliceId));
+    return publicView(await permitted(() => store.deleteSlice(project.id, sliceId)));
   }
 
   // ---------------------------------------------------------------------------
@@ -1209,7 +1219,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       at: Date.now(),
       __created: true,
     };
-    await store.saveQuestion(project.id, question);
+    await permitted(() => store.saveQuestion(project.id, question));
     return publicView(question);
   }
 
@@ -1221,7 +1231,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const text = firstString(input.text).trim();
     if (text === '') throw new LabError('bad_request', 'answer text is required', 400);
     const evidence = Array.isArray(input.evidence) ? input.evidence : [];
-    const answered = await store.answerQuestion(project.id, questionId, { text, evidence, by: input.by ?? null });
+    const answered = await permitted(() => store.answerQuestion(project.id, questionId, { text, evidence, by: input.by ?? null }));
     return publicView(answered);
   }
 
@@ -1231,7 +1241,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (current === undefined) throw new LabError('question_not_found', `question not found: ${questionId}`, 404);
     const next = { ...current, status: 'resolved', resolvedBy: input.by ?? null, resolvedAt: Date.now() };
     delete next.__created;
-    await store.saveQuestion(project.id, next);
+    await permitted(() => store.saveQuestion(project.id, next));
     return publicView(next);
   }
 
@@ -1286,7 +1296,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       createdAt: Date.now(),
       builtin: false,
     };
-    return publicView(await store.saveNamespace(project.id, record));
+    return publicView(await permitted(() => store.saveNamespace(project.id, record)));
   }
 
   function attributesOf(projectId, subjectType, subjectId) {
@@ -1326,7 +1336,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (subjectType === 'node' && store.getNode(project.id, subjectId) === undefined) {
       throw new LabError('node_not_found', `node not found: ${subjectId}`, 404);
     }
-    const record = await store.setAttribute(project.id, {
+    const record = await permitted(() => store.setAttribute(project.id, {
       subjectType,
       subjectId,
       key,
@@ -1334,7 +1344,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       value: input.value,
       append: input.append === true || (namespace !== undefined && namespace.cardinality === 'multi'),
       by: input.by ?? null,
-    });
+    }));
     return publicView(record);
   }
 
@@ -1344,7 +1354,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const subjectId = firstString(input.subjectId);
     const key = firstString(input.key);
     if (subjectId === '' || key === '') throw new LabError('bad_request', 'subjectId and key are required', 400);
-    return publicView(await store.removeAttribute(project.id, subjectType, subjectId, key, input.value));
+    return publicView(await permitted(() => store.removeAttribute(project.id, subjectType, subjectId, key, input.value)));
   }
 
   // ---------------------------------------------------------------------------
@@ -1393,16 +1403,16 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       updatedAt: Date.now(),
       __created: true,
     };
-    await store.saveCollection(project.id, collection);
+    await permitted(() => store.saveCollection(project.id, collection));
     const nodeIds = asStringArray(input.nodeIds ?? input.memberIds ?? input.nodes);
     for (const nodeId of nodeIds) {
       if (store.getNode(project.id, nodeId) === undefined) continue;
-      await store.addCollectionMember(project.id, collection.id, 'node', nodeId, input.by ?? null);
+      await permitted(() => store.addCollectionMember(project.id, collection.id, 'node', nodeId, input.by ?? null));
     }
     const childIds = asStringArray(input.collectionIds ?? input.collections);
     for (const childId of childIds) {
       if (store.getCollection(project.id, childId) === undefined) continue;
-      await store.addCollectionMember(project.id, collection.id, 'collection', childId, input.by ?? null);
+      await permitted(() => store.addCollectionMember(project.id, collection.id, 'collection', childId, input.by ?? null));
     }
     return publicView(collectionView(project)(store.getCollection(project.id, collection.id)));
   }
@@ -1415,7 +1425,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (name === '') throw new LabError('bad_request', 'collection name is required', 400);
     const next = { ...current, name, updatedAt: Date.now() };
     delete next.__created;
-    await store.saveCollection(project.id, next);
+    await permitted(() => store.saveCollection(project.id, next));
     return publicView(collectionView(project)(next));
   }
 
@@ -1430,7 +1440,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     for (const [type, id] of entries) {
       if (type === 'node' && store.getNode(project.id, id) === undefined) continue;
       try {
-        await store.addCollectionMember(project.id, collectionId, type, id, input.by ?? null);
+        await permitted(() => store.addCollectionMember(project.id, collectionId, type, id, input.by ?? null));
       } catch (error) {
         // Cycle or missing child: surface it instead of silently dropping the member.
         throw new LabError('bad_request', error?.message ?? 'cannot add member', 400);
@@ -1445,10 +1455,10 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       throw new LabError('collection_not_found', `collection not found: ${collectionId}`, 404);
     }
     for (const nodeId of asStringArray(input.nodeIds ?? input.nodes)) {
-      await store.removeCollectionMember(project.id, collectionId, 'node', nodeId);
+      await permitted(() => store.removeCollectionMember(project.id, collectionId, 'node', nodeId));
     }
     for (const childId of asStringArray(input.collectionIds ?? input.collections)) {
-      await store.removeCollectionMember(project.id, collectionId, 'collection', childId);
+      await permitted(() => store.removeCollectionMember(project.id, collectionId, 'collection', childId));
     }
     return publicView(collectionView(project)(store.getCollection(project.id, collectionId)));
   }
@@ -1458,7 +1468,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (store.getCollection(project.id, collectionId) === undefined) {
       throw new LabError('collection_not_found', `collection not found: ${collectionId}`, 404);
     }
-    return publicView(await store.deleteCollection(project.id, collectionId));
+    return publicView(await permitted(() => store.deleteCollection(project.id, collectionId)));
   }
 
   // ---------------------------------------------------------------------------
@@ -1527,7 +1537,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (type === 'node' && store.getNode(project.id, id) === undefined) {
       throw new LabError('node_not_found', `node not found: ${id}`, 404);
     }
-    const record = await store.addFavorite(project.id, { type, id, note: input.note, by: input.by });
+    const record = await permitted(() => store.addFavorite(project.id, { type, id, note: input.note, by: input.by }));
     return publicView({ favorite: record });
   }
 
@@ -1536,7 +1546,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const type = firstString(input.type) || 'node';
     const id = firstString(input.id);
     if (id === '') throw new LabError('bad_request', 'favorite id is required', 400);
-    const result = await store.removeFavorite(project.id, type, id);
+    const result = await permitted(() => store.removeFavorite(project.id, type, id));
     return publicView(result);
   }
 
