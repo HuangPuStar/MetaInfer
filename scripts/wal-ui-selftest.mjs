@@ -379,6 +379,40 @@ host.remove();
   favWinHost.remove();
 }
 
+// --- slices window -----------------------------------------------------------
+{
+  const SlicesWindow = mod.__components.SlicesWindow;
+  assert.equal(typeof SlicesWindow, 'function', 'SlicesWindow is exported');
+  const sHost = window.document.createElement('div');
+  window.document.body.appendChild(sHost);
+  const sRoot = createRoot(sHost);
+  let applied = null;
+  let deleted = null;
+  const rows = [
+    { id: 'sl-1', name: 'night run', query: { nodeIds: ['n-1', 'n-2'] } },
+    { id: 'sl-2', name: 'failed only', query: { status: 'failed' } },
+  ];
+  await React.act(async () => {
+    sRoot.render(React.createElement(SlicesWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 340, h: 380 }, zIndex: 30,
+      slices: rows, t,
+      onApply: (row) => { applied = row; },
+      onDelete: (row) => { deleted = row; },
+      onGeometry: () => {}, onClose: () => {},
+    }));
+    await wait(40);
+  });
+  const sRows = [...sHost.querySelectorAll('.rl-slice-row')];
+  check('the slices window lists every view', sRows.length === 2, String(sRows.length));
+  check('a slice shows its captured node count', (sRows[0].textContent ?? '').includes('2'), sRows[0].textContent ?? '');
+  await React.act(async () => { sRows[0].querySelector('.rl-slice-name').click(); await wait(20); });
+  check('applying a slice reports it', applied !== null && applied.id === 'sl-1');
+  await React.act(async () => { sRows[0].querySelector('.rl-node-window-btn').click(); await wait(20); });
+  check('deleting a slice reports it', deleted !== null && deleted.id === 'sl-1');
+  await React.act(async () => { sRoot.unmount(); });
+  sHost.remove();
+}
+
 // --- questions window --------------------------------------------------------
 {
   const QuestionsWindow = mod.__components.QuestionsWindow;

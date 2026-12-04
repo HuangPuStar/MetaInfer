@@ -1891,6 +1891,12 @@
     "ws.attention.summary": "🟡 digest {count}",
     "ws.attention.fold": "⚪ other {count}",
     "ws.attention.open": "Open",
-    "ws.attention.dismiss": "Mark read"
+    "ws.attention.dismiss": "Mark read",
+    "ws.select.slice": "Save slice",
+    "ws.slices.title": "Slices",
+    "ws.slices.short": "Slices",
+    "ws.slices.empty": "No slice yet. Select nodes and press Save slice.",
+    "ws.slices.delete": "Delete slice",
+    "ws.slices.namePlaceholder": "Slice name"
   }
 }

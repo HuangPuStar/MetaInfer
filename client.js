@@ -44,6 +44,7 @@ window.__ModuleLoader__.load({
       collections: 'api/metainfer-research-lab/collections',
       attributes: 'api/metainfer-research-lab/attributes',
       questions: 'api/metainfer-research-lab/questions',
+      slices: 'api/metainfer-research-lab/slices',
       namespaces: 'api/metainfer-research-lab/namespaces',
       commands: 'api/metainfer-research-lab/commands',
       runs: 'api/metainfer-research-lab/runs',
@@ -1707,6 +1708,7 @@ window.__ModuleLoader__.load({
       "ws.select.favorite": "收藏",
       "ws.select.focus": "聚焦",
       "ws.select.lock": "锁定",
+      "ws.select.slice": "存为切片",
       "ws.select.unlock": "解锁",
       "ws.sessions.allNodes": "全部节点",
       "ws.sessions.attempt": "第 {index} 次尝试",
@@ -1888,6 +1890,11 @@ window.__ModuleLoader__.load({
       "ws.settings.section.reviewers": "异构评审组",
       "ws.settings.section.routing": "路由与升级",
       "ws.settings.title": "项目设置",
+      "ws.slices.delete": "删除切片",
+      "ws.slices.empty": "还没有切片。框选节点后点「存为切片」。",
+      "ws.slices.namePlaceholder": "切片名称",
+      "ws.slices.short": "切片",
+      "ws.slices.title": "切片",
       "ws.state.more": "继续加载",
       "ws.state.partial": "已加载 {shown} / {total} 个节点，继续加载",
       "ws.successor.action": "＋ 添加后继",
@@ -3598,6 +3605,7 @@ window.__ModuleLoader__.load({
       "ws.select.favorite": "Favorite",
       "ws.select.focus": "Focus",
       "ws.select.lock": "Lock",
+      "ws.select.slice": "Save slice",
       "ws.select.unlock": "Unlock",
       "ws.sessions.allNodes": "All nodes",
       "ws.sessions.attempt": "Attempt {index}",
@@ -3779,6 +3787,11 @@ window.__ModuleLoader__.load({
       "ws.settings.section.reviewers": "Heterogeneous reviewers",
       "ws.settings.section.routing": "Routing & escalation",
       "ws.settings.title": "Project settings",
+      "ws.slices.delete": "Delete slice",
+      "ws.slices.empty": "No slice yet. Select nodes and press Save slice.",
+      "ws.slices.namePlaceholder": "Slice name",
+      "ws.slices.short": "Slices",
+      "ws.slices.title": "Slices",
       "ws.state.more": "Load more",
       "ws.state.partial": "Loaded {shown} / {total} nodes — continue loading",
       "ws.successor.action": "＋ Add successor",
@@ -4390,6 +4403,11 @@ window.__ModuleLoader__.load({
       '.rl-attention-interrupt { color: var(--dsw-alias-state-error-primary); font-weight: 600; }',
       '.rl-attention-summary { color: var(--dsw-alias-label-primary); }',
       '.rl-attention-actions { display: flex; gap: 4px; margin-left: auto; }',
+      '.rl-slices-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
+      '.rl-slice-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
+      '.rl-slice-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-slice-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-slice-count { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -5517,6 +5535,10 @@ window.__ModuleLoader__.load({
       },
       fetchReplayAll(projectId, signal, t, options) {
         return fetchReplayAll(projectId, signal, t, options);
+      },
+      /** Saved slices (views) of a project. */
+      fetchSlices(projectId, signal, t) {
+        return requestJson(ROUTES.slices + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
       },
       /** Questions of a project (optionally filtered by status). */
       fetchQuestions(projectId, status, signal, t) {
@@ -12247,6 +12269,35 @@ window.__ModuleLoader__.load({
         })();
         return () => { cancelled = true; controller.abort(); };
       }, [projectId, t]);
+      const [slices, setSlices] = React.useState([]);
+      const [slicesOpen, setSlicesOpen] = React.useState(false);
+      const [slicesBox, setSlicesBox] = React.useState({ x: 400, y: 150, w: 340, h: 380, min: false, z: 40 });
+      const reloadSlices = React.useCallback(async (signal) => {
+        try {
+          const data = await api.fetchSlices(projectId, signal, t);
+          setSlices(asArray(asObject(data).slices));
+        } catch (error) {
+          if (!isAbortError(error)) setSlices([]);
+        }
+      }, [projectId, t]);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        void reloadSlices(controller.signal);
+        return () => controller.abort();
+      }, [reloadSlices]);
+      const saveSliceFromSelection = React.useCallback(async (name) => {
+        const clean = firstString(name).trim();
+        const ids = [...selectedIds];
+        if (clean === '' || ids.length === 0) return;
+        try {
+          const created = await api.command({ type: 'slice.create', projectId, name: clean, query: { nodeIds: ids } }, undefined, t);
+          const row = asObject(asObject(created).slice ?? created);
+          setSlices((previous) => [...previous, row]);
+          setSlicesOpen(true);
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, selectedIds, t]);
       const [questions, setQuestions] = React.useState([]);
       const [questionsOpen, setQuestionsOpen] = React.useState(false);
       const [questionsBox, setQuestionsBox] = React.useState({ x: 360, y: 130, w: 420, h: 460, min: false, z: 38 });
@@ -13193,6 +13244,11 @@ window.__ModuleLoader__.load({
               setFavoritesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
             },
             onOpenPalette: () => setPaletteOpen(true),
+            slicesCount: slices.length,
+            onOpenSlices: () => {
+              setSlicesOpen((value) => value !== true);
+              setSlicesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+            },
             questionsCount: questions.filter((row) => row.status === 'open').length,
             onOpenQuestions: () => {
               setQuestionsOpen((value) => value !== true);
@@ -13221,6 +13277,7 @@ window.__ModuleLoader__.load({
               onFavorite: toggleFavoritesOfSelection,
               onCreateCollection: (name) => { void createCollectionFromSelection(name); },
               onAskQuestion: (text) => { void askQuestion(text); },
+              onSaveSlice: (name) => { void saveSliceFromSelection(name); },
             }),
             now: displayNow,
             busyKey,
@@ -13416,6 +13473,26 @@ window.__ModuleLoader__.load({
           onRemove: (nodeId) => { void toggleFavorite(nodeId); },
           onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setFavoritesOpen(false),
+        }),
+        h(SlicesWindow, {
+          open: slicesOpen,
+          geometry: slicesBox,
+          zIndex: slicesBox.z,
+          slices,
+          t,
+          onApply: (row) => {
+            const ids = asArray(asObject(row.query).nodeIds).map((value) => firstString(value)).filter((value) => value !== '');
+            if (ids.length > 0) applySelection(ids, ids[0]);
+          },
+          onDelete: (row) => {
+            const id = firstString(row.id);
+            if (id === '') return;
+            void api.command({ type: 'slice.delete', projectId, sliceId: id }, undefined, t)
+              .then(() => setSlices((previous) => previous.filter((entry) => entry.id !== id)))
+              .catch((error) => setActionError(describeError(error, t)));
+          },
+          onGeometry: (patch) => setSlicesBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setSlicesOpen(false),
         }),
         h(QuestionsWindow, {
           open: questionsOpen,
@@ -13692,7 +13769,7 @@ window.__ModuleLoader__.load({
      * Selection tray: what is selected, how much of it, and the few actions that
      * make sense for a set. It never clears on its own — the operator decides.
      */
-    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite, onCreateCollection, onAskQuestion }) {
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite, onCreateCollection, onAskQuestion, onSaveSlice }) {
       // One inline composer for both "create cluster" and "ask about selection": the
       // gesture (select, then type one line) is the same, only the command differs.
       const [namingMode, setNamingMode] = React.useState(null);
@@ -13727,20 +13804,25 @@ window.__ModuleLoader__.load({
           typeof onCreateCollection === 'function'
             ? h(LabButton, { label: t('ws.select.cluster'), variant: 'ghost', onClick: () => { setNamingMode('cluster'); setName(''); } })
             : null,
+          typeof onSaveSlice === 'function'
+            ? h(LabButton, { label: t('ws.select.slice'), variant: 'ghost', onClick: () => { setNamingMode('slice'); setName(''); } })
+            : null,
           namingMode === null
             ? null
             : h('span', { className: 'rl-selection-naming' },
                 h('input', {
                   className: 'rl-input',
                   value: name,
-                  placeholder: namingMode === 'question' ? t('ws.questions.placeholder') : t('ws.collections.namePlaceholder'),
-                  'aria-label': namingMode === 'question' ? t('ws.questions.placeholder') : t('ws.collections.namePlaceholder'),
+                  placeholder: namingMode === 'question' ? t('ws.questions.placeholder') : (namingMode === 'slice' ? t('ws.slices.namePlaceholder') : t('ws.collections.namePlaceholder')),
+                  'aria-label': namingMode === 'question' ? t('ws.questions.placeholder') : (namingMode === 'slice' ? t('ws.slices.namePlaceholder') : t('ws.collections.namePlaceholder')),
                   onInput: (event) => setName(event.target.value),
                   onChange: (event) => setName(event.target.value),
                   onKeyDown: (event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();
-                      if (namingMode === 'question') onAskQuestion(name); else onCreateCollection(name);
+                      if (namingMode === 'question') onAskQuestion(name);
+                      else if (namingMode === 'slice') onSaveSlice(name);
+                      else onCreateCollection(name);
                       setNamingMode(null);
                       setName('');
                     }
@@ -13751,7 +13833,9 @@ window.__ModuleLoader__.load({
                   label: namingMode === 'question' ? t('ws.questions.ask') : t('ws.collections.create'),
                   variant: 'primary',
                   onClick: () => {
-                    if (namingMode === 'question') onAskQuestion(name); else onCreateCollection(name);
+                    if (namingMode === 'question') onAskQuestion(name);
+                    else if (namingMode === 'slice') onSaveSlice(name);
+                    else onCreateCollection(name);
                     setNamingMode(null);
                     setName('');
                   },
@@ -13805,6 +13889,44 @@ window.__ModuleLoader__.load({
               }, '✕'));
           })),
       );
+    }
+
+    /**
+     * Slices window: named views. A slice's query is opaque to the Host; the client
+     * applies it (today: the node ids captured when the slice was saved).
+     */
+    function SlicesWindow({ geometry, zIndex, open, slices, t, onApply, onDelete, onGeometry, onClose }) {
+      if (open !== true) return null;
+      const rows = asArray(slices ?? []);
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 400, y: 150, w: 340, h: 380 },
+        zIndex,
+        title: t('ws.slices.title'),
+        meta: String(rows.length),
+        t,
+        testId: 'slices-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+      }, h(
+        'div',
+        { className: 'rl-slices-body' },
+        rows.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.slices.empty')) : null,
+        rows.map((row) => h('div', { key: 'slice-' + row.id, className: 'rl-slice-row' },
+          h('button', {
+            type: 'button',
+            className: 'rl-slice-name',
+            title: row.name,
+            onClick: () => onApply(row),
+          }, row.name),
+          h('span', { className: 'rl-slice-count' }, String(asArray(asObject(row.query).nodeIds).length)),
+          h('button', {
+            type: 'button',
+            className: 'rl-node-window-btn',
+            title: t('ws.slices.delete'),
+            onClick: () => onDelete(row),
+          }, '✕'))),
+      ));
     }
 
     /**
@@ -15303,7 +15425,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -16169,6 +16291,12 @@ window.__ModuleLoader__.load({
             variant: 'ghost',
             title: t('ws.search.title'),
             onClick: onOpenPalette,
+          }) : null,
+          typeof onOpenSlices === 'function' ? h(LabButton, {
+            label: t('ws.slices.short') + ' ' + String(slicesCount ?? 0),
+            variant: 'ghost',
+            title: t('ws.slices.title'),
+            onClick: onOpenSlices,
           }) : null,
           typeof onOpenQuestions === 'function' ? h(LabButton, {
             label: '? ' + String(questionsCount ?? 0),
@@ -24241,6 +24369,7 @@ window.__ModuleLoader__.load({
         SelectionBar,
         NodeTags,
         QuestionsWindow,
+        SlicesWindow,
         AttentionBanner,
         HistoryModal,
         ReplayBar,
