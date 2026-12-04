@@ -1900,6 +1900,11 @@
     "ws.slices.namePlaceholder": "切片名称",
     "ws.history.tab.process": "过程",
     "ws.process.empty": "还没有可回放的过程操作（提问、建簇、切片、收藏、标签）。",
-    "ws.slices.dragHint": "布局模式：拖动节点固定位置"
+    "ws.slices.dragHint": "布局模式：拖动节点固定位置",
+    "ws.select.idea": "记灵感",
+    "ws.ideas.placeholder": "记一条灵感…",
+    "ws.questions.tab.all": "全部",
+    "ws.questions.tab.question": "问题",
+    "ws.questions.tab.idea": "灵感"
   }
 }

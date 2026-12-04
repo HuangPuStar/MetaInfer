@@ -1162,7 +1162,9 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   function questionList(projectId, input = {}) {
     const project = requireProject(projectId);
     const status = firstString(input.status);
-    const rows = store.listQuestions(project.id, status === '' ? {} : { status });
+    const kind = firstString(input.kind);
+    let rows = store.listQuestions(project.id, status === '' ? {} : { status });
+    if (kind !== '') rows = rows.filter((row) => (row.kind ?? 'question') === kind);
     return publicView({ projectId: project.id, questions: rows });
   }
 
@@ -1177,6 +1179,10 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const project = requireProject(projectId);
     const text = firstString(input.text).trim();
     if (text === '') throw new LabError('bad_request', 'question text is required', 400);
+    const kind = ['question', 'idea', 'directive'].includes(input.kind) ? input.kind : 'question';
+    if (kind !== 'question' && input.anchorsRequired === true) {
+      throw new LabError('bad_request', 'only questions can require anchors', 400);
+    }
     const nodeIds = asStringArray(input.nodeIds ?? input.anchors);
     for (const nodeId of nodeIds) {
       if (store.getNode(project.id, nodeId) === undefined) {
@@ -1193,6 +1199,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const question = {
       id: 'q-' + randomUUID().slice(0, 8),
       projectId: project.id,
+      kind,
       text,
       anchors: { nodes: nodeIds, refs },
       priority: priorityValue,

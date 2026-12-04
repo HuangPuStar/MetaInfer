@@ -1900,6 +1900,11 @@
     "ws.slices.namePlaceholder": "Slice name",
     "ws.history.tab.process": "Process",
     "ws.process.empty": "No process actions yet (questions, clusters, slices, favorites, tags).",
-    "ws.slices.dragHint": "layout mode: drag a node to pin it"
+    "ws.slices.dragHint": "layout mode: drag a node to pin it",
+    "ws.select.idea": "Idea",
+    "ws.ideas.placeholder": "Capture an idea…",
+    "ws.questions.tab.all": "All",
+    "ws.questions.tab.question": "Questions",
+    "ws.questions.tab.idea": "Ideas"
   }
 }

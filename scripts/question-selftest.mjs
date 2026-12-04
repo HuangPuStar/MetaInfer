@@ -93,6 +93,14 @@ check('the WAL records question lifecycle',
 const viaTool = await service.agentTool({ action: 'question_list', projectId }, { kind: 'human', id: 'operator' });
 check('agents can list questions through the tool', Array.isArray(viaTool?.questions), JSON.stringify(viaTool).slice(0, 100));
 
+// --- ideas are questions of a different kind ---------------------------------
+const idea = await service.questionAsk(projectId, { text: 'try split-K for the down projection', kind: 'idea', by: 'human:operator' });
+check('an idea needs no anchors and keeps its kind', idea.kind === 'idea' && idea.anchors.nodes.length === 0, JSON.stringify(idea.anchors));
+const ideas = await service.questionList(projectId, { kind: 'idea' });
+check('ideas can be listed separately', ideas.questions.length === 1 && ideas.questions[0].id === idea.id);
+const questionsOnly = await service.questionList(projectId, { kind: 'question' });
+check('plain questions exclude ideas', questionsOnly.questions.every((row) => (row.kind ?? 'question') === 'question'));
+
 // --- the expert chain, end to end through the agent tool ----------------------
 const asked = await service.questionAsk(projectId, { text: 'which layout is faster?', nodeIds: ['n-1'], by: 'human:operator' });
 const answeredByTool = await service.agentTool(

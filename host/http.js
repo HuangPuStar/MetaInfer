@@ -678,7 +678,10 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     if (questionId !== null && questionId !== '') {
       return ok(service.questionGet(params.get('projectId'), questionId));
     }
-    return ok(service.questionList(params.get('projectId'), { status: params.get('status') ?? '' }));
+    return ok(service.questionList(params.get('projectId'), {
+      status: params.get('status') ?? '',
+      kind: params.get('kind') ?? '',
+    }));
   });
 
   route(`${PREFIX}/attributes`, ['GET'], async (request) => {

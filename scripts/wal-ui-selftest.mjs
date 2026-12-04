@@ -470,6 +470,20 @@ host.remove();
   const resolveButton = [...qRows[1].querySelectorAll('.rl-link-btn')].find((button) => (button.textContent ?? '') === 'ws.questions.resolve');
   await React.act(async () => { resolveButton.click(); await wait(20); });
   check('an answered question can be resolved', resolved !== null && resolved.id === 'q-2');
+  // Ideas are questions of a different kind and get their own tab.
+  await React.act(async () => {
+    qRoot.render(React.createElement(QuestionsWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 420, h: 460 }, zIndex: 30,
+      questions: [...rows, { id: 'q-3', kind: 'idea', status: 'open', text: 'try split-K', anchors: { nodes: [] } }], t,
+      onPick: () => {}, onResolve: () => {}, onGeometry: () => {}, onClose: () => {},
+    }));
+    await wait(40);
+  });
+  const tabRow = [...qHost.querySelectorAll('.rl-questions-tabs button')];
+  check('the window offers all/question/idea tabs', tabRow.length === 3, String(tabRow.length));
+  await React.act(async () => { tabRow[2].click(); await wait(30); });
+  const ideaRows = [...qHost.querySelectorAll('.rl-question-row')];
+  check('the idea tab shows only ideas', ideaRows.length === 1 && (ideaRows[0].textContent ?? '').includes('try split-K'), String(ideaRows.length));
   await React.act(async () => { qRoot.unmount(); });
   qHost.remove();
 }

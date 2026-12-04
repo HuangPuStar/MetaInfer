@@ -1330,6 +1330,7 @@ window.__ModuleLoader__.load({
       "ws.history.tab.replay": "DAG 回放",
       "ws.history.tab.wal": "变更日志",
       "ws.history.title": "历史：变更日志与回放",
+      "ws.ideas.placeholder": "记一条灵感…",
       "ws.inspector.baseCommit": "基准提交",
       "ws.inspector.branch": "分支",
       "ws.inspector.cancelReason": "撤销原因",
@@ -1612,6 +1613,9 @@ window.__ModuleLoader__.load({
       "ws.questions.status.answered": "已回答",
       "ws.questions.status.open": "待回答",
       "ws.questions.status.resolved": "已解决",
+      "ws.questions.tab.all": "全部",
+      "ws.questions.tab.idea": "灵感",
+      "ws.questions.tab.question": "问题",
       "ws.questions.title": "问题",
       "ws.rail.empty": "还没有节点",
       "ws.rail.hide": "隐藏列表",
@@ -1709,6 +1713,7 @@ window.__ModuleLoader__.load({
       "ws.select.count": "已选 {count} 个",
       "ws.select.favorite": "收藏",
       "ws.select.focus": "聚焦",
+      "ws.select.idea": "记灵感",
       "ws.select.lock": "锁定",
       "ws.select.slice": "存为切片",
       "ws.select.unlock": "解锁",
@@ -3230,6 +3235,7 @@ window.__ModuleLoader__.load({
       "ws.history.tab.replay": "DAG replay",
       "ws.history.tab.wal": "Change log",
       "ws.history.title": "History: change log and replay",
+      "ws.ideas.placeholder": "Capture an idea…",
       "ws.inspector.baseCommit": "Base commit",
       "ws.inspector.branch": "Branch",
       "ws.inspector.cancelReason": "Cancellation reason",
@@ -3512,6 +3518,9 @@ window.__ModuleLoader__.load({
       "ws.questions.status.answered": "answered",
       "ws.questions.status.open": "open",
       "ws.questions.status.resolved": "resolved",
+      "ws.questions.tab.all": "All",
+      "ws.questions.tab.idea": "Ideas",
+      "ws.questions.tab.question": "Questions",
       "ws.questions.title": "Questions",
       "ws.rail.empty": "No nodes yet",
       "ws.rail.hide": "Hide list",
@@ -3609,6 +3618,7 @@ window.__ModuleLoader__.load({
       "ws.select.count": "{count} selected",
       "ws.select.favorite": "Favorite",
       "ws.select.focus": "Focus",
+      "ws.select.idea": "Idea",
       "ws.select.lock": "Lock",
       "ws.select.slice": "Save slice",
       "ws.select.unlock": "Unlock",
@@ -4391,6 +4401,7 @@ window.__ModuleLoader__.load({
       '.rl-selection-naming { display: flex; align-items: center; gap: 4px; }',
       '.rl-selection-naming .rl-input { width: 180px; height: 24px; font-size: 12px; }',
       '.rl-questions-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; }',
+      '.rl-questions-tabs { display: flex; gap: 4px; }',
       '.rl-question-row { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
       '.rl-question-head { display: flex; align-items: center; gap: 6px; }',
       '.rl-question-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
@@ -12397,6 +12408,18 @@ window.__ModuleLoader__.load({
         void reloadQuestions(controller.signal);
         return () => controller.abort();
       }, [reloadQuestions]);
+      const saveIdea = React.useCallback(async (text) => {
+        const clean = firstString(text).trim();
+        if (clean === '') return;
+        try {
+          const created = await api.command({ type: 'question.ask', projectId, kind: 'idea', text: clean, nodeIds: [...selectedIds] }, undefined, t);
+          const row = asObject(asObject(created).question ?? created);
+          setQuestions((previous) => [row, ...previous]);
+          setQuestionsOpen(true);
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, selectedIds, t]);
       const askQuestion = React.useCallback(async (text) => {
         const clean = firstString(text).trim();
         const ids = [...selectedIds];
@@ -13382,6 +13405,7 @@ window.__ModuleLoader__.load({
               onCreateCollection: (name) => { void createCollectionFromSelection(name); },
               onAskQuestion: (text) => { void askQuestion(text); },
               onSaveSlice: (name) => { void saveSliceFromSelection(name); },
+              onSaveIdea: (text) => { void saveIdea(text); },
             }),
             now: displayNow,
             busyKey,
@@ -13884,7 +13908,7 @@ window.__ModuleLoader__.load({
      * Selection tray: what is selected, how much of it, and the few actions that
      * make sense for a set. It never clears on its own — the operator decides.
      */
-    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite, onCreateCollection, onAskQuestion, onSaveSlice }) {
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite, onCreateCollection, onAskQuestion, onSaveSlice, onSaveIdea }) {
       // One inline composer for both "create cluster" and "ask about selection": the
       // gesture (select, then type one line) is the same, only the command differs.
       const [namingMode, setNamingMode] = React.useState(null);
@@ -13922,14 +13946,17 @@ window.__ModuleLoader__.load({
           typeof onSaveSlice === 'function'
             ? h(LabButton, { label: t('ws.select.slice'), variant: 'ghost', onClick: () => { setNamingMode('slice'); setName(''); } })
             : null,
+          typeof onSaveIdea === 'function'
+            ? h(LabButton, { label: t('ws.select.idea'), variant: 'ghost', onClick: () => { setNamingMode('idea'); setName(''); } })
+            : null,
           namingMode === null
             ? null
             : h('span', { className: 'rl-selection-naming' },
                 h('input', {
                   className: 'rl-input',
                   value: name,
-                  placeholder: namingMode === 'question' ? t('ws.questions.placeholder') : (namingMode === 'slice' ? t('ws.slices.namePlaceholder') : t('ws.collections.namePlaceholder')),
-                  'aria-label': namingMode === 'question' ? t('ws.questions.placeholder') : (namingMode === 'slice' ? t('ws.slices.namePlaceholder') : t('ws.collections.namePlaceholder')),
+                  placeholder: namingMode === 'question' ? t('ws.questions.placeholder') : (namingMode === 'slice' ? t('ws.slices.namePlaceholder') : (namingMode === 'idea' ? t('ws.ideas.placeholder') : t('ws.collections.namePlaceholder'))),
+                  'aria-label': namingMode === 'question' ? t('ws.questions.placeholder') : (namingMode === 'slice' ? t('ws.slices.namePlaceholder') : (namingMode === 'idea' ? t('ws.ideas.placeholder') : t('ws.collections.namePlaceholder'))),
                   onInput: (event) => setName(event.target.value),
                   onChange: (event) => setName(event.target.value),
                   onKeyDown: (event) => {
@@ -13937,6 +13964,7 @@ window.__ModuleLoader__.load({
                       event.preventDefault();
                       if (namingMode === 'question') onAskQuestion(name);
                       else if (namingMode === 'slice') onSaveSlice(name);
+                      else if (namingMode === 'idea') onSaveIdea(name);
                       else onCreateCollection(name);
                       setNamingMode(null);
                       setName('');
@@ -13950,6 +13978,7 @@ window.__ModuleLoader__.load({
                   onClick: () => {
                     if (namingMode === 'question') onAskQuestion(name);
                     else if (namingMode === 'slice') onSaveSlice(name);
+                    else if (namingMode === 'idea') onSaveIdea(name);
                     else onCreateCollection(name);
                     setNamingMode(null);
                     setName('');
@@ -14050,7 +14079,9 @@ window.__ModuleLoader__.load({
      */
     function QuestionsWindow({ geometry, zIndex, open, questions, t, onPick, onResolve, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
-      const rows = asArray(questions ?? []);
+      const [view, setView] = React.useState('all');
+      const all = asArray(questions ?? []);
+      const rows = view === 'all' ? all : all.filter((row) => (row.kind ?? 'question') === view);
       const statusOrder = { open: 0, answered: 1, resolved: 2 };
       const sorted = rows.slice().sort((a, b) => (statusOrder[a.status] ?? 3) - (statusOrder[b.status] ?? 3));
       return h(FloatWindow, {
@@ -14066,6 +14097,10 @@ window.__ModuleLoader__.load({
       }, h(
         'div',
         { className: 'rl-questions-body' },
+        h('div', { className: 'rl-questions-tabs' },
+          h(LabButton, { label: t('ws.questions.tab.all'), variant: view === 'all' ? 'primary' : 'ghost', onClick: () => setView('all') }),
+          h(LabButton, { label: t('ws.questions.tab.question'), variant: view === 'question' ? 'primary' : 'ghost', onClick: () => setView('question') }),
+          h(LabButton, { label: t('ws.questions.tab.idea'), variant: view === 'idea' ? 'primary' : 'ghost', onClick: () => setView('idea') })),
         sorted.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.questions.empty')) : null,
         sorted.map((row) => {
           const anchors = asArray(asObject(row.anchors).nodes);
