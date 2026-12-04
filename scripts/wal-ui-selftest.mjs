@@ -272,6 +272,13 @@ host.remove();
   await renderPalette(true);
   const input = paletteHost.querySelector('.rl-palette-input');
   check('an open palette shows a search input', input !== null);
+  const paletteNode = paletteHost.querySelector('[data-testid="command-palette"]');
+  check('the palette owns the highest layer (above floating windows)',
+    paletteNode !== null
+    && paletteNode.className.includes('rl-overlay-layer-palette')
+    && String(paletteNode.style.zIndex) === '1000',
+    paletteNode === null ? '(none)' : paletteNode.className + ' z=' + paletteNode.style.zIndex);
+
   const setValue = (element, value) => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     setter.call(element, value);

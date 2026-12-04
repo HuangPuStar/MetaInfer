@@ -4555,6 +4555,7 @@ window.__ModuleLoader__.load({
       '.rl-need-row > .rl-input[type=number] { flex: 0 0 96px; }',
       '.rl-modal-note { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 17px; }',
       '.rl-overlay-layer-top { z-index: 9; }',
+      '.rl-overlay-layer-palette { z-index: 1000; }',
       '.rl-overlay-layer-confirm { z-index: 10; }',
       '.rl-modal-narrow { width: min(480px, 100%); }',
       '.rl-confirm-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
@@ -13251,15 +13252,6 @@ window.__ModuleLoader__.load({
           onGeometry: (patch) => setCollectionsBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setCollectionsOpen(false),
         }),
-        h(CommandPalette, {
-          open: paletteOpen,
-          projectId,
-          t,
-          onClose: () => setPaletteOpen(false),
-          onPick: (row) => {
-            if (row?.kind === 'node' && firstString(row.id) !== '') jumpToNode(firstString(row.id));
-          },
-        }),
         h(WalDetailDialog, {
           entry: walDetail,
           geometry: walDetailBox,
@@ -13474,6 +13466,17 @@ window.__ModuleLoader__.load({
             })
           : null,
         floatLayer,
+        // The palette is a command surface: it must sit above every floating window,
+        // so it lives outside the window layer and owns the highest z-index.
+        h(CommandPalette, {
+          open: paletteOpen,
+          projectId,
+          t,
+          onClose: () => setPaletteOpen(false),
+          onPick: (row) => {
+            if (row?.kind === 'node' && firstString(row.id) !== '') jumpToNode(firstString(row.id));
+          },
+        }),
       );
     }
 
@@ -13614,7 +13617,11 @@ window.__ModuleLoader__.load({
       const pick = (row) => { if (row) { onPick(row); onClose(); } };
       return h(
         'div',
-        { className: 'rl-overlay-layer rl-overlay-layer-top', 'data-testid': 'command-palette' },
+        {
+          className: 'rl-overlay-layer rl-overlay-layer-top rl-overlay-layer-palette',
+          'data-testid': 'command-palette',
+          style: { zIndex: 1000 },
+        },
         h(
           'div',
           { className: 'rl-modal rl-palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('ws.search.title') },
