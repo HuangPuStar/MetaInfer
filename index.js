@@ -110,6 +110,28 @@ export async function apply(ctx, config = {}) {
   const kernel = createKernel({ store, logger: ctx.logger });
   for (const project of store.listProjects()) kernel.load(project.id);
 
+  // wave9 startup report: the hot per-record event table can hold ~95k records,
+  // and storageDomain.open() parses all of them at activation. The archive pages
+  // cold history without loading it, so migrate each project's existing hot
+  // events into the archive in the BACKGROUND (one-time, after which startup only
+  // loads the small hot tail). Never gates activation; only moves the OLDEST
+  // events, so concurrent appends (tail pushes) are untouched; idempotent — a
+  // crash mid-drain simply resumes next boot.
+  {
+    const runDrain = async () => {
+      for (const project of store.listProjects()) {
+        const projectId = project.id;
+        try {
+          const moved = await store.withWritePermit(() => store.withProjectLock(projectId, () => store.drainEvents(projectId)));
+          if (moved > 0) ctx.logger?.info?.(`metainfer: archived ${moved} historical events for ${projectId}`);
+        } catch (error) {
+          ctx.logger?.warn?.(`metainfer: event archive drain for ${projectId} deferred: ${error?.message ?? error}`);
+        }
+      }
+    };
+    runDrain().catch(() => {});
+  }
+
   // Lightweight cluster coordinator (optional, enabled by
   // ~/.dsh/metainfer-research-lab/cluster.json). Absent => local mode unchanged.
   const clusterConfigPath = path.join(

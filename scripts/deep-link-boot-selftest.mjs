@@ -2,7 +2,9 @@
 /**
  * Boot-time deep-link recovery:
  *  1. ?project=...&tab=... opens the Lab panel and the tab from a cold module.
- *  2. A stripped URL (login 303) restores metainfer:last-route from localStorage.
+ *  2. A stripped URL (login 303) restores metainfer:last-route from localStorage,
+ *     but does NOT hijack the boot panel — only an explicit deep-link may
+ *     (the wave9 "默认进 MetaInfer" fix: DSH should restore the conversation).
  *  3. Returning to the project list clears the persisted route.
  */
 import assert from 'node:assert/strict';
@@ -118,8 +120,8 @@ async function renderPage(module, host) {
   };
   module.apply(ctx);
   await wait(80);
-  check('plugin apply auto-selects the Lab panel from the persisted route',
-    selected === 'metainfer-research-lab' && registrations >= 4,
+  check('plugin apply does NOT auto-select the Lab panel from a persisted route (restores conversation instead)',
+    selected === null && registrations >= 4,
     JSON.stringify({ selected, registrations }));
   const { root, mount } = await renderPage(module, document.body);
   check('the restored route mounts the Sessions tab',
@@ -142,6 +144,28 @@ async function renderPage(module, host) {
     mount.querySelectorAll('[role="tab"]').length === 0);
   await React.act(async () => { root.unmount(); });
   mount.remove();
+}
+
+// 2b. An EXPLICIT deep-link in the URL still auto-selects the panel at apply.
+{
+  const { module } = await boot({ url: 'http://localhost/?project=prj-explicit&tab=dag' });
+  let selected = null;
+  let registrations = 0;
+  const ctx = {
+    effect(fn) { fn(); },
+    locale: { register() {}, bind() { return (key) => key; } },
+    slots: {
+      inject(name, fn) { registrations += 1; fn(); },
+      register(meta, component) { return { meta, component }; },
+    },
+    layout: { selectPanel(id) { selected = id; } },
+    sessions: {}, sidebarRight: {}, uiWorkspace: {},
+  };
+  module.apply(ctx);
+  await wait(80);
+  check('plugin apply auto-selects the Lab panel for an explicit deep-link',
+    selected === 'metainfer-research-lab' && registrations >= 4,
+    JSON.stringify({ selected, registrations }));
 }
 
 if (failures.length > 0) {
