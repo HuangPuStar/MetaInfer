@@ -13861,7 +13861,7 @@ window.__ModuleLoader__.load({
      * The cursor lives in localStorage per project; "全部已读" advances it.
      */
     function AttentionBanner({ counts, onOpen, onDismiss, t }) {
-      if (counts === null || counts.total === 0) return null;
+      if (counts === null || counts === undefined || !(Number(counts.total) > 0)) return null;
       return h(
         'div',
         { className: 'rl-attention-banner', 'data-testid': 'attention-banner', role: 'status' },
