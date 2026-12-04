@@ -125,6 +125,7 @@ function recordingContext() {
     setTransform() {}, save() {}, restore() {}, translate() {}, scale() {}, clearRect() { calls.clear += 1; },
     beginPath() { calls.path += 1; }, closePath() {}, moveTo() { calls.moveTo += 1; }, lineTo() {},
     bezierCurveTo() { calls.bezier += 1; }, arcTo() {}, arc() { calls.arc += 1; }, rect() {},
+    fillRect() { calls.fill += 1; }, strokeRect() { calls.stroke += 1; },
     roundRect() { calls.arc += 1; }, fill() { calls.fill += 1; }, stroke() { calls.stroke += 1; },
     fillText() { calls.fillText += 1; }, measureText() { return { width: 10 }; }, setLineDash() {},
     set fillStyle(value) { this._fill = value; }, get fillStyle() { return this._fill; },
@@ -694,6 +695,49 @@ const favEvent = new window.MouseEvent('contextmenu', {
     favMenu?.textContent ?? '');
   await React.act(async () => { favRoot.unmount(); });
   favHost.remove();
+}
+
+// --- cursor semantics -------------------------------------------------------
+{
+  const cursorHost = window.document.createElement('div');
+  window.document.body.appendChild(cursorHost);
+  const cursorRoot = createRoot(cursorHost);
+  const base = {
+    nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+    onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+    onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+    onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+    onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+  };
+  await React.act(async () => {
+    cursorRoot.render(React.createElement(DagCanvas, { ...base, panMode: false }));
+    await wait(80);
+  });
+  const selectCanvas = () => cursorHost.querySelector('.rl-canvas');
+  check('select mode does not show a hand cursor', !(selectCanvas().className.includes('rl-canvas-pan')));
+  check('the canvas itself is not styled as a hand', selectCanvas().className.split(' ').includes('rl-canvas'));
+  await React.act(async () => {
+    cursorRoot.render(React.createElement(DagCanvas, { ...base, panMode: true }));
+    await wait(80);
+  });
+  check('pan mode shows the grab cursor', cursorHost.querySelector('.rl-canvas').className.includes('rl-canvas-pan'));
+  await React.act(async () => {
+    cursorRoot.render(React.createElement(DagCanvas, { ...base, panMode: false }));
+    await wait(80);
+  });
+  const canvasEl = cursorHost.querySelector('[data-testid="dag-canvas"]');
+  canvasEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  await React.act(async () => {
+    canvasEl.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 0 }));
+    await wait(30);
+  });
+  check('dragging blank space shows the marquee cursor', cursorHost.querySelector('.rl-canvas').className.includes('rl-canvas-drag-marquee'));
+  await React.act(async () => {
+    canvasEl.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 0 }));
+    await wait(30);
+  });
+  await React.act(async () => { cursorRoot.unmount(); });
+  cursorHost.remove();
 }
 
 // --- pan mode ---------------------------------------------------------------

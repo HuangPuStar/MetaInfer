@@ -4412,10 +4412,9 @@ window.__ModuleLoader__.load({
       '.rl-dot-failed { background: var(--dsw-alias-state-error-primary); }',
       '.rl-dot-cancelled { background: var(--dsw-alias-state-idle-primary); }',
       '@keyframes rl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }',
-      '.rl-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--dsw-alias-bg-base); cursor: grab; touch-action: none; }',
-      '.rl-dag-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }',
+      '.rl-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--dsw-alias-bg-base); cursor: default; touch-action: none; }',
+      '.rl-dag-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }',
       '.rl-dag-canvas:focus-visible { outline: 2px solid var(--dsw-alias-border-accent, #4aa3ff); outline-offset: -2px; }',
-      '.rl-canvas-dragging .rl-dag-canvas { cursor: grabbing; }',
       '.rl-dag-menu { position: absolute; z-index: 20; min-width: 176px; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); display: flex; flex-direction: column; gap: 1px; }',
       '.rl-dag-menu-head { padding: 4px 8px 6px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; font-family: var(--dsw-alias-font-mono, monospace); border-bottom: 0.5px solid var(--dsw-alias-border-l2); margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-dag-menu-item { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12px; line-height: 18px; text-align: left; cursor: pointer; white-space: nowrap; }',
@@ -4525,7 +4524,11 @@ window.__ModuleLoader__.load({
       '.rl-host-badge { flex: 0 0 auto; padding: 0 5px; border-radius: 4px; background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-base); font-family: var(--dsw-font-mono, monospace); font-size: 9.5px; letter-spacing: 0.08em; }',
       '.rl-canvas-window { position: absolute; right: 10px; bottom: 52px; z-index: 3; padding: 2px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 5px; background: var(--dsw-alias-bg-elevated); color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-font-mono, monospace); font-size: 10px; cursor: default; }',
       '.rl-rail-more { margin: 4px 6px 10px; padding: 4px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: none; color: var(--dsw-alias-label-secondary); font-size: 11px; cursor: pointer; }',
-      '.rl-canvas-dragging { cursor: grabbing; }',
+      '.rl-canvas-pan, .rl-canvas-pan .rl-dag-canvas { cursor: grab; }',
+      '.rl-canvas-hover .rl-dag-canvas { cursor: pointer; }',
+      '.rl-canvas-drag-pan, .rl-canvas-drag-pan .rl-dag-canvas { cursor: grabbing; }',
+      '.rl-canvas-drag-marquee, .rl-canvas-drag-marquee .rl-dag-canvas { cursor: crosshair; }',
+      '.rl-canvas-drag-node, .rl-canvas-drag-node .rl-dag-canvas { cursor: move; }',
       '.rl-canvas-inner { position: absolute; left: 0; top: 0; will-change: transform; }',
       '.rl-canvas-svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }',
       '.rl-edge { fill: none; stroke: var(--dsw-alias-border-l2); stroke-width: 1.5; }',
@@ -15827,6 +15830,7 @@ window.__ModuleLoader__.load({
         if (zoomTimerRef.current !== null) { clearTimeout(zoomTimerRef.current); zoomTimerRef.current = null; }
       }, []);
       const [hoverId, setHoverId] = React.useState(null);
+      const [dragKind, setDragKind] = React.useState(null);
       // Node search: '#' jumps here, Enter selects + centers, the painter draws a
       // dashed ring around the hit so a large DAG is navigable without scrolling.
       const searchRef = React.useRef(null);
@@ -16237,6 +16241,7 @@ window.__ModuleLoader__.load({
               startY: event.clientY ?? 0,
             };
             viewRef.current.dragPositions = new Map(starts);
+            setDragKind('node');
             try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
             schedule();
             return;
@@ -16244,10 +16249,12 @@ window.__ModuleLoader__.load({
         }
         if (panning) {
           dragRef.current = { mode: 'pan', startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+        setDragKind('pan');
         } else {
           // Locked selection still allows panning/browsing but never changes the set.
           if (selectionLocked === true) {
             dragRef.current = { mode: 'pan', startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+            setDragKind('pan');
           } else {
             dragRef.current = {
               mode: 'marquee',
@@ -16258,6 +16265,7 @@ window.__ModuleLoader__.load({
               base: selectionOf(),
             };
             marqueeRef.current = { x1: event.clientX ?? 0, y1: event.clientY ?? 0, x2: event.clientX ?? 0, y2: event.clientY ?? 0 };
+            setDragKind('marquee');
           }
         }
         try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
@@ -16314,6 +16322,7 @@ window.__ModuleLoader__.load({
         const drag = dragRef.current;
         if (drag === null) return;
         dragRef.current = null;
+        setDragKind(null);
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
         } catch { /* ignore */ }
@@ -16680,7 +16689,14 @@ window.__ModuleLoader__.load({
 
       return h(
         'div',
-        { className: 'rl-canvas' + (dragRef.current !== null ? ' rl-canvas-dragging' : ''), ref: hostRef, onContextMenu },
+        {
+          className: 'rl-canvas'
+            + (panMode === true ? ' rl-canvas-pan' : '')
+            + (panMode !== true && hoverId !== null ? ' rl-canvas-hover' : '')
+            + (dragKind !== null ? ' rl-canvas-drag-' + dragKind : ''),
+          ref: hostRef,
+          onContextMenu,
+        },
         rail ?? null,
         selectionBar ?? null,
         h('canvas', {
