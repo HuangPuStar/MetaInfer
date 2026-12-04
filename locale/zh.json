@@ -1931,6 +1931,24 @@
     "ws.canvas.mode.select": "选择",
     "ws.canvas.mode.pan": "平移",
     "ws.canvas.mode.selectHint": "左键框选；拖动已选节点移动；中键/右键/空格拖动平移；Ctrl+滚轮缩放",
-    "ws.canvas.mode.panHint": "左键拖动画布平移；切回选择以框选"
+    "ws.canvas.mode.panHint": "左键拖动画布平移；切回选择以框选",
+    "ws.menu.ask": "提问…",
+    "ws.menu.favoriteSelection": "收藏选中",
+    "ws.menu.copySelection": "复制选中 ID",
+    "ws.menu.focusSelection": "聚焦选中",
+    "ws.select.removeOne": "从选择中移除",
+    "ws.questions.openThread": "对话",
+    "ws.thread.title": "提问",
+    "ws.thread.new": "新提问",
+    "ws.thread.intro": "针对当前选中的节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
+    "ws.thread.human": "我",
+    "ws.thread.agent": "agent",
+    "ws.thread.placeholder": "输入问题…",
+    "ws.thread.sendHint": "⌘/Ctrl+Enter 发送",
+    "ws.thread.send": "发送",
+    "ws.menu.cluster": "建簇…",
+    "ws.menu.saveView": "保存视图…",
+    "ws.menu.idea": "记灵感…",
+    "ws.views.title": "视图"
   }
 }

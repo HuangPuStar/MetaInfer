@@ -94,6 +94,18 @@ check('the WAL records question lifecycle',
 const viaTool = await service.agentTool({ action: 'question_list', projectId }, { kind: 'human', id: 'operator' });
 check('agents can list questions through the tool', Array.isArray(viaTool?.questions), JSON.stringify(viaTool).slice(0, 100));
 
+// --- a question is a thread with its own agent -------------------------------
+const threaded = await service.questionAsk(projectId, { text: 'first', nodeIds: ['n-1'], by: 'human:operator' });
+check('a question starts a thread with its own agent id',
+  threaded.messages?.length === 1 && threaded.messages[0].role === 'human' && String(threaded.agentId ?? '').startsWith('qagent-'),
+  JSON.stringify(threaded.messages));
+const followUp = await service.questionMessage(projectId, threaded.id, { text: 'why?', by: 'human:operator' });
+check('a follow-up appends a human message', followUp.messages.length === 2 && followUp.status === 'open', JSON.stringify(followUp.messages));
+const replied = await service.questionAnswer(projectId, threaded.id, { text: 'because', evidence: [{ kind: 'node', ref: 'n-1' }], by: 'agent:expert:matrixcore' });
+check('an answer appends an agent message to the thread',
+  replied.messages.length === 3 && replied.messages[2].role === 'agent' && replied.answer?.text === 'because',
+  JSON.stringify(replied.messages.map((row) => row.role)));
+
 // --- ideas are questions of a different kind ---------------------------------
 const idea = await service.questionAsk(projectId, { text: 'try split-K for the down projection', kind: 'idea', by: 'human:operator' });
 check('an idea needs no anchors and keeps its kind', idea.kind === 'idea' && idea.anchors.nodes.length === 0, JSON.stringify(idea.anchors));

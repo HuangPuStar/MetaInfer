@@ -481,6 +481,98 @@ host.remove();
   sHost.remove();
 }
 
+// --- prompt window ----------------------------------------------------------
+{
+  const PromptWindow = mod.__components.PromptWindow;
+  assert.equal(typeof PromptWindow, 'function', 'PromptWindow is exported');
+  const pHost = window.document.createElement('div');
+  window.document.body.appendChild(pHost);
+  const pRoot = createRoot(pHost);
+  const values = [];
+  await React.act(async () => {
+    pRoot.render(React.createElement(PromptWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 340, h: 180 }, zIndex: 30,
+      title: 'ws.views.title', placeholder: 'ws.slices.namePlaceholder', confirmLabel: 'ws.select.slice', t,
+      onConfirm: (value) => { values.push(value); }, onClose: () => {}, onGeometry: () => {},
+    }));
+    await wait(40);
+  });
+  const input = pHost.querySelector('.rl-prompt-body input');
+  check('the prompt window asks for one value', input !== null);
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+  await React.act(async () => {
+    setter.call(input, 'my view');
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await wait(20);
+  });
+  const confirm = [...pHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.select.slice');
+  await React.act(async () => { confirm.click(); await wait(30); });
+  check('confirming the prompt reports the value', values.length === 1 && values[0] === 'my view', JSON.stringify(values));
+  await React.act(async () => { pRoot.unmount(); });
+  pHost.remove();
+}
+
+// --- question thread window --------------------------------------------------
+{
+  const QuestionThreadWindow = mod.__components.QuestionThreadWindow;
+  assert.equal(typeof QuestionThreadWindow, 'function', 'QuestionThreadWindow is exported');
+  const tHost = window.document.createElement('div');
+  window.document.body.appendChild(tHost);
+  const tRoot = createRoot(tHost);
+  const sent = [];
+  const created = [];
+  await React.act(async () => {
+    tRoot.render(React.createElement(QuestionThreadWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 460, h: 520 }, zIndex: 30, t,
+      question: {
+        id: 'q-1', agentId: 'qagent-1', status: 'open',
+        messages: [
+          { role: 'human', text: 'why TN?' },
+          { role: 'agent', text: 'because strided reads', evidence: [{ kind: 'node', ref: 'n-1' }] },
+        ],
+      },
+      onMessage: (id, text) => { sent.push([id, text]); },
+      onCreate: (text) => { created.push(text); },
+      onClose: () => {}, onGeometry: () => {},
+    }));
+    await wait(40);
+  });
+  check('the thread shows both sides of the conversation',
+    (tHost.textContent ?? '').includes('why TN?') && (tHost.textContent ?? '').includes('because strided reads'),
+    tHost.textContent ?? '');
+  check('the thread shows the answering agent id', (tHost.textContent ?? '').includes('qagent-1'));
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+  const input = tHost.querySelector('.rl-thread-input');
+  await React.act(async () => {
+    setter.call(input, 'and for n-2?');
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await wait(20);
+  });
+  const send = [...tHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.thread.send');
+  await React.act(async () => { send.click(); await wait(40); });
+  check('sending appends to the thread', sent.length === 1 && sent[0][0] === 'q-1' && sent[0][1] === 'and for n-2?', JSON.stringify(sent));
+  await React.act(async () => {
+    tRoot.render(React.createElement(QuestionThreadWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 460, h: 520 }, zIndex: 30, t,
+      question: null, onMessage: () => {}, onCreate: (text) => { created.push(text); },
+      onClose: () => {}, onGeometry: () => {},
+    }));
+    await wait(30);
+  });
+  check('a new question shows the intro', (tHost.textContent ?? '').includes('ws.thread.intro'));
+  const input2 = tHost.querySelector('.rl-thread-input');
+  await React.act(async () => {
+    setter.call(input2, 'first question');
+    input2.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await wait(20);
+  });
+  const send2 = [...tHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.thread.send');
+  await React.act(async () => { send2.click(); await wait(40); });
+  check('a new thread creates the question', created.length === 1 && created[0] === 'first question', JSON.stringify(created));
+  await React.act(async () => { tRoot.unmount(); });
+  tHost.remove();
+}
+
 // --- questions window --------------------------------------------------------
 {
   const QuestionsWindow = mod.__components.QuestionsWindow;
@@ -595,53 +687,6 @@ host.remove();
   check('the collections window close button reports a close', colClosed === 1);
   await React.act(async () => { colRoot.unmount(); });
   colHost.remove();
-}
-
-// --- selection tray ----------------------------------------------------------
-{
-  const SelectionBar = mod.__components.SelectionBar;
-  assert.equal(typeof SelectionBar, 'function', 'SelectionBar is exported');
-  const barHost = window.document.createElement('div');
-  window.document.body.appendChild(barHost);
-  const barRoot = createRoot(barHost);
-  let created = null;
-  const ids = new Set(['n-1', 'n-2']);
-  const nodes = [
-    { id: 'n-1', title: 'one', status: 'completed' },
-    { id: 'n-2', title: 'two', status: 'failed' },
-  ];
-  await React.act(async () => {
-    barRoot.render(React.createElement(SelectionBar, {
-      ids,
-      nodes,
-      locked: false,
-      t,
-      onFocus: () => {},
-      onToggleLock: () => {},
-      onClear: () => {},
-      onCopy: () => {},
-      onFavorite: () => {},
-      onCreateCollection: (name) => { created = name; },
-    }));
-    await wait(40);
-  });
-  check('the tray counts the selection', (barHost.textContent ?? '').includes('ws.select.count'), barHost.textContent ?? '');
-  check('the tray groups by status', (barHost.textContent ?? '').includes('status.completed 1') && (barHost.textContent ?? '').includes('status.failed 1'), barHost.textContent ?? '');
-  const clusterButton = [...barHost.querySelectorAll('button')].find((button) => (button.textContent ?? '').includes('ws.select.cluster'));
-  await React.act(async () => { clusterButton.click(); await wait(20); });
-  const nameInput = barHost.querySelector('.rl-selection-naming input');
-  check('the cluster action asks for a name', nameInput !== null);
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-  await React.act(async () => {
-    setter.call(nameInput, 'my cluster');
-    nameInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-    await wait(20);
-  });
-  const confirm = [...barHost.querySelectorAll('.rl-selection-naming button')].find((button) => (button.textContent ?? '').includes('ws.collections.create'));
-  await React.act(async () => { confirm.click(); await wait(20); });
-  check('confirming creates the cluster from the selection', created === 'my cluster', String(created));
-  await React.act(async () => { barRoot.unmount(); });
-  barHost.remove();
 }
 
 // --- the history module ------------------------------------------------------

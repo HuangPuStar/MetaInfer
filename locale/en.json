@@ -1931,6 +1931,24 @@
     "ws.canvas.mode.select": "Select",
     "ws.canvas.mode.pan": "Pan",
     "ws.canvas.mode.selectHint": "Left-drag to marquee; drag selected cards to move; middle/right/space-drag to pan; Ctrl+wheel to zoom",
-    "ws.canvas.mode.panHint": "Left-drag pans the canvas; switch back to Select to marquee"
+    "ws.canvas.mode.panHint": "Left-drag pans the canvas; switch back to Select to marquee",
+    "ws.menu.ask": "Ask…",
+    "ws.menu.favoriteSelection": "Favorite selection",
+    "ws.menu.copySelection": "Copy selected ids",
+    "ws.menu.focusSelection": "Focus selection",
+    "ws.select.removeOne": "Remove from selection",
+    "ws.questions.openThread": "Thread",
+    "ws.thread.title": "Ask",
+    "ws.thread.new": "new",
+    "ws.thread.intro": "Ask about the current selection. Every question gets its own thread and answering agent, and you can follow up.",
+    "ws.thread.human": "me",
+    "ws.thread.agent": "agent",
+    "ws.thread.placeholder": "Type your question…",
+    "ws.thread.sendHint": "⌘/Ctrl+Enter to send",
+    "ws.thread.send": "Send",
+    "ws.menu.cluster": "New collection…",
+    "ws.menu.saveView": "Save view…",
+    "ws.menu.idea": "Capture idea…",
+    "ws.views.title": "Views"
   }
 }

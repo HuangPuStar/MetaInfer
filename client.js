@@ -1421,17 +1421,23 @@ window.__ModuleLoader__.load({
       "ws.log.openRun": "查看运行",
       "ws.log.title": "活动日志",
       "ws.menu.approve": "批准提案",
+      "ws.menu.ask": "提问…",
       "ws.menu.cancel": "■ 取消运行",
       "ws.menu.clearSelection": "取消选中",
+      "ws.menu.cluster": "建簇…",
       "ws.menu.continue": "继续对话",
       "ws.menu.copyId": "复制节点 ID",
+      "ws.menu.copySelection": "复制选中 ID",
       "ws.menu.createChild": "创建子节点",
       "ws.menu.createMerge": "创建合并节点",
       "ws.menu.detail": "打开详情窗口",
       "ws.menu.escalate": "升级模型重试",
       "ws.menu.favorite": "收藏节点",
+      "ws.menu.favoriteSelection": "收藏选中",
       "ws.menu.files": "查看文件",
       "ws.menu.fit": "适应视图",
+      "ws.menu.focusSelection": "聚焦选中",
+      "ws.menu.idea": "记灵感…",
       "ws.menu.native": "打开原生会话",
       "ws.menu.priority": "优先级",
       "ws.menu.priorityLower": "降低优先级",
@@ -1439,6 +1445,7 @@ window.__ModuleLoader__.load({
       "ws.menu.prioritySet": "设为 {class}",
       "ws.menu.reject": "拒绝提案",
       "ws.menu.retry": "重试",
+      "ws.menu.saveView": "保存视图…",
       "ws.menu.start": "▶ 启动节点",
       "ws.menu.trace": "查看 Profile 追踪",
       "ws.menu.unfavorite": "取消收藏",
@@ -1629,6 +1636,7 @@ window.__ModuleLoader__.load({
       "ws.questions.ask": "提问",
       "ws.questions.empty": "还没有问题。框选节点后点「提问」。",
       "ws.questions.evidence": "证据 {count} 条",
+      "ws.questions.openThread": "对话",
       "ws.questions.placeholder": "对这一组节点提问…",
       "ws.questions.resolve": "标记已解决",
       "ws.questions.status.answered": "已回答",
@@ -1736,6 +1744,7 @@ window.__ModuleLoader__.load({
       "ws.select.focus": "聚焦",
       "ws.select.idea": "记灵感",
       "ws.select.lock": "锁定",
+      "ws.select.removeOne": "从选择中移除",
       "ws.select.slice": "保存视图",
       "ws.select.unlock": "解锁",
       "ws.sessions.allNodes": "全部节点",
@@ -1978,6 +1987,14 @@ window.__ModuleLoader__.load({
       "ws.termination.title": "终止记录",
       "ws.termination.verifiedClean": "已验证无残留",
       "ws.termination.yes": "是",
+      "ws.thread.agent": "agent",
+      "ws.thread.human": "我",
+      "ws.thread.intro": "针对当前选中的节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
+      "ws.thread.new": "新提问",
+      "ws.thread.placeholder": "输入问题…",
+      "ws.thread.send": "发送",
+      "ws.thread.sendHint": "⌘/Ctrl+Enter 发送",
+      "ws.thread.title": "提问",
       "ws.trace.action.bound": "是否 compute / memory bound",
       "ws.trace.action.call-context": "完整代码调用上下文",
       "ws.trace.action.code-path": "为什么选中这个 kernel",
@@ -2094,6 +2111,7 @@ window.__ModuleLoader__.load({
       "ws.views.auto": "默认",
       "ws.views.current": "视图：{name}",
       "ws.views.currentHint": "当前视图；点击打开视图列表。还没保存时拖动节点会自动写入「默认」视图",
+      "ws.views.title": "视图",
       "ws.wal.after": "变更后",
       "ws.wal.at": "时间",
       "ws.wal.before": "变更前",
@@ -3352,17 +3370,23 @@ window.__ModuleLoader__.load({
       "ws.log.openRun": "View run",
       "ws.log.title": "Activity log",
       "ws.menu.approve": "Approve proposal",
+      "ws.menu.ask": "Ask…",
       "ws.menu.cancel": "■ Cancel run",
       "ws.menu.clearSelection": "Clear selection",
+      "ws.menu.cluster": "New collection…",
       "ws.menu.continue": "Continue conversation",
       "ws.menu.copyId": "Copy node id",
+      "ws.menu.copySelection": "Copy selected ids",
       "ws.menu.createChild": "Create child node",
       "ws.menu.createMerge": "Create merge node",
       "ws.menu.detail": "Open details",
       "ws.menu.escalate": "Escalate model",
       "ws.menu.favorite": "Add to favorites",
+      "ws.menu.favoriteSelection": "Favorite selection",
       "ws.menu.files": "Browse files",
       "ws.menu.fit": "Fit view",
+      "ws.menu.focusSelection": "Focus selection",
+      "ws.menu.idea": "Capture idea…",
       "ws.menu.native": "Open native session",
       "ws.menu.priority": "Priority",
       "ws.menu.priorityLower": "Lower priority",
@@ -3370,6 +3394,7 @@ window.__ModuleLoader__.load({
       "ws.menu.prioritySet": "Set to {class}",
       "ws.menu.reject": "Reject proposal",
       "ws.menu.retry": "Retry",
+      "ws.menu.saveView": "Save view…",
       "ws.menu.start": "▶ Start node",
       "ws.menu.trace": "View profile trace",
       "ws.menu.unfavorite": "Remove from favorites",
@@ -3560,6 +3585,7 @@ window.__ModuleLoader__.load({
       "ws.questions.ask": "Ask",
       "ws.questions.empty": "No questions yet. Select nodes and press Ask.",
       "ws.questions.evidence": "{count} evidence items",
+      "ws.questions.openThread": "Thread",
       "ws.questions.placeholder": "Ask about this selection…",
       "ws.questions.resolve": "Mark resolved",
       "ws.questions.status.answered": "answered",
@@ -3667,6 +3693,7 @@ window.__ModuleLoader__.load({
       "ws.select.focus": "Focus",
       "ws.select.idea": "Idea",
       "ws.select.lock": "Lock",
+      "ws.select.removeOne": "Remove from selection",
       "ws.select.slice": "Save view",
       "ws.select.unlock": "Unlock",
       "ws.sessions.allNodes": "All nodes",
@@ -3909,6 +3936,14 @@ window.__ModuleLoader__.load({
       "ws.termination.title": "Termination record",
       "ws.termination.verifiedClean": "Verified clean",
       "ws.termination.yes": "yes",
+      "ws.thread.agent": "agent",
+      "ws.thread.human": "me",
+      "ws.thread.intro": "Ask about the current selection. Every question gets its own thread and answering agent, and you can follow up.",
+      "ws.thread.new": "new",
+      "ws.thread.placeholder": "Type your question…",
+      "ws.thread.send": "Send",
+      "ws.thread.sendHint": "⌘/Ctrl+Enter to send",
+      "ws.thread.title": "Ask",
       "ws.trace.action.bound": "Compute or memory bound?",
       "ws.trace.action.call-context": "Full code call context",
       "ws.trace.action.code-path": "Why was this kernel selected?",
@@ -4025,6 +4060,7 @@ window.__ModuleLoader__.load({
       "ws.views.auto": "Default",
       "ws.views.current": "View: {name}",
       "ws.views.currentHint": "Current view; click to open the list. Until you save one, dragging writes into the Default view",
+      "ws.views.title": "Views",
       "ws.wal.after": "After",
       "ws.wal.at": "Time",
       "ws.wal.before": "Before",
@@ -4489,8 +4525,26 @@ window.__ModuleLoader__.load({
       '.rl-node-tag-confirm { border-color: var(--dsw-alias-state-error-primary, #e5484d); }',
       '.rl-node-tag-confirm-actions { display: inline-flex; gap: 3px; }',
       '.rl-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
-      '.rl-mode-switch .rl-btn { padding: 1px 8px; font-size: 11.5px; }',
+      '.rl-mode-switch .rl-btn { padding: 1px 7px; font-size: 12px; line-height: 18px; min-width: 24px; }',
       '.rl-view-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-selection-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }',
+      '.rl-selection-list { display: flex; flex-direction: column; gap: 1px; max-height: 108px; overflow: auto; min-width: 180px; }',
+      '.rl-selection-row { display: flex; align-items: center; gap: 6px; }',
+      '.rl-selection-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; padding: 1px 0; }',
+      '.rl-selection-remove { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; font-size: 12px; line-height: 1; }',
+      '.rl-selection-more { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-thread-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; flex: 1 1 auto; }',
+      '.rl-thread-messages { display: flex; flex-direction: column; gap: 8px; overflow: auto; flex: 1 1 auto; min-height: 120px; }',
+      '.rl-thread-message { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border-radius: 8px; border: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-thread-human { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-thread-agent { background: transparent; border-color: var(--dsw-alias-border-l2); }',
+      '.rl-thread-role { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; }',
+      '.rl-thread-text { margin: 0; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; }',
+      '.rl-thread-evidence { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-thread-compose { display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-thread-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; }',
+      '.rl-thread-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }',
+      '.rl-thread-hint { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -12498,6 +12552,38 @@ window.__ModuleLoader__.load({
         }
       }, [projectId, selectedIds, t]);
       const [questions, setQuestions] = React.useState([]);
+      const [threadOpen, setThreadOpen] = React.useState(false);
+      const [threadQuestion, setThreadQuestion] = React.useState(null);
+      const [threadBusy, setThreadBusy] = React.useState(false);
+      const [threadBox, setThreadBox] = React.useState({ x: 380, y: 140, w: 460, h: 520, min: false, z: 110 });
+      const openThread = React.useCallback((question) => {
+        setThreadQuestion(question ?? null);
+        setThreadOpen(true);
+        setThreadBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+      }, []);
+      const sendNewQuestion = React.useCallback(async (text) => {
+        const ids = [...selectedIds];
+        setThreadBusy(true);
+        try {
+          const created = await api.command({ type: 'question.ask', projectId, text, nodeIds: ids }, undefined, t);
+          const row = asObject(asObject(created).question ?? created);
+          setQuestions((previous) => [row, ...previous]);
+          setThreadQuestion(row);
+        } finally {
+          setThreadBusy(false);
+        }
+      }, [projectId, selectedIds, t]);
+      const sendThreadMessage = React.useCallback(async (questionId, text) => {
+        setThreadBusy(true);
+        try {
+          const updated = await api.command({ type: 'question.message', projectId, questionId, text }, undefined, t);
+          const row = asObject(asObject(updated).question ?? updated);
+          setThreadQuestion(row);
+          setQuestions((previous) => previous.map((entry) => (entry.id === row.id ? row : entry)));
+        } finally {
+          setThreadBusy(false);
+        }
+      }, [projectId, t]);
       const [questionsOpen, setQuestionsOpen] = React.useState(false);
       const [questionsBox, setQuestionsBox] = React.useState({ x: 360, y: 130, w: 420, h: 460, min: false, z: 107 });
       const reloadQuestions = React.useCallback(async (signal) => {
@@ -12525,6 +12611,7 @@ window.__ModuleLoader__.load({
           setActionError(describeError(error, t));
         }
       }, [projectId, selectedIds, t]);
+
       const askQuestion = React.useCallback(async (text) => {
         const clean = firstString(text).trim();
         const ids = [...selectedIds];
@@ -12628,6 +12715,7 @@ window.__ModuleLoader__.load({
         if (ids.length === 0) return;
         void Promise.all(ids.map((id) => toggleFavorite(id)));
       }, [selectedIds, toggleFavorite]);
+
       const [continueNodeId, setContinueNodeId] = React.useState(null);
       const [busyKey, setBusyKey] = React.useState('');
       const [actionError, setActionError] = React.useState('');
@@ -12653,6 +12741,53 @@ window.__ModuleLoader__.load({
       // 20, the rest at 40) meant a window opened later could still land underneath an
       // older one — e.g. the WAL record opened from the history dialog.
       const nextFloatZ = React.useMemo(() => createZAllocator(100), []);
+      const [promptState, setPromptState] = React.useState(null);
+      const [promptBox, setPromptBox] = React.useState({ x: 420, y: 180, w: 340, h: 180, min: false, z: 105 });
+      const askPrompt = React.useCallback((options) => {
+        setPromptState(options);
+        setPromptBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+      }, [nextFloatZ]);
+      const closePrompt = React.useCallback(() => setPromptState(null), []);
+      const handleSelectionAction = React.useCallback((action) => {
+        const ids = [...selectedIds];
+        if (action === 'clear') { clearSelection(); return; }
+        if (action === 'focus') { setFocusToken((value) => value + 1); return; }
+        if (action === 'copy') { void copyTextToClipboard(ids.join('\n')); return; }
+        if (action === 'favorite') { toggleFavoritesOfSelection(); return; }
+        if (action === 'ask') {
+          if (ids.length === 0) return;
+          openThread(null);
+          return;
+        }
+        if (action === 'collection') {
+          askPrompt({
+            title: t('ws.collections.title'),
+            placeholder: t('ws.collections.namePlaceholder'),
+            confirmLabel: t('ws.collections.create'),
+            onConfirm: (name) => { void createCollectionFromSelection(name); closePrompt(); },
+          });
+          return;
+        }
+        if (action === 'slice') {
+          askPrompt({
+            title: t('ws.views.title'),
+            placeholder: t('ws.slices.namePlaceholder'),
+            confirmLabel: t('ws.select.slice'),
+            onConfirm: (name) => { void saveSliceFromSelection(name); closePrompt(); },
+          });
+          return;
+        }
+        if (action === 'idea') {
+          askPrompt({
+            title: t('ws.ideas.placeholder'),
+            placeholder: t('ws.ideas.placeholder'),
+            confirmLabel: t('ws.select.idea'),
+            onConfirm: (text) => { void saveIdea(text); closePrompt(); },
+          });
+          return;
+        }
+      }, [askPrompt, clearSelection, closePrompt, createCollectionFromSelection, openThread, saveIdea, saveSliceFromSelection, selectedIds, toggleFavoritesOfSelection]);
+
       const [confirmState, setConfirmState] = React.useState(null);
       const confirmResolverRef = React.useRef(null);
       const askConfirm = React.useCallback((options) => new Promise((resolve) => {
@@ -13528,6 +13663,7 @@ window.__ModuleLoader__.load({
             viewActive: activeSlice !== null,
             activeSliceName: activeSlice?.name ?? '',
             onPinNodes: pinNodes,
+            onSelectionAction: handleSelectionAction,
             selectedId,
             selection: selectedIds,
             selectionLocked,
@@ -13567,14 +13703,14 @@ window.__ModuleLoader__.load({
               t,
               onFocus: () => setFocusToken((value) => value + 1),
               onToggleLock: () => setSelectionLocked((value) => !value),
-              onClear: clearSelection,
-              onCopy: () => { void copyTextToClipboard([...selectedIds].join('\n')); },
-              onFavorite: toggleFavoritesOfSelection,
-              onCreateCollection: (name) => { void createCollectionFromSelection(name); },
-              onAskQuestion: (text) => { void askQuestion(text); },
-              onSaveSlice: (name) => { void saveSliceFromSelection(name); },
-              onSaveIdea: (text) => { void saveIdea(text); },
+              onFocusNode: (nodeId) => applySelection([...selectedIds], firstString(nodeId)),
+              onRemoveNode: (nodeId) => {
+                const next = new Set(selectedIds);
+                next.delete(firstString(nodeId));
+                applySelection([...next], next.size > 0 ? [...next][0] : null);
+              },
             }),
+            onSelectionAction: (action) => handleSelectionAction(action),
             now: displayNow,
             busyKey,
             onSelect: setSelectedId,
@@ -13773,6 +13909,32 @@ window.__ModuleLoader__.load({
           onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setFavoritesOpen(false),
         }),
+        h(PromptWindow, {
+          onRaise: () => setPromptBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: promptState !== null,
+          geometry: promptBox,
+          zIndex: promptBox.z,
+          title: promptState?.title ?? '',
+          placeholder: promptState?.placeholder ?? '',
+          confirmLabel: promptState?.confirmLabel ?? '',
+          t,
+          onConfirm: (value) => promptState?.onConfirm?.(value),
+          onClose: closePrompt,
+          onGeometry: (patch) => setPromptBox((previous) => ({ ...previous, ...patch })),
+        }),
+        h(QuestionThreadWindow, {
+          onRaise: () => setThreadBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: threadOpen,
+          geometry: threadBox,
+          zIndex: threadBox.z,
+          question: threadQuestion,
+          busy: threadBusy,
+          t,
+          onCreate: sendNewQuestion,
+          onMessage: sendThreadMessage,
+          onGeometry: (patch) => setThreadBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => { setThreadOpen(false); setThreadQuestion(null); },
+        }),
         h(SlicesWindow, {
           onRaise: () => setSlicesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           open: slicesOpen,
@@ -13808,6 +13970,7 @@ window.__ModuleLoader__.load({
           questions,
           t,
           onPick: (nodeIds) => { if (nodeIds.length > 0) applySelection(nodeIds, nodeIds[0]); },
+          onOpen: (row) => openThread(row),
           onResolve: (row) => {
             const id = firstString(row.id);
             if (id === '') return;
@@ -14098,86 +14261,50 @@ window.__ModuleLoader__.load({
      * Selection tray: what is selected, how much of it, and the few actions that
      * make sense for a set. It never clears on its own — the operator decides.
      */
-    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite, onCreateCollection, onAskQuestion, onSaveSlice, onSaveIdea }) {
-      // One inline composer for both "create cluster" and "ask about selection": the
-      // gesture (select, then type one line) is the same, only the command differs.
-      const [namingMode, setNamingMode] = React.useState(null);
-      const [name, setName] = React.useState('');
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onFocusNode, onRemoveNode }) {
+      // Compact and interactive: the tray is the selection's home, so it lists the
+      // nodes (click to focus, ✕ to drop one) instead of only counting them.
       const list = Array.from(ids ?? []);
       if (list.length === 0) return null;
+      const byId = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
+      const rows = list.slice(0, 6).map((id) => byId.get(id) ?? { id, title: id, status: 'planned' });
       const byStatus = new Map();
-      for (const node of nodes) {
+      for (const node of asArray(nodes)) {
         if (!ids.has(nodeIdOf(node))) continue;
         const status = nodeStatusOf(node);
         byStatus.set(status, (byStatus.get(status) ?? 0) + 1);
       }
       const chips = [...byStatus.entries()].map(([status, count]) => t('status.' + status) + ' ' + count);
-      const head = list.slice(0, 3);
       return h(
         'div',
         { className: 'rl-selection-bar', 'data-testid': 'selection-bar' },
-        h('span', { className: 'rl-selection-count' }, t('ws.select.count', { count: list.length })),
-        chips.length === 0 ? null : h('span', { className: 'rl-selection-chips' }, chips.join(' · ')),
-        head.length === 0 ? null : h('span', { className: 'rl-selection-ids' }, head.join(', ') + (list.length > head.length ? ' …' : '')),
-        h('span', { className: 'rl-selection-actions' },
-          h(LabButton, { label: t('ws.select.focus'), variant: 'ghost', onClick: onFocus }),
-          h(LabButton, {
-            label: locked ? t('ws.select.unlock') : t('ws.select.lock'),
-            variant: locked ? 'primary' : 'ghost',
-            onClick: onToggleLock,
-          }),
-          typeof onFavorite === 'function' ? h(LabButton, { label: t('ws.select.favorite'), variant: 'ghost', onClick: onFavorite }) : null,
-          typeof onAskQuestion === 'function'
-            ? h(LabButton, { label: t('ws.select.ask'), variant: 'ghost', onClick: () => { setNamingMode('question'); setName(''); } })
-            : null,
-          typeof onCreateCollection === 'function'
-            ? h(LabButton, { label: t('ws.select.cluster'), variant: 'ghost', onClick: () => { setNamingMode('cluster'); setName(''); } })
-            : null,
-          typeof onSaveSlice === 'function'
-            ? h(LabButton, { label: t('ws.select.slice'), variant: 'ghost', onClick: () => { setNamingMode('slice'); setName(''); } })
-            : null,
-          typeof onSaveIdea === 'function'
-            ? h(LabButton, { label: t('ws.select.idea'), variant: 'ghost', onClick: () => { setNamingMode('idea'); setName(''); } })
-            : null,
-          namingMode === null
-            ? null
-            : h('span', { className: 'rl-selection-naming' },
-                h('input', {
-                  className: 'rl-input',
-                  value: name,
-                  placeholder: namingMode === 'question' ? t('ws.questions.placeholder') : (namingMode === 'slice' ? t('ws.slices.namePlaceholder') : (namingMode === 'idea' ? t('ws.ideas.placeholder') : t('ws.collections.namePlaceholder'))),
-                  'aria-label': namingMode === 'question' ? t('ws.questions.placeholder') : (namingMode === 'slice' ? t('ws.slices.namePlaceholder') : (namingMode === 'idea' ? t('ws.ideas.placeholder') : t('ws.collections.namePlaceholder'))),
-                  onInput: (event) => setName(event.target.value),
-                  onChange: (event) => setName(event.target.value),
-                  onKeyDown: (event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      if (namingMode === 'question') onAskQuestion(name);
-                      else if (namingMode === 'slice') onSaveSlice(name);
-                      else if (namingMode === 'idea') onSaveIdea(name);
-                      else onCreateCollection(name);
-                      setNamingMode(null);
-                      setName('');
-                    }
-                    if (event.key === 'Escape') { event.preventDefault(); setNamingMode(null); setName(''); }
-                  },
-                }),
-                h(LabButton, {
-                  label: namingMode === 'question'
-                    ? t('ws.questions.ask')
-                    : (namingMode === 'slice' ? t('ws.select.slice') : (namingMode === 'idea' ? t('ws.select.idea') : t('ws.collections.create'))),
-                  variant: 'primary',
-                  onClick: () => {
-                    if (namingMode === 'question') onAskQuestion(name);
-                    else if (namingMode === 'slice') onSaveSlice(name);
-                    else if (namingMode === 'idea') onSaveIdea(name);
-                    else onCreateCollection(name);
-                    setNamingMode(null);
-                    setName('');
-                  },
-                })),
-          h(LabButton, { label: t('ws.select.copy'), variant: 'ghost', onClick: onCopy }),
-          h(LabButton, { label: t('ws.select.clear'), variant: 'ghost', onClick: onClear })),
+        h('div', { className: 'rl-selection-head' },
+          h('span', { className: 'rl-selection-count' }, t('ws.select.count', { count: list.length })),
+          chips.length === 0 ? null : h('span', { className: 'rl-selection-chips' }, chips.join(' · ')),
+          h('span', { className: 'rl-selection-actions' },
+            h(LabButton, { label: t('ws.select.focus'), variant: 'ghost', onClick: onFocus }),
+            h(LabButton, {
+              label: locked ? t('ws.select.unlock') : t('ws.select.lock'),
+              variant: locked ? 'primary' : 'ghost',
+              onClick: onToggleLock,
+            }),
+            )),
+        h('div', { className: 'rl-selection-list' },
+          rows.map((node) => h('div', { key: 'sel-' + nodeIdOf(node), className: 'rl-selection-row' },
+            h(StatusDot, { status: nodeStatusOf(node) }),
+            h('button', {
+              type: 'button',
+              className: 'rl-selection-title',
+              title: nodeTitleOf(node, t),
+              onClick: () => onFocusNode(nodeIdOf(node)),
+            }, nodeTitleOf(node, t)),
+            h('button', {
+              type: 'button',
+              className: 'rl-selection-remove',
+              title: t('ws.select.removeOne'),
+              onClick: () => onRemoveNode(nodeIdOf(node)),
+            }, '×'))),
+          list.length > rows.length ? h('span', { className: 'rl-selection-more' }, '…') : null),
       );
     }
 
@@ -14285,11 +14412,126 @@ window.__ModuleLoader__.load({
       ));
     }
 
+    /** Small floating input window used by menu actions that need a name. */
+    function PromptWindow({ geometry, zIndex, open, title, placeholder, confirmLabel, busy, t, onConfirm, onClose, onGeometry, onRaise }) {
+      if (open !== true) return null;
+      const [text, setText] = React.useState('');
+      React.useEffect(() => { setText(''); }, [title]);
+      const confirm = async () => {
+        const value = text.trim();
+        if (value === '' || busy === true) return;
+        await onConfirm(value);
+      };
+      const body = h(
+        'div',
+        { className: 'rl-prompt-body' },
+        h('input', {
+          className: 'rl-input',
+          value: text,
+          placeholder,
+          'aria-label': placeholder,
+          onInput: (event) => setText(event.target.value),
+          onChange: (event) => setText(event.target.value),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); void confirm(); }
+            if (event.key === 'Escape') { event.preventDefault(); onClose(); }
+          },
+        }),
+        h('div', { className: 'rl-thread-actions' },
+          h(LabButton, { label: t('ws.window.close'), variant: 'ghost', onClick: onClose }),
+          h(LabButton, { label: confirmLabel, variant: 'primary', disabled: busy === true, onClick: () => { void confirm(); } })),
+      );
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 420, y: 180, w: 340, h: 180 },
+        zIndex,
+        title,
+        t,
+        testId: 'prompt-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, body);
+    }
+
+    /**
+     * One question, one thread, one agent.
+     *
+     * Asking opens this window instead of a one-line composer: the question can be
+     * followed up, and every answer lands in the same thread with its evidence.
+     */
+    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, t, onCreate, onMessage, onClose, onGeometry, onRaise }) {
+      if (open !== true) return null;
+      const [draft, setDraft] = React.useState('');
+      const [error, setError] = React.useState('');
+      const active = question ?? null;
+      React.useEffect(() => { setDraft(''); setError(''); }, [active?.id ?? 'new']);
+      const messages = asArray(active?.messages);
+      const send = async () => {
+        const text = draft.trim();
+        if (text === '' || busy === true) return;
+        setError('');
+        try {
+          if (active === null) await onCreate(text);
+          else await onMessage(active.id, text);
+          setDraft('');
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      };
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 380, y: 140, w: 460, h: 520 },
+        zIndex,
+        title: t('ws.thread.title'),
+        meta: active === null ? t('ws.thread.new') : (active.agentId ?? ''),
+        t,
+        testId: 'question-thread',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, h(
+        'div',
+        { className: 'rl-thread-body' },
+        active === null
+          ? h('p', { className: 'rl-hint' }, t('ws.thread.intro'))
+          : h('div', { className: 'rl-thread-messages' },
+              messages.map((message, index) => h('div', {
+                key: 'msg-' + index,
+                className: 'rl-thread-message rl-thread-' + String(message.role ?? 'human'),
+              },
+              h('span', { className: 'rl-thread-role' }, String(message.role ?? 'human') === 'agent' ? t('ws.thread.agent') : t('ws.thread.human')),
+              h('p', { className: 'rl-thread-text' }, String(message.text ?? '')),
+              asArray(message.evidence).length === 0
+                ? null
+                : h('span', { className: 'rl-thread-evidence' }, t('ws.questions.evidence', { count: asArray(message.evidence).length })),
+              ))),
+        error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, error),
+        h('div', { className: 'rl-thread-compose' },
+          h('textarea', {
+            className: 'rl-thread-input',
+            value: draft,
+            rows: 3,
+            placeholder: t('ws.thread.placeholder'),
+            'aria-label': t('ws.thread.placeholder'),
+            onInput: (event) => setDraft(event.target.value),
+            onChange: (event) => setDraft(event.target.value),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter' && (event.metaKey === true || event.ctrlKey === true)) {
+                event.preventDefault();
+                void send();
+              }
+            },
+          }),
+          h('div', { className: 'rl-thread-actions' },
+            h('span', { className: 'rl-thread-hint' }, t('ws.thread.sendHint')),
+            h(LabButton, { label: t('ws.thread.send'), variant: 'primary', disabled: busy === true, onClick: () => { void send(); } }))),
+      ));
+    }
+
     /**
      * Questions window: the asynchronous channel to the expert agents. Open questions
      * wait at the top; answered ones show the answer and its evidence count.
      */
-    function QuestionsWindow({ geometry, zIndex, open, questions, t, onPick, onResolve, onGeometry, onRaise, onClose }) {
+    function QuestionsWindow({ geometry, zIndex, open, questions, t, onPick, onResolve, onOpen, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
       const [view, setView] = React.useState('all');
       const [pendingResolve, setPendingResolve] = React.useState(null);
@@ -14326,7 +14568,12 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'rl-link-btn',
                 onClick: () => onPick(anchors),
-              }, t('ws.questions.anchors', { count: anchors.length }))),
+              }, t('ws.questions.anchors', { count: anchors.length })),
+              typeof onOpen === 'function' ? h('button', {
+                type: 'button',
+                className: 'rl-link-btn',
+                onClick: () => onOpen(row),
+              }, t('ws.questions.openThread')) : null),
             h('p', { className: 'rl-question-text' }, row.text),
             answer.text === undefined || answer.text === ''
               ? null
@@ -15814,7 +16061,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, onPanModeChange, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, onPanModeChange, onSelectionAction, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -16353,11 +16600,14 @@ window.__ModuleLoader__.load({
           const a = toWorld(rect.x1 + box.left, rect.y1 + box.top);
           const b = toWorld(rect.x2 + box.left, rect.y2 + box.top);
           const hits = itemsInRect({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+          // A marquee that caught nothing is a miss, not a command to clear: the
+          // operator often starts the drag a few pixels off the target.
+          if (hits.length === 0) { suppressClickRef.current = true; schedule(); return; }
           const next = new Set(drag.base);
           if (drag.subtractive) { for (const id of hits) next.delete(id); }
           else if (drag.additive) { for (const id of hits) next.add(id); }
           else { next.clear(); for (const id of hits) next.add(id); }
-          selectIds(next, hits.length > 0 ? hits[hits.length - 1] : null);
+          selectIds(next, hits[hits.length - 1]);
           suppressClickRef.current = true;
           schedule();
           return;
@@ -16369,6 +16619,14 @@ window.__ModuleLoader__.load({
           clientY: event?.clientY ?? 0,
         });
         if (hit === null) { schedule(); return; }
+        if (selectionOf().has(hit.id)) {
+          // Keep the set: a click on one of the selected cards focuses it, it does not
+          // throw the rest away.
+          selectIds(new Set(selectionOf()), hit.id);
+          suppressClickRef.current = true;
+          schedule();
+          return;
+        }
         const next = new Set(selectionOf());
         if (event?.metaKey === true || event?.ctrlKey === true) {
           if (next.has(hit.id)) next.delete(hit.id); else next.add(hit.id);
@@ -16429,14 +16687,23 @@ window.__ModuleLoader__.load({
       });
       };
 
+      const selectionCount = (selection instanceof Set ? selection : new Set(selection ?? [])).size;
+      const selectionAction = (action) => { if (typeof onSelectionAction === 'function') onSelectionAction(action); };
       const menuItemsFor = (nodeId) => {
         if (nodeId === null) {
           return [
+            selectionCount === 0 ? null : { key: 'ask', label: t('ws.menu.ask'), run: () => selectionAction('ask') },
+            selectionCount === 0 ? null : { key: 'favorite', label: t('ws.menu.favoriteSelection'), run: () => selectionAction('favorite') },
+            selectionCount === 0 ? null : { key: 'copy', label: t('ws.menu.copySelection'), run: () => selectionAction('copy') },
+            selectionCount === 0 ? null : { key: 'collection', label: t('ws.menu.cluster'), run: () => selectionAction('collection') },
+            selectionCount === 0 ? null : { key: 'slice', label: t('ws.menu.saveView'), run: () => selectionAction('slice') },
+            selectionCount === 0 ? null : { key: 'idea', label: t('ws.menu.idea'), run: () => selectionAction('idea') },
+            { key: 'focus', label: t('ws.menu.focusSelection'), run: () => selectionAction('focus') },
+            { key: 'clear', label: t('ws.menu.clearSelection'), run: () => selectionAction('clear') },
             { key: 'fit', label: t('ws.menu.fit'), run: fit },
             { key: 'zoom-in', label: t('ws.menu.zoomIn'), run: () => zoomBy(1.2) },
             { key: 'zoom-out', label: t('ws.menu.zoomOut'), run: () => zoomBy(1 / 1.2) },
-            { key: 'clear', label: t('ws.menu.clearSelection'), run: () => onSelect(null) },
-          ];
+          ].filter(Boolean);
         }
         const node = sceneRef.current?.byId?.get(nodeId)?.node ?? null;
         const status = node === null ? 'planned' : nodeStatusOf(node);
@@ -16487,11 +16754,14 @@ window.__ModuleLoader__.load({
             ],
           }),
         };
-        return actions.map((id) => {
+        const menuItems = actions.map((id) => {
           const build = builders[id];
           if (typeof build !== 'function') return null;
           return { key: id, ...build() };
         }).filter(Boolean);
+        // Asking is a selection-level action, so it sits at the top of a node menu too.
+        menuItems.unshift({ key: 'ask', label: t('ws.menu.ask'), run: () => selectionAction('ask') });
+        return menuItems;
       };
 
       // Flip nested levels to the left when the root menu sits in the right half.
@@ -16777,15 +17047,19 @@ window.__ModuleLoader__.load({
           // this is a preference for trackpads and tablets, not a mode you are stuck in.
           h('span', { className: 'rl-mode-switch', 'data-testid': 'canvas-mode' },
             h(LabButton, {
-              label: t('ws.canvas.mode.select'),
+              label: '↖',
               variant: panMode === true ? 'ghost' : 'primary',
-              title: t('ws.canvas.mode.selectHint'),
+              title: t('ws.canvas.mode.select') + '：' + t('ws.canvas.mode.selectHint'),
+              ariaLabel: t('ws.canvas.mode.select'),
+              testId: 'mode-select',
               onClick: () => { if (panMode === true && typeof onPanModeChange === 'function') onPanModeChange(false); },
             }),
             h(LabButton, {
-              label: t('ws.canvas.mode.pan'),
+              label: '✋',
               variant: panMode === true ? 'primary' : 'ghost',
-              title: t('ws.canvas.mode.panHint'),
+              title: t('ws.canvas.mode.pan') + '：' + t('ws.canvas.mode.panHint'),
+              ariaLabel: t('ws.canvas.mode.pan'),
+              testId: 'mode-pan',
               onClick: () => { if (panMode !== true && typeof onPanModeChange === 'function') onPanModeChange(true); },
             })),
           // The current view, always visible and clickable: it opens the view list.
@@ -24881,6 +25155,8 @@ window.__ModuleLoader__.load({
         SelectionBar,
         NodeTags,
         QuestionsWindow,
+        QuestionThreadWindow,
+        PromptWindow,
         SlicesWindow,
         AttentionBanner,
         HistoryModal,

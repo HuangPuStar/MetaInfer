@@ -740,6 +740,40 @@ const favEvent = new window.MouseEvent('contextmenu', {
   cursorHost.remove();
 }
 
+// --- context menu carries the selection actions -----------------------------
+{
+  const menuHost = window.document.createElement('div');
+  window.document.body.appendChild(menuHost);
+  const menuRoot = createRoot(menuHost);
+  const acted = [];
+  await React.act(async () => {
+    menuRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set([nodes[0].id, nodes[1].id]),
+      onSelectionAction: (action) => { acted.push(action); },
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  const menuCanvas = menuHost.querySelector('[data-testid="dag-canvas"]');
+  menuCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  await React.act(async () => {
+    menuCanvas.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 30, button: 2 }));
+    await wait(40);
+  });
+  const labels = [...menuHost.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent ?? '');
+  check('the blank menu offers ask for a selection', labels.includes('ws.menu.ask'), JSON.stringify(labels));
+  check('the blank menu offers clear', labels.includes('ws.menu.clearSelection'), JSON.stringify(labels));
+  const askItem = [...menuHost.querySelectorAll('[role="menuitem"]')].find((item) => (item.textContent ?? '') === 'ws.menu.ask');
+  await React.act(async () => { askItem.click(); await wait(30); });
+  check('the ask menu item reports the action', acted.includes('ask'), JSON.stringify(acted));
+  await React.act(async () => { menuRoot.unmount(); });
+  menuHost.remove();
+}
+
 // --- pan mode ---------------------------------------------------------------
 {
   const panHost = window.document.createElement('div');

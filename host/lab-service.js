@@ -1215,6 +1215,8 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       priority: priorityValue,
       status: 'open',
       baseline: { revision: project.revision ?? 0, at: Date.now() },
+      messages: [{ role: 'human', text, at: Date.now(), by: input.by ?? null }],
+      agentId: 'qagent-' + randomUUID().slice(0, 8),
       askedBy: input.by ?? null,
       at: Date.now(),
       __created: true,
@@ -1231,8 +1233,25 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const text = firstString(input.text).trim();
     if (text === '') throw new LabError('bad_request', 'answer text is required', 400);
     const evidence = Array.isArray(input.evidence) ? input.evidence : [];
+    const current = store.getQuestion(project.id, questionId);
     const answered = await permitted(() => store.answerQuestion(project.id, questionId, { text, evidence, by: input.by ?? null }));
-    return publicView(answered);
+    const messages = [...(Array.isArray(current?.messages) ? current.messages : []), { role: 'agent', text, at: Date.now(), by: input.by ?? null, evidence }];
+    const next = { ...answered, messages };
+    await permitted(() => store.saveQuestion(project.id, next));
+    return publicView(next);
+  }
+
+  async function questionMessage(projectId, questionId, input = {}) {
+    const project = requireProject(projectId);
+    const current = store.getQuestion(project.id, questionId);
+    if (current === undefined) throw new LabError('question_not_found', `question not found: ${questionId}`, 404);
+    const text = firstString(input.text).trim();
+    if (text === '') throw new LabError('bad_request', 'message text is required', 400);
+    const messages = [...(Array.isArray(current.messages) ? current.messages : []), { role: 'human', text, at: Date.now(), by: input.by ?? null }];
+    const next = { ...current, messages, status: 'open', updatedAt: Date.now() };
+    delete next.__created;
+    await permitted(() => store.saveQuestion(project.id, next));
+    return publicView(next);
   }
 
   async function questionResolve(projectId, questionId, input = {}) {
@@ -7388,6 +7407,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'question_get') return questionGet(input?.projectId, input?.questionId);
     if (action === 'question_ask') return questionAsk(input?.projectId, input ?? {});
     if (action === 'question_answer') return questionAnswer(input?.projectId, input?.questionId, input ?? {});
+    if (action === 'question_message') return questionMessage(input?.projectId, input?.questionId, input ?? {});
     if (action === 'question_resolve') return questionResolve(input?.projectId, input?.questionId, input ?? {});
     if (action === 'namespace_list') return namespaceList(input?.projectId);
     if (action === 'namespace_register') return namespaceRegister(input?.projectId, input ?? {});
@@ -7645,6 +7665,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     questionGet,
     questionAsk,
     questionAnswer,
+    questionMessage,
     questionResolve,
     namespaceList,
     namespaceRegister,

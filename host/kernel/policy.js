@@ -65,6 +65,7 @@ export const ACTION_CATALOG = Object.freeze({
   question_get: 'read',
   question_ask: 'write',
   question_answer: 'write',
+  question_message: 'write',
   question_resolve: 'write',
   slice_list: 'read',
   slice_create: 'write',
