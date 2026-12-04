@@ -2730,6 +2730,74 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     }
   }
 
+  /**
+   * Answer at most one open question per cycle.
+   *
+   * Questions are the asynchronous channel from the operator to the expert agents:
+   * the pass feeds the oldest (by priority, then age) open question, its anchored
+   * nodes' reports and any referenced questions to an advisor role, and stores the
+   * answer together with the evidence the model cited.
+   */
+  async function runQuestionPass(projectId, cycle) {
+    const project = requireProject(projectId);
+    const open = store.listQuestions(projectId, { status: 'open' })
+      .slice()
+      .sort((left, right) => (Number(left.priority) || 0) - (Number(right.priority) || 0) || (Number(left.at) || 0) - (Number(right.at) || 0));
+    if (open.length === 0) return;
+    const question = open[0];
+    const anchorIds = Array.isArray(question.anchors?.nodes) ? question.anchors.nodes : [];
+    const anchors = anchorIds
+      .map((nodeId) => store.getNode(projectId, nodeId))
+      .filter((node) => node !== undefined)
+      .slice(0, 6)
+      .map((node) => `- ${node.id} [${node.status}] ${node.title ?? ''}: ${String(node.report?.summary ?? node.reportText ?? '').slice(0, 400)}`);
+    const refs = (Array.isArray(question.anchors?.refs) ? question.anchors.refs : [])
+      .map((refId) => store.getQuestion(projectId, refId))
+      .filter((ref) => ref !== undefined)
+      .slice(0, 4)
+      .map((ref) => `- ${ref.id}: ${ref.text}${ref.answer?.text ? ' => ' + String(ref.answer.text).slice(0, 240) : ''}`);
+    const prompt = [
+      'You are answering an operator question about this experiment DAG. Answer ONLY from the evidence below; if it is insufficient, say what is missing.',
+      '',
+      'Question: ' + question.text,
+      '',
+      'Anchored nodes:',
+      anchors.length > 0 ? anchors.join('\n') : '(none)',
+      '',
+      'Referenced questions:',
+      refs.length > 0 ? refs.join('\n') : '(none)',
+      '',
+      'Return JSON: {"answer": string (<= 600 chars), "evidence": [{"kind":"node"|"commit"|"report","ref": string,"note": string}]}',
+    ].join('\n');
+    const schema = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        answer: { type: 'string' },
+        evidence: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { kind: { type: 'string' }, ref: { type: 'string' }, note: { type: 'string' } },
+            required: ['kind', 'ref'],
+          },
+        },
+      },
+      required: ['answer'],
+    };
+    const snapshot = buildAdvisorSnapshot(store, project);
+    const { record, failure } = await runRole(project, 'advisor', cycle, prompt, schema, snapshot, { timeoutMs: 180_000 });
+    if (failure !== null && failure !== undefined) return;
+    const output = record?.output ?? null;
+    if (output === null || typeof output !== 'object' || typeof output.answer !== 'string' || output.answer.trim() === '') return;
+    await store.answerQuestion(projectId, question.id, {
+      text: output.answer,
+      evidence: Array.isArray(output.evidence) ? output.evidence : [],
+      by: 'agent:advisor',
+    });
+  }
+
   async function runCycle(projectId, trigger) {
     let project = requireProject(projectId);
     const cycle = {
@@ -2765,6 +2833,11 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         await runExpertPass(projectId, cycle);
       } catch (error) {
         cycle.errors.push(`expert pass: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      try {
+        await runQuestionPass(projectId, cycle);
+      } catch (error) {
+        cycle.errors.push(`question pass: ${error instanceof Error ? error.message : String(error)}`);
       }
     } else {
     // --- advisor pass -------------------------------------------------------

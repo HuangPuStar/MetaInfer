@@ -1874,6 +1874,17 @@
     "ws.tags.title": "标签",
     "ws.tags.add": "添加",
     "ws.tags.remove": "移除标签",
-    "ws.tags.placeholder": "前缀:名称=值（如 user:topic=tn）"
+    "ws.tags.placeholder": "前缀:名称=值（如 user:topic=tn）",
+    "ws.select.ask": "提问",
+    "ws.questions.title": "问题",
+    "ws.questions.empty": "还没有问题。框选节点后点「提问」。",
+    "ws.questions.ask": "提问",
+    "ws.questions.placeholder": "对这一组节点提问…",
+    "ws.questions.anchors": "锚定 {count} 个节点",
+    "ws.questions.evidence": "证据 {count} 条",
+    "ws.questions.resolve": "标记已解决",
+    "ws.questions.status.open": "待回答",
+    "ws.questions.status.answered": "已回答",
+    "ws.questions.status.resolved": "已解决"
   }
 }

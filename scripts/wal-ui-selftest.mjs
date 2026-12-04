@@ -332,6 +332,44 @@ host.remove();
   favWinHost.remove();
 }
 
+// --- questions window --------------------------------------------------------
+{
+  const QuestionsWindow = mod.__components.QuestionsWindow;
+  assert.equal(typeof QuestionsWindow, 'function', 'QuestionsWindow is exported');
+  const qHost = window.document.createElement('div');
+  window.document.body.appendChild(qHost);
+  const qRoot = createRoot(qHost);
+  let pickedAnchors = null;
+  let resolved = null;
+  const rows = [
+    { id: 'q-2', status: 'answered', text: 'why TN?', anchors: { nodes: ['n-1'] }, answer: { text: 'because strided reads', evidence: [{ kind: 'node', ref: 'n-1' }] } },
+    { id: 'q-1', status: 'open', text: 'does it hold for n-2?', anchors: { nodes: ['n-1', 'n-2'] } },
+  ];
+  await React.act(async () => {
+    qRoot.render(React.createElement(QuestionsWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 420, h: 460 }, zIndex: 30,
+      questions: rows, t,
+      onPick: (ids) => { pickedAnchors = ids; },
+      onResolve: (row) => { resolved = row; },
+      onGeometry: () => {}, onClose: () => {},
+    }));
+    await wait(40);
+  });
+  const qRows = [...qHost.querySelectorAll('.rl-question-row')];
+  check('the questions window lists every question', qRows.length === 2, String(qRows.length));
+  check('open questions sort before answered ones', (qRows[0].textContent ?? '').includes('does it hold'), qRows[0].textContent ?? '');
+  check('an answered question shows its answer and evidence',
+    (qRows[1].textContent ?? '').includes('because strided reads') && (qRows[1].textContent ?? '').includes('ws.questions.evidence'), qRows[1].textContent ?? '');
+  const anchorButton = [...qRows[0].querySelectorAll('.rl-link-btn')].find((button) => (button.textContent ?? '').includes('ws.questions.anchors'));
+  await React.act(async () => { anchorButton.click(); await wait(20); });
+  check('clicking the anchor count reports the node ids', Array.isArray(pickedAnchors) && pickedAnchors.length === 2, JSON.stringify(pickedAnchors));
+  const resolveButton = [...qRows[1].querySelectorAll('.rl-link-btn')].find((button) => (button.textContent ?? '') === 'ws.questions.resolve');
+  await React.act(async () => { resolveButton.click(); await wait(20); });
+  check('an answered question can be resolved', resolved !== null && resolved.id === 'q-2');
+  await React.act(async () => { qRoot.unmount(); });
+  qHost.remove();
+}
+
 // --- collections window ------------------------------------------------------
 {
   const CollectionsWindow = mod.__components.CollectionsWindow;

@@ -43,6 +43,7 @@ window.__ModuleLoader__.load({
       search: 'api/metainfer-research-lab/search',
       collections: 'api/metainfer-research-lab/collections',
       attributes: 'api/metainfer-research-lab/attributes',
+      questions: 'api/metainfer-research-lab/questions',
       namespaces: 'api/metainfer-research-lab/namespaces',
       commands: 'api/metainfer-research-lab/commands',
       runs: 'api/metainfer-research-lab/runs',
@@ -1593,6 +1594,16 @@ window.__ModuleLoader__.load({
       "ws.push.stdout": "输出",
       "ws.push.submit": "推送",
       "ws.push.title": "推送分支与 tag",
+      "ws.questions.anchors": "锚定 {count} 个节点",
+      "ws.questions.ask": "提问",
+      "ws.questions.empty": "还没有问题。框选节点后点「提问」。",
+      "ws.questions.evidence": "证据 {count} 条",
+      "ws.questions.placeholder": "对这一组节点提问…",
+      "ws.questions.resolve": "标记已解决",
+      "ws.questions.status.answered": "已回答",
+      "ws.questions.status.open": "待回答",
+      "ws.questions.status.resolved": "已解决",
+      "ws.questions.title": "问题",
       "ws.rail.empty": "还没有节点",
       "ws.rail.hide": "隐藏列表",
       "ws.rail.loadMore": "加载更多（还有 {count} 个）",
@@ -1682,6 +1693,7 @@ window.__ModuleLoader__.load({
       "ws.search.hint": "↑↓ 选择 · Enter 跳转 · Esc 关闭",
       "ws.search.placeholder": "搜索标题、ID、prompt、报告、提交…",
       "ws.search.title": "搜索实验记录",
+      "ws.select.ask": "提问",
       "ws.select.clear": "清除",
       "ws.select.cluster": "建簇",
       "ws.select.copy": "复制 ID",
@@ -3467,6 +3479,16 @@ window.__ModuleLoader__.load({
       "ws.push.stdout": "Output",
       "ws.push.submit": "Push",
       "ws.push.title": "Push branches & tags",
+      "ws.questions.anchors": "{count} anchored nodes",
+      "ws.questions.ask": "Ask",
+      "ws.questions.empty": "No questions yet. Select nodes and press Ask.",
+      "ws.questions.evidence": "{count} evidence items",
+      "ws.questions.placeholder": "Ask about this selection…",
+      "ws.questions.resolve": "Mark resolved",
+      "ws.questions.status.answered": "answered",
+      "ws.questions.status.open": "open",
+      "ws.questions.status.resolved": "resolved",
+      "ws.questions.title": "Questions",
       "ws.rail.empty": "No nodes yet",
       "ws.rail.hide": "Hide list",
       "ws.rail.loadMore": "Load more ({count} remaining)",
@@ -3556,6 +3578,7 @@ window.__ModuleLoader__.load({
       "ws.search.hint": "↑↓ to move · Enter to open · Esc to close",
       "ws.search.placeholder": "Search titles, ids, prompts, reports, commits…",
       "ws.search.title": "Search experiment records",
+      "ws.select.ask": "Ask",
       "ws.select.clear": "Clear",
       "ws.select.cluster": "Cluster",
       "ws.select.copy": "Copy ids",
@@ -4335,7 +4358,15 @@ window.__ModuleLoader__.load({
       '.rl-collection-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
       '.rl-collection-count { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
       '.rl-selection-naming { display: flex; align-items: center; gap: 4px; }',
-      '.rl-selection-naming .rl-input { width: 140px; height: 24px; font-size: 12px; }',
+      '.rl-selection-naming .rl-input { width: 180px; height: 24px; font-size: 12px; }',
+      '.rl-questions-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; }',
+      '.rl-question-row { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-question-head { display: flex; align-items: center; gap: 6px; }',
+      '.rl-question-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-question-text { margin: 0; font-size: 12px; line-height: 1.5; }',
+      '.rl-question-answer { padding-top: 4px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-question-answer-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }',
+      '.rl-question-evidence { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
       '.rl-node-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 12px 0; }',
       '.rl-node-tags-label { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
       '.rl-node-tag { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
@@ -5468,6 +5499,12 @@ window.__ModuleLoader__.load({
       },
       fetchReplayAll(projectId, signal, t, options) {
         return fetchReplayAll(projectId, signal, t, options);
+      },
+      /** Questions of a project (optionally filtered by status). */
+      fetchQuestions(projectId, status, signal, t) {
+        const search = new URLSearchParams({ projectId });
+        if (typeof status === 'string' && status !== '') search.set('status', status);
+        return requestJson(ROUTES.questions + '?' + search.toString(), { signal }, t);
       },
       /** Attributes (tags) of one subject. */
       fetchAttributes(projectId, subjectType, subjectId, signal, t) {
@@ -12118,6 +12155,35 @@ window.__ModuleLoader__.load({
       const [favoritesOpen, setFavoritesOpen] = React.useState(false);
       const [favoritesBox, setFavoritesBox] = React.useState({ x: 280, y: 96, w: 360, h: 420, min: false, z: 34 });
       const [paletteOpen, setPaletteOpen] = React.useState(false);
+      const [questions, setQuestions] = React.useState([]);
+      const [questionsOpen, setQuestionsOpen] = React.useState(false);
+      const [questionsBox, setQuestionsBox] = React.useState({ x: 360, y: 130, w: 420, h: 460, min: false, z: 38 });
+      const reloadQuestions = React.useCallback(async (signal) => {
+        try {
+          const data = await api.fetchQuestions(projectId, '', signal, t);
+          setQuestions(asArray(asObject(data).questions));
+        } catch (error) {
+          if (!isAbortError(error)) setQuestions([]);
+        }
+      }, [projectId, t]);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        void reloadQuestions(controller.signal);
+        return () => controller.abort();
+      }, [reloadQuestions]);
+      const askQuestion = React.useCallback(async (text) => {
+        const clean = firstString(text).trim();
+        const ids = [...selectedIds];
+        if (clean === '' || ids.length === 0) return;
+        try {
+          const created = await api.command({ type: 'question.ask', projectId, text: clean, nodeIds: ids }, undefined, t);
+          const row = asObject(asObject(created).question ?? created);
+          setQuestions((previous) => [row, ...previous]);
+          setQuestionsOpen(true);
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, selectedIds, t]);
       const [collections, setCollections] = React.useState([]);
       const [collectionsOpen, setCollectionsOpen] = React.useState(false);
       const [collectionsBox, setCollectionsBox] = React.useState({ x: 320, y: 110, w: 340, h: 420, min: false, z: 36 });
@@ -13035,6 +13101,12 @@ window.__ModuleLoader__.load({
               setFavoritesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
             },
             onOpenPalette: () => setPaletteOpen(true),
+            questionsCount: questions.filter((row) => row.status === 'open').length,
+            onOpenQuestions: () => {
+              setQuestionsOpen((value) => value !== true);
+              setQuestionsBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+            },
+            onAskQuestion: (text) => { void askQuestion(text); },
             collectionsCount: collections.length,
             onOpenCollections: () => {
               setCollectionsOpen((value) => value !== true);
@@ -13056,6 +13128,7 @@ window.__ModuleLoader__.load({
               onCopy: () => { void copyTextToClipboard([...selectedIds].join('\n')); },
               onFavorite: toggleFavoritesOfSelection,
               onCreateCollection: (name) => { void createCollectionFromSelection(name); },
+              onAskQuestion: (text) => { void askQuestion(text); },
             }),
             now: displayNow,
             busyKey,
@@ -13251,6 +13324,23 @@ window.__ModuleLoader__.load({
           onRemove: (nodeId) => { void toggleFavorite(nodeId); },
           onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setFavoritesOpen(false),
+        }),
+        h(QuestionsWindow, {
+          open: questionsOpen,
+          geometry: questionsBox,
+          zIndex: questionsBox.z,
+          questions,
+          t,
+          onPick: (nodeIds) => { if (nodeIds.length > 0) applySelection(nodeIds, nodeIds[0]); },
+          onResolve: (row) => {
+            const id = firstString(row.id);
+            if (id === '') return;
+            void api.command({ type: 'question.resolve', projectId, questionId: id }, undefined, t)
+              .then(() => setQuestions((previous) => previous.map((entry) => (entry.id === id ? { ...entry, status: 'resolved' } : entry))))
+              .catch((error) => setActionError(describeError(error, t)));
+          },
+          onGeometry: (patch) => setQuestionsBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setQuestionsOpen(false),
         }),
         h(CollectionsWindow, {
           open: collectionsOpen,
@@ -13504,8 +13594,10 @@ window.__ModuleLoader__.load({
      * Selection tray: what is selected, how much of it, and the few actions that
      * make sense for a set. It never clears on its own — the operator decides.
      */
-    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite, onCreateCollection }) {
-      const [naming, setNaming] = React.useState(false);
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite, onCreateCollection, onAskQuestion }) {
+      // One inline composer for both "create cluster" and "ask about selection": the
+      // gesture (select, then type one line) is the same, only the command differs.
+      const [namingMode, setNamingMode] = React.useState(null);
       const [name, setName] = React.useState('');
       const list = Array.from(ids ?? []);
       if (list.length === 0) return null;
@@ -13531,24 +13623,41 @@ window.__ModuleLoader__.load({
             onClick: onToggleLock,
           }),
           typeof onFavorite === 'function' ? h(LabButton, { label: t('ws.select.favorite'), variant: 'ghost', onClick: onFavorite }) : null,
-          typeof onCreateCollection === 'function'
-            ? (naming
-              ? h('span', { className: 'rl-selection-naming' },
-                  h('input', {
-                    className: 'rl-input',
-                    value: name,
-                    placeholder: t('ws.collections.namePlaceholder'),
-                    'aria-label': t('ws.collections.namePlaceholder'),
-                    onInput: (event) => setName(event.target.value),
-                    onChange: (event) => setName(event.target.value),
-                    onKeyDown: (event) => {
-                      if (event.key === 'Enter') { event.preventDefault(); onCreateCollection(name); setNaming(false); setName(''); }
-                      if (event.key === 'Escape') { event.preventDefault(); setNaming(false); setName(''); }
-                    },
-                  }),
-                  h(LabButton, { label: t('ws.collections.create'), variant: 'primary', onClick: () => { onCreateCollection(name); setNaming(false); setName(''); } }))
-              : h(LabButton, { label: t('ws.select.cluster'), variant: 'ghost', onClick: () => setNaming(true) }))
+          typeof onAskQuestion === 'function'
+            ? h(LabButton, { label: t('ws.select.ask'), variant: 'ghost', onClick: () => { setNamingMode('question'); setName(''); } })
             : null,
+          typeof onCreateCollection === 'function'
+            ? h(LabButton, { label: t('ws.select.cluster'), variant: 'ghost', onClick: () => { setNamingMode('cluster'); setName(''); } })
+            : null,
+          namingMode === null
+            ? null
+            : h('span', { className: 'rl-selection-naming' },
+                h('input', {
+                  className: 'rl-input',
+                  value: name,
+                  placeholder: namingMode === 'question' ? t('ws.questions.placeholder') : t('ws.collections.namePlaceholder'),
+                  'aria-label': namingMode === 'question' ? t('ws.questions.placeholder') : t('ws.collections.namePlaceholder'),
+                  onInput: (event) => setName(event.target.value),
+                  onChange: (event) => setName(event.target.value),
+                  onKeyDown: (event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      if (namingMode === 'question') onAskQuestion(name); else onCreateCollection(name);
+                      setNamingMode(null);
+                      setName('');
+                    }
+                    if (event.key === 'Escape') { event.preventDefault(); setNamingMode(null); setName(''); }
+                  },
+                }),
+                h(LabButton, {
+                  label: namingMode === 'question' ? t('ws.questions.ask') : t('ws.collections.create'),
+                  variant: 'primary',
+                  onClick: () => {
+                    if (namingMode === 'question') onAskQuestion(name); else onCreateCollection(name);
+                    setNamingMode(null);
+                    setName('');
+                  },
+                })),
           h(LabButton, { label: t('ws.select.copy'), variant: 'ghost', onClick: onCopy }),
           h(LabButton, { label: t('ws.select.clear'), variant: 'ghost', onClick: onClear })),
       );
@@ -13598,6 +13707,55 @@ window.__ModuleLoader__.load({
               }, '✕'));
           })),
       );
+    }
+
+    /**
+     * Questions window: the asynchronous channel to the expert agents. Open questions
+     * wait at the top; answered ones show the answer and its evidence count.
+     */
+    function QuestionsWindow({ geometry, zIndex, open, questions, t, onPick, onResolve, onGeometry, onClose }) {
+      if (open !== true) return null;
+      const rows = asArray(questions ?? []);
+      const statusOrder = { open: 0, answered: 1, resolved: 2 };
+      const sorted = rows.slice().sort((a, b) => (statusOrder[a.status] ?? 3) - (statusOrder[b.status] ?? 3));
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 360, y: 130, w: 420, h: 460 },
+        zIndex,
+        title: t('ws.questions.title'),
+        meta: String(sorted.filter((row) => row.status === 'open').length) + ' / ' + String(sorted.length),
+        t,
+        testId: 'questions-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+      }, h(
+        'div',
+        { className: 'rl-questions-body' },
+        sorted.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.questions.empty')) : null,
+        sorted.map((row) => {
+          const anchors = asArray(asObject(row.anchors).nodes);
+          const answer = asObject(row.answer);
+          return h('div', { key: 'q-' + row.id, className: 'rl-question-row' },
+            h('div', { className: 'rl-question-head' },
+              h('span', { className: 'rl-chip rl-chip-mono' }, t('ws.questions.status.' + (row.status ?? 'open'))),
+              h('span', { className: 'rl-question-id' }, row.id),
+              anchors.length === 0 ? null : h('button', {
+                type: 'button',
+                className: 'rl-link-btn',
+                onClick: () => onPick(anchors),
+              }, t('ws.questions.anchors', { count: anchors.length }))),
+            h('p', { className: 'rl-question-text' }, row.text),
+            answer.text === undefined || answer.text === ''
+              ? null
+              : h('div', { className: 'rl-question-answer' },
+                  h('p', { className: 'rl-question-answer-text' }, answer.text),
+                  h('span', { className: 'rl-question-evidence' }, t('ws.questions.evidence', { count: asArray(answer.evidence).length }))),
+            row.status === 'answered'
+              ? h('button', { type: 'button', className: 'rl-link-btn', onClick: () => onResolve(row) }, t('ws.questions.resolve'))
+              : null,
+          );
+        }),
+      ));
     }
 
     /**
@@ -15028,7 +15186,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -15894,6 +16052,12 @@ window.__ModuleLoader__.load({
             variant: 'ghost',
             title: t('ws.search.title'),
             onClick: onOpenPalette,
+          }) : null,
+          typeof onOpenQuestions === 'function' ? h(LabButton, {
+            label: '? ' + String(questionsCount ?? 0),
+            variant: 'ghost',
+            title: t('ws.questions.title'),
+            onClick: onOpenQuestions,
           }) : null,
           typeof onOpenCollections === 'function' ? h(LabButton, {
             label: t('ws.collections.short') + ' ' + String(collectionsCount ?? 0),
@@ -23959,6 +24123,7 @@ window.__ModuleLoader__.load({
         CollectionsWindow,
         SelectionBar,
         NodeTags,
+        QuestionsWindow,
         HistoryModal,
         ReplayBar,
         ProjectTabBar,

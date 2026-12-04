@@ -1874,6 +1874,17 @@
     "ws.tags.title": "Tags",
     "ws.tags.add": "Add",
     "ws.tags.remove": "Remove tag",
-    "ws.tags.placeholder": "prefix:name=value (e.g. user:topic=tn)"
+    "ws.tags.placeholder": "prefix:name=value (e.g. user:topic=tn)",
+    "ws.select.ask": "Ask",
+    "ws.questions.title": "Questions",
+    "ws.questions.empty": "No questions yet. Select nodes and press Ask.",
+    "ws.questions.ask": "Ask",
+    "ws.questions.placeholder": "Ask about this selection…",
+    "ws.questions.anchors": "{count} anchored nodes",
+    "ws.questions.evidence": "{count} evidence items",
+    "ws.questions.resolve": "Mark resolved",
+    "ws.questions.status.open": "open",
+    "ws.questions.status.answered": "answered",
+    "ws.questions.status.resolved": "resolved"
   }
 }

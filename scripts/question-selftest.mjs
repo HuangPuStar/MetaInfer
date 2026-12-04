@@ -93,6 +93,16 @@ check('the WAL records question lifecycle',
 const viaTool = await service.agentTool({ action: 'question_list', projectId }, { kind: 'human', id: 'operator' });
 check('agents can list questions through the tool', Array.isArray(viaTool?.questions), JSON.stringify(viaTool).slice(0, 100));
 
+// --- the expert chain, end to end through the agent tool ----------------------
+const asked = await service.questionAsk(projectId, { text: 'which layout is faster?', nodeIds: ['n-1'], by: 'human:operator' });
+const answeredByTool = await service.agentTool(
+  { action: 'question_answer', projectId, questionId: asked.id, text: 'TN is faster on this shape.', evidence: [{ kind: 'node', ref: 'n-1' }] },
+  { kind: 'human', id: 'agent:expert:matrixcore' },
+);
+check('an agent session answers a question through the tool',
+  answeredByTool?.status === 'answered' && answeredByTool.answer?.evidence?.length === 1,
+  JSON.stringify(answeredByTool).slice(0, 140));
+
 await store.close();
 console.log(failed === 0 ? '\nquestion-selftest: all checks passed' : `\nquestion-selftest: ${failed} check(s) failed`);
 process.exit(failed === 0 ? 0 : 1);
