@@ -62,6 +62,7 @@ export const DOMAIN_TABLE_NAMES = Object.freeze([
   'attributes',
   'namespaces',
   'questions',
+  'slices',
   'actor_keys',
 ]);
 export const STORAGE_NAME_RE = /^[a-z][a-z0-9_]*$/;
@@ -759,6 +760,41 @@ export async function openStore(ctx, config = {}) {
 
   /** Changes since a project revision (S10). `full` means the journal cannot answer. */
   // ---------------------------------------------------------------------------
+  // Slices: saved queries/views (selection, status filter, pins). Opaque query JSON;
+  // the UI decides how to evaluate it.
+  // ---------------------------------------------------------------------------
+  const sliceKeyOf = (projectId, id) => `${projectId}__${id}`;
+
+  function listSlices(projectId) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.slices.entries()) {
+      if (key.startsWith(prefix)) out.push(value);
+    }
+    return out.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+  }
+
+  function getSlice(projectId, id) {
+    return tables.slices.get(sliceKeyOf(projectId, id));
+  }
+
+  async function saveSlice(projectId, slice) {
+    guardWrite('saveSlice');
+    await tables.slices.put(sliceKeyOf(projectId, slice.id), slice);
+    try {
+      wal.append({ projectId, kind: slice.__created === true ? 'slice.created' : 'slice.updated', payload: { id: slice.id, name: slice.name } });
+    } catch { /* ignore */ }
+    return slice;
+  }
+
+  async function deleteSlice(projectId, id) {
+    guardWrite('deleteSlice');
+    await tables.slices.delete(sliceKeyOf(projectId, id));
+    try { wal.append({ projectId, kind: 'slice.deleted', payload: { id } }); } catch { /* ignore */ }
+    return { deleted: true };
+  }
+
+  // ---------------------------------------------------------------------------
   // Questions: anchored, asynchronously answered. A question references nodes and
   // other questions (its own DAG) and records the baseline it was asked against.
   // ---------------------------------------------------------------------------
@@ -1186,6 +1222,10 @@ export async function openStore(ctx, config = {}) {
     listFavorites,
     addFavorite,
     removeFavorite,
+    listSlices,
+    getSlice,
+    saveSlice,
+    deleteSlice,
     listQuestions,
     getQuestion,
     saveQuestion,

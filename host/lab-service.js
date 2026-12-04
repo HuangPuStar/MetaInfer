@@ -1103,6 +1103,59 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   }
 
   // ---------------------------------------------------------------------------
+  // Slices: named views of the project (a selection, a status filter, future pins).
+  // ---------------------------------------------------------------------------
+  function sliceList(projectId) {
+    const project = requireProject(projectId);
+    return publicView({ projectId: project.id, slices: store.listSlices(project.id) });
+  }
+
+  async function sliceCreate(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const name = firstString(input.name).trim();
+    if (name === '') throw new LabError('bad_request', 'slice name is required', 400);
+    const query = input.query !== null && typeof input.query === 'object' ? input.query : {};
+    const slice = {
+      id: 'sl-' + randomUUID().slice(0, 8),
+      projectId: project.id,
+      name,
+      query,
+      presentation: ['canvas', 'list', 'board', 'table'].includes(input.presentation) ? input.presentation : 'canvas',
+      pins: input.pins !== null && typeof input.pins === 'object' ? input.pins : {},
+      createdBy: input.by ?? null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      __created: true,
+    };
+    await store.saveSlice(project.id, slice);
+    return publicView(slice);
+  }
+
+  async function sliceUpdate(projectId, sliceId, input = {}) {
+    const project = requireProject(projectId);
+    const current = store.getSlice(project.id, sliceId);
+    if (current === undefined) throw new LabError('slice_not_found', `slice not found: ${sliceId}`, 404);
+    const next = {
+      ...current,
+      name: firstString(input.name).trim() || current.name,
+      query: input.query !== null && typeof input.query === 'object' ? input.query : current.query,
+      pins: input.pins !== null && typeof input.pins === 'object' ? input.pins : current.pins,
+      updatedAt: Date.now(),
+    };
+    delete next.__created;
+    await store.saveSlice(project.id, next);
+    return publicView(next);
+  }
+
+  async function sliceDelete(projectId, sliceId) {
+    const project = requireProject(projectId);
+    if (store.getSlice(project.id, sliceId) === undefined) {
+      throw new LabError('slice_not_found', `slice not found: ${sliceId}`, 404);
+    }
+    return publicView(await store.deleteSlice(project.id, sliceId));
+  }
+
+  // ---------------------------------------------------------------------------
   // Questions: anchored to nodes/other questions, asked asynchronously and answered
   // by any agent (the expert loop or an operator's assistant) through the tool API.
   // ---------------------------------------------------------------------------
@@ -7310,6 +7363,10 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'changes_since') return changesSince(input?.projectId, input?.sinceRevision);
     if (action === 'wal_query') return walQuery(input);
     if (action === 'wal_latest') return walLatest(input?.projectId);
+    if (action === 'slice_list') return sliceList(input?.projectId);
+    if (action === 'slice_create') return sliceCreate(input?.projectId, input ?? {});
+    if (action === 'slice_update') return sliceUpdate(input?.projectId, input?.sliceId, input ?? {});
+    if (action === 'slice_delete') return sliceDelete(input?.projectId, input?.sliceId);
     if (action === 'question_list') return questionList(input?.projectId, input ?? {});
     if (action === 'question_get') return questionGet(input?.projectId, input?.questionId);
     if (action === 'question_ask') return questionAsk(input?.projectId, input ?? {});
@@ -7563,6 +7620,10 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     addFavorite,
     removeFavorite,
     searchProject,
+    sliceList,
+    sliceCreate,
+    sliceUpdate,
+    sliceDelete,
     questionList,
     questionGet,
     questionAsk,

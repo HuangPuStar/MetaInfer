@@ -101,10 +101,12 @@ export const ROUTE_POLICY = Object.freeze([
   Object.freeze({ method: 'GET', path: `${PREFIX}/namespaces`, policy: 'read-only' }),
   // Questions: list/read here, ask/answer through POST /commands (or the agent tool).
   Object.freeze({ method: 'GET', path: `${PREFIX}/questions`, policy: 'read-only' }),
+  // Slices: saved views (selection/filter/pins).
+  Object.freeze({ method: 'GET', path: `${PREFIX}/slices`, policy: 'read-only' }),
 ]);
 
 const ROUTE_POLICY_BY_KEY = new Map(ROUTE_POLICY.map((row) => [`${row.method} ${row.path}`, row]));
-if (ROUTE_POLICY.length !== 61 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
+if (ROUTE_POLICY.length !== 62 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
   throw new Error(`HTTP route policy must contain exactly ${ROUTE_POLICY.length} unique method+path pairs`);
 }
 
@@ -665,6 +667,11 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
 
   // Issue #94: read one opened profiling trace. Opening/closing and node
   // materialisation stay on POST /commands, so this route cannot mutate state.
+  route(`${PREFIX}/slices`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.sliceList(params.get('projectId')));
+  });
+
   route(`${PREFIX}/questions`, ['GET'], async (request) => {
     const params = query(request);
     const questionId = params.get('questionId');
@@ -815,6 +822,15 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
   route(`${PREFIX}/commands`, ['POST'], async (request, actor) => {
     const body = await readJsonBody(request);
     const type = body.type;
+    if (type === 'slice.create') {
+      return ok(await service.sliceCreate(body.projectId, body));
+    }
+    if (type === 'slice.update') {
+      return ok(await service.sliceUpdate(body.projectId, body.sliceId, body));
+    }
+    if (type === 'slice.delete') {
+      return ok(await service.sliceDelete(body.projectId, body.sliceId));
+    }
     if (type === 'question.ask') {
       return ok(await service.questionAsk(body.projectId, body));
     }
