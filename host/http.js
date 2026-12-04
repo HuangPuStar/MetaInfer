@@ -92,10 +92,12 @@ export const ROUTE_POLICY = Object.freeze([
   Object.freeze({ method: 'GET', path: `${PREFIX}/wal`, policy: 'read-only' }),
   // Project-scoped bookmarks: read here, mutate through POST /commands.
   Object.freeze({ method: 'GET', path: `${PREFIX}/favorites`, policy: 'read-only' }),
+  // Global search: titles, prompts, criteria, report text, commit hashes.
+  Object.freeze({ method: 'GET', path: `${PREFIX}/search`, policy: 'read-only' }),
 ]);
 
 const ROUTE_POLICY_BY_KEY = new Map(ROUTE_POLICY.map((row) => [`${row.method} ${row.path}`, row]));
-if (ROUTE_POLICY.length !== 56 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
+if (ROUTE_POLICY.length !== 57 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
   throw new Error(`HTTP route policy must contain exactly ${ROUTE_POLICY.length} unique method+path pairs`);
 }
 
@@ -656,6 +658,14 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
 
   // Issue #94: read one opened profiling trace. Opening/closing and node
   // materialisation stay on POST /commands, so this route cannot mutate state.
+  route(`${PREFIX}/search`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.searchProject(params.get('projectId'), {
+      q: params.get('q') ?? '',
+      limit: params.get('limit') === null ? undefined : Number(params.get('limit')),
+    }));
+  });
+
   route(`${PREFIX}/favorites`, ['GET'], async (request) => {
     const params = query(request);
     return ok(service.favoritesOf(params.get('projectId')));

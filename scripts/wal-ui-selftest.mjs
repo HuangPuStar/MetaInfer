@@ -57,6 +57,11 @@ globalThis.fetch = async (url, init = {}) => {
   if (mode === 'error') {
     return { ok: false, status: 500, json: async () => ({ ok: false, error: 'wal unavailable' }), text: async () => 'wal unavailable' };
   }
+  if (parsed.pathname.endsWith('/search')) {
+    const q = parsed.searchParams.get('q') ?? '';
+    const rows = q === '' ? [] : [{ kind: 'node', id: 'n-0001', title: 'TN prepack', status: 'completed', field: 'title', score: 4, snippet: 'TN prepack …' }];
+    return { ok: true, status: 200, json: async () => ({ ok: true, data: { projectId: 'p1', query: q, total: rows.length, results: rows } }), text: async () => '{}' };
+  }
   const limit = Number(parsed.searchParams.get('limit') ?? 50);
   const desc = parsed.searchParams.get('order') === 'desc';
   const fromSeq = Number(parsed.searchParams.get('fromSeq') ?? 0);
@@ -94,8 +99,10 @@ const mod = factory((id) => {
 const dag = mod.__dag;
 const WalLogPanel = mod.__components.WalLogPanel;
 const HistoryModal = mod.__components.HistoryModal;
+const CommandPalette = mod.__components.CommandPalette;
 assert.equal(typeof WalLogPanel, 'function', 'WalLogPanel is exported');
 assert.equal(typeof HistoryModal, 'function', 'HistoryModal is exported');
+assert.equal(typeof CommandPalette, 'function', 'CommandPalette is exported');
 const t = (key, vars) => (vars ? key + ':' + JSON.stringify(vars) : key);
 
 // --- the panel ---------------------------------------------------------------
@@ -238,6 +245,49 @@ host.remove();
   check('the dialog can jump to the node', picked === 'n-0007', String(picked));
   await React.act(async () => { detailRoot.unmount(); });
   detailHost.remove();
+}
+
+// --- command palette ---------------------------------------------------------
+{
+  mode = 'ok';
+  const paletteHost = window.document.createElement('div');
+  window.document.body.appendChild(paletteHost);
+  const paletteRoot = createRoot(paletteHost);
+  let picked = null;
+  let closed = 0;
+  const renderPalette = async (open) => {
+    await React.act(async () => {
+      paletteRoot.render(React.createElement(CommandPalette, {
+        open,
+        projectId: 'p1',
+        t,
+        onClose: () => { closed += 1; },
+        onPick: (row) => { picked = row; },
+      }));
+      await wait(40);
+    });
+  };
+  await renderPalette(false);
+  check('a closed palette renders nothing', paletteHost.querySelector('[data-testid="command-palette"]') === null);
+  await renderPalette(true);
+  const input = paletteHost.querySelector('.rl-palette-input');
+  check('an open palette shows a search input', input !== null);
+  const setValue = (element, value) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    setter.call(element, value);
+    element.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  await React.act(async () => { setValue(input, 'TN'); await wait(400); });
+  const rows = [...paletteHost.querySelectorAll('.rl-palette-row')];
+  check('typing searches the host and renders rows', rows.length === 1 && (rows[0].textContent ?? '').includes('TN prepack'), String(rows.length));
+  await React.act(async () => {
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(40);
+  });
+  check('Enter picks the highlighted row', picked !== null && picked.id === 'n-0001', JSON.stringify(picked));
+  check('picking closes the palette', closed === 1);
+  await React.act(async () => { paletteRoot.unmount(); });
+  paletteHost.remove();
 }
 
 // --- the history module ------------------------------------------------------

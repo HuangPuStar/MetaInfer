@@ -1088,6 +1088,52 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   }
 
   // ---------------------------------------------------------------------------
+  // Global search over the project's records.
+  //
+  // Scans node identity, prompt, success criteria, report text and commit hashes.
+  // One row per node (best field wins) so a palette never shows the same node twice.
+  // ---------------------------------------------------------------------------
+  function searchProject(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const query = typeof input.q === 'string' ? input.q.trim() : '';
+    const limit = Number.isFinite(Number(input.limit)) ? Math.min(100, Math.max(1, Math.trunc(Number(input.limit)))) : 20;
+    if (query === '') return publicView({ projectId: project.id, query: '', total: 0, results: [] });
+    const needle = query.toLowerCase();
+    const snippet = (text, at) => {
+      const from = Math.max(0, at - 32);
+      const to = Math.min(text.length, at + needle.length + 48);
+      return (from > 0 ? '…' : '') + text.slice(from, to).replace(/\s+/g, ' ') + (to < text.length ? '…' : '');
+    };
+    const results = [];
+    for (const node of store.listNodes(project.id)) {
+      const fields = [
+        ['id', 4, String(node.id ?? '')],
+        ['title', 4, String(node.title ?? '')],
+        ['commit', 3, String(node.git?.headCommit ?? '')],
+        ['criteria', 2, String(node.successCriteria ?? '')],
+        ['prompt', 2, String(node.prompt ?? '')],
+        ['report', 1, String(node.reportText ?? '') || JSON.stringify(node.report ?? '')],
+      ];
+      for (const [field, score, text] of fields) {
+        const at = text.toLowerCase().indexOf(needle);
+        if (at < 0) continue;
+        results.push({
+          kind: 'node',
+          id: String(node.id ?? ''),
+          title: String(node.title ?? ''),
+          status: node.status ?? null,
+          field,
+          score,
+          snippet: snippet(text, at),
+        });
+        break;
+      }
+    }
+    results.sort((left, right) => (right.score - left.score) || String(left.id).localeCompare(String(right.id)));
+    return publicView({ projectId: project.id, query, total: results.length, results: results.slice(0, limit) });
+  }
+
+  // ---------------------------------------------------------------------------
   // Favorites (project-scoped bookmarks for the human UI).
   // ---------------------------------------------------------------------------
   function favoritesOf(projectId) {
@@ -7187,6 +7233,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     favoritesOf,
     addFavorite,
     removeFavorite,
+    searchProject,
     nodeTraceIndex,
     nodeTraceCandidates,
     resolveNodeTrace,

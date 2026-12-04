@@ -40,6 +40,7 @@ window.__ModuleLoader__.load({
       replay: 'api/metainfer-research-lab/replay',
       wal: 'api/metainfer-research-lab/wal',
       favorites: 'api/metainfer-research-lab/favorites',
+      search: 'api/metainfer-research-lab/search',
       commands: 'api/metainfer-research-lab/commands',
       runs: 'api/metainfer-research-lab/runs',
       execution: 'api/metainfer-research-lab/execution',
@@ -1668,6 +1669,10 @@ window.__ModuleLoader__.load({
       "ws.sealed": "已封存",
       "ws.sealed.readonly": "该节点已封存，对话只读。",
       "ws.sealed.successorHint": "在已封存基线上添加后继（从当前 HEAD 分叉）。",
+      "ws.search.empty": "没有匹配的记录",
+      "ws.search.hint": "↑↓ 选择 · Enter 跳转 · Esc 关闭",
+      "ws.search.placeholder": "搜索标题、ID、prompt、报告、提交…",
+      "ws.search.title": "搜索实验记录",
       "ws.select.clear": "清除",
       "ws.select.copy": "复制 ID",
       "ws.select.count": "已选 {count} 个",
@@ -3527,6 +3532,10 @@ window.__ModuleLoader__.load({
       "ws.sealed": "Sealed",
       "ws.sealed.readonly": "This node is sealed; the conversation is read-only.",
       "ws.sealed.successorHint": "Add a successor on the sealed baseline (forks from the current HEAD).",
+      "ws.search.empty": "No matching record",
+      "ws.search.hint": "↑↓ to move · Enter to open · Esc to close",
+      "ws.search.placeholder": "Search titles, ids, prompts, reports, commits…",
+      "ws.search.title": "Search experiment records",
       "ws.select.clear": "Clear",
       "ws.select.copy": "Copy ids",
       "ws.select.count": "{count} selected",
@@ -4284,6 +4293,17 @@ window.__ModuleLoader__.load({
       '.rl-selection-chips { color: var(--dsw-alias-label-secondary); white-space: nowrap; }',
       '.rl-selection-ids { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-selection-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }',
+      '.rl-palette { width: min(640px, 100%); max-height: 70vh; }',
+      '.rl-palette-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-palette-input { flex: 1 1 auto; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; }',
+      '.rl-palette-list { display: flex; flex-direction: column; gap: 1px; padding: 6px; max-height: 52vh; overflow: auto; }',
+      '.rl-palette-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 78px minmax(0, 1.2fr); gap: 8px; align-items: center; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-palette-row-active { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-palette-kind { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-palette-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-palette-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-palette-snippet { color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-palette-foot { padding: 6px 12px 10px; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -5410,6 +5430,11 @@ window.__ModuleLoader__.load({
       },
       fetchReplayAll(projectId, signal, t, options) {
         return fetchReplayAll(projectId, signal, t, options);
+      },
+      /** Global search across a project's records. */
+      fetchSearch(projectId, query, signal, t) {
+        const search = new URLSearchParams({ projectId, q: String(query ?? '') });
+        return requestJson(ROUTES.search + '?' + search.toString(), { signal }, t);
       },
       /** Project-scoped bookmarks. */
       fetchFavorites(projectId, signal, t) {
@@ -12045,6 +12070,19 @@ window.__ModuleLoader__.load({
       const [favoriteIds, setFavoriteIds] = React.useState(() => new Set());
       const [favoritesOpen, setFavoritesOpen] = React.useState(false);
       const [favoritesBox, setFavoritesBox] = React.useState({ x: 280, y: 96, w: 360, h: 420, min: false, z: 34 });
+      const [paletteOpen, setPaletteOpen] = React.useState(false);
+      React.useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const onKey = (event) => {
+          const meta = event.metaKey === true || event.ctrlKey === true;
+          if (meta && (event.key === 'k' || event.key === 'K')) {
+            event.preventDefault();
+            setPaletteOpen((value) => value !== true);
+          }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, []);
       React.useEffect(() => {
         let cancelled = false;
         const controller = new AbortController();
@@ -12920,6 +12958,7 @@ window.__ModuleLoader__.load({
               setFavoritesOpen((value) => value !== true);
               setFavoritesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
             },
+            onOpenPalette: () => setPaletteOpen(true),
             favoritesOpen,
             onSelectionChange: applySelection,
             onToggleSelectionLock: () => setSelectionLocked((value) => !value),
@@ -13129,6 +13168,15 @@ window.__ModuleLoader__.load({
           onRemove: (nodeId) => { void toggleFavorite(nodeId); },
           onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setFavoritesOpen(false),
+        }),
+        h(CommandPalette, {
+          open: paletteOpen,
+          projectId,
+          t,
+          onClose: () => setPaletteOpen(false),
+          onPick: (row) => {
+            if (row?.kind === 'node' && firstString(row.id) !== '') jumpToNode(firstString(row.id));
+          },
         }),
         h(WalDetailDialog, {
           entry: walDetail,
@@ -13422,6 +13470,92 @@ window.__ModuleLoader__.load({
               }, '✕'));
           })),
       ));
+    }
+
+    /**
+     * Command palette (⌘K): one input over the project's records. The canvas search
+     * box stays for "where is this node on screen"; the palette is for "where is the
+     * thing I remember".
+     */
+    function CommandPalette({ open, projectId, t, onClose, onPick }) {
+      const [query, setQuery] = React.useState('');
+      const [state, setState] = React.useState({ phase: 'idle', rows: [], total: 0, error: '' });
+      const [index, setIndex] = React.useState(0);
+      const inputRef = React.useRef(null);
+      React.useEffect(() => {
+        if (open !== true) return undefined;
+        setQuery('');
+        setState({ phase: 'idle', rows: [], total: 0, error: '' });
+        setIndex(0);
+        const timer = setTimeout(() => { try { inputRef.current?.focus?.(); } catch { /* ignore */ } }, 20);
+        return () => clearTimeout(timer);
+      }, [open]);
+      React.useEffect(() => {
+        if (open !== true) return undefined;
+        const text = query.trim();
+        if (text === '') { setState({ phase: 'idle', rows: [], total: 0, error: '' }); return undefined; }
+        const controller = new AbortController();
+        const timer = setTimeout(async () => {
+          try {
+            const data = await api.fetchSearch(projectId, text, controller.signal, t);
+            setState({ phase: 'ready', rows: asArray(asObject(data).results), total: Number(asObject(data).total) || 0, error: '' });
+            setIndex(0);
+          } catch (error) {
+            if (isAbortError(error)) return;
+            setState({ phase: 'error', rows: [], total: 0, error: describeError(error, t) });
+          }
+        }, 180);
+        return () => { clearTimeout(timer); controller.abort(); };
+      }, [open, projectId, query, t]);
+      if (open !== true) return null;
+      const rows = state.rows;
+      const pick = (row) => { if (row) { onPick(row); onClose(); } };
+      return h(
+        'div',
+        { className: 'rl-overlay-layer rl-overlay-layer-top', 'data-testid': 'command-palette' },
+        h(
+          'div',
+          { className: 'rl-modal rl-palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('ws.search.title') },
+          h('div', { className: 'rl-palette-head' },
+            h('input', {
+              ref: inputRef,
+              className: 'rl-palette-input',
+              value: query,
+              placeholder: t('ws.search.placeholder'),
+              'aria-label': t('ws.search.placeholder'),
+              onInput: (event) => setQuery(event.target.value),
+              onChange: (event) => setQuery(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+                if (event.key === 'ArrowDown') { event.preventDefault(); setIndex((value) => Math.min(rows.length - 1, value + 1)); return; }
+                if (event.key === 'ArrowUp') { event.preventDefault(); setIndex((value) => Math.max(0, value - 1)); return; }
+                if (event.key === 'Enter') { event.preventDefault(); pick(rows[index]); }
+              },
+            }),
+            h(LabButton, { label: '✕', variant: 'ghost', title: t('ws.window.close'), onClick: onClose })),
+          state.error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, state.error),
+          state.phase === 'ready' && rows.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.search.empty')) : null,
+          rows.length === 0 ? null : h(
+            'div',
+            { className: 'rl-palette-list', role: 'listbox' },
+            rows.map((row, rowIndex) => h('button', {
+              key: 'palette-' + row.id + '-' + rowIndex,
+              type: 'button',
+              role: 'option',
+              'aria-selected': rowIndex === index,
+              className: 'rl-palette-row' + (rowIndex === index ? ' rl-palette-row-active' : ''),
+              onMouseEnter: () => setIndex(rowIndex),
+              onClick: () => pick(row),
+            },
+            h('span', { className: 'rl-palette-kind' }, row.kind),
+            h('span', { className: 'rl-palette-title' }, row.title || row.id),
+            h('span', { className: 'rl-palette-id' }, row.id),
+            h('span', { className: 'rl-palette-snippet' }, row.snippet ?? ''),
+            )),
+          ),
+          h('div', { className: 'rl-palette-foot' }, t('ws.search.hint')),
+        ),
+      );
     }
 
     /** Top bar: project identity, repo chip, resources, running count, mode, runs and Step. */
@@ -14723,7 +14857,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -15584,6 +15718,12 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'rl-canvas-toolbar' },
+          typeof onOpenPalette === 'function' ? h(LabButton, {
+            label: '⌘K',
+            variant: 'ghost',
+            title: t('ws.search.title'),
+            onClick: onOpenPalette,
+          }) : null,
           typeof onOpenFavorites === 'function' ? h(LabButton, {
             label: '★ ' + String(favoriteIds instanceof Set ? favoriteIds.size : 0),
             variant: favoritesOpen === true ? 'primary' : 'ghost',
@@ -23562,6 +23702,8 @@ window.__ModuleLoader__.load({
         NodeRail,
         WalLogPanel,
         WalDetailDialog,
+        CommandPalette,
+        FavoritesWindow,
         HistoryModal,
         ReplayBar,
         ProjectTabBar,

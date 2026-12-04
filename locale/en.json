@@ -1859,6 +1859,10 @@
     "ws.menu.unfavorite": "Remove from favorites",
     "ws.fav.title": "Favorites",
     "ws.fav.empty": "No favorites yet. Select a node and press * or use the context menu.",
-    "ws.fav.jump": "Locate"
+    "ws.fav.jump": "Locate",
+    "ws.search.title": "Search experiment records",
+    "ws.search.placeholder": "Search titles, ids, prompts, reports, commits…",
+    "ws.search.empty": "No matching record",
+    "ws.search.hint": "↑↓ to move · Enter to open · Esc to close"
   }
 }

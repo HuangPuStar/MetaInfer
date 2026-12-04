@@ -1859,6 +1859,10 @@
     "ws.menu.unfavorite": "取消收藏",
     "ws.fav.title": "收藏夹",
     "ws.fav.empty": "还没有收藏。选中节点按 * 或右键收藏。",
-    "ws.fav.jump": "定位"
+    "ws.fav.jump": "定位",
+    "ws.search.title": "搜索实验记录",
+    "ws.search.placeholder": "搜索标题、ID、prompt、报告、提交…",
+    "ws.search.empty": "没有匹配的记录",
+    "ws.search.hint": "↑↓ 选择 · Enter 跳转 · Esc 关闭"
   }
 }
