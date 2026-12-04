@@ -108,8 +108,8 @@ await React.act(async () => {
 const buttonByText = (needle) => [...host.querySelectorAll('button')].find((button) => (button.textContent ?? '').includes(needle));
 check('the workspace mounted', host.querySelector('[data-testid="metainfer-research-lab-workspace"]') !== null);
 
-const slicesButton = buttonByText('ws.slices.short');
-check('the slices toolbar button exists', slicesButton !== undefined);
+const slicesButton = host.querySelector('[data-testid="current-view"]');
+check('the current-view button exists', slicesButton !== null);
 await React.act(async () => { slicesButton.click(); await wait(120); });
 const sliceRows = [...host.querySelectorAll('.rl-slice-row')];
 check('the slices window lists the fixture slice', sliceRows.length === 1, String(sliceRows.length));

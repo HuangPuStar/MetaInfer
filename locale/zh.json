@@ -1892,12 +1892,12 @@
     "ws.attention.fold": "⚪ 其他 {count}",
     "ws.attention.open": "查看",
     "ws.attention.dismiss": "全部已读",
-    "ws.select.slice": "存为切片",
-    "ws.slices.title": "切片",
-    "ws.slices.short": "切片",
-    "ws.slices.empty": "还没有切片。框选节点后点「存为切片」。",
-    "ws.slices.delete": "删除切片",
-    "ws.slices.namePlaceholder": "切片名称",
+    "ws.select.slice": "保存视图",
+    "ws.slices.title": "视图",
+    "ws.slices.short": "视图",
+    "ws.slices.empty": "还没有保存的视图。选中节点后点「保存视图」。",
+    "ws.slices.delete": "删除视图",
+    "ws.slices.namePlaceholder": "视图名称",
     "ws.history.tab.process": "过程",
     "ws.process.empty": "还没有可回放的过程操作（提问、建簇、切片、收藏、标签）。",
     "ws.slices.dragHint": "布局模式：拖动节点固定位置",
@@ -1924,6 +1924,13 @@
     "ws.confirm.deleteSliceInline": "删除「{name}」？",
     "ws.confirm.deleteCollectionInline": "删除簇「{name}」？",
     "ws.confirm.removeInline": "移除收藏？",
-    "ws.confirm.resolveInline": "标记已解决？"
+    "ws.confirm.resolveInline": "标记已解决？",
+    "ws.views.current": "视图：{name}",
+    "ws.views.auto": "自动布局",
+    "ws.views.currentHint": "当前视图；点击打开视图列表",
+    "ws.canvas.mode.select": "选择",
+    "ws.canvas.mode.pan": "平移",
+    "ws.canvas.mode.selectHint": "左键框选；拖动已选节点移动；中键/右键/空格拖动平移；Ctrl+滚轮缩放",
+    "ws.canvas.mode.panHint": "左键拖动画布平移；切回选择以框选"
   }
 }

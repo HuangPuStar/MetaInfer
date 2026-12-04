@@ -824,6 +824,10 @@ window.__ModuleLoader__.load({
       "ws.canvas.hint": "拖拽平移 · 滚轮缩放 · 点击节点查看详情",
       "ws.canvas.hint2": "拖动=框选 · 空格/中键拖动=平移 · Esc=清空选择",
       "ws.canvas.label": "实验 DAG 画布",
+      "ws.canvas.mode.pan": "平移",
+      "ws.canvas.mode.panHint": "左键拖动画布平移；切回选择以框选",
+      "ws.canvas.mode.select": "选择",
+      "ws.canvas.mode.selectHint": "左键框选；拖动已选节点移动；中键/右键/空格拖动平移；Ctrl+滚轮缩放",
       "ws.canvas.searchGo": "定位",
       "ws.canvas.searchHint": "输入节点号（或标题片段）后回车定位；快捷键 / 或 Ctrl+F",
       "ws.canvas.searchHit": "已定位 {id}",
@@ -1732,7 +1736,7 @@ window.__ModuleLoader__.load({
       "ws.select.focus": "聚焦",
       "ws.select.idea": "记灵感",
       "ws.select.lock": "锁定",
-      "ws.select.slice": "存为切片",
+      "ws.select.slice": "保存视图",
       "ws.select.unlock": "解锁",
       "ws.sessions.allNodes": "全部节点",
       "ws.sessions.attempt": "第 {index} 次尝试",
@@ -1916,12 +1920,12 @@ window.__ModuleLoader__.load({
       "ws.settings.title": "项目设置",
       "ws.slices.autoView": "自动布局",
       "ws.slices.defaultName": "布局",
-      "ws.slices.delete": "删除切片",
+      "ws.slices.delete": "删除视图",
       "ws.slices.dragHint": "布局模式：拖动节点固定位置",
-      "ws.slices.empty": "还没有切片。框选节点后点「存为切片」。",
-      "ws.slices.namePlaceholder": "切片名称",
-      "ws.slices.short": "切片",
-      "ws.slices.title": "切片",
+      "ws.slices.empty": "还没有保存的视图。选中节点后点「保存视图」。",
+      "ws.slices.namePlaceholder": "视图名称",
+      "ws.slices.short": "视图",
+      "ws.slices.title": "视图",
       "ws.state.more": "继续加载",
       "ws.state.partial": "已加载 {shown} / {total} 个节点，继续加载",
       "ws.successor.action": "＋ 添加后继",
@@ -2087,6 +2091,9 @@ window.__ModuleLoader__.load({
       "ws.usage.output": "输出 {count}",
       "ws.usage.title": "Token 用量",
       "ws.usage.total": "总计 {count}",
+      "ws.views.auto": "自动布局",
+      "ws.views.current": "视图：{name}",
+      "ws.views.currentHint": "当前视图；点击打开视图列表",
       "ws.wal.after": "变更后",
       "ws.wal.at": "时间",
       "ws.wal.before": "变更前",
@@ -2748,6 +2755,10 @@ window.__ModuleLoader__.load({
       "ws.canvas.hint": "Drag to pan · scroll to zoom · click a node for details",
       "ws.canvas.hint2": "Drag = marquee · Space/middle-drag = pan · Esc = clear selection",
       "ws.canvas.label": "experiment DAG canvas",
+      "ws.canvas.mode.pan": "Pan",
+      "ws.canvas.mode.panHint": "Left-drag pans the canvas; switch back to Select to marquee",
+      "ws.canvas.mode.select": "Select",
+      "ws.canvas.mode.selectHint": "Left-drag to marquee; drag selected cards to move; middle/right/space-drag to pan; Ctrl+wheel to zoom",
       "ws.canvas.searchGo": "Go",
       "ws.canvas.searchHint": "Type a node id (or part of a title) and press Enter; shortcut / or Ctrl+F",
       "ws.canvas.searchHit": "Located {id}",
@@ -3656,7 +3667,7 @@ window.__ModuleLoader__.load({
       "ws.select.focus": "Focus",
       "ws.select.idea": "Idea",
       "ws.select.lock": "Lock",
-      "ws.select.slice": "Save slice",
+      "ws.select.slice": "Save view",
       "ws.select.unlock": "Unlock",
       "ws.sessions.allNodes": "All nodes",
       "ws.sessions.attempt": "Attempt {index}",
@@ -3840,12 +3851,12 @@ window.__ModuleLoader__.load({
       "ws.settings.title": "Project settings",
       "ws.slices.autoView": "auto layout",
       "ws.slices.defaultName": "Layout",
-      "ws.slices.delete": "Delete slice",
+      "ws.slices.delete": "Delete view",
       "ws.slices.dragHint": "layout mode: drag a node to pin it",
-      "ws.slices.empty": "No slice yet. Select nodes and press Save slice.",
-      "ws.slices.namePlaceholder": "Slice name",
-      "ws.slices.short": "Slices",
-      "ws.slices.title": "Slices",
+      "ws.slices.empty": "No saved view yet. Select nodes and press Save view.",
+      "ws.slices.namePlaceholder": "View name",
+      "ws.slices.short": "Views",
+      "ws.slices.title": "Views",
       "ws.state.more": "Load more",
       "ws.state.partial": "Loaded {shown} / {total} nodes — continue loading",
       "ws.successor.action": "＋ Add successor",
@@ -4011,6 +4022,9 @@ window.__ModuleLoader__.load({
       "ws.usage.output": "output {count}",
       "ws.usage.title": "Token usage",
       "ws.usage.total": "total {count}",
+      "ws.views.auto": "auto layout",
+      "ws.views.current": "View: {name}",
+      "ws.views.currentHint": "Current view; click to open the list",
       "ws.wal.after": "After",
       "ws.wal.at": "Time",
       "ws.wal.before": "Before",
@@ -4475,6 +4489,9 @@ window.__ModuleLoader__.load({
       '.rl-row-confirm-cancel { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; padding: 1px 7px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; cursor: pointer; }',
       '.rl-node-tag-confirm { border-color: var(--dsw-alias-state-error-primary, #e5484d); }',
       '.rl-node-tag-confirm-actions { display: inline-flex; gap: 3px; }',
+      '.rl-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
+      '.rl-mode-switch .rl-btn { padding: 1px 8px; font-size: 11.5px; }',
+      '.rl-view-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -8487,7 +8504,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Small shared button. */
-    function LabButton({ label, onClick, variant, disabled, title, ariaLabel, className }) {
+    function LabButton({ label, onClick, variant, disabled, title, ariaLabel, className, testId }) {
       let classes = 'rl-btn';
       if (variant === 'primary') classes += ' rl-btn-primary';
       else if (variant === 'ghost') classes += ' rl-btn-ghost';
@@ -8500,6 +8517,7 @@ window.__ModuleLoader__.load({
           disabled: disabled === true,
           title: typeof title === 'string' ? title : undefined,
           'aria-label': typeof ariaLabel === 'string' ? ariaLabel : undefined,
+          'data-testid': typeof testId === 'string' ? testId : undefined,
           onClick: typeof onClick === 'function' ? onClick : undefined,
         },
         label,
@@ -11329,6 +11347,17 @@ window.__ModuleLoader__.load({
       return () => { current += 1; return current; };
     }
 
+    /** Merge a drag's moves into a view's existing pins (never replace the map). */
+    function mergePins(current, moves) {
+      const merged = { ...asObject(current) };
+      for (const move of asArray(moves)) {
+        const id = firstString(move?.id);
+        if (id === '' || !Number.isFinite(Number(move?.x)) || !Number.isFinite(Number(move?.y))) continue;
+        merged[id] = { x: Math.round(Number(move.x)), y: Math.round(Number(move.y)) };
+      }
+      return merged;
+    }
+
     /** Coordinates of `ids` in a layout, rounded, as a view's pins map. */
     function pinsForNodes(positions, ids) {
       const pins = {};
@@ -12737,6 +12766,11 @@ window.__ModuleLoader__.load({
       // Views: an active slice may pin nodes to absolute coordinates. Pins override the
       // automatic layout for those nodes only, so the same node can sit differently in
       // different slices (docs/12 §5).
+      const [panMode, setPanMode] = React.useState(() => {
+        try {
+          return typeof localStorage !== 'undefined' && localStorage?.getItem('dsw.metainfer.canvasMode') === 'pan';
+        } catch { return false; }
+      });
       const [activeSliceId, setActiveSliceId] = React.useState(null);
       const activeSlice = slices.find((row) => row.id === activeSliceId) ?? null;
       const pinnedLayout = React.useMemo(
@@ -12744,36 +12778,39 @@ window.__ModuleLoader__.load({
         [layout, activeSlice],
       );
       viewPositionsRef.current = pinnedLayout.positions;
-      const pinNode = React.useCallback((nodeId, position) => {
-        const id = firstString(nodeId);
-        if (id === '') return;
-        const point = { x: Math.round(position.x), y: Math.round(position.y) };
+      // Pins of the active view live in a ref as well as in state: two drags in a row
+      // must merge, not overwrite each other (that is how only the last moved node
+      // survived in the saved view).
+      const activeViewIdRef = React.useRef(null);
+      const viewPinsRef = React.useRef({});
+      const currentViewId = activeSlice?.id ?? null;
+      if (activeViewIdRef.current !== currentViewId) {
+        activeViewIdRef.current = currentViewId;
+        viewPinsRef.current = { ...asObject(activeSlice?.pins) };
+      }
+      const persistViewPins = React.useCallback((viewId, pins) => {
+        setSlices((previous) => previous.map((row) => (row.id === viewId ? { ...row, pins } : row)));
+        void api.command({ type: 'slice.update', projectId, sliceId: viewId, pins }, undefined, t)
+          .catch((error) => setActionError(describeError(error, t)));
+      }, [projectId, t]);
+      const pinNodes = React.useCallback((moves) => {
+        const pins = mergePins(viewPinsRef.current, moves);
+        if (Object.keys(pins).length === Object.keys(viewPinsRef.current).length) return;
+        viewPinsRef.current = pins;
         if (activeSlice === null) {
           // First drag without a view: create one so the layout has somewhere to live.
-          // Reusing an existing "布局" view keeps repeated drags in the same place.
           const existing = slices.find((row) => row.name === t('ws.slices.defaultName'));
           if (existing !== undefined) {
-            const pins = { ...asObject(existing.pins), [id]: point };
-            setSlices((previous) => previous.map((row) => (row.id === existing.id ? { ...row, pins } : row)));
             setActiveSliceId(existing.id);
-            void api.command({ type: 'slice.update', projectId, sliceId: existing.id, pins }, undefined, t)
-              .catch((error) => setActionError(describeError(error, t)));
+            persistViewPins(existing.id, pins);
             return;
           }
-          const pins = { [id]: point };
-          // Optimistic: the node must stay where it was dropped while the command is
-          // in flight, otherwise it snaps back for a frame.
+          // Optimistic: the cards must stay where they were dropped while the command
+          // is in flight, otherwise they snap back for a frame.
           const localId = 'local-' + String(Date.now());
-          const localSlice = { id: localId, name: t('ws.slices.defaultName'), query: {}, pins, local: true };
-          setSlices((previous) => [...previous, localSlice]);
+          setSlices((previous) => [...previous, { id: localId, name: t('ws.slices.defaultName'), query: {}, pins, local: true }]);
           setActiveSliceId(localId);
-          void api.command({
-            type: 'slice.create',
-            projectId,
-            name: t('ws.slices.defaultName'),
-            query: {},
-            pins,
-          }, undefined, t)
+          void api.command({ type: 'slice.create', projectId, name: t('ws.slices.defaultName'), query: {}, pins }, undefined, t)
             .then((created) => {
               const row = asObject(asObject(created).slice ?? created);
               if (firstString(row.id) === '') return;
@@ -12787,12 +12824,8 @@ window.__ModuleLoader__.load({
             });
           return;
         }
-        const pins = { ...asObject(activeSlice.pins), [id]: point };
-        const next = { ...activeSlice, pins };
-        setSlices((previous) => previous.map((row) => (row.id === activeSlice.id ? next : row)));
-        void api.command({ type: 'slice.update', projectId, sliceId: activeSlice.id, pins }, undefined, t)
-          .catch((error) => setActionError(describeError(error, t)));
-      }, [activeSlice, slices, projectId, t]);
+        persistViewPins(activeSlice.id, pins);
+      }, [activeSlice, slices, projectId, persistViewPins, t]);
       const runningNodes = React.useMemo(
         () => nodes
           .filter((node) => nodeStatusOf(node) === 'running')
@@ -13483,9 +13516,14 @@ window.__ModuleLoader__.load({
             edges: displayEdges,
             layout: pinnedLayout,
             layoutMode: activeSlice !== null,
+            panMode,
+            onPanModeChange: (next) => {
+              setPanMode(next === true);
+              try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.canvasMode', next === true ? 'pan' : 'select'); } catch { /* best effort */ }
+            },
             viewActive: activeSlice !== null,
             activeSliceName: activeSlice?.name ?? '',
-            onPinNode: pinNode,
+            onPinNodes: pinNodes,
             selectedId,
             selection: selectedIds,
             selectionLocked,
@@ -15661,12 +15699,12 @@ window.__ModuleLoader__.load({
       // Nodes. A card being dragged in layout mode is painted at its transient
       // position, so the move is visible before the pin is committed.
       const dimmed = selectedIds !== null;
-      const dragId = options?.dragId ?? null;
-      const dragAt = options?.dragAt ?? null;
+      const dragPositions = options?.dragPositions ?? null;
       for (let item of visible.items) {
-        if (dragId !== null && item.id === dragId && dragAt !== null) {
+        const moved = dragPositions !== null ? dragPositions.get(item.id) : undefined;
+        if (moved !== undefined) {
           // Copy, never mutate: the scene is shared with hit-testing and the minimap.
-          item = { ...item, x: dragAt.x, y: dragAt.y };
+          item = { ...item, x: moved.x, y: moved.y };
         }
         const isSelected = selectedIds !== null && selectedIds.has(item.id);
         const isHover = item.id === hoverId;
@@ -15772,7 +15810,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNode, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, onPanModeChange, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -15863,8 +15901,7 @@ window.__ModuleLoader__.load({
           selectedIds: selection instanceof Set ? selection : new Set(selection ?? []),
           favoriteIds,
           marquee: marqueeRef.current,
-          dragId: view.dragId ?? null,
-          dragAt: view.dragAt ?? null,
+          dragPositions: view.dragPositions ?? null,
           paintMinimap,
           hoverId: view.hoverId,
           highlightIds: searchMatches.length > 0 ? searchMatches : (searchHitId !== null ? [searchHitId] : []),
@@ -16062,6 +16099,14 @@ window.__ModuleLoader__.load({
           if (typeof event.preventDefault === 'function') event.preventDefault();
           const rect = host.getBoundingClientRect();
           const view = viewRef.current;
+          // Trackpads send wheel events for two-finger scrolls, so a plain wheel pans
+          // and ctrl/meta + wheel (pinch) zooms. The zoom buttons stay for mouse users.
+          const zooming = event.ctrlKey === true || event.metaKey === true;
+          if (!zooming) {
+            view.pan = { x: view.pan.x - (event.deltaX ?? 0), y: view.pan.y - (event.deltaY ?? 0) };
+            schedule();
+            return;
+          }
           const pointerX = (event.clientX ?? 0) - rect.left;
           const pointerY = (event.clientY ?? 0) - rect.top;
           const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.zoom * Math.exp(-(event.deltaY ?? 0) * 0.0015)));
@@ -16105,6 +16150,8 @@ window.__ModuleLoader__.load({
       const minimapRef = React.useRef(null);
       const minimapCacheRef = React.useRef({ scene: null, canvas: null, bounds: null });
       const spaceRef = React.useRef(false);
+      const panModeRef = React.useRef(false);
+      panModeRef.current = panMode === true;
       const marqueeRef = React.useRef(null);
       const selectionOf = () => (selection instanceof Set ? selection : new Set(selection ?? []));
       // A pointerdown/up pair already decided the selection; the synthetic click that
@@ -16152,27 +16199,44 @@ window.__ModuleLoader__.load({
 
       const onPointerDown = (event) => {
         const button = event?.button ?? 0;
-        const panning = button === 1 || (button === 0 && spaceRef.current);
-        if (button !== 0 && button !== 1) return;
+        const touch = event?.pointerType === 'touch';
+        // Panning is always available without leaving the select tool: middle-drag,
+        // space+drag, right-drag, or one-finger touch drag. The 平移 tool makes a plain
+        // left drag pan as well, for trackpads and tablets.
+        const panning = button === 1
+          || button === 2
+          || touch
+          || (button === 0 && (spaceRef.current || panModeRef.current));
+        if (button !== 0 && button !== 1 && button !== 2) return;
         movedRef.current = 0;
         // Dragging a SELECTED card moves it (and pins it into the current view). Blank
         // space still starts a marquee, so encasing a group keeps working, and an
         // unselected card starts a marquee too (otherwise it could never be included).
-        if (button === 0 && spaceRef.current !== true) {
+        if (button === 0 && spaceRef.current !== true && panModeRef.current !== true) {
           const hit = hitTestDag(sceneRef.current, worldPointOf(event));
           const selected = hit !== null && (selection instanceof Set ? selection.has(hit.id) : selectionOf().has(hit.id));
           if (hit !== null && selected) {
             const world = worldPointOf(event);
+            // The whole selection moves together: one delta, every selected card.
+            const scene = sceneRef.current;
+            const ids = selection instanceof Set ? selection : selectionOf();
+            const starts = new Map();
+            for (const id of ids) {
+              const item = scene.byId?.get(id);
+              if (item !== undefined) starts.set(id, { x: item.x, y: item.y });
+            }
+            if (!starts.has(hit.id)) starts.set(hit.id, { x: hit.x, y: hit.y });
             dragRef.current = {
               mode: 'node',
-              id: hit.id,
+              ids: [...starts.keys()],
+              starts,
               grabX: world.x - hit.x,
               grabY: world.y - hit.y,
+              startWorld: world,
               startX: event.clientX ?? 0,
               startY: event.clientY ?? 0,
             };
-            viewRef.current.dragId = hit.id;
-            viewRef.current.dragAt = { x: hit.x, y: hit.y };
+            viewRef.current.dragPositions = new Map(starts);
             try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
             schedule();
             return;
@@ -16211,7 +16275,11 @@ window.__ModuleLoader__.load({
         }
         if (drag !== null && drag.mode === 'node') {
           const world = worldPointOf(event);
-          viewRef.current.dragAt = { x: world.x - drag.grabX, y: world.y - drag.grabY };
+          const dx = world.x - drag.startWorld.x;
+          const dy = world.y - drag.startWorld.y;
+          const next = new Map();
+          for (const [id, start] of drag.starts) next.set(id, { x: start.x + dx, y: start.y + dy });
+          viewRef.current.dragPositions = next;
           movedRef.current = Math.max(
             movedRef.current,
             Math.abs((event.clientX ?? 0) - drag.startX) + Math.abs((event.clientY ?? 0) - drag.startY),
@@ -16250,13 +16318,14 @@ window.__ModuleLoader__.load({
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
         } catch { /* ignore */ }
         if (drag.mode === 'node') {
-          const at = viewRef.current.dragAt;
+          const positions = viewRef.current.dragPositions;
           const moved = movedRef.current;
-          viewRef.current.dragId = null;
-          viewRef.current.dragAt = null;
+          viewRef.current.dragPositions = null;
           // A plain click on a selected card must not pin it (and must not create a
           // view): only an actual drag writes coordinates.
-          if (moved > 3 && at !== null && at !== undefined && typeof onPinNode === 'function') onPinNode(drag.id, at);
+          if (moved > 3 && positions instanceof Map && typeof onPinNodes === 'function') {
+            onPinNodes([...positions.entries()].map(([id, point]) => ({ id, x: point.x, y: point.y })));
+          }
           schedule();
           return;
         }
@@ -16337,6 +16406,8 @@ window.__ModuleLoader__.load({
 
         const onContextMenu = (event) => {
         if (typeof event?.preventDefault === 'function') event.preventDefault();
+        // Right-drag pans the canvas; only a right click (no movement) opens the menu.
+        if (movedRef.current > 3) { movedRef.current = 0; return; }
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
         const id = hit === null ? null : hit.id;
       if (id !== null) onSelect(id);
@@ -16685,12 +16756,30 @@ window.__ModuleLoader__.load({
             title: t('ws.search.title'),
             onClick: onOpenPalette,
           }) : null,
-          typeof onOpenSlices === 'function' ? h(LabButton, {
-            label: t('ws.slices.short') + ' ' + String(slicesCount ?? 0),
+          // Canvas tool: select vs pan. Panning also works with middle/right/space, so
+          // this is a preference for trackpads and tablets, not a mode you are stuck in.
+          h('span', { className: 'rl-mode-switch', 'data-testid': 'canvas-mode' },
+            h(LabButton, {
+              label: t('ws.canvas.mode.select'),
+              variant: panMode === true ? 'ghost' : 'primary',
+              title: t('ws.canvas.mode.selectHint'),
+              onClick: () => { if (panMode === true && typeof onPanModeChange === 'function') onPanModeChange(false); },
+            }),
+            h(LabButton, {
+              label: t('ws.canvas.mode.pan'),
+              variant: panMode === true ? 'primary' : 'ghost',
+              title: t('ws.canvas.mode.panHint'),
+              onClick: () => { if (panMode !== true && typeof onPanModeChange === 'function') onPanModeChange(true); },
+            })),
+          // The current view, always visible and clickable: it opens the view list.
+          h(LabButton, {
+            label: t('ws.views.current', { name: viewActive === true ? String(activeSliceName ?? '') : t('ws.views.auto') }),
             variant: 'ghost',
-            title: t('ws.slices.title'),
+            className: 'rl-view-chip',
+            testId: 'current-view',
+            title: t('ws.views.currentHint'),
             onClick: onOpenSlices,
-          }) : null,
+          }),
           typeof onOpenQuestions === 'function' ? h(LabButton, {
             label: '? ' + String(questionsCount ?? 0),
             variant: 'ghost',
@@ -24755,7 +24844,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

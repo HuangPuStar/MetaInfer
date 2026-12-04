@@ -1892,12 +1892,12 @@
     "ws.attention.fold": "⚪ other {count}",
     "ws.attention.open": "Open",
     "ws.attention.dismiss": "Mark read",
-    "ws.select.slice": "Save slice",
-    "ws.slices.title": "Slices",
-    "ws.slices.short": "Slices",
-    "ws.slices.empty": "No slice yet. Select nodes and press Save slice.",
-    "ws.slices.delete": "Delete slice",
-    "ws.slices.namePlaceholder": "Slice name",
+    "ws.select.slice": "Save view",
+    "ws.slices.title": "Views",
+    "ws.slices.short": "Views",
+    "ws.slices.empty": "No saved view yet. Select nodes and press Save view.",
+    "ws.slices.delete": "Delete view",
+    "ws.slices.namePlaceholder": "View name",
     "ws.history.tab.process": "Process",
     "ws.process.empty": "No process actions yet (questions, clusters, slices, favorites, tags).",
     "ws.slices.dragHint": "layout mode: drag a node to pin it",
@@ -1924,6 +1924,13 @@
     "ws.confirm.deleteSliceInline": "Delete “{name}”?",
     "ws.confirm.deleteCollectionInline": "Delete “{name}”?",
     "ws.confirm.removeInline": "Remove favorite?",
-    "ws.confirm.resolveInline": "Mark resolved?"
+    "ws.confirm.resolveInline": "Mark resolved?",
+    "ws.views.current": "View: {name}",
+    "ws.views.auto": "auto layout",
+    "ws.views.currentHint": "Current view; click to open the list",
+    "ws.canvas.mode.select": "Select",
+    "ws.canvas.mode.pan": "Pan",
+    "ws.canvas.mode.selectHint": "Left-drag to marquee; drag selected cards to move; middle/right/space-drag to pan; Ctrl+wheel to zoom",
+    "ws.canvas.mode.panHint": "Left-drag pans the canvas; switch back to Select to marquee"
   }
 }

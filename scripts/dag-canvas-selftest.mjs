@@ -164,6 +164,16 @@ check('zooming in restores text detail', zoomed.labels === true);
   check('a missing layout yields no pins', Object.keys(dag.pinsForNodes(null, ['n-1'])).length === 0);
 }
 
+// Two drags in a row accumulate: the earlier node must survive the later drag.
+{
+  const first = dag.mergePins({}, [{ id: 'n-1', x: 10, y: 20 }]);
+  const second = dag.mergePins(first, [{ id: 'n-2', x: 30, y: 40 }]);
+  check('a second drag keeps the first node pinned', second['n-1']?.x === 10 && second['n-2']?.x === 30, JSON.stringify(second));
+  const moved = dag.mergePins(second, [{ id: 'n-1', x: 99, y: 88 }]);
+  check('dragging a pinned node updates it in place', moved['n-1'].x === 99 && moved['n-2'].x === 30, JSON.stringify(moved));
+  check('invalid moves are ignored', Object.keys(dag.mergePins({}, [{ id: '', x: 1, y: 2 }, { id: 'n-3', x: 'x' }])).length === 0);
+}
+
 // Pinned views: a slice's pins override only the nodes they name.
 {
   const layoutLike = { positions: new Map([['n-0001', { x: 10, y: 20 }], ['n-0002', { x: 30, y: 40 }]]), width: 100, height: 100 };
@@ -431,7 +441,9 @@ await React.act(async () => {
 });
 check('a wheel over the node-list window does not zoom the DAG', zoomText() === beforeRail, beforeRail + ' -> ' + zoomText());
 await React.act(async () => {
+  // A plain wheel pans now (trackpads scroll); ctrl+wheel is the zoom gesture.
   wheelCanvas.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -240, clientX: 800, clientY: 500 }));
+  wheelCanvas.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -240, ctrlKey: true, clientX: 800, clientY: 500 }));
   await wait(160);
 });
 check('a wheel over the canvas still zooms', zoomText() !== beforeRail, beforeRail + ' -> ' + zoomText());
@@ -684,6 +696,42 @@ const favEvent = new window.MouseEvent('contextmenu', {
   favHost.remove();
 }
 
+// --- pan mode ---------------------------------------------------------------
+{
+  const panHost = window.document.createElement('div');
+  window.document.body.appendChild(panHost);
+  const panRoot = createRoot(panHost);
+  const pinnedInPan = [];
+  let selectionChanges = 0;
+  await React.act(async () => {
+    panRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set([nodes[0].id]),
+      panMode: true,
+      onPinNodes: (moves) => { pinnedInPan.push(...moves); },
+      onSelectionChange: () => { selectionChanges += 1; },
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  const panCanvas = panHost.querySelector('[data-testid="dag-canvas"]');
+  panCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const panEvent = (type, x, y) => new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  await React.act(async () => {
+    panCanvas.dispatchEvent(panEvent('pointerdown', 800, 500));
+    panCanvas.dispatchEvent(panEvent('pointermove', 900, 560));
+    panCanvas.dispatchEvent(panEvent('pointerup', 900, 560));
+    await wait(60);
+  });
+  check('pan mode: left drag pans instead of selecting or pinning',
+    pinnedInPan.length === 0 && selectionChanges === 0, JSON.stringify({ pinned: pinnedInPan.length, selectionChanges }));
+  await React.act(async () => { panRoot.unmount(); });
+  panHost.remove();
+}
+
 // --- multi-selection: marquee, stability, lock, escape ----------------------
 {
   const selHost = window.document.createElement('div');
@@ -775,7 +823,7 @@ const favEvent = new window.MouseEvent('contextmenu', {
     pinRoot.render(React.createElement(DagCanvas, {
       nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
       selection: new Set(nodes.map((node) => node.id)),
-      onPinNode: (id, position) => { pinned.push({ id, position }); },
+      onPinNodes: (moves) => { pinned.push(...moves); },
       onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
       onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
       onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
@@ -796,7 +844,10 @@ const favEvent = new window.MouseEvent('contextmenu', {
   }
   check('dragging a selected card reports a pin (no mode switch needed)', pinned.length > 0, JSON.stringify(pinned.slice(0, 1)));
   if (pinned.length > 0) {
-    // A click without movement must not pin (it would create a view on every click).
+    check('dragging moves the whole selection, not just the card under the cursor',
+    pinned.length > 1, String(pinned.length));
+
+  // A click without movement must not pin (it would create a view on every click).
   const pinnedBeforeClick = pinned.length;
   await React.act(async () => {
     pinCanvas.dispatchEvent(pe('pointerdown', 800, 500));
@@ -804,7 +855,7 @@ const favEvent = new window.MouseEvent('contextmenu', {
     await wait(40);
   });
   check('a click on a selected card does not pin', pinned.length === pinnedBeforeClick, String(pinned.length - pinnedBeforeClick));
-    check('the pin carries absolute coordinates', Number.isFinite(pinned[0].position?.x) && Number.isFinite(pinned[0].position?.y), JSON.stringify(pinned[0]));
+    check('the pin carries absolute coordinates', Number.isFinite(pinned[0].x) && Number.isFinite(pinned[0].y), JSON.stringify(pinned[0]));
   }
   await React.act(async () => { pinRoot.unmount(); });
   pinHost.remove();
