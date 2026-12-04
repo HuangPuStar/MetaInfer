@@ -1058,9 +1058,22 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveTitle": "批准该提案？",
       "ws.confirm.cancel": "取消",
       "ws.confirm.close": "关闭确认",
+      "ws.confirm.delete": "删除",
+      "ws.confirm.deleteCollectionBody": "簇会被删除，成员节点保留。此操作不可撤销。",
+      "ws.confirm.deleteCollectionTitle": "删除簇「{name}」？",
+      "ws.confirm.deleteSliceBody": "切片保存的选择与坐标会被删除，节点本身不受影响。此操作不可撤销。",
+      "ws.confirm.deleteSliceTitle": "删除切片「{name}」？",
       "ws.confirm.reject": "拒绝",
       "ws.confirm.rejectBody": "提案将被删除，父节点保持可继续对话。",
       "ws.confirm.rejectTitle": "拒绝该提案？",
+      "ws.confirm.remove": "移除",
+      "ws.confirm.removeTagBody": "标签会从该节点删除，可随时重新添加。",
+      "ws.confirm.removeTagTitle": "移除标签「{key}」？",
+      "ws.confirm.resolve": "标记已解决",
+      "ws.confirm.resolveBody": "问题会离开待办视图，回答与证据仍保留。",
+      "ws.confirm.resolveTitle": "标记问题已解决？",
+      "ws.confirm.unfavoriteBody": "该节点将从收藏夹移除，节点本身不受影响。",
+      "ws.confirm.unfavoriteTitle": "取消收藏「{name}」？",
       "ws.copilot.assistant": "Copilot",
       "ws.copilot.busy": "Copilot 正在处理上一轮消息，请稍候。",
       "ws.copilot.close": "关闭项目对话",
@@ -2965,9 +2978,22 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveTitle": "Approve this proposal?",
       "ws.confirm.cancel": "Cancel",
       "ws.confirm.close": "Close confirmation",
+      "ws.confirm.delete": "Delete",
+      "ws.confirm.deleteCollectionBody": "The collection is deleted; member nodes are kept. This cannot be undone.",
+      "ws.confirm.deleteCollectionTitle": "Delete collection “{name}”?",
+      "ws.confirm.deleteSliceBody": "The saved selection and coordinates are deleted. Nodes themselves are untouched. This cannot be undone.",
+      "ws.confirm.deleteSliceTitle": "Delete slice “{name}”?",
       "ws.confirm.reject": "Reject",
       "ws.confirm.rejectBody": "The proposal is deleted and the parent stays unsealed.",
       "ws.confirm.rejectTitle": "Reject this proposal?",
+      "ws.confirm.remove": "Remove",
+      "ws.confirm.removeTagBody": "The tag is removed from this node and can be added again later.",
+      "ws.confirm.removeTagTitle": "Remove tag “{key}”?",
+      "ws.confirm.resolve": "Mark resolved",
+      "ws.confirm.resolveBody": "It leaves the open list; the answer and its evidence are kept.",
+      "ws.confirm.resolveTitle": "Mark the question resolved?",
+      "ws.confirm.unfavoriteBody": "The node leaves the favorites list; the node itself is untouched.",
+      "ws.confirm.unfavoriteTitle": "Remove “{name}” from favorites?",
       "ws.copilot.assistant": "Copilot",
       "ws.copilot.busy": "Copilot is still working on the previous turn; please wait.",
       "ws.copilot.close": "Close project chat",
@@ -4665,7 +4691,7 @@ window.__ModuleLoader__.load({
       '.rl-modal-note { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 17px; }',
       '.rl-overlay-layer-top { z-index: 9; }',
       '.rl-overlay-layer-palette { z-index: 99999; }',
-      '.rl-overlay-layer-confirm { z-index: 10; }',
+      '.rl-overlay-layer-confirm { z-index: 100000; }',
       '.rl-modal-narrow { width: min(480px, 100%); }',
       '.rl-confirm-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
       '.rl-auto-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
@@ -11264,6 +11290,19 @@ window.__ModuleLoader__.load({
     /** Full workspace: top bar, node rail, DAG canvas, inspector, log and transcript drawer. */
     /** Reconstruct the visible DAG at a point in time from node/event timestamps. */
     /**
+     * Destructive-action confirmation.
+     *
+     * Deletions and state-closing edits ask first. The provider lives in the workspace
+     * so the dialog is always the topmost surface; components use this context instead
+     * of window.confirm (which is unavailable in the plugin webview and in probes).
+     */
+    const ConfirmContext = React.createContext(null);
+
+    function useConfirmRequest() {
+      return React.useContext(ConfirmContext);
+    }
+
+    /**
      * Single allocator for floating-window depth.
      *
      * Every surface (node detail, rail, history, WAL record, favorites, collections,
@@ -12568,6 +12607,18 @@ window.__ModuleLoader__.load({
       // 20, the rest at 40) meant a window opened later could still land underneath an
       // older one — e.g. the WAL record opened from the history dialog.
       const nextFloatZ = React.useMemo(() => createZAllocator(100), []);
+      const [confirmState, setConfirmState] = React.useState(null);
+      const confirmResolverRef = React.useRef(null);
+      const askConfirm = React.useCallback((options) => new Promise((resolve) => {
+        confirmResolverRef.current = resolve;
+        setConfirmState(options);
+      }), []);
+      const settleConfirm = React.useCallback((value) => {
+        const resolve = confirmResolverRef.current;
+        confirmResolverRef.current = null;
+        setConfirmState(null);
+        if (typeof resolve === 'function') resolve(value);
+      }, []);
       const [railBox, setRailBox] = React.useState({ x: 12, y: 64, w: 320, h: 460, min: false, z: 101 });
       const [historyBox, setHistoryBox] = React.useState({ x: 180, y: 96, w: 820, h: 560, min: false, z: 102 });
       const [walDetailBox, setWalDetailBox] = React.useState({ x: 240, y: 120, w: 640, h: 500, min: false, z: 103 });
@@ -13662,7 +13713,19 @@ window.__ModuleLoader__.load({
           favoriteIds,
           t,
           onJump: (nodeId) => { jumpToNode(nodeId); },
-          onRemove: (nodeId) => { void toggleFavorite(nodeId); },
+          onRemove: (nodeId) => {
+            void (async () => {
+              const ok = await askConfirm({
+                title: t('ws.confirm.unfavoriteTitle', {
+                  name: nodeTitleOf(asArray(nodes).find((node) => nodeIdOf(node) === nodeId) ?? { id: nodeId }, t),
+                }),
+                body: t('ws.confirm.unfavoriteBody'),
+                confirmLabel: t('ws.confirm.remove'),
+                danger: true,
+              });
+              if (ok) await toggleFavorite(nodeId);
+            })();
+          },
           onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setFavoritesOpen(false),
         }),
@@ -13681,12 +13744,21 @@ window.__ModuleLoader__.load({
           onDelete: (row) => {
             const id = firstString(row.id);
             if (id === '') return;
-            void api.command({ type: 'slice.delete', projectId, sliceId: id }, undefined, t)
+            void (async () => {
+              const ok = await askConfirm({
+                title: t('ws.confirm.deleteSliceTitle', { name: firstString(row.name) }),
+                body: t('ws.confirm.deleteSliceBody'),
+                confirmLabel: t('ws.confirm.delete'),
+                danger: true,
+              });
+              if (!ok) return;
+              await api.command({ type: 'slice.delete', projectId, sliceId: id }, undefined, t)
               .then(() => {
                 setSlices((previous) => previous.filter((entry) => entry.id !== id));
                 setActiveSliceId((current) => (current === id ? null : current));
               })
-              .catch((error) => setActionError(describeError(error, t)));
+                .catch((error) => setActionError(describeError(error, t)));
+            })();
           },
           onGeometry: (patch) => setSlicesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setSlicesOpen(false),
@@ -13702,9 +13774,17 @@ window.__ModuleLoader__.load({
           onResolve: (row) => {
             const id = firstString(row.id);
             if (id === '') return;
-            void api.command({ type: 'question.resolve', projectId, questionId: id }, undefined, t)
+            void (async () => {
+              const ok = await askConfirm({
+                title: t('ws.confirm.resolveTitle'),
+                body: t('ws.confirm.resolveBody'),
+                confirmLabel: t('ws.confirm.resolve'),
+              });
+              if (!ok) return;
+              await api.command({ type: 'question.resolve', projectId, questionId: id }, undefined, t)
               .then(() => setQuestions((previous) => previous.map((entry) => (entry.id === id ? { ...entry, status: 'resolved' } : entry))))
-              .catch((error) => setActionError(describeError(error, t)));
+                .catch((error) => setActionError(describeError(error, t)));
+            })();
           },
           onGeometry: (patch) => setQuestionsBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setQuestionsOpen(false),
@@ -13723,9 +13803,18 @@ window.__ModuleLoader__.load({
           onDelete: (row) => {
             const id = firstString(row.id);
             if (id === '') return;
-            void api.command({ type: 'collection.delete', projectId, collectionId: id }, undefined, t)
+            void (async () => {
+              const ok = await askConfirm({
+                title: t('ws.confirm.deleteCollectionTitle', { name: firstString(row.name) }),
+                body: t('ws.confirm.deleteCollectionBody'),
+                confirmLabel: t('ws.confirm.delete'),
+                danger: true,
+              });
+              if (!ok) return;
+              await api.command({ type: 'collection.delete', projectId, collectionId: id }, undefined, t)
               .then(() => setCollections((previous) => previous.filter((entry) => entry.id !== id)))
-              .catch((error) => setActionError(describeError(error, t)));
+                .catch((error) => setActionError(describeError(error, t)));
+            })();
           },
           onGeometry: (patch) => setCollectionsBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setCollectionsOpen(false),
@@ -13742,6 +13831,9 @@ window.__ModuleLoader__.load({
       );
 
       return h(
+        ConfirmContext.Provider,
+        { value: askConfirm },
+        h(
         'section',
         { className: 'rl-workspace', 'data-testid': 'metainfer-research-lab-workspace' },
         h(LabStyle),
@@ -13824,6 +13916,18 @@ window.__ModuleLoader__.load({
               retainCopilotSession,
               SessionProvider,
               renderFactorySlot,
+              t,
+            })
+          : null,
+        confirmState !== null
+          ? h(ConfirmDialog, {
+              title: confirmState.title,
+              body: confirmState.body,
+              confirmLabel: confirmState.confirmLabel,
+              cancelLabel: confirmState.cancelLabel,
+              danger: confirmState.danger,
+              onConfirm: () => settleConfirm(true),
+              onCancel: () => settleConfirm(false),
               t,
             })
           : null,
@@ -13962,6 +14066,7 @@ window.__ModuleLoader__.load({
             if (row?.kind === 'node' && firstString(row.id) !== '') jumpToNode(firstString(row.id));
           },
         }),
+        ),
       );
     }
 
@@ -17583,6 +17688,7 @@ window.__ModuleLoader__.load({
      * removes the whole key. Prefixes must be registered (user:, agent:, topic: …).
      */
     function NodeTags({ projectId, nodeId, t }) {
+      const askConfirm = useConfirmRequest();
       const [state, setState] = React.useState({ phase: 'loading', rows: [] });
       const [draft, setDraft] = React.useState('');
       const [error, setError] = React.useState('');
@@ -17618,6 +17724,15 @@ window.__ModuleLoader__.load({
       };
       const remove = async (key) => {
         setError('');
+        if (typeof askConfirm === 'function') {
+          const ok = await askConfirm({
+            title: t('ws.confirm.removeTagTitle', { key }),
+            body: t('ws.confirm.removeTagBody'),
+            confirmLabel: t('ws.confirm.remove'),
+            danger: true,
+          });
+          if (!ok) return;
+        }
         try {
           await api.command({ type: 'attribute.remove', projectId, subjectType: 'node', subjectId: nodeId, key }, undefined, t);
           void reload();
@@ -19602,6 +19717,12 @@ window.__ModuleLoader__.load({
 
     /** Small confirmation dialog used for proposal approve/reject. */
     function ConfirmDialog({ title, body, confirmLabel, cancelLabel, danger, onConfirm, onCancel, t }) {
+      React.useEffect(() => {
+        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
+        const onKeyDown = (event) => { if (event?.key === 'Escape') onCancel(); };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+      }, [onCancel]);
       return h(
         'div',
         { className: 'rl-overlay-layer rl-overlay-layer-confirm' },

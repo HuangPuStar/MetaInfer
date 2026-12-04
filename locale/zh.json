@@ -1907,6 +1907,19 @@
     "ws.questions.tab.question": "问题",
     "ws.questions.tab.idea": "灵感",
     "ws.slices.defaultName": "布局",
-    "ws.slices.autoView": "自动布局"
+    "ws.slices.autoView": "自动布局",
+    "ws.confirm.delete": "删除",
+    "ws.confirm.remove": "移除",
+    "ws.confirm.deleteSliceTitle": "删除切片「{name}」？",
+    "ws.confirm.deleteSliceBody": "切片保存的选择与坐标会被删除，节点本身不受影响。此操作不可撤销。",
+    "ws.confirm.deleteCollectionTitle": "删除簇「{name}」？",
+    "ws.confirm.deleteCollectionBody": "簇会被删除，成员节点保留。此操作不可撤销。",
+    "ws.confirm.unfavoriteTitle": "取消收藏「{name}」？",
+    "ws.confirm.unfavoriteBody": "该节点将从收藏夹移除，节点本身不受影响。",
+    "ws.confirm.removeTagTitle": "移除标签「{key}」？",
+    "ws.confirm.removeTagBody": "标签会从该节点删除，可随时重新添加。",
+    "ws.confirm.resolveTitle": "标记问题已解决？",
+    "ws.confirm.resolveBody": "问题会离开待办视图，回答与证据仍保留。",
+    "ws.confirm.resolve": "标记已解决"
   }
 }

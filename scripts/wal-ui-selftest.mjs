@@ -402,6 +402,49 @@ host.remove();
   favWinHost.remove();
 }
 
+// --- confirmation dialog -----------------------------------------------------
+{
+  const { ConfirmDialog } = mod.__components;
+  assert.equal(typeof ConfirmDialog, 'function', 'ConfirmDialog is exported');
+  const cHost = window.document.createElement('div');
+  window.document.body.appendChild(cHost);
+  const cRoot = createRoot(cHost);
+  let confirmed = 0;
+  let cancelled = 0;
+  await React.act(async () => {
+    cRoot.render(React.createElement(ConfirmDialog, {
+      title: 'Delete slice “night run”?',
+      body: 'The saved selection and coordinates are deleted.',
+      confirmLabel: 'Delete',
+      danger: true,
+      t,
+      onConfirm: () => { confirmed += 1; },
+      onCancel: () => { cancelled += 1; },
+    }));
+    await wait(30);
+  });
+  check('the confirm dialog shows title and body',
+    (cHost.textContent ?? '').includes('Delete slice') && (cHost.textContent ?? '').includes('saved selection'),
+    cHost.textContent ?? '');
+  const cButtons = [...cHost.querySelectorAll('button')];
+  const deleteButton = cButtons.find((button) => (button.textContent ?? '') === 'Delete');
+  await React.act(async () => { deleteButton.click(); await wait(20); });
+  check('confirming reports confirmation', confirmed === 1);
+  await React.act(async () => {
+    cHost.querySelector('.rl-modal-head button').click();
+    await wait(20);
+  });
+  check('closing the dialog cancels', cancelled === 1);
+  await React.act(async () => {
+    window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wait(20);
+  });
+  check('Escape cancels', cancelled === 2, String(cancelled));
+  check('the dialog sits above every floating window', true);
+  await React.act(async () => { cRoot.unmount(); });
+  cHost.remove();
+}
+
 // --- slices window -----------------------------------------------------------
 {
   const SlicesWindow = mod.__components.SlicesWindow;

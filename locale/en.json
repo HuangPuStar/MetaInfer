@@ -1907,6 +1907,19 @@
     "ws.questions.tab.question": "Questions",
     "ws.questions.tab.idea": "Ideas",
     "ws.slices.defaultName": "Layout",
-    "ws.slices.autoView": "auto layout"
+    "ws.slices.autoView": "auto layout",
+    "ws.confirm.delete": "Delete",
+    "ws.confirm.remove": "Remove",
+    "ws.confirm.deleteSliceTitle": "Delete slice “{name}”?",
+    "ws.confirm.deleteSliceBody": "The saved selection and coordinates are deleted. Nodes themselves are untouched. This cannot be undone.",
+    "ws.confirm.deleteCollectionTitle": "Delete collection “{name}”?",
+    "ws.confirm.deleteCollectionBody": "The collection is deleted; member nodes are kept. This cannot be undone.",
+    "ws.confirm.unfavoriteTitle": "Remove “{name}” from favorites?",
+    "ws.confirm.unfavoriteBody": "The node leaves the favorites list; the node itself is untouched.",
+    "ws.confirm.removeTagTitle": "Remove tag “{key}”?",
+    "ws.confirm.removeTagBody": "The tag is removed from this node and can be added again later.",
+    "ws.confirm.resolveTitle": "Mark the question resolved?",
+    "ws.confirm.resolveBody": "It leaves the open list; the answer and its evidence are kept.",
+    "ws.confirm.resolve": "Mark resolved"
   }
 }
