@@ -107,8 +107,10 @@ check('Enter posts attribute.set with key and value',
 check('the new tag appears after reload', (host.textContent ?? '').includes('topic:kernel=fused'), host.textContent ?? '');
 
 const remove = [...host.querySelectorAll('.rl-node-tag-remove')][0];
-await React.act(async () => { remove.click(); await wait(80); });
-check('the chip × posts attribute.remove', commands.some((body) => body.type === 'attribute.remove' && body.key !== ''), JSON.stringify(commands));
+await React.act(async () => { remove.click(); await wait(40); });
+check('the chip × asks before removing', host.querySelector('.rl-node-tag-confirm') !== null && commands.every((body) => body.type !== 'attribute.remove'), JSON.stringify(commands));
+await React.act(async () => { host.querySelector('.rl-row-confirm-danger').click(); await wait(80); });
+check('confirming the chip posts attribute.remove', commands.some((body) => body.type === 'attribute.remove'), JSON.stringify(commands));
 
 await React.act(async () => { root.unmount(); });
 host.remove();

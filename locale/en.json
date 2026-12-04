@@ -1920,6 +1920,10 @@
     "ws.confirm.removeTagBody": "The tag is removed from this node and can be added again later.",
     "ws.confirm.resolveTitle": "Mark the question resolved?",
     "ws.confirm.resolveBody": "It leaves the open list; the answer and its evidence are kept.",
-    "ws.confirm.resolve": "Mark resolved"
+    "ws.confirm.resolve": "Mark resolved",
+    "ws.confirm.deleteSliceInline": "Delete “{name}”?",
+    "ws.confirm.deleteCollectionInline": "Delete “{name}”?",
+    "ws.confirm.removeInline": "Remove favorite?",
+    "ws.confirm.resolveInline": "Mark resolved?"
   }
 }

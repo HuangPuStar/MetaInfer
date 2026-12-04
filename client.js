@@ -1060,17 +1060,21 @@ window.__ModuleLoader__.load({
       "ws.confirm.close": "关闭确认",
       "ws.confirm.delete": "删除",
       "ws.confirm.deleteCollectionBody": "簇会被删除，成员节点保留。此操作不可撤销。",
+      "ws.confirm.deleteCollectionInline": "删除簇「{name}」？",
       "ws.confirm.deleteCollectionTitle": "删除簇「{name}」？",
       "ws.confirm.deleteSliceBody": "切片保存的选择与坐标会被删除，节点本身不受影响。此操作不可撤销。",
+      "ws.confirm.deleteSliceInline": "删除「{name}」？",
       "ws.confirm.deleteSliceTitle": "删除切片「{name}」？",
       "ws.confirm.reject": "拒绝",
       "ws.confirm.rejectBody": "提案将被删除，父节点保持可继续对话。",
       "ws.confirm.rejectTitle": "拒绝该提案？",
       "ws.confirm.remove": "移除",
+      "ws.confirm.removeInline": "移除收藏？",
       "ws.confirm.removeTagBody": "标签会从该节点删除，可随时重新添加。",
       "ws.confirm.removeTagTitle": "移除标签「{key}」？",
       "ws.confirm.resolve": "标记已解决",
       "ws.confirm.resolveBody": "问题会离开待办视图，回答与证据仍保留。",
+      "ws.confirm.resolveInline": "标记已解决？",
       "ws.confirm.resolveTitle": "标记问题已解决？",
       "ws.confirm.unfavoriteBody": "该节点将从收藏夹移除，节点本身不受影响。",
       "ws.confirm.unfavoriteTitle": "取消收藏「{name}」？",
@@ -2980,17 +2984,21 @@ window.__ModuleLoader__.load({
       "ws.confirm.close": "Close confirmation",
       "ws.confirm.delete": "Delete",
       "ws.confirm.deleteCollectionBody": "The collection is deleted; member nodes are kept. This cannot be undone.",
+      "ws.confirm.deleteCollectionInline": "Delete “{name}”?",
       "ws.confirm.deleteCollectionTitle": "Delete collection “{name}”?",
       "ws.confirm.deleteSliceBody": "The saved selection and coordinates are deleted. Nodes themselves are untouched. This cannot be undone.",
+      "ws.confirm.deleteSliceInline": "Delete “{name}”?",
       "ws.confirm.deleteSliceTitle": "Delete slice “{name}”?",
       "ws.confirm.reject": "Reject",
       "ws.confirm.rejectBody": "The proposal is deleted and the parent stays unsealed.",
       "ws.confirm.rejectTitle": "Reject this proposal?",
       "ws.confirm.remove": "Remove",
+      "ws.confirm.removeInline": "Remove favorite?",
       "ws.confirm.removeTagBody": "The tag is removed from this node and can be added again later.",
       "ws.confirm.removeTagTitle": "Remove tag “{key}”?",
       "ws.confirm.resolve": "Mark resolved",
       "ws.confirm.resolveBody": "It leaves the open list; the answer and its evidence are kept.",
+      "ws.confirm.resolveInline": "Mark resolved?",
       "ws.confirm.resolveTitle": "Mark the question resolved?",
       "ws.confirm.unfavoriteBody": "The node leaves the favorites list; the node itself is untouched.",
       "ws.confirm.unfavoriteTitle": "Remove “{name}” from favorites?",
@@ -4461,6 +4469,12 @@ window.__ModuleLoader__.load({
       '.rl-process-seq { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); }',
       '.rl-process-time { color: var(--dsw-alias-label-secondary); }',
       '.rl-process-payload { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-row-confirm { display: inline-flex; align-items: center; gap: 4px; }',
+      '.rl-row-confirm-text { color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }',
+      '.rl-row-confirm-danger { border: 0.5px solid var(--dsw-alias-state-error-primary, #e5484d); border-radius: 6px; padding: 1px 7px; background: transparent; color: var(--dsw-alias-state-error-primary, #e5484d); font: inherit; font-size: 11px; cursor: pointer; }',
+      '.rl-row-confirm-cancel { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; padding: 1px 7px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; cursor: pointer; }',
+      '.rl-node-tag-confirm { border-color: var(--dsw-alias-state-error-primary, #e5484d); }',
+      '.rl-node-tag-confirm-actions { display: inline-flex; gap: 3px; }',
       '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
@@ -13713,19 +13727,7 @@ window.__ModuleLoader__.load({
           favoriteIds,
           t,
           onJump: (nodeId) => { jumpToNode(nodeId); },
-          onRemove: (nodeId) => {
-            void (async () => {
-              const ok = await askConfirm({
-                title: t('ws.confirm.unfavoriteTitle', {
-                  name: nodeTitleOf(asArray(nodes).find((node) => nodeIdOf(node) === nodeId) ?? { id: nodeId }, t),
-                }),
-                body: t('ws.confirm.unfavoriteBody'),
-                confirmLabel: t('ws.confirm.remove'),
-                danger: true,
-              });
-              if (ok) await toggleFavorite(nodeId);
-            })();
-          },
+          onRemove: (nodeId) => { void toggleFavorite(nodeId); },
           onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setFavoritesOpen(false),
         }),
@@ -13745,13 +13747,6 @@ window.__ModuleLoader__.load({
             const id = firstString(row.id);
             if (id === '') return;
             void (async () => {
-              const ok = await askConfirm({
-                title: t('ws.confirm.deleteSliceTitle', { name: firstString(row.name) }),
-                body: t('ws.confirm.deleteSliceBody'),
-                confirmLabel: t('ws.confirm.delete'),
-                danger: true,
-              });
-              if (!ok) return;
               await api.command({ type: 'slice.delete', projectId, sliceId: id }, undefined, t)
               .then(() => {
                 setSlices((previous) => previous.filter((entry) => entry.id !== id));
@@ -13775,12 +13770,6 @@ window.__ModuleLoader__.load({
             const id = firstString(row.id);
             if (id === '') return;
             void (async () => {
-              const ok = await askConfirm({
-                title: t('ws.confirm.resolveTitle'),
-                body: t('ws.confirm.resolveBody'),
-                confirmLabel: t('ws.confirm.resolve'),
-              });
-              if (!ok) return;
               await api.command({ type: 'question.resolve', projectId, questionId: id }, undefined, t)
               .then(() => setQuestions((previous) => previous.map((entry) => (entry.id === id ? { ...entry, status: 'resolved' } : entry))))
                 .catch((error) => setActionError(describeError(error, t)));
@@ -13804,13 +13793,6 @@ window.__ModuleLoader__.load({
             const id = firstString(row.id);
             if (id === '') return;
             void (async () => {
-              const ok = await askConfirm({
-                title: t('ws.confirm.deleteCollectionTitle', { name: firstString(row.name) }),
-                body: t('ws.confirm.deleteCollectionBody'),
-                confirmLabel: t('ws.confirm.delete'),
-                danger: true,
-              });
-              if (!ok) return;
               await api.command({ type: 'collection.delete', projectId, collectionId: id }, undefined, t)
               .then(() => setCollections((previous) => previous.filter((entry) => entry.id !== id)))
                 .catch((error) => setActionError(describeError(error, t)));
@@ -14165,6 +14147,7 @@ window.__ModuleLoader__.load({
       // The shell is mounted by the workspace unconditionally; without this the ✕
       // would clear the state but leave an empty title bar on screen.
       if (open !== true) return null;
+      const [pendingDelete, setPendingDelete] = React.useState(null);
       const ids = favoriteIds instanceof Set ? favoriteIds : new Set();
       const rows = asArray(nodes ?? []).filter((node) => ids.has(nodeIdOf(node)));
       return h(FloatWindow, {
@@ -14193,12 +14176,17 @@ window.__ModuleLoader__.load({
                 onClick: () => onJump(id),
               }, nodeTitleOf(node, t)),
               h('span', { className: 'rl-favorite-id' }, id),
-              h('button', {
-                type: 'button',
-                className: 'rl-node-window-btn',
-                title: t('ws.menu.unfavorite'),
-                onClick: () => onRemove(id),
-              }, '✕'));
+              pendingDelete === id
+                ? h('span', { className: 'rl-row-confirm' },
+                    h('span', { className: 'rl-row-confirm-text' }, t('ws.confirm.removeInline')),
+                    h('button', { type: 'button', className: 'rl-row-confirm-danger', onClick: () => { setPendingDelete(null); onRemove(id); } }, t('ws.confirm.remove')),
+                    h('button', { type: 'button', className: 'rl-row-confirm-cancel', onClick: () => setPendingDelete(null) }, t('ws.confirm.cancel')))
+                : h('button', {
+                    type: 'button',
+                    className: 'rl-node-window-btn',
+                    title: t('ws.menu.unfavorite'),
+                    onClick: () => setPendingDelete(id),
+                  }, '✕'));
           })),
       );
     }
@@ -14209,6 +14197,7 @@ window.__ModuleLoader__.load({
      */
     function SlicesWindow({ geometry, zIndex, open, slices, t, onApply, onDelete, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
+      const [pendingDelete, setPendingDelete] = React.useState(null);
       const rows = asArray(slices ?? []);
       return h(FloatWindow, {
         geometry: geometry ?? { x: 400, y: 150, w: 340, h: 380 },
@@ -14224,20 +14213,33 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-slices-body' },
         rows.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.slices.empty')) : null,
-        rows.map((row) => h('div', { key: 'slice-' + row.id, className: 'rl-slice-row' },
-          h('button', {
-            type: 'button',
-            className: 'rl-slice-name',
-            title: row.name,
-            onClick: () => onApply(row),
-          }, row.name),
-          h('span', { className: 'rl-slice-count' }, String(asArray(asObject(row.query).nodeIds).length)),
-          h('button', {
-            type: 'button',
-            className: 'rl-node-window-btn',
-            title: t('ws.slices.delete'),
-            onClick: () => onDelete(row),
-          }, '✕'))),
+        rows.map((row) => (pendingDelete === row.id
+          ? h('div', { key: 'slice-' + row.id, className: 'rl-slice-row rl-row-confirm' },
+              h('span', { className: 'rl-row-confirm-text' }, t('ws.confirm.deleteSliceInline', { name: row.name })),
+              h('button', {
+                type: 'button',
+                className: 'rl-row-confirm-danger',
+                onClick: () => { setPendingDelete(null); onDelete(row); },
+              }, t('ws.confirm.delete')),
+              h('button', {
+                type: 'button',
+                className: 'rl-row-confirm-cancel',
+                onClick: () => setPendingDelete(null),
+              }, t('ws.confirm.cancel')))
+          : h('div', { key: 'slice-' + row.id, className: 'rl-slice-row' },
+              h('button', {
+                type: 'button',
+                className: 'rl-slice-name',
+                title: row.name,
+                onClick: () => onApply(row),
+              }, row.name),
+              h('span', { className: 'rl-slice-count' }, String(asArray(asObject(row.query).nodeIds).length)),
+              h('button', {
+                type: 'button',
+                className: 'rl-node-window-btn',
+                title: t('ws.slices.delete'),
+                onClick: () => setPendingDelete(row.id),
+              }, '✕')))),
       ));
     }
 
@@ -14248,6 +14250,7 @@ window.__ModuleLoader__.load({
     function QuestionsWindow({ geometry, zIndex, open, questions, t, onPick, onResolve, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
       const [view, setView] = React.useState('all');
+      const [pendingResolve, setPendingResolve] = React.useState(null);
       const all = asArray(questions ?? []);
       const rows = view === 'all' ? all : all.filter((row) => (row.kind ?? 'question') === view);
       const statusOrder = { open: 0, answered: 1, resolved: 2 };
@@ -14289,7 +14292,12 @@ window.__ModuleLoader__.load({
                   h('p', { className: 'rl-question-answer-text' }, answer.text),
                   h('span', { className: 'rl-question-evidence' }, t('ws.questions.evidence', { count: asArray(answer.evidence).length }))),
             row.status === 'answered'
-              ? h('button', { type: 'button', className: 'rl-link-btn', onClick: () => onResolve(row) }, t('ws.questions.resolve'))
+              ? (pendingResolve === row.id
+                ? h('span', { className: 'rl-row-confirm' },
+                    h('span', { className: 'rl-row-confirm-text' }, t('ws.confirm.resolveInline')),
+                    h('button', { type: 'button', className: 'rl-row-confirm-danger', onClick: () => { setPendingResolve(null); onResolve(row); } }, t('ws.confirm.resolve')),
+                    h('button', { type: 'button', className: 'rl-row-confirm-cancel', onClick: () => setPendingResolve(null) }, t('ws.confirm.cancel')))
+                : h('button', { type: 'button', className: 'rl-link-btn', onClick: () => setPendingResolve(row.id) }, t('ws.questions.resolve')))
               : null,
           );
         }),
@@ -14411,6 +14419,7 @@ window.__ModuleLoader__.load({
      */
     function CollectionsWindow({ geometry, zIndex, open, collections, t, onPick, onDelete, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
+      const [pendingDelete, setPendingDelete] = React.useState(null);
       const rows = asArray(collections ?? []);
       return h(FloatWindow, {
         geometry: geometry ?? { x: 320, y: 110, w: 340, h: 420 },
@@ -14427,20 +14436,33 @@ window.__ModuleLoader__.load({
         { className: 'rl-collections-body' },
         open !== true ? null : (rows.length === 0
           ? h('p', { className: 'rl-hint' }, t('ws.collections.empty'))
-          : rows.map((row) => h('div', { key: 'col-' + row.id, className: 'rl-collection-row' },
-            h('button', {
-              type: 'button',
-              className: 'rl-collection-name',
-              title: row.name,
-              onClick: () => onPick(row),
-            }, row.name),
-            h('span', { className: 'rl-collection-count' }, String(row.nodeCount ?? row.memberCount ?? 0)),
-            h('button', {
-              type: 'button',
-              className: 'rl-node-window-btn',
-              title: t('ws.collections.delete'),
-              onClick: () => onDelete(row),
-            }, '✕')))),
+          : rows.map((row) => (pendingDelete === row.id
+            ? h('div', { key: 'col-' + row.id, className: 'rl-collection-row rl-row-confirm' },
+                h('span', { className: 'rl-row-confirm-text' }, t('ws.confirm.deleteCollectionInline', { name: row.name })),
+                h('button', {
+                  type: 'button',
+                  className: 'rl-row-confirm-danger',
+                  onClick: () => { setPendingDelete(null); onDelete(row); },
+                }, t('ws.confirm.delete')),
+                h('button', {
+                  type: 'button',
+                  className: 'rl-row-confirm-cancel',
+                  onClick: () => setPendingDelete(null),
+                }, t('ws.confirm.cancel')))
+            : h('div', { key: 'col-' + row.id, className: 'rl-collection-row' },
+                h('button', {
+                  type: 'button',
+                  className: 'rl-collection-name',
+                  title: row.name,
+                  onClick: () => onPick(row),
+                }, row.name),
+                h('span', { className: 'rl-collection-count' }, String(row.nodeCount ?? row.memberCount ?? 0)),
+                h('button', {
+                  type: 'button',
+                  className: 'rl-node-window-btn',
+                  title: t('ws.collections.delete'),
+                  onClick: () => setPendingDelete(row.id),
+                }, '✕'))))),
       ));
     }
 
@@ -17688,10 +17710,10 @@ window.__ModuleLoader__.load({
      * removes the whole key. Prefixes must be registered (user:, agent:, topic: …).
      */
     function NodeTags({ projectId, nodeId, t }) {
-      const askConfirm = useConfirmRequest();
       const [state, setState] = React.useState({ phase: 'loading', rows: [] });
       const [draft, setDraft] = React.useState('');
       const [error, setError] = React.useState('');
+      const [pendingRemove, setPendingRemove] = React.useState(null);
       const reload = React.useCallback(async (signal) => {
         try {
           const data = await api.fetchAttributes(projectId, 'node', nodeId, signal, t);
@@ -17724,15 +17746,6 @@ window.__ModuleLoader__.load({
       };
       const remove = async (key) => {
         setError('');
-        if (typeof askConfirm === 'function') {
-          const ok = await askConfirm({
-            title: t('ws.confirm.removeTagTitle', { key }),
-            body: t('ws.confirm.removeTagBody'),
-            confirmLabel: t('ws.confirm.remove'),
-            danger: true,
-          });
-          if (!ok) return;
-        }
         try {
           await api.command({ type: 'attribute.remove', projectId, subjectType: 'node', subjectId: nodeId, key }, undefined, t);
           void reload();
@@ -17747,9 +17760,13 @@ window.__ModuleLoader__.load({
         // grows, which drops focus and loses the in-flight value.
         h('span', { key: 'label', className: 'rl-node-tags-label' }, t('ws.tags.title')),
         h('span', { key: 'chips', className: 'rl-node-tags-chips' },
-          state.rows.map((row) => h('span', { key: 'tag-' + row.key, className: 'rl-node-tag' },
+          state.rows.map((row) => h('span', { key: 'tag-' + row.key, className: 'rl-node-tag' + (pendingRemove === row.key ? ' rl-node-tag-confirm' : '') },
             h('span', { className: 'rl-node-tag-text' }, row.key + (asArray(row.values).length > 0 ? '=' + asArray(row.values).join(',') : '')),
-            h('button', { type: 'button', className: 'rl-node-tag-remove', title: t('ws.tags.remove'), onClick: () => { void remove(row.key); } }, '×')))),
+            pendingRemove === row.key
+              ? h('span', { className: 'rl-node-tag-confirm-actions' },
+                  h('button', { type: 'button', className: 'rl-row-confirm-danger', onClick: () => { setPendingRemove(null); void remove(row.key); } }, t('ws.confirm.remove')),
+                  h('button', { type: 'button', className: 'rl-row-confirm-cancel', onClick: () => setPendingRemove(null) }, t('ws.confirm.cancel')))
+              : h('button', { type: 'button', className: 'rl-node-tag-remove', title: t('ws.tags.remove'), onClick: () => setPendingRemove(row.key) }, '×')))),
         h('input', {
           key: 'input',
           className: 'rl-node-tag-input',

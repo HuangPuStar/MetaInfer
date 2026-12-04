@@ -473,8 +473,10 @@ host.remove();
   check('a slice shows its captured node count', (sRows[0].textContent ?? '').includes('2'), sRows[0].textContent ?? '');
   await React.act(async () => { sRows[0].querySelector('.rl-slice-name').click(); await wait(20); });
   check('applying a slice reports it', applied !== null && applied.id === 'sl-1');
-  await React.act(async () => { sRows[0].querySelector('.rl-node-window-btn').click(); await wait(20); });
-  check('deleting a slice reports it', deleted !== null && deleted.id === 'sl-1');
+  await React.act(async () => { sRows[0].querySelector('.rl-node-window-btn').click(); await wait(30); });
+  check('the slice row asks inline before deleting', sHost.querySelector('.rl-row-confirm') !== null && deleted === null);
+  await React.act(async () => { sHost.querySelector('.rl-row-confirm-danger').click(); await wait(30); });
+  check('confirming the inline prompt deletes the slice', deleted !== null && deleted.id === 'sl-1');
   await React.act(async () => { sRoot.unmount(); });
   sHost.remove();
 }
@@ -511,7 +513,9 @@ host.remove();
   await React.act(async () => { anchorButton.click(); await wait(20); });
   check('clicking the anchor count reports the node ids', Array.isArray(pickedAnchors) && pickedAnchors.length === 2, JSON.stringify(pickedAnchors));
   const resolveButton = [...qRows[1].querySelectorAll('.rl-link-btn')].find((button) => (button.textContent ?? '') === 'ws.questions.resolve');
-  await React.act(async () => { resolveButton.click(); await wait(20); });
+  await React.act(async () => { resolveButton.click(); await wait(30); });
+  check('resolving asks inline first', resolved === null && qHost.querySelector('.rl-row-confirm') !== null);
+  await React.act(async () => { qHost.querySelector('.rl-row-confirm-danger').click(); await wait(30); });
   check('an answered question can be resolved', resolved !== null && resolved.id === 'q-2');
   // Ideas are questions of a different kind and get their own tab.
   await React.act(async () => {
@@ -573,7 +577,9 @@ host.remove();
   check('a cluster shows its member count', (colRows[0].textContent ?? '').includes('3'), colRows[0].textContent ?? '');
   await React.act(async () => { colRows[0].querySelector('.rl-collection-name').click(); await wait(20); });
   check('picking a cluster reports it', picked !== null && picked.id === 'col-1');
-  await React.act(async () => { colRows[0].querySelector('.rl-node-window-btn').click(); await wait(20); });
+  await React.act(async () => { colRows[0].querySelector('.rl-node-window-btn').click(); await wait(30); });
+  check('the cluster row asks inline before deleting', deleted === null);
+  await React.act(async () => { colHost.querySelector('.rl-row-confirm-danger').click(); await wait(30); });
   check('deleting a cluster reports it', deleted !== null && deleted.id === 'col-1');
   let colClosed = 0;
   await React.act(async () => {

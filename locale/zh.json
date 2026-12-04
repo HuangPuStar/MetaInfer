@@ -1920,6 +1920,10 @@
     "ws.confirm.removeTagBody": "标签会从该节点删除，可随时重新添加。",
     "ws.confirm.resolveTitle": "标记问题已解决？",
     "ws.confirm.resolveBody": "问题会离开待办视图，回答与证据仍保留。",
-    "ws.confirm.resolve": "标记已解决"
+    "ws.confirm.resolve": "标记已解决",
+    "ws.confirm.deleteSliceInline": "删除「{name}」？",
+    "ws.confirm.deleteCollectionInline": "删除簇「{name}」？",
+    "ws.confirm.removeInline": "移除收藏？",
+    "ws.confirm.resolveInline": "标记已解决？"
   }
 }
