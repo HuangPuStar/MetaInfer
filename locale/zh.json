@@ -1846,6 +1846,13 @@
     "ws.lineage.tokens": "tokens",
     "status.completed_unmet": "未达成",
     "status.completed_unmetHint": "节点执行完成，但报告判定目标未达成（success=false）",
-    "ws.copilot.model.keepCurrent": "保持不变 · {model}"
+    "ws.copilot.model.keepCurrent": "保持不变 · {model}",
+    "ws.select.count": "已选 {count} 个",
+    "ws.select.focus": "聚焦",
+    "ws.select.lock": "锁定",
+    "ws.select.unlock": "解锁",
+    "ws.select.copy": "复制 ID",
+    "ws.select.clear": "清除",
+    "ws.canvas.hint2": "拖动=框选 · 空格/中键拖动=平移 · Esc=清空选择"
   }
 }

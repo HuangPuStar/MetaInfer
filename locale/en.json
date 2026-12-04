@@ -1846,6 +1846,13 @@
     "ws.lineage.tokens": "tokens",
     "status.completed_unmet": "Not achieved",
     "status.completed_unmetHint": "The run completed but the report marks the goal as not achieved (success=false)",
-    "ws.copilot.model.keepCurrent": "Keep current · {model}"
+    "ws.copilot.model.keepCurrent": "Keep current · {model}",
+    "ws.select.count": "{count} selected",
+    "ws.select.focus": "Focus",
+    "ws.select.lock": "Lock",
+    "ws.select.unlock": "Unlock",
+    "ws.select.copy": "Copy ids",
+    "ws.select.clear": "Clear",
+    "ws.canvas.hint2": "Drag = marquee · Space/middle-drag = pan · Esc = clear selection"
   }
 }

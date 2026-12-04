@@ -610,6 +610,82 @@ check('a proposed node offers approve/reject in the menu',
   propMenu?.textContent?.slice(0, 80) ?? 'null');
 await React.act(async () => { propRoot.unmount(); });
 
+
+// --- multi-selection: marquee, stability, lock, escape ----------------------
+{
+  const selHost = window.document.createElement('div');
+  window.document.body.appendChild(selHost);
+  const selRoot = createRoot(selHost);
+  const seen = { ids: new Set(), anchor: null, renders: 0 };
+  let setLocked = null;
+  function Probe() {
+    const [ids, setIds] = React.useState(() => new Set());
+    const [locked, setLockedState] = React.useState(false);
+    setLocked = setLockedState;
+    seen.renders += 1;
+    return React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: ids,
+      selectionLocked: locked,
+      onSelectionChange: (next, anchor) => { seen.ids = next; seen.anchor = anchor; setIds(next); },
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    });
+  }
+  await React.act(async () => { selRoot.render(React.createElement(Probe)); await wait(120); });
+  await wait(80);
+  const selCanvas = selHost.querySelector('[data-testid="dag-canvas"]');
+  selCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const pe = (type, x, y, extra = {}) => new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, ...extra });
+  const dragMarquee = async (x1, y1, x2, y2, extra = {}) => {
+    await React.act(async () => {
+      selCanvas.dispatchEvent(pe('pointerdown', x1, y1, extra));
+      selCanvas.dispatchEvent(pe('pointermove', x2, y2, extra));
+      selCanvas.dispatchEvent(pe('pointerup', x2, y2, extra));
+      await wait(60);
+    });
+  };
+
+  await dragMarquee(80, 80, 1520, 920);
+  check('a marquee selects every card inside it', seen.ids.size > 1000, String(seen.ids.size));
+  check('a marquee still paints one frame', stub.calls.fill > 0);
+  const afterMarquee = seen.ids.size;
+  const rendersBefore = seen.renders;
+
+  await React.act(async () => {
+    selCanvas.dispatchEvent(pe('click', 4, 4));
+    await wait(60);
+  });
+  check('clicking blank space keeps the selection', seen.ids.size === afterMarquee, String(seen.ids.size));
+
+  await dragMarquee(80, 80, 300, 300, { shiftKey: true });
+  check('shift+marquee adds to the selection', seen.ids.size >= afterMarquee, String(seen.ids.size));
+
+  await dragMarquee(80, 80, 1520, 920, { altKey: true });
+  check('alt+marquee subtracts from the selection', seen.ids.size === 0, String(seen.ids.size));
+
+  await dragMarquee(80, 80, 1520, 920);
+  await React.act(async () => {
+    selCanvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wait(40);
+  });
+  check('Escape clears the selection', seen.ids.size === 0, String(seen.ids.size));
+
+  // Locked: browsing must not change what the operator carefully selected.
+  await dragMarquee(80, 80, 500, 500);
+  const lockedBase = seen.ids.size;
+  await React.act(async () => { setLocked(true); await wait(40); });
+  await dragMarquee(700, 500, 1500, 900);
+  check('a locked selection survives a new marquee', seen.ids.size === lockedBase, String(seen.ids.size));
+  await React.act(async () => { setLocked(false); await wait(20); });
+
+  check('selection changes do not re-render per node', seen.renders < 12, String(seen.renders));
+  await React.act(async () => { selRoot.unmount(); });
+  selHost.remove();
+}
+
 await React.act(async () => { root.unmount(); });
 dom.window.close();
 

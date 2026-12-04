@@ -266,6 +266,17 @@ window.__ModuleLoader__.load({
       "dashboard.title": "仪表盘",
       "dashboard.updatedAt": "最近更新",
       "dashboard.widgets": "Dashboard widgets",
+      "error.code.appeal_window_required": "仍在申诉窗口期内，暂时不能执行",
+      "error.code.chief_confirmation_required": "这项操作还需要 chief 确认",
+      "error.code.claim_evidence_required": "这项操作需要更多已验证证据才能执行",
+      "error.code.git_missing": "找不到 Git：请安装 Git，或让 DSH 在包含 git 的环境里启动",
+      "error.code.host_budget_held": "资源预算或清理还没结算完，暂时不能操作",
+      "error.code.human_confirmation_required": "这项操作需要人类确认，请在确认框中确认后重试",
+      "error.code.needs_increase_requires_readmission": "运行中只能缩减资源；增加资源需要重新准入（节点会重排）",
+      "error.code.needs_required": "该节点必须声明资源需求（needs），或标记为纯 CPU（cpuOnly）",
+      "error.code.node_not_editable": "该节点当前状态不允许编辑",
+      "error.code.node_sealed": "该节点已有子节点（已封存）",
+      "error.code.project_busy": "项目里还有运行中的节点，先停止再操作",
       "error.http": "请求失败（HTTP {status}）",
       "error.network": "无法连接 Host 服务",
       "error.nextStep": "下一步：{nextStep}",
@@ -588,6 +599,7 @@ window.__ModuleLoader__.load({
       "log.type.node.messaged": "节点对话",
       "log.type.node.proposed": "节点提案",
       "log.type.node.rejected": "节点拒绝",
+      "log.type.node.retried": "节点重试",
       "log.type.node.sealed": "节点封存",
       "log.type.node.started": "节点启动",
       "log.type.node.terminated": "节点终止",
@@ -596,7 +608,6 @@ window.__ModuleLoader__.load({
       "log.type.node/resource_granted": "节点获得资源",
       "log.type.node/resource_lost": "节点资源丢失",
       "log.type.node/resource_waiting": "节点等待资源",
-      "log.type.node.retried": "节点重试",
       "log.type.project.created": "项目创建",
       "log.type.project.updated": "项目更新",
       "log.type.scheduler.finished": "调度器完成",
@@ -785,36 +796,29 @@ window.__ModuleLoader__.load({
       "ws.auto.tokens": "tokens {used}/{max}",
       "ws.auto.viewPending": "查看待确认",
       "ws.auto.waiting": "等待人工确认",
-      "ws.auto.waiting.generic": "等待中",
-      "ws.auto.waiting.capacityFull": "等待运行槽位释放",
-      "ws.auto.waiting.awaitingGpu": "等待 GPU 配额释放",
       "ws.auto.waiting.awaitingConfirmation": "等待人工确认提案",
+      "ws.auto.waiting.awaitingGpu": "等待 GPU 配额释放",
+      "ws.auto.waiting.capacityFull": "等待运行槽位释放",
+      "ws.auto.waiting.generic": "等待中",
       "ws.auto.waiting.quota_backoff": "配额退避中",
-      "error.code.human_confirmation_required": "这项操作需要人类确认，请在确认框中确认后重试",
-      "error.code.claim_evidence_required": "这项操作需要更多已验证证据才能执行",
-      "error.code.chief_confirmation_required": "这项操作还需要 chief 确认",
-      "error.code.appeal_window_required": "仍在申诉窗口期内，暂时不能执行",
-      "error.code.needs_required": "该节点必须声明资源需求（needs），或标记为纯 CPU（cpuOnly）",
-      "error.code.needs_increase_requires_readmission": "运行中只能缩减资源；增加资源需要重新准入（节点会重排）",
-      "error.code.node_not_editable": "该节点当前状态不允许编辑",
-      "error.code.git_missing": "找不到 Git：请安装 Git，或让 DSH 在包含 git 的环境里启动",
-      "error.code.project_busy": "项目里还有运行中的节点，先停止再操作",
-      "error.code.node_sealed": "该节点已有子节点（已封存）",
-      "error.code.host_budget_held": "资源预算或清理还没结算完，暂时不能操作",
       "ws.back": "← 项目列表",
       "ws.busy": "执行中…",
+      "ws.cancel.confirmBody": "这会中断当前尝试并释放它占用的资源，节点将记为已取消；已产生的提交会保留。确认终止吗？",
+      "ws.cancel.confirmLabel": "终止节点",
+      "ws.cancel.confirmTitle": "终止运行中的节点？",
       "ws.canvas.empty": "没有节点，检查项目状态后刷新。",
       "ws.canvas.fit": "适应画布",
       "ws.canvas.hint": "拖拽平移 · 滚轮缩放 · 点击节点查看详情",
-      "ws.canvas.searchPlaceholder": "搜索节点号 / 标题",
+      "ws.canvas.hint2": "拖动=框选 · 空格/中键拖动=平移 · Esc=清空选择",
+      "ws.canvas.label": "实验 DAG 画布",
       "ws.canvas.searchGo": "定位",
       "ws.canvas.searchHint": "输入节点号（或标题片段）后回车定位；快捷键 / 或 Ctrl+F",
       "ws.canvas.searchHit": "已定位 {id}",
-      "ws.canvas.searchMiss": "没有匹配的节点",
       "ws.canvas.searchMatches": "命中 {count} 个（{index}/{count}）",
+      "ws.canvas.searchMiss": "没有匹配的节点",
       "ws.canvas.searchNext": "下一个匹配",
+      "ws.canvas.searchPlaceholder": "搜索节点号 / 标题",
       "ws.canvas.searchPrev": "上一个匹配",
-      "ws.canvas.label": "实验 DAG 画布",
       "ws.canvas.zoomIn": "放大",
       "ws.canvas.zoomOut": "缩小",
       "ws.card.remaining": "⏱ {time}",
@@ -1034,9 +1038,6 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveBody": "批准后节点进入待执行队列；若这是父节点的第一个子节点，父节点将被封存。",
       "ws.confirm.approveTitle": "批准该提案？",
       "ws.confirm.cancel": "取消",
-      "ws.cancel.confirmTitle": "终止运行中的节点？",
-      "ws.cancel.confirmBody": "这会中断当前尝试并释放它占用的资源，节点将记为已取消；已产生的提交会保留。确认终止吗？",
-      "ws.cancel.confirmLabel": "终止节点",
       "ws.confirm.close": "关闭确认",
       "ws.confirm.reject": "拒绝",
       "ws.confirm.rejectBody": "提案将被删除，父节点保持可继续对话。",
@@ -1058,23 +1059,23 @@ window.__ModuleLoader__.load({
       "ws.copilot.layoutProbeCopied": "布局链路已复制",
       "ws.copilot.layoutProbeFailed": "复制失败，请手动选取下方文本",
       "ws.copilot.layoutProbeHint": "点一下收集原生嵌入的布局链路，可直接粘贴反馈",
+      "ws.copilot.legacyOpenFailed": "这条旧会话无法在原生视图打开。",
+      "ws.copilot.legacyTag": "[旧]",
       "ws.copilot.loadError": "对话加载失败",
       "ws.copilot.loading": "正在准备原生 Copilot 会话…",
-      "ws.copilot.nativeTitle": "项目 Copilot（原生会话）",
-      "ws.copilot.newSession": "＋ 新会话",
-      "ws.copilot.model.label": "下一轮模型",
-      "ws.copilot.model.current": "当前会话模型",
-      "ws.copilot.model.unknown": "未知",
-      "ws.copilot.model.keep": "保持不变",
-      "ws.copilot.model.keepCurrent": "保持不变 · {model}",
-      "ws.copilot.model.switch": "切换 Copilot 模型",
-      "ws.copilot.model.save": "保存模型",
       "ws.copilot.model.created": "创建时的模型 · {model}",
       "ws.copilot.model.createdAt": "创建时",
+      "ws.copilot.model.current": "当前会话模型",
       "ws.copilot.model.invalid": "模型格式无效",
+      "ws.copilot.model.keep": "保持不变",
+      "ws.copilot.model.keepCurrent": "保持不变 · {model}",
+      "ws.copilot.model.label": "下一轮模型",
+      "ws.copilot.model.save": "保存模型",
+      "ws.copilot.model.switch": "切换 Copilot 模型",
+      "ws.copilot.model.unknown": "未知",
+      "ws.copilot.nativeTitle": "项目 Copilot（原生会话）",
+      "ws.copilot.newSession": "＋ 新会话",
       "ws.copilot.noSessions": "还没有私密会话",
-      "ws.copilot.legacyTag": "[旧]",
-      "ws.copilot.legacyOpenFailed": "这条旧会话无法在原生视图打开。",
       "ws.copilot.openNative": "在 DSH 原生窗口打开",
       "ws.copilot.openTrajectory": "在 DSH 中原生打开轨迹",
       "ws.copilot.pending": "Copilot 正在分析整个项目…",
@@ -1344,6 +1345,27 @@ window.__ModuleLoader__.load({
       "ws.inspector.updatedAt": "更新",
       "ws.inspector.worktree": "worktree 路径",
       "ws.inspector.worktreeRoot": "worktree 根目录",
+      "ws.lineage.ancestors": "祖先链（根 → 父）",
+      "ws.lineage.attempts": "尝试",
+      "ws.lineage.busy": "生成中…",
+      "ws.lineage.children": "一级子节点",
+      "ws.lineage.counts": "祖先 {ancestors} · 一级子节点 {children}",
+      "ws.lineage.createdAt": "生成时间",
+      "ws.lineage.download": "下载血缘线报告",
+      "ws.lineage.duration": "用时",
+      "ws.lineage.empty": "没有可导出的血缘线",
+      "ws.lineage.error": "错误",
+      "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
+      "ws.lineage.preview": "预览血缘线",
+      "ws.lineage.previewHint": "在 MetaInfer 内直接预览血缘线报告（无需下载）",
+      "ws.lineage.previewTitle": "血缘线 · {id}",
+      "ws.lineage.project": "项目",
+      "ws.lineage.result": "运行结果",
+      "ws.lineage.self": "当前节点",
+      "ws.lineage.summary": "摘要",
+      "ws.lineage.timebox": "时间盒",
+      "ws.lineage.title": "节点血缘线 · {id}",
+      "ws.lineage.tokens": "tokens",
       "ws.loadError": "无法加载项目状态",
       "ws.loading": "正在加载项目状态…",
       "ws.loadingHint": "拉取 state / events 失败时会按 1.5s → 3s → 5s 退避重试。",
@@ -1362,27 +1384,6 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "创建合并节点",
       "ws.menu.detail": "打开详情窗口",
       "ws.menu.escalate": "升级模型重试",
-      "ws.lineage.title": "节点血缘线 · {id}",
-      "ws.lineage.project": "项目",
-      "ws.lineage.createdAt": "生成时间",
-      "ws.lineage.counts": "祖先 {ancestors} · 一级子节点 {children}",
-      "ws.lineage.ancestors": "祖先链（根 → 父）",
-      "ws.lineage.self": "当前节点",
-      "ws.lineage.children": "一级子节点",
-      "ws.lineage.timebox": "时间盒",
-      "ws.lineage.summary": "摘要",
-      "ws.lineage.result": "运行结果",
-      "ws.lineage.attempts": "尝试",
-      "ws.lineage.duration": "用时",
-      "ws.lineage.tokens": "tokens",
-      "ws.lineage.error": "错误",
-      "ws.lineage.download": "下载血缘线报告",
-      "ws.lineage.preview": "预览血缘线",
-      "ws.lineage.previewHint": "在 MetaInfer 内直接预览血缘线报告（无需下载）",
-      "ws.lineage.previewTitle": "血缘线 · {id}",
-      "ws.lineage.busy": "生成中…",
-      "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
-      "ws.lineage.empty": "没有可导出的血缘线",
       "ws.menu.files": "查看文件",
       "ws.menu.fit": "适应视图",
       "ws.menu.native": "打开原生会话",
@@ -1434,8 +1435,8 @@ window.__ModuleLoader__.load({
       "ws.merge.selected": "已选 {count}/{max}",
       "ws.merge.state.clean": "无冲突",
       "ws.merge.state.committed": "已提交",
-      "ws.merge.state.failed": "合并失败",
       "ws.merge.state.conflict": "存在冲突",
+      "ws.merge.state.failed": "合并失败",
       "ws.merge.state.pending": "待合并",
       "ws.merge.submit": "创建合并节点",
       "ws.merge.title": "合并状态",
@@ -1661,6 +1662,12 @@ window.__ModuleLoader__.load({
       "ws.sealed": "已封存",
       "ws.sealed.readonly": "该节点已封存，对话只读。",
       "ws.sealed.successorHint": "在已封存基线上添加后继（从当前 HEAD 分叉）。",
+      "ws.select.clear": "清除",
+      "ws.select.copy": "复制 ID",
+      "ws.select.count": "已选 {count} 个",
+      "ws.select.focus": "聚焦",
+      "ws.select.lock": "锁定",
+      "ws.select.unlock": "解锁",
       "ws.sessions.allNodes": "全部节点",
       "ws.sessions.attempt": "第 {index} 次尝试",
       "ws.sessions.collapse": "收起",
@@ -1742,6 +1749,12 @@ window.__ModuleLoader__.load({
       "ws.settings.migration.target": "目标阶段",
       "ws.settings.migration.title": "迁移阶段",
       "ws.settings.model.advisor": "advisor",
+      "ws.settings.model.defaultEffort": "默认思考强度",
+      "ws.settings.model.defaultEffortHint": "所有未单独指定思考强度的角色都继承它，默认 max；模型不支持时会自动降级并在运行记录里注明",
+      "ws.settings.model.effort": "思考强度",
+      "ws.settings.model.effort.inherit": "跟随默认",
+      "ws.settings.model.effortDefaultSuffix": "（默认）",
+      "ws.settings.model.effortHint": "该角色使用所选模型的思考强度；留空表示跟随下面的默认思考强度",
       "ws.settings.model.model": "model",
       "ws.settings.model.provider": "provider",
       "ws.settings.model.scheduler": "scheduler",
@@ -1757,12 +1770,6 @@ window.__ModuleLoader__.load({
       "ws.settings.modelOption.tags": "标签（逗号分隔）",
       "ws.settings.modelOptions.hint": "定义可路由的模型档位；每项包含 id、provider、model 与价格（每百万 token）。",
       "ws.settings.models.hint": "留空使用 profile 默认模型（provider 与 model 需同时填写）；思考强度可以只选挡位、模型留空继承。",
-      "ws.settings.model.effort": "思考强度",
-      "ws.settings.model.effort.inherit": "跟随默认",
-"ws.settings.model.effortDefaultSuffix": "（默认）",
-            "ws.settings.model.effortHint": "该角色使用所选模型的思考强度；留空表示跟随下面的默认思考强度",
-      "ws.settings.model.defaultEffort": "默认思考强度",
-      "ws.settings.model.defaultEffortHint": "所有未单独指定思考强度的角色都继承它，默认 max；模型不支持时会自动降级并在运行记录里注明",
       "ws.settings.nodeTimeoutMinutes": "默认执行时限（分钟）",
       "ws.settings.pageHint": "项目配置、预算与模型、迁移开关都在这里集中管理；保存后立即生效。",
       "ws.settings.placement.catalog": "可用标签与 GPU 型号",
@@ -2112,6 +2119,17 @@ window.__ModuleLoader__.load({
       "dashboard.title": "Dashboard",
       "dashboard.updatedAt": "Last updated",
       "dashboard.widgets": "Dashboard widgets",
+      "error.code.appeal_window_required": "The appeal window is still open; the action cannot run yet",
+      "error.code.chief_confirmation_required": "This action still needs the chief confirmation",
+      "error.code.claim_evidence_required": "This action needs more verified evidence before it can run",
+      "error.code.git_missing": "Git was not found: install Git, or start DSH where git is on PATH",
+      "error.code.host_budget_held": "Budget or cleanup is still unresolved; the action is blocked",
+      "error.code.human_confirmation_required": "This action needs a human confirmation; confirm it in the dialog and retry",
+      "error.code.needs_increase_requires_readmission": "A running node can only shrink resources; an increase requires re-admission",
+      "error.code.needs_required": "This node must declare resource needs (or cpuOnly for a pure-CPU node)",
+      "error.code.node_not_editable": "This node cannot be edited in its current state",
+      "error.code.node_sealed": "This node already has children (sealed)",
+      "error.code.project_busy": "The project still has running nodes; stop them first",
       "error.http": "Request failed (HTTP {status})",
       "error.network": "Could not reach the Host service",
       "error.nextStep": "Next step: {nextStep}",
@@ -2434,6 +2452,7 @@ window.__ModuleLoader__.load({
       "log.type.node.messaged": "node message",
       "log.type.node.proposed": "node proposed",
       "log.type.node.rejected": "node rejected",
+      "log.type.node.retried": "Node retried",
       "log.type.node.sealed": "node sealed",
       "log.type.node.started": "node started",
       "log.type.node.terminated": "node terminated",
@@ -2442,7 +2461,6 @@ window.__ModuleLoader__.load({
       "log.type.node/resource_granted": "Node got resources",
       "log.type.node/resource_lost": "Node lost resources",
       "log.type.node/resource_waiting": "Node waiting for resources",
-      "log.type.node.retried": "Node retried",
       "log.type.project.created": "project created",
       "log.type.project.updated": "project updated",
       "log.type.scheduler.finished": "scheduler finished",
@@ -2631,36 +2649,29 @@ window.__ModuleLoader__.load({
       "ws.auto.tokens": "tokens {used}/{max}",
       "ws.auto.viewPending": "View pending proposals",
       "ws.auto.waiting": "Waiting for approval",
-      "ws.auto.waiting.generic": "Waiting",
-      "ws.auto.waiting.capacityFull": "Waiting for a free run slot",
-      "ws.auto.waiting.awaitingGpu": "Waiting for GPU quota",
       "ws.auto.waiting.awaitingConfirmation": "Waiting for human confirmation",
+      "ws.auto.waiting.awaitingGpu": "Waiting for GPU quota",
+      "ws.auto.waiting.capacityFull": "Waiting for a free run slot",
+      "ws.auto.waiting.generic": "Waiting",
       "ws.auto.waiting.quota_backoff": "Quota backoff",
-      "error.code.human_confirmation_required": "This action needs a human confirmation; confirm it in the dialog and retry",
-      "error.code.claim_evidence_required": "This action needs more verified evidence before it can run",
-      "error.code.chief_confirmation_required": "This action still needs the chief confirmation",
-      "error.code.appeal_window_required": "The appeal window is still open; the action cannot run yet",
-      "error.code.needs_required": "This node must declare resource needs (or cpuOnly for a pure-CPU node)",
-      "error.code.needs_increase_requires_readmission": "A running node can only shrink resources; an increase requires re-admission",
-      "error.code.node_not_editable": "This node cannot be edited in its current state",
-      "error.code.git_missing": "Git was not found: install Git, or start DSH where git is on PATH",
-      "error.code.project_busy": "The project still has running nodes; stop them first",
-      "error.code.node_sealed": "This node already has children (sealed)",
-      "error.code.host_budget_held": "Budget or cleanup is still unresolved; the action is blocked",
       "ws.back": "← Projects",
       "ws.busy": "Working…",
+      "ws.cancel.confirmBody": "This interrupts the current attempt and releases its resources; the node is marked cancelled and any commits already made are kept. Stop it?",
+      "ws.cancel.confirmLabel": "Stop node",
+      "ws.cancel.confirmTitle": "Stop the running node?",
       "ws.canvas.empty": "No nodes — check the project state and refresh.",
       "ws.canvas.fit": "Fit",
       "ws.canvas.hint": "Drag to pan · scroll to zoom · click a node for details",
-      "ws.canvas.searchPlaceholder": "Search node id or title",
+      "ws.canvas.hint2": "Drag = marquee · Space/middle-drag = pan · Esc = clear selection",
+      "ws.canvas.label": "experiment DAG canvas",
       "ws.canvas.searchGo": "Go",
       "ws.canvas.searchHint": "Type a node id (or part of a title) and press Enter; shortcut / or Ctrl+F",
       "ws.canvas.searchHit": "Located {id}",
-      "ws.canvas.searchMiss": "No matching node",
       "ws.canvas.searchMatches": "{count} matches ({index}/{count})",
+      "ws.canvas.searchMiss": "No matching node",
       "ws.canvas.searchNext": "Next match",
+      "ws.canvas.searchPlaceholder": "Search node id or title",
       "ws.canvas.searchPrev": "Previous match",
-      "ws.canvas.label": "experiment DAG canvas",
       "ws.canvas.zoomIn": "Zoom in",
       "ws.canvas.zoomOut": "Zoom out",
       "ws.card.remaining": "⏱ {time}",
@@ -2880,9 +2891,6 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveBody": "The node joins the planned queue; if it is the parent's first child the parent is sealed.",
       "ws.confirm.approveTitle": "Approve this proposal?",
       "ws.confirm.cancel": "Cancel",
-      "ws.cancel.confirmTitle": "Stop the running node?",
-      "ws.cancel.confirmBody": "This interrupts the current attempt and releases its resources; the node is marked cancelled and any commits already made are kept. Stop it?",
-      "ws.cancel.confirmLabel": "Stop node",
       "ws.confirm.close": "Close confirmation",
       "ws.confirm.reject": "Reject",
       "ws.confirm.rejectBody": "The proposal is deleted and the parent stays unsealed.",
@@ -2904,23 +2912,23 @@ window.__ModuleLoader__.load({
       "ws.copilot.layoutProbeCopied": "Layout chain copied",
       "ws.copilot.layoutProbeFailed": "Copy failed; select the text below manually",
       "ws.copilot.layoutProbeHint": "Collect the embedded native layout chain as text you can paste back",
-      "ws.copilot.loadError": "Could not load the conversation",
-      "ws.copilot.loading": "Preparing the native Copilot session…",
-      "ws.copilot.nativeTitle": "Project Copilot (native session)",
-      "ws.copilot.newSession": "＋ New session",
-      "ws.copilot.model.label": "Next-turn model",
-      "ws.copilot.model.current": "Current session model",
-      "ws.copilot.model.unknown": "unknown",
-      "ws.copilot.model.keep": "Keep current",
-      "ws.copilot.model.keepCurrent": "Keep current · {model}",
-      "ws.copilot.model.switch": "Switch Copilot model",
-      "ws.copilot.model.save": "Save model",
-      "ws.copilot.model.created": "Created with · {model}",
-      "ws.copilot.model.createdAt": "created",
-      "ws.copilot.model.invalid": "Invalid model",
-      "ws.copilot.noSessions": "No private session yet",
       "ws.copilot.legacyOpenFailed": "This legacy conversation could not be opened in the native view.",
       "ws.copilot.legacyTag": "[legacy]",
+      "ws.copilot.loadError": "Could not load the conversation",
+      "ws.copilot.loading": "Preparing the native Copilot session…",
+      "ws.copilot.model.created": "Created with · {model}",
+      "ws.copilot.model.createdAt": "created",
+      "ws.copilot.model.current": "Current session model",
+      "ws.copilot.model.invalid": "Invalid model",
+      "ws.copilot.model.keep": "Keep current",
+      "ws.copilot.model.keepCurrent": "Keep current · {model}",
+      "ws.copilot.model.label": "Next-turn model",
+      "ws.copilot.model.save": "Save model",
+      "ws.copilot.model.switch": "Switch Copilot model",
+      "ws.copilot.model.unknown": "unknown",
+      "ws.copilot.nativeTitle": "Project Copilot (native session)",
+      "ws.copilot.newSession": "＋ New session",
+      "ws.copilot.noSessions": "No private session yet",
       "ws.copilot.openNative": "Open in DSH native window",
       "ws.copilot.openTrajectory": "Open native trajectory in DSH",
       "ws.copilot.pending": "Copilot is analyzing the whole project…",
@@ -3190,6 +3198,27 @@ window.__ModuleLoader__.load({
       "ws.inspector.updatedAt": "Updated",
       "ws.inspector.worktree": "Worktree path",
       "ws.inspector.worktreeRoot": "Worktree root",
+      "ws.lineage.ancestors": "Ancestor chain (root → parent)",
+      "ws.lineage.attempts": "attempts",
+      "ws.lineage.busy": "Building…",
+      "ws.lineage.children": "First-level children",
+      "ws.lineage.counts": "Ancestors {ancestors} · first-level children {children}",
+      "ws.lineage.createdAt": "Generated at",
+      "ws.lineage.download": "Download lineage report",
+      "ws.lineage.duration": "duration",
+      "ws.lineage.empty": "No lineage to export",
+      "ws.lineage.error": "Error",
+      "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
+      "ws.lineage.preview": "Preview lineage",
+      "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
+      "ws.lineage.previewTitle": "Lineage · {id}",
+      "ws.lineage.project": "Project",
+      "ws.lineage.result": "Result",
+      "ws.lineage.self": "Current node",
+      "ws.lineage.summary": "Summary",
+      "ws.lineage.timebox": "Timebox",
+      "ws.lineage.title": "Node lineage · {id}",
+      "ws.lineage.tokens": "tokens",
       "ws.loadError": "Could not load project state",
       "ws.loading": "Loading project state…",
       "ws.loadingHint": "state / events polls back off 1.5s → 3s → 5s while failing.",
@@ -3208,27 +3237,6 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "Create merge node",
       "ws.menu.detail": "Open details",
       "ws.menu.escalate": "Escalate model",
-      "ws.lineage.title": "Node lineage · {id}",
-      "ws.lineage.project": "Project",
-      "ws.lineage.createdAt": "Generated at",
-      "ws.lineage.counts": "Ancestors {ancestors} · first-level children {children}",
-      "ws.lineage.ancestors": "Ancestor chain (root → parent)",
-      "ws.lineage.self": "Current node",
-      "ws.lineage.children": "First-level children",
-      "ws.lineage.timebox": "Timebox",
-      "ws.lineage.summary": "Summary",
-      "ws.lineage.result": "Result",
-      "ws.lineage.attempts": "attempts",
-      "ws.lineage.duration": "duration",
-      "ws.lineage.tokens": "tokens",
-      "ws.lineage.error": "Error",
-      "ws.lineage.download": "Download lineage report",
-      "ws.lineage.preview": "Preview lineage",
-      "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
-      "ws.lineage.previewTitle": "Lineage · {id}",
-      "ws.lineage.busy": "Building…",
-      "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
-      "ws.lineage.empty": "No lineage to export",
       "ws.menu.files": "Browse files",
       "ws.menu.fit": "Fit view",
       "ws.menu.native": "Open native session",
@@ -3280,8 +3288,8 @@ window.__ModuleLoader__.load({
       "ws.merge.selected": "Selected {count}/{max}",
       "ws.merge.state.clean": "Clean",
       "ws.merge.state.committed": "Committed",
-      "ws.merge.state.failed": "Merge failed",
       "ws.merge.state.conflict": "Conflict",
+      "ws.merge.state.failed": "Merge failed",
       "ws.merge.state.pending": "Pending",
       "ws.merge.submit": "Create merge node",
       "ws.merge.title": "Merge state",
@@ -3507,6 +3515,12 @@ window.__ModuleLoader__.load({
       "ws.sealed": "Sealed",
       "ws.sealed.readonly": "This node is sealed; the conversation is read-only.",
       "ws.sealed.successorHint": "Add a successor on the sealed baseline (forks from the current HEAD).",
+      "ws.select.clear": "Clear",
+      "ws.select.copy": "Copy ids",
+      "ws.select.count": "{count} selected",
+      "ws.select.focus": "Focus",
+      "ws.select.lock": "Lock",
+      "ws.select.unlock": "Unlock",
       "ws.sessions.allNodes": "All nodes",
       "ws.sessions.attempt": "Attempt {index}",
       "ws.sessions.collapse": "Collapse",
@@ -3588,6 +3602,12 @@ window.__ModuleLoader__.load({
       "ws.settings.migration.target": "Target phase",
       "ws.settings.migration.title": "Migration phase",
       "ws.settings.model.advisor": "advisor",
+      "ws.settings.model.defaultEffort": "Default thinking effort",
+      "ws.settings.model.defaultEffortHint": "Inherited by every role that does not pin its own effort; defaults to max and degrades with a note when the model does not support it",
+      "ws.settings.model.effort": "Thinking effort",
+      "ws.settings.model.effort.inherit": "Inherit default",
+      "ws.settings.model.effortDefaultSuffix": " (default)",
+      "ws.settings.model.effortHint": "Thinking strength for this role; empty inherits the default below",
       "ws.settings.model.model": "model",
       "ws.settings.model.provider": "provider",
       "ws.settings.model.scheduler": "scheduler",
@@ -3602,12 +3622,6 @@ window.__ModuleLoader__.load({
       "ws.settings.modelOption.remove": "Remove model option",
       "ws.settings.modelOption.tags": "tags (comma separated)",
       "ws.settings.modelOptions.hint": "Define routable model tiers: id, provider, model and prices per million tokens.",
-      "ws.settings.model.effort": "Thinking effort",
-      "ws.settings.model.effort.inherit": "Inherit default",
-      "ws.settings.model.effortHint": "Thinking strength for this role; empty inherits the default below",
-      "ws.settings.model.effortDefaultSuffix": " (default)",
-      "ws.settings.model.defaultEffort": "Default thinking effort",
-      "ws.settings.model.defaultEffortHint": "Inherited by every role that does not pin its own effort; defaults to max and degrades with a note when the model does not support it",
       "ws.settings.models.hint": "Leave blank to use the profile default (provider and model go together); the thinking effort can be pinned on its own while the model is inherited.",
       "ws.settings.nodeTimeoutMinutes": "Default node timebox (minutes)",
       "ws.settings.pageHint": "Project configuration, budgets, models and migration switches live here; changes apply on save.",
@@ -4252,6 +4266,11 @@ window.__ModuleLoader__.load({
       '.rl-dag-menu-sub-flip { left: auto; right: 100%; }',
       '.rl-rail-window-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-node-windows { position: absolute; inset: 0; z-index: 30; pointer-events: none; }',
+      '.rl-selection-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 7px 12px; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, transparent); backdrop-filter: blur(10px); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); font-size: 12px; }',
+      '.rl-selection-count { font-weight: 600; white-space: nowrap; }',
+      '.rl-selection-chips { color: var(--dsw-alias-label-secondary); white-space: nowrap; }',
+      '.rl-selection-ids { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-selection-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }',
       '.rl-node-window { position: absolute; display: flex; flex-direction: column; min-width: 320px; max-width: calc(100% - 16px); border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(10px); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); pointer-events: auto; overflow: hidden; }',
       '.rl-wal-detail-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; min-height: 0; }',
       '.rl-history-window .rl-node-window-panel { padding: 12px; }',
@@ -11980,7 +11999,25 @@ window.__ModuleLoader__.load({
       // Copilot 打开时它几乎盖满工作区：暂停被遮挡区域的轮询，避免两套界面互相刷新。
       const copilotPauseRef = React.useRef(false);
       const { snapshot, events, offline, refresh, retry, reload, loadMore, applyAutoResult, applyCommandResult } = useProjectWorkspace(projectId, t, { pausedRef: copilotPauseRef });
-      const [selectedId, setSelectedId] = React.useState(null);
+      const [selectedId, setSelectedIdRaw] = React.useState(null);
+      // Multi-selection. The canvas owns marquee/shift/alt gestures; `selectedId`
+      // stays the single anchor used by detail windows, lineage and the rail, so an
+      // explicit source (rail, WAL, audit, search) collapses the selection to one.
+      const [selectedIds, setSelectedIds] = React.useState(() => new Set());
+      const [selectionLocked, setSelectionLocked] = React.useState(false);
+      const [focusToken, setFocusToken] = React.useState(0);
+      const setSelectedId = React.useCallback((id) => {
+        const next = id === null || id === undefined || id === '' ? null : String(id);
+        setSelectedIdRaw(next);
+        setSelectedIds(next === null ? new Set() : new Set([next]));
+      }, []);
+      const applySelection = React.useCallback((ids, anchorId) => {
+        const list = Array.isArray(ids) ? ids : Array.from(ids ?? []);
+        const next = new Set(list.map((value) => String(value)));
+        setSelectedIds(next);
+        setSelectedIdRaw(anchorId === undefined || anchorId === null ? null : String(anchorId));
+      }, []);
+      const clearSelection = React.useCallback(() => applySelection([], null), [applySelection]);
       const [continueNodeId, setContinueNodeId] = React.useState(null);
       const [busyKey, setBusyKey] = React.useState('');
       const [actionError, setActionError] = React.useState('');
@@ -12798,6 +12835,22 @@ window.__ModuleLoader__.load({
             edges: displayEdges,
             layout,
             selectedId,
+            selection: selectedIds,
+            selectionLocked,
+            focusToken,
+            onSelectionChange: applySelection,
+            onToggleSelectionLock: () => setSelectionLocked((value) => !value),
+            onFocusSelection: () => setFocusToken((value) => value + 1),
+            selectionBar: selectedIds.size === 0 ? null : h(SelectionBar, {
+              ids: selectedIds,
+              nodes: displayNodes,
+              locked: selectionLocked,
+              t,
+              onFocus: () => setFocusToken((value) => value + 1),
+              onToggleLock: () => setSelectionLocked((value) => !value),
+              onClear: clearSelection,
+              onCopy: () => { void copyTextToClipboard([...selectedIds].join('\n')); },
+            }),
             now: displayNow,
             busyKey,
             onSelect: setSelectedId,
@@ -13195,6 +13248,39 @@ window.__ModuleLoader__.load({
             })
           : null,
         floatLayer,
+      );
+    }
+
+    /**
+     * Selection tray: what is selected, how much of it, and the few actions that
+     * make sense for a set. It never clears on its own — the operator decides.
+     */
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy }) {
+      const list = Array.from(ids ?? []);
+      if (list.length === 0) return null;
+      const byStatus = new Map();
+      for (const node of nodes) {
+        if (!ids.has(nodeIdOf(node))) continue;
+        const status = nodeStatusOf(node);
+        byStatus.set(status, (byStatus.get(status) ?? 0) + 1);
+      }
+      const chips = [...byStatus.entries()].map(([status, count]) => t('status.' + status) + ' ' + count);
+      const head = list.slice(0, 3);
+      return h(
+        'div',
+        { className: 'rl-selection-bar', 'data-testid': 'selection-bar' },
+        h('span', { className: 'rl-selection-count' }, t('ws.select.count', { count: list.length })),
+        chips.length === 0 ? null : h('span', { className: 'rl-selection-chips' }, chips.join(' · ')),
+        head.length === 0 ? null : h('span', { className: 'rl-selection-ids' }, head.join(', ') + (list.length > head.length ? ' …' : '')),
+        h('span', { className: 'rl-selection-actions' },
+          h(LabButton, { label: t('ws.select.focus'), variant: 'ghost', onClick: onFocus }),
+          h(LabButton, {
+            label: locked ? t('ws.select.unlock') : t('ws.select.lock'),
+            variant: locked ? 'primary' : 'ghost',
+            onClick: onToggleLock,
+          }),
+          h(LabButton, { label: t('ws.select.copy'), variant: 'ghost', onClick: onCopy }),
+          h(LabButton, { label: t('ws.select.clear'), variant: 'ghost', onClick: onClear })),
       );
     }
 
@@ -14340,6 +14426,9 @@ window.__ModuleLoader__.load({
       const pad = 240;
       const visible = visibleDagItems(scene, { zoom, pan }, size, pad);
       const selectedId = options.selectedId;
+      const selectedIds = options.selectedIds instanceof Set && options.selectedIds.size > 0
+        ? options.selectedIds
+        : (selectedId !== null && selectedId !== undefined ? new Set([selectedId]) : null);
       const hoverId = options.hoverId;
       const highlightIds = Array.isArray(options.highlightIds)
         ? new Set(options.highlightIds)
@@ -14387,9 +14476,9 @@ window.__ModuleLoader__.load({
       }
 
       // Nodes.
-      const dimmed = selectedId !== null;
+      const dimmed = selectedIds !== null;
       for (const item of visible.items) {
-        const isSelected = item.id === selectedId;
+        const isSelected = selectedIds !== null && selectedIds.has(item.id);
         const isHover = item.id === hoverId;
         const isRelated = !dimmed || isSelected || (related !== null && related.has(item.id));
         ctx.globalAlpha = isRelated ? 1 : 0.28;
@@ -14428,6 +14517,24 @@ window.__ModuleLoader__.load({
       }
       ctx.globalAlpha = 1;
       ctx.restore();
+
+      // Marquee: drawn in screen space, above the graph, so it reads like a rubber
+      // band even at extreme zoom levels.
+      const marquee = options.marquee;
+      if (marquee !== null && marquee !== undefined) {
+        const x = Math.min(marquee.x1, marquee.x2);
+        const y = Math.min(marquee.y1, marquee.y2);
+        const w = Math.abs(marquee.x2 - marquee.x1);
+        const h = Math.abs(marquee.y2 - marquee.y1);
+        ctx.save();
+        ctx.fillStyle = theme.alphaFill ?? 'rgba(64, 128, 255, 0.12)';
+        ctx.strokeStyle = theme.accent;
+        ctx.lineWidth = 1;
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([4, 3]);
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeRect(x, y, w, h);
+        ctx.restore();
+      }
       return { items: visible.items.length, edges: edgeCount, labels: detail };
     }
     // #endregion dag-canvas-scene
@@ -14464,7 +14571,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -14552,6 +14659,8 @@ window.__ModuleLoader__.load({
         paintDag(ctx, sceneRef.current ?? { count: 0, items: [], sortedByX: [], segments: [], neighbours: new Map() }, view, size, {
           theme: dagTheme(),
           selectedId,
+          selectedIds: selection instanceof Set ? selection : new Set(selection ?? []),
+          marquee: marqueeRef.current,
           hoverId: view.hoverId,
           highlightIds: searchMatches.length > 0 ? searchMatches : (searchHitId !== null ? [searchHitId] : []),
           related,
@@ -14785,19 +14894,103 @@ window.__ModuleLoader__.load({
         };
       };
 
+      // Space-drag and middle-drag pan; a plain left drag is a marquee. This is the
+      // PowerPoint/Figma convention and the only way a distant multi-node selection
+      // can be made without losing what was already picked.
+      const spaceRef = React.useRef(false);
+      const marqueeRef = React.useRef(null);
+      const selectionOf = () => (selection instanceof Set ? selection : new Set(selection ?? []));
+      // A pointerdown/up pair already decided the selection; the synthetic click that
+      // follows must not toggle it a second time (cmd-click would cancel itself).
+      const suppressClickRef = React.useRef(false);
+      React.useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const down = (event) => { if (event.code === 'Space' || event.key === ' ') spaceRef.current = true; };
+        const up = (event) => { if (event.code === 'Space' || event.key === ' ') spaceRef.current = false; };
+        window.addEventListener('keydown', down);
+        window.addEventListener('keyup', up);
+        return () => {
+          window.removeEventListener('keydown', down);
+          window.removeEventListener('keyup', up);
+          spaceRef.current = false;
+        };
+      }, []);
+
+      const selectIds = (ids, anchorId) => {
+        if (typeof onSelectionChange === 'function') { onSelectionChange(ids, anchorId === undefined ? null : anchorId); return; }
+        // Legacy single-selection callers (and probes) only pass onSelect.
+        if (typeof onSelect === 'function') {
+          const first = ids instanceof Set ? [...ids][0] : undefined;
+          onSelect(anchorId === undefined || anchorId === null ? (ids.size === 1 ? first : null) : anchorId);
+        }
+      };
+
+      /** Nodes whose card intersects a world-space rectangle. */
+      const itemsInRect = (rect) => {
+        const scene = sceneRef.current;
+        const out = [];
+        if (scene === null) return out;
+        const minX = Math.min(rect.x1, rect.x2);
+        const maxX = Math.max(rect.x1, rect.x2);
+        const minY = Math.min(rect.y1, rect.y2);
+        const maxY = Math.max(rect.y1, rect.y2);
+        for (const item of scene.sortedByX) {
+          if (item.x > maxX) break;
+          if (item.x + item.w < minX) continue;
+          if (item.y > maxY || item.y + item.h < minY) continue;
+          out.push(item.id);
+        }
+        return out;
+      };
+
       const onPointerDown = (event) => {
-        if (event?.button !== 0) return;
-        dragRef.current = { startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+        const button = event?.button ?? 0;
+        const panning = button === 1 || (button === 0 && spaceRef.current);
+        if (button !== 0 && button !== 1) return;
         movedRef.current = 0;
+        if (panning) {
+          dragRef.current = { mode: 'pan', startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+        } else {
+          // Locked selection still allows panning/browsing but never changes the set.
+          if (selectionLocked === true) {
+            dragRef.current = { mode: 'pan', startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+          } else {
+            dragRef.current = {
+              mode: 'marquee',
+              startX: event.clientX ?? 0,
+              startY: event.clientY ?? 0,
+              additive: event.shiftKey === true,
+              subtractive: event.altKey === true,
+              base: selectionOf(),
+            };
+            marqueeRef.current = { x1: event.clientX ?? 0, y1: event.clientY ?? 0, x2: event.clientX ?? 0, y2: event.clientY ?? 0 };
+          }
+        }
         try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        schedule();
       };
       const onPointerMove = (event) => {
         const drag = dragRef.current;
-        if (drag !== null) {
+        if (drag !== null && drag.mode === 'pan') {
           const dx = (event.clientX ?? 0) - drag.startX;
           const dy = (event.clientY ?? 0) - drag.startY;
           movedRef.current = Math.max(movedRef.current, Math.abs(dx) + Math.abs(dy));
           viewRef.current.pan = { x: drag.panX + dx, y: drag.panY + dy };
+          schedule();
+          return;
+        }
+        if (drag !== null && drag.mode === 'marquee') {
+          const rect = hostRef.current ? hostRef.current.getBoundingClientRect() : { left: 0, top: 0 };
+          movedRef.current = Math.max(
+            movedRef.current,
+            Math.abs((event.clientX ?? 0) - drag.startX) + Math.abs((event.clientY ?? 0) - drag.startY),
+          );
+          marqueeRef.current = {
+            x1: drag.startX - rect.left,
+            y1: drag.startY - rect.top,
+            x2: (event.clientX ?? 0) - rect.left,
+            y2: (event.clientY ?? 0) - rect.top,
+          };
           schedule();
           return;
         }
@@ -14810,16 +15003,67 @@ window.__ModuleLoader__.load({
         }
       };
       const endDrag = (event) => {
-        if (dragRef.current === null) return;
+        const drag = dragRef.current;
+        if (drag === null) return;
         dragRef.current = null;
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
         } catch { /* ignore */ }
+        if (drag.mode !== 'marquee') { marqueeRef.current = null; schedule(); return; }
+        const rect = marqueeRef.current;
+        marqueeRef.current = null;
+        if (movedRef.current > 6 && rect !== null) {
+          const view = viewRef.current;
+          const host = hostRef.current;
+          const box = host ? host.getBoundingClientRect() : { left: 0, top: 0 };
+          const toWorld = (sx, sy) => ({
+            x: (sx - box.left - view.pan.x) / view.zoom,
+            y: (sy - box.top - view.pan.y) / view.zoom,
+          });
+          const a = toWorld(rect.x1 + box.left, rect.y1 + box.top);
+          const b = toWorld(rect.x2 + box.left, rect.y2 + box.top);
+          const hits = itemsInRect({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+          const next = new Set(drag.base);
+          if (drag.subtractive) { for (const id of hits) next.delete(id); }
+          else if (drag.additive) { for (const id of hits) next.add(id); }
+          else { next.clear(); for (const id of hits) next.add(id); }
+          selectIds(next, hits.length > 0 ? hits[hits.length - 1] : null);
+          suppressClickRef.current = true;
+          schedule();
+          return;
+        }
+        // A click (no drag): select the card under the cursor, or do nothing on blank
+        // space — clicking the background must never throw away a hard-won selection.
+        const hit = hitTestDag(sceneRef.current, {
+          clientX: event?.clientX ?? 0,
+          clientY: event?.clientY ?? 0,
+        });
+        if (hit === null) { schedule(); return; }
+        const next = new Set(selectionOf());
+        if (event?.metaKey === true || event?.ctrlKey === true) {
+          if (next.has(hit.id)) next.delete(hit.id); else next.add(hit.id);
+          selectIds(next, next.has(hit.id) ? hit.id : null);
+        } else {
+          selectIds(new Set([hit.id]), hit.id);
+        }
+        suppressClickRef.current = true;
+        schedule();
       };
       const onClick = (event) => {
-        if (movedRef.current > 4) { movedRef.current = 0; return; }
+        // Real pointer input is handled in endDrag; a bare click (keyboard, tests,
+        // synthetic) still selects, but must not run twice for the same gesture.
+        if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+        if (movedRef.current > 6) { movedRef.current = 0; return; }
+        if (selectionLocked === true) return;
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
-        onSelect(hit === null ? null : hit.id);
+        if (hit === null) return; // blank click keeps the selection
+        const next = new Set(selectionOf());
+        if (event?.metaKey === true || event?.ctrlKey === true) {
+          if (next.has(hit.id)) next.delete(hit.id); else next.add(hit.id);
+          selectIds(next, next.has(hit.id) ? hit.id : null);
+        } else {
+          selectIds(new Set([hit.id]), hit.id);
+        }
       };
       const onDoubleClick = (event) => {
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
@@ -14964,7 +15208,45 @@ window.__ModuleLoader__.load({
         }),
       );
 
+      // Focus the current selection: fit its bounding box, or the whole graph when
+      // the selection is empty.
+      const focusSelection = () => {
+        const scene = sceneRef.current;
+        const size = sizeRef.current;
+        const view = viewRef.current;
+        const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+        if (scene === null || ids.size === 0 || size.width <= 0 || size.height <= 0) return;
+        let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+        for (const id of ids) {
+          const item = scene.byId.get(id);
+          if (item === undefined) continue;
+          minX = Math.min(minX, item.x); minY = Math.min(minY, item.y);
+          maxX = Math.max(maxX, item.x + item.w); maxY = Math.max(maxY, item.y + item.h);
+        }
+        if (!Number.isFinite(minX)) return;
+        const pad = 80;
+        const zoom = Math.min(
+          MAX_ZOOM,
+          Math.max(MIN_ZOOM, Math.min((size.width - pad * 2) / Math.max(1, maxX - minX), (size.height - pad * 2) / Math.max(1, maxY - minY), 1.4)),
+        );
+        view.zoom = zoom;
+        view.pan = { x: size.width / 2 - ((minX + maxX) / 2) * zoom, y: size.height / 2 - ((minY + maxY) / 2) * zoom };
+        schedule();
+      };
+      const focusSeenRef = React.useRef(focusToken);
+      React.useEffect(() => {
+        if (focusToken === focusSeenRef.current) return;
+        focusSeenRef.current = focusToken;
+        focusSelection();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [focusToken]);
+
       const onKeyDown = (event) => {
+        if (event.key === 'Escape' && selectionLocked !== true) {
+          const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+          if (ids.size > 0) { event.preventDefault(); selectIds(new Set(), null); return; }
+        }
+        if (event.key === ' ' || event.code === 'Space') { event.preventDefault(); return; }
         const view = viewRef.current;
         const step = 80;
         if (event.key === 'ArrowLeft') view.pan = { ...view.pan, x: view.pan.x + step };
@@ -14984,6 +15266,7 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-canvas' + (dragRef.current !== null ? ' rl-canvas-dragging' : ''), ref: hostRef, onContextMenu },
         rail ?? null,
+        selectionBar ?? null,
         h('canvas', {
           ref: canvasRef,
           className: 'rl-dag-canvas',
