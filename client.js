@@ -13034,7 +13034,7 @@ window.__ModuleLoader__.load({
               onClear: clearSelection,
               onCopy: () => { void copyTextToClipboard([...selectedIds].join('\n')); },
               onFavorite: toggleFavoritesOfSelection,
-              onCreateCollection,
+              onCreateCollection: (name) => { void createCollectionFromSelection(name); },
             }),
             now: displayNow,
             busyKey,
