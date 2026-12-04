@@ -1919,10 +1919,10 @@ window.__ModuleLoader__.load({
       "ws.settings.section.routing": "路由与升级",
       "ws.settings.title": "项目设置",
       "ws.slices.autoView": "自动布局",
-      "ws.slices.defaultName": "布局",
+      "ws.slices.defaultName": "默认",
       "ws.slices.delete": "删除视图",
       "ws.slices.dragHint": "布局模式：拖动节点固定位置",
-      "ws.slices.empty": "还没有保存的视图。选中节点后点「保存视图」。",
+      "ws.slices.empty": "还没有保存的视图。拖动节点会自动保存到「默认」，也可以选中节点后点「保存视图」。",
       "ws.slices.namePlaceholder": "视图名称",
       "ws.slices.short": "视图",
       "ws.slices.title": "视图",
@@ -2091,9 +2091,9 @@ window.__ModuleLoader__.load({
       "ws.usage.output": "输出 {count}",
       "ws.usage.title": "Token 用量",
       "ws.usage.total": "总计 {count}",
-      "ws.views.auto": "自动布局",
+      "ws.views.auto": "默认",
       "ws.views.current": "视图：{name}",
-      "ws.views.currentHint": "当前视图；点击打开视图列表",
+      "ws.views.currentHint": "当前视图；点击打开视图列表。还没保存时拖动节点会自动写入「默认」视图",
       "ws.wal.after": "变更后",
       "ws.wal.at": "时间",
       "ws.wal.before": "变更前",
@@ -3850,10 +3850,10 @@ window.__ModuleLoader__.load({
       "ws.settings.section.routing": "Routing & escalation",
       "ws.settings.title": "Project settings",
       "ws.slices.autoView": "auto layout",
-      "ws.slices.defaultName": "Layout",
+      "ws.slices.defaultName": "Default",
       "ws.slices.delete": "Delete view",
       "ws.slices.dragHint": "layout mode: drag a node to pin it",
-      "ws.slices.empty": "No saved view yet. Select nodes and press Save view.",
+      "ws.slices.empty": "No saved view yet. Dragging saves into Default, or select nodes and press Save view.",
       "ws.slices.namePlaceholder": "View name",
       "ws.slices.short": "Views",
       "ws.slices.title": "Views",
@@ -4022,9 +4022,9 @@ window.__ModuleLoader__.load({
       "ws.usage.output": "output {count}",
       "ws.usage.title": "Token usage",
       "ws.usage.total": "total {count}",
-      "ws.views.auto": "auto layout",
+      "ws.views.auto": "Default",
       "ws.views.current": "View: {name}",
-      "ws.views.currentHint": "Current view; click to open the list",
+      "ws.views.currentHint": "Current view; click to open the list. Until you save one, dragging writes into the Default view",
       "ws.wal.after": "After",
       "ws.wal.at": "Time",
       "ws.wal.before": "Before",
@@ -12802,7 +12802,8 @@ window.__ModuleLoader__.load({
         viewPinsRef.current = pins;
         if (activeSlice === null) {
           // First drag without a view: create one so the layout has somewhere to live.
-          const existing = slices.find((row) => row.name === t('ws.slices.defaultName'));
+          const defaultNames = new Set([t('ws.slices.defaultName'), '布局', 'Layout']);
+          const existing = slices.find((row) => defaultNames.has(row.name));
           if (existing !== undefined) {
             setActiveSliceId(existing.id);
             persistViewPins(existing.id, pins);
@@ -16789,7 +16790,9 @@ window.__ModuleLoader__.load({
             })),
           // The current view, always visible and clickable: it opens the view list.
           h(LabButton, {
-            label: t('ws.views.current', { name: viewActive === true ? String(activeSliceName ?? '') : t('ws.views.auto') }),
+            label: t('ws.views.current', {
+              name: viewActive === true ? String(activeSliceName ?? '') : t('ws.slices.defaultName'),
+            }),
             variant: 'ghost',
             className: 'rl-view-chip',
             testId: 'current-view',
