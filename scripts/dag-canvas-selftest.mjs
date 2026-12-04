@@ -764,7 +764,7 @@ const favEvent = new window.MouseEvent('contextmenu', {
   await React.act(async () => {
     pinRoot.render(React.createElement(DagCanvas, {
       nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
-      layoutMode: true,
+      selection: new Set(nodes.map((node) => node.id)),
       onPinNode: (id, position) => { pinned.push({ id, position }); },
       onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
       onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
@@ -784,8 +784,16 @@ const favEvent = new window.MouseEvent('contextmenu', {
     });
     if (pinned.length > 0) break;
   }
-  check('dragging a card in layout mode reports a pin', pinned.length > 0, JSON.stringify(pinned.slice(0, 1)));
+  check('dragging a selected card reports a pin (no mode switch needed)', pinned.length > 0, JSON.stringify(pinned.slice(0, 1)));
   if (pinned.length > 0) {
+    // A click without movement must not pin (it would create a view on every click).
+  const pinnedBeforeClick = pinned.length;
+  await React.act(async () => {
+    pinCanvas.dispatchEvent(pe('pointerdown', 800, 500));
+    pinCanvas.dispatchEvent(pe('pointerup', 800, 500));
+    await wait(40);
+  });
+  check('a click on a selected card does not pin', pinned.length === pinnedBeforeClick, String(pinned.length - pinnedBeforeClick));
     check('the pin carries absolute coordinates', Number.isFinite(pinned[0].position?.x) && Number.isFinite(pinned[0].position?.y), JSON.stringify(pinned[0]));
   }
   await React.act(async () => { pinRoot.unmount(); });

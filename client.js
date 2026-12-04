@@ -1897,6 +1897,8 @@ window.__ModuleLoader__.load({
       "ws.settings.section.reviewers": "异构评审组",
       "ws.settings.section.routing": "路由与升级",
       "ws.settings.title": "项目设置",
+      "ws.slices.autoView": "自动布局",
+      "ws.slices.defaultName": "布局",
       "ws.slices.delete": "删除切片",
       "ws.slices.dragHint": "布局模式：拖动节点固定位置",
       "ws.slices.empty": "还没有切片。框选节点后点「存为切片」。",
@@ -3802,6 +3804,8 @@ window.__ModuleLoader__.load({
       "ws.settings.section.reviewers": "Heterogeneous reviewers",
       "ws.settings.section.routing": "Routing & escalation",
       "ws.settings.title": "Project settings",
+      "ws.slices.autoView": "auto layout",
+      "ws.slices.defaultName": "Layout",
       "ws.slices.delete": "Delete slice",
       "ws.slices.dragHint": "layout mode: drag a node to pin it",
       "ws.slices.empty": "No slice yet. Select nodes and press Save slice.",
@@ -12660,13 +12664,43 @@ window.__ModuleLoader__.load({
       );
       const pinNode = React.useCallback((nodeId, position) => {
         const id = firstString(nodeId);
-        if (id === '' || activeSlice === null) return;
-        const pins = { ...asObject(activeSlice.pins), [id]: { x: Math.round(position.x), y: Math.round(position.y) } };
+        if (id === '') return;
+        const point = { x: Math.round(position.x), y: Math.round(position.y) };
+        if (activeSlice === null) {
+          // First drag without a view: create one so the layout has somewhere to live.
+          // Reusing an existing "布局" view keeps repeated drags in the same place.
+          const existing = slices.find((row) => row.name === t('ws.slices.defaultName'));
+          if (existing !== undefined) {
+            const pins = { ...asObject(existing.pins), [id]: point };
+            setSlices((previous) => previous.map((row) => (row.id === existing.id ? { ...row, pins } : row)));
+            setActiveSliceId(existing.id);
+            void api.command({ type: 'slice.update', projectId, sliceId: existing.id, pins }, undefined, t)
+              .catch((error) => setActionError(describeError(error, t)));
+            return;
+          }
+          const pins = { [id]: point };
+          void api.command({
+            type: 'slice.create',
+            projectId,
+            name: t('ws.slices.defaultName'),
+            query: {},
+            pins,
+          }, undefined, t)
+            .then((created) => {
+              const row = asObject(asObject(created).slice ?? created);
+              if (firstString(row.id) === '') return;
+              setSlices((previous) => [...previous, row]);
+              setActiveSliceId(row.id);
+            })
+            .catch((error) => setActionError(describeError(error, t)));
+          return;
+        }
+        const pins = { ...asObject(activeSlice.pins), [id]: point };
         const next = { ...activeSlice, pins };
         setSlices((previous) => previous.map((row) => (row.id === activeSlice.id ? next : row)));
         void api.command({ type: 'slice.update', projectId, sliceId: activeSlice.id, pins }, undefined, t)
           .catch((error) => setActionError(describeError(error, t)));
-      }, [activeSlice, projectId, t]);
+      }, [activeSlice, slices, projectId, t]);
       const runningNodes = React.useMemo(
         () => nodes
           .filter((node) => nodeStatusOf(node) === 'running')
@@ -15965,12 +15999,22 @@ window.__ModuleLoader__.load({
         const panning = button === 1 || (button === 0 && spaceRef.current);
         if (button !== 0 && button !== 1) return;
         movedRef.current = 0;
-        // Layout mode: dragging a card moves it and pins it into the active slice.
-        if (layoutMode === true && button === 0 && spaceRef.current !== true) {
+        // Dragging a SELECTED card moves it (and pins it into the current view). Blank
+        // space still starts a marquee, so encasing a group keeps working, and an
+        // unselected card starts a marquee too (otherwise it could never be included).
+        if (button === 0 && spaceRef.current !== true) {
           const hit = hitTestDag(sceneRef.current, worldPointOf(event));
-          if (hit !== null) {
+          const selected = hit !== null && (selection instanceof Set ? selection.has(hit.id) : selectionOf().has(hit.id));
+          if (hit !== null && selected) {
             const world = worldPointOf(event);
-            dragRef.current = { mode: 'node', id: hit.id, grabX: world.x - hit.x, grabY: world.y - hit.y };
+            dragRef.current = {
+              mode: 'node',
+              id: hit.id,
+              grabX: world.x - hit.x,
+              grabY: world.y - hit.y,
+              startX: event.clientX ?? 0,
+              startY: event.clientY ?? 0,
+            };
             viewRef.current.dragId = hit.id;
             viewRef.current.dragAt = { x: hit.x, y: hit.y };
             try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
@@ -16012,7 +16056,10 @@ window.__ModuleLoader__.load({
         if (drag !== null && drag.mode === 'node') {
           const world = worldPointOf(event);
           viewRef.current.dragAt = { x: world.x - drag.grabX, y: world.y - drag.grabY };
-          movedRef.current = Math.max(movedRef.current, 4);
+          movedRef.current = Math.max(
+            movedRef.current,
+            Math.abs((event.clientX ?? 0) - drag.startX) + Math.abs((event.clientY ?? 0) - drag.startY),
+          );
           schedule();
           return;
         }
@@ -16048,9 +16095,12 @@ window.__ModuleLoader__.load({
         } catch { /* ignore */ }
         if (drag.mode === 'node') {
           const at = viewRef.current.dragAt;
+          const moved = movedRef.current;
           viewRef.current.dragId = null;
           viewRef.current.dragAt = null;
-          if (at !== null && at !== undefined && typeof onPinNode === 'function') onPinNode(drag.id, at);
+          // A plain click on a selected card must not pin it (and must not create a
+          // view): only an actual drag writes coordinates.
+          if (moved > 3 && at !== null && at !== undefined && typeof onPinNode === 'function') onPinNode(drag.id, at);
           schedule();
           return;
         }
@@ -16479,11 +16529,11 @@ window.__ModuleLoader__.load({
             title: t('ws.search.title'),
             onClick: onOpenPalette,
           }) : null,
-          viewActive === true ? h('span', {
+          h('span', {
             className: 'rl-chip rl-chip-view',
             'data-testid': 'active-slice-chip',
             title: t('ws.slices.dragHint'),
-          }, '🗂 ' + String(activeSliceName ?? '') + ' · ' + t('ws.slices.dragHint')) : null,
+          }, '🗂 ' + (viewActive === true ? String(activeSliceName ?? '') : t('ws.slices.autoView')) + ' · ' + t('ws.slices.dragHint')),
           typeof onOpenSlices === 'function' ? h(LabButton, {
             label: t('ws.slices.short') + ' ' + String(slicesCount ?? 0),
             variant: 'ghost',

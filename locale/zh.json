@@ -1905,6 +1905,8 @@
     "ws.ideas.placeholder": "记一条灵感…",
     "ws.questions.tab.all": "全部",
     "ws.questions.tab.question": "问题",
-    "ws.questions.tab.idea": "灵感"
+    "ws.questions.tab.idea": "灵感",
+    "ws.slices.defaultName": "布局",
+    "ws.slices.autoView": "自动布局"
   }
 }

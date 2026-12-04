@@ -1905,6 +1905,8 @@
     "ws.ideas.placeholder": "Capture an idea…",
     "ws.questions.tab.all": "All",
     "ws.questions.tab.question": "Questions",
-    "ws.questions.tab.idea": "Ideas"
+    "ws.questions.tab.idea": "Ideas",
+    "ws.slices.defaultName": "Layout",
+    "ws.slices.autoView": "auto layout"
   }
 }
