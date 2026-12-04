@@ -56,6 +56,7 @@ export const DOMAIN_TABLE_NAMES = Object.freeze([
   'runs',
   'cycles',
   'events',
+  'favorites',
   'actor_keys',
 ]);
 export const STORAGE_NAME_RE = /^[a-z][a-z0-9_]*$/;
@@ -752,6 +753,50 @@ export async function openStore(ctx, config = {}) {
   }
 
   /** Changes since a project revision (S10). `full` means the journal cannot answer. */
+  // ---------------------------------------------------------------------------
+  // Favorites: project-scoped bookmarks (node | cluster | question | commit).
+  // ---------------------------------------------------------------------------
+  const favoriteKeyOf = (projectId, type, id) => `${projectId}__${String(type)}__${String(id)}`;
+
+  function listFavorites(projectId) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.favorites.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      out.push(value);
+    }
+    return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  }
+
+  async function addFavorite(projectId, entry = {}) {
+    guardWrite('addFavorite');
+    const record = {
+      projectId,
+      type: String(entry.type ?? 'node'),
+      id: String(entry.id ?? ''),
+      note: typeof entry.note === 'string' ? entry.note : '',
+      by: entry.by ?? null,
+      at: Date.now(),
+    };
+    if (record.id === '') throw new Error('favorite requires an id');
+    await tables.favorites.put(favoriteKeyOf(projectId, record.type, record.id), record);
+    try {
+      wal.append({ projectId, nodeId: record.type === 'node' ? record.id : null, kind: 'favorite.added', payload: { type: record.type, id: record.id } });
+    } catch { /* the bookmark itself is already stored */ }
+    return record;
+  }
+
+  async function removeFavorite(projectId, type, id) {
+    guardWrite('removeFavorite');
+    const key = favoriteKeyOf(projectId, type, id);
+    const existed = tables.favorites.get(key) !== undefined;
+    await tables.favorites.delete(key);
+    try {
+      wal.append({ projectId, nodeId: type === 'node' ? String(id) : null, kind: 'favorite.removed', payload: { type, id } });
+    } catch { /* ignore */ }
+    return { removed: existed };
+  }
+
   function changesSince(projectId, sinceRevision) {
     const project = getProject(projectId);
     const revision = project?.revision ?? 0;
@@ -858,6 +903,9 @@ export async function openStore(ctx, config = {}) {
     listEvents,
     pageEvents,
     changesSince,
+    listFavorites,
+    addFavorite,
+    removeFavorite,
     /**
      * Read the DAG write-ahead log.
      * `fromSeq` is exclusive (cursor semantics); `toSeq` is inclusive.

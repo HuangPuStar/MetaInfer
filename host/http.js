@@ -90,10 +90,12 @@ export const ROUTE_POLICY = Object.freeze([
   Object.freeze({ method: 'GET', path: `${PREFIX}/trace`, policy: 'read-only' }),
   // DAG write-ahead log: cursor/range reads for schedulers and dashboards.
   Object.freeze({ method: 'GET', path: `${PREFIX}/wal`, policy: 'read-only' }),
+  // Project-scoped bookmarks: read here, mutate through POST /commands.
+  Object.freeze({ method: 'GET', path: `${PREFIX}/favorites`, policy: 'read-only' }),
 ]);
 
 const ROUTE_POLICY_BY_KEY = new Map(ROUTE_POLICY.map((row) => [`${row.method} ${row.path}`, row]));
-if (ROUTE_POLICY.length !== 55 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
+if (ROUTE_POLICY.length !== 56 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
   throw new Error(`HTTP route policy must contain exactly ${ROUTE_POLICY.length} unique method+path pairs`);
 }
 
@@ -654,6 +656,11 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
 
   // Issue #94: read one opened profiling trace. Opening/closing and node
   // materialisation stay on POST /commands, so this route cannot mutate state.
+  route(`${PREFIX}/favorites`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.favoritesOf(params.get('projectId')));
+  });
+
   // DAG WAL: append-only change log with a monotonic seq. `fromSeq` is exclusive
   // (pass the last seq you applied), `toSeq` inclusive; `cursor`/`limit` page it.
   route(`${PREFIX}/wal`, ['GET'], async (request) => {
@@ -763,6 +770,12 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
   route(`${PREFIX}/commands`, ['POST'], async (request, actor) => {
     const body = await readJsonBody(request);
     const type = body.type;
+    if (type === 'favorite.add') {
+      return ok(await service.addFavorite(body.projectId, body));
+    }
+    if (type === 'favorite.remove') {
+      return ok(await service.removeFavorite(body.projectId, body));
+    }
     if (type === 'node.priority') {
       return ok(await service.setNodePriority(body.projectId, body.nodeId, body.priority ?? body));
     }

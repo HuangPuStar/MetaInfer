@@ -1853,6 +1853,12 @@
     "ws.select.unlock": "Unlock",
     "ws.select.copy": "Copy ids",
     "ws.select.clear": "Clear",
-    "ws.canvas.hint2": "Drag = marquee · Space/middle-drag = pan · Esc = clear selection"
+    "ws.canvas.hint2": "Drag = marquee · Space/middle-drag = pan · Esc = clear selection",
+    "ws.select.favorite": "Favorite",
+    "ws.menu.favorite": "Add to favorites",
+    "ws.menu.unfavorite": "Remove from favorites",
+    "ws.fav.title": "Favorites",
+    "ws.fav.empty": "No favorites yet. Select a node and press * or use the context menu.",
+    "ws.fav.jump": "Locate"
   }
 }

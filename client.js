@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
       events: 'api/metainfer-research-lab/events',
       replay: 'api/metainfer-research-lab/replay',
       wal: 'api/metainfer-research-lab/wal',
+      favorites: 'api/metainfer-research-lab/favorites',
       commands: 'api/metainfer-research-lab/commands',
       runs: 'api/metainfer-research-lab/runs',
       execution: 'api/metainfer-research-lab/execution',
@@ -1268,6 +1269,9 @@ window.__ModuleLoader__.load({
       "ws.facts.retry": "重试",
       "ws.facts.running": "运行 {count}",
       "ws.facts.title": "Host 计算的状态",
+      "ws.fav.empty": "还没有收藏。选中节点按 * 或右键收藏。",
+      "ws.fav.jump": "定位",
+      "ws.fav.title": "收藏夹",
       "ws.files.download": "下载",
       "ws.files.downloadError": "文件下载失败",
       "ws.files.downloadHint": "下载当前预览的 worktree 文件",
@@ -1384,6 +1388,7 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "创建合并节点",
       "ws.menu.detail": "打开详情窗口",
       "ws.menu.escalate": "升级模型重试",
+      "ws.menu.favorite": "收藏节点",
       "ws.menu.files": "查看文件",
       "ws.menu.fit": "适应视图",
       "ws.menu.native": "打开原生会话",
@@ -1395,6 +1400,7 @@ window.__ModuleLoader__.load({
       "ws.menu.retry": "重试",
       "ws.menu.start": "▶ 启动节点",
       "ws.menu.trace": "查看 Profile 追踪",
+      "ws.menu.unfavorite": "取消收藏",
       "ws.menu.zoomIn": "放大",
       "ws.menu.zoomOut": "缩小",
       "ws.merge.badge": "⊕ 合并",
@@ -1665,6 +1671,7 @@ window.__ModuleLoader__.load({
       "ws.select.clear": "清除",
       "ws.select.copy": "复制 ID",
       "ws.select.count": "已选 {count} 个",
+      "ws.select.favorite": "收藏",
       "ws.select.focus": "聚焦",
       "ws.select.lock": "锁定",
       "ws.select.unlock": "解锁",
@@ -3121,6 +3128,9 @@ window.__ModuleLoader__.load({
       "ws.facts.retry": "Retry",
       "ws.facts.running": "running {count}",
       "ws.facts.title": "Host-computed status",
+      "ws.fav.empty": "No favorites yet. Select a node and press * or use the context menu.",
+      "ws.fav.jump": "Locate",
+      "ws.fav.title": "Favorites",
       "ws.files.download": "Download",
       "ws.files.downloadError": "File download failed",
       "ws.files.downloadHint": "Download the currently previewed worktree file",
@@ -3237,6 +3247,7 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "Create merge node",
       "ws.menu.detail": "Open details",
       "ws.menu.escalate": "Escalate model",
+      "ws.menu.favorite": "Add to favorites",
       "ws.menu.files": "Browse files",
       "ws.menu.fit": "Fit view",
       "ws.menu.native": "Open native session",
@@ -3248,6 +3259,7 @@ window.__ModuleLoader__.load({
       "ws.menu.retry": "Retry",
       "ws.menu.start": "▶ Start node",
       "ws.menu.trace": "View profile trace",
+      "ws.menu.unfavorite": "Remove from favorites",
       "ws.menu.zoomIn": "Zoom in",
       "ws.menu.zoomOut": "Zoom out",
       "ws.merge.badge": "⊕ merge",
@@ -3518,6 +3530,7 @@ window.__ModuleLoader__.load({
       "ws.select.clear": "Clear",
       "ws.select.copy": "Copy ids",
       "ws.select.count": "{count} selected",
+      "ws.select.favorite": "Favorite",
       "ws.select.focus": "Focus",
       "ws.select.lock": "Lock",
       "ws.select.unlock": "Unlock",
@@ -4271,6 +4284,11 @@ window.__ModuleLoader__.load({
       '.rl-selection-chips { color: var(--dsw-alias-label-secondary); white-space: nowrap; }',
       '.rl-selection-ids { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-selection-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }',
+      '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
+      '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
+      '.rl-favorite-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-favorite-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-favorite-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
       '.rl-node-window { position: absolute; display: flex; flex-direction: column; min-width: 320px; max-width: calc(100% - 16px); border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(10px); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); pointer-events: auto; overflow: hidden; }',
       '.rl-wal-detail-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; min-height: 0; }',
       '.rl-history-window .rl-node-window-panel { padding: 12px; }',
@@ -5392,6 +5410,10 @@ window.__ModuleLoader__.load({
       fetchReplayAll(projectId, signal, t, options) {
         return fetchReplayAll(projectId, signal, t, options);
       },
+      /** Project-scoped bookmarks. */
+      fetchFavorites(projectId, signal, t) {
+        return requestJson(ROUTES.favorites + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+      },
       /** DAG write-ahead log: cursor/range read. */
       fetchWal(projectId, query = {}, t) {
         const search = new URLSearchParams({ projectId });
@@ -5737,7 +5759,7 @@ window.__ModuleLoader__.load({
      */
     function nodeActionsOf({ status, childCount = 0, sealed = false, isMerge = false } = {}) {
       const leaf = childCount === 0;
-      const actions = ['detail', 'child', 'files', 'trace', 'native'];
+      const actions = ['detail', 'child', 'files', 'trace', 'native', 'favorite'];
       if (status === 'planned') actions.push('start');
       if (status === 'running') {
         actions.push('cancel');
@@ -12006,6 +12028,7 @@ window.__ModuleLoader__.load({
       const [selectedIds, setSelectedIds] = React.useState(() => new Set());
       const [selectionLocked, setSelectionLocked] = React.useState(false);
       const [focusToken, setFocusToken] = React.useState(0);
+      // Favorites: project-scoped bookmarks, loaded once and kept in sync locally.
       const setSelectedId = React.useCallback((id) => {
         const next = id === null || id === undefined || id === '' ? null : String(id);
         setSelectedIdRaw(next);
@@ -12018,6 +12041,58 @@ window.__ModuleLoader__.load({
         setSelectedIdRaw(anchorId === undefined || anchorId === null ? null : String(anchorId));
       }, []);
       const clearSelection = React.useCallback(() => applySelection([], null), [applySelection]);
+      const [favoriteIds, setFavoriteIds] = React.useState(() => new Set());
+      const [favoritesOpen, setFavoritesOpen] = React.useState(false);
+      const [favoritesBox, setFavoritesBox] = React.useState({ x: 280, y: 96, w: 360, h: 420, min: false, z: 34 });
+      React.useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+        (async () => {
+          try {
+            const data = await api.fetchFavorites(projectId, controller.signal, t);
+            if (cancelled) return;
+            const rows = asArray(asObject(data).favorites);
+            setFavoriteIds(new Set(rows.filter((row) => firstString(row.type) === 'node').map((row) => firstString(row.id))));
+          } catch (error) {
+            if (!cancelled && !isAbortError(error)) setFavoriteIds(new Set());
+          }
+        })();
+        return () => { cancelled = true; controller.abort(); };
+      }, [projectId, t]);
+      const jumpToNode = React.useCallback((nodeId) => {
+        setSelectedId(nodeId);
+        setFocusToken((value) => value + 1);
+      }, [setSelectedId]);
+      const toggleFavorite = React.useCallback(async (nodeId) => {
+        const id = firstString(nodeId);
+        if (id === '') return;
+        const wasFavorite = favoriteIds.has(id);
+        setFavoriteIds((previous) => {
+          const next = new Set(previous);
+          if (wasFavorite) next.delete(id); else next.add(id);
+          return next;
+        });
+        try {
+          await api.command(
+            { type: wasFavorite ? 'favorite.remove' : 'favorite.add', projectId, type: 'node', id },
+            undefined,
+            t,
+          );
+        } catch (error) {
+          // Roll back the optimistic toggle so the star reflects reality.
+          setFavoriteIds((previous) => {
+            const next = new Set(previous);
+            if (wasFavorite) next.add(id); else next.delete(id);
+            return next;
+          });
+          setActionError(describeError(error, t));
+        }
+      }, [favoriteIds, projectId, t]);
+      const toggleFavoritesOfSelection = React.useCallback(() => {
+        const ids = [...selectedIds];
+        if (ids.length === 0) return;
+        void Promise.all(ids.map((id) => toggleFavorite(id)));
+      }, [selectedIds, toggleFavorite]);
       const [continueNodeId, setContinueNodeId] = React.useState(null);
       const [busyKey, setBusyKey] = React.useState('');
       const [actionError, setActionError] = React.useState('');
@@ -12838,6 +12913,13 @@ window.__ModuleLoader__.load({
             selection: selectedIds,
             selectionLocked,
             focusToken,
+            favoriteIds,
+            onToggleFavorite: (nodeId) => { void toggleFavorite(nodeId); },
+            onOpenFavorites: () => {
+              setFavoritesOpen((value) => value !== true);
+              setFavoritesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+            },
+            favoritesOpen,
             onSelectionChange: applySelection,
             onToggleSelectionLock: () => setSelectionLocked((value) => !value),
             onFocusSelection: () => setFocusToken((value) => value + 1),
@@ -12850,6 +12932,7 @@ window.__ModuleLoader__.load({
               onToggleLock: () => setSelectionLocked((value) => !value),
               onClear: clearSelection,
               onCopy: () => { void copyTextToClipboard([...selectedIds].join('\n')); },
+              onFavorite: toggleFavoritesOfSelection,
             }),
             now: displayNow,
             busyKey,
@@ -13033,6 +13116,18 @@ window.__ModuleLoader__.load({
                   onClick: () => { void openReplay(); },
                 }),
           ),
+        }),
+        h(FavoritesWindow, {
+          open: favoritesOpen,
+          geometry: favoritesBox,
+          zIndex: favoritesBox.z,
+          nodes,
+          favoriteIds,
+          t,
+          onJump: (nodeId) => { jumpToNode(nodeId); },
+          onRemove: (nodeId) => { void toggleFavorite(nodeId); },
+          onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setFavoritesOpen(false),
         }),
         h(WalDetailDialog, {
           entry: walDetail,
@@ -13255,7 +13350,7 @@ window.__ModuleLoader__.load({
      * Selection tray: what is selected, how much of it, and the few actions that
      * make sense for a set. It never clears on its own — the operator decides.
      */
-    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy }) {
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onClear, onCopy, onFavorite }) {
       const list = Array.from(ids ?? []);
       if (list.length === 0) return null;
       const byStatus = new Map();
@@ -13279,9 +13374,53 @@ window.__ModuleLoader__.load({
             variant: locked ? 'primary' : 'ghost',
             onClick: onToggleLock,
           }),
+          typeof onFavorite === 'function' ? h(LabButton, { label: t('ws.select.favorite'), variant: 'ghost', onClick: onFavorite }) : null,
           h(LabButton, { label: t('ws.select.copy'), variant: 'ghost', onClick: onCopy }),
           h(LabButton, { label: t('ws.select.clear'), variant: 'ghost', onClick: onClear })),
       );
+    }
+
+    /**
+     * Favorites: the operator's short list. A large DAG makes some records hard to
+     * find again; favorites are the deliberate counterweight to search.
+     */
+    function FavoritesWindow({ geometry, zIndex, open, nodes, favoriteIds, t, onJump, onRemove, onGeometry, onClose }) {
+      const ids = favoriteIds instanceof Set ? favoriteIds : new Set();
+      const rows = asArray(nodes ?? []).filter((node) => ids.has(nodeIdOf(node)));
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 240, y: 120, w: 360, h: 420 },
+        zIndex,
+        title: t('ws.fav.title'),
+        meta: String(rows.length),
+        t,
+        testId: 'favorites-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+      }, h(
+        'div',
+        { className: 'rl-favorites-body' },
+        open !== true ? null : (rows.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.fav.empty'))
+          : rows.map((node) => {
+            const id = nodeIdOf(node);
+            return h('div', { key: 'fav-' + id, className: 'rl-favorite-row' },
+              h(StatusDot, { status: nodeStatusOf(node) }),
+              h('button', {
+                type: 'button',
+                className: 'rl-favorite-title',
+                title: nodeTitleOf(node, t),
+                onClick: () => onJump(id),
+              }, nodeTitleOf(node, t)),
+              h('span', { className: 'rl-favorite-id' }, id),
+              h('button', {
+                type: 'button',
+                className: 'rl-node-window-btn',
+                title: t('ws.menu.unfavorite'),
+                onClick: () => onRemove(id),
+              }, '✕'));
+          })),
+      ));
     }
 
     /** Top bar: project identity, repo chip, resources, running count, mode, runs and Step. */
@@ -14430,6 +14569,7 @@ window.__ModuleLoader__.load({
         ? options.selectedIds
         : (selectedId !== null && selectedId !== undefined ? new Set([selectedId]) : null);
       const hoverId = options.hoverId;
+      const favoriteIds = options.favoriteIds instanceof Set ? options.favoriteIds : null;
       const highlightIds = Array.isArray(options.highlightIds)
         ? new Set(options.highlightIds)
         : (options.highlightId ? new Set([options.highlightId]) : null);
@@ -14493,6 +14633,16 @@ window.__ModuleLoader__.load({
         ctx.lineWidth = Math.max((isSelected ? 2 : 1) / zoom, 0.75);
         roundRectPath(ctx, item.x, item.y, item.w, item.h, 8);
         ctx.stroke();
+        if (favoriteIds !== null && favoriteIds.has(item.id)) {
+          // Favorites: a small filled star at the card's top-right corner, visible at
+          // any zoom because it is drawn in world space with a zoom-scaled radius.
+          ctx.save();
+          ctx.fillStyle = theme.accent;
+          ctx.beginPath();
+          ctx.arc(item.x + item.w - 12, item.y + 12, Math.max(4 / zoom, 3), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
         if (highlightIds !== null && highlightIds.has(item.id)) {
           // Search result ring: drawn outside the card so it survives the
           // selected/hover styles and is visible at any zoom.
@@ -14571,7 +14721,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -14660,6 +14810,7 @@ window.__ModuleLoader__.load({
           theme: dagTheme(),
           selectedId,
           selectedIds: selection instanceof Set ? selection : new Set(selection ?? []),
+          favoriteIds,
           marquee: marqueeRef.current,
           hoverId: view.hoverId,
           highlightIds: searchMatches.length > 0 ? searchMatches : (searchHitId !== null ? [searchHitId] : []),
@@ -15128,6 +15279,10 @@ window.__ModuleLoader__.load({
           reject: () => ({ label: t('ws.menu.reject'), run: () => onProposalAction('reject', nodeId) }),
           retry: () => ({ label: t('ws.menu.retry'), run: () => onRetryRequest(nodeId) }),
           escalate: () => ({ label: t('ws.menu.escalate'), run: () => onEscalate(nodeId) }),
+          favorite: () => ({
+            label: (favoriteIds instanceof Set && favoriteIds.has(nodeId)) ? t('ws.menu.unfavorite') : t('ws.menu.favorite'),
+            run: () => { if (typeof onToggleFavorite === 'function') onToggleFavorite(nodeId); },
+          }),
           copy: () => ({ label: t('ws.menu.copyId'), run: () => { void copyTextToClipboard(nodeId); } }),
           priority: () => ({
             label: t('ws.menu.priority'),
@@ -15242,6 +15397,10 @@ window.__ModuleLoader__.load({
       }, [focusToken]);
 
       const onKeyDown = (event) => {
+        if (event.key === '*' && typeof onToggleFavorite === 'function') {
+          const ids = selection instanceof Set ? [...selection] : [];
+          if (ids.length > 0) { event.preventDefault(); for (const id of ids) onToggleFavorite(id); return; }
+        }
         if (event.key === 'Escape' && selectionLocked !== true) {
           const ids = selection instanceof Set ? selection : new Set(selection ?? []);
           if (ids.size > 0) { event.preventDefault(); selectIds(new Set(), null); return; }
@@ -15292,6 +15451,12 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'rl-canvas-toolbar' },
+          typeof onOpenFavorites === 'function' ? h(LabButton, {
+            label: '★ ' + String(favoriteIds instanceof Set ? favoriteIds.size : 0),
+            variant: favoritesOpen === true ? 'primary' : 'ghost',
+            title: t('ws.fav.title'),
+            onClick: onOpenFavorites,
+          }) : null,
           h('input', {
             ref: searchRef,
             className: 'rl-canvas-search',

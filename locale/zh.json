@@ -1853,6 +1853,12 @@
     "ws.select.unlock": "解锁",
     "ws.select.copy": "复制 ID",
     "ws.select.clear": "清除",
-    "ws.canvas.hint2": "拖动=框选 · 空格/中键拖动=平移 · Esc=清空选择"
+    "ws.canvas.hint2": "拖动=框选 · 空格/中键拖动=平移 · Esc=清空选择",
+    "ws.select.favorite": "收藏",
+    "ws.menu.favorite": "收藏节点",
+    "ws.menu.unfavorite": "取消收藏",
+    "ws.fav.title": "收藏夹",
+    "ws.fav.empty": "还没有收藏。选中节点按 * 或右键收藏。",
+    "ws.fav.jump": "定位"
   }
 }

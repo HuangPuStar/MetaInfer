@@ -1087,6 +1087,39 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     return publicView({ ok: true, node, sealed: hasChildren, isLeaf: !hasChildren });
   }
 
+  // ---------------------------------------------------------------------------
+  // Favorites (project-scoped bookmarks for the human UI).
+  // ---------------------------------------------------------------------------
+  function favoritesOf(projectId) {
+    const project = requireProject(projectId);
+    const rows = store.listFavorites(project.id);
+    return publicView({ projectId: project.id, favorites: rows });
+  }
+
+  async function addFavorite(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const type = firstString(input.type) || 'node';
+    const id = firstString(input.id);
+    if (id === '') throw new LabError('bad_request', 'favorite id is required', 400);
+    if (!['node', 'cluster', 'question', 'commit'].includes(type)) {
+      throw new LabError('bad_request', `unknown favorite type: ${type}`, 400);
+    }
+    if (type === 'node' && store.getNode(project.id, id) === undefined) {
+      throw new LabError('node_not_found', `node not found: ${id}`, 404);
+    }
+    const record = await store.addFavorite(project.id, { type, id, note: input.note, by: input.by });
+    return publicView({ favorite: record });
+  }
+
+  async function removeFavorite(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const type = firstString(input.type) || 'node';
+    const id = firstString(input.id);
+    if (id === '') throw new LabError('bad_request', 'favorite id is required', 400);
+    const result = await store.removeFavorite(project.id, type, id);
+    return publicView(result);
+  }
+
   /** Delta read (S10): node ids changed since a revision, or `full` when unknowable. */
   function changesSince(projectId, sinceRevision) {
     requireProject(projectId);
@@ -7151,6 +7184,9 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     getExecutionEvents,
     walQuery,
     walLatest,
+    favoritesOf,
+    addFavorite,
+    removeFavorite,
     nodeTraceIndex,
     nodeTraceCandidates,
     resolveNodeTrace,

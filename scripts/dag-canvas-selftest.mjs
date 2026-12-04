@@ -611,6 +611,59 @@ check('a proposed node offers approve/reject in the menu',
 await React.act(async () => { propRoot.unmount(); });
 
 
+// --- favorites ---------------------------------------------------------------
+{
+  const favHost = window.document.createElement('div');
+  window.document.body.appendChild(favHost);
+  const favRoot = createRoot(favHost);
+  const toggled = [];
+  let favoritesOpen = false;
+  const favNodes = [{ id: 'n-fav', title: 'kept', status: 'completed', parentId: null, priority: { class: 'p2' } }];
+  const favLayout = { positions: new Map([['n-fav', { x: 10, y: 10 }]]), width: 400, height: 200 };
+  await React.act(async () => {
+    favRoot.render(React.createElement(DagCanvas, {
+      nodes: favNodes, edges: [], layout: favLayout, selectedId: 'n-fav', now: Date.now(), busyKey: '',
+      selection: new Set(['n-fav']),
+      favoriteIds: new Set(),
+      onToggleFavorite: (id) => toggled.push(id),
+      onOpenFavorites: () => { favoritesOpen = true; },
+      onSelectionChange: noop, onSelect: noop, onOpenNative: noop, onContinue: noop,
+      onNodeAction: noop, onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  await wait(60);
+  const favCanvas = favHost.querySelector('[data-testid="dag-canvas"]');
+  favCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const favStar = [...favHost.querySelectorAll('.rl-canvas-toolbar button')].find((button) => (button.textContent ?? '').startsWith('★'));
+  check('the toolbar exposes a favorites counter', favStar !== undefined, favStar?.textContent ?? '(none)');
+  await React.act(async () => { favStar.click(); await wait(20); });
+  check('the star opens the favorites panel', favoritesOpen === true);
+  // Keyboard: * toggles every selected node.
+  await React.act(async () => {
+    favCanvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: '*', bubbles: true }));
+    await wait(20);
+  });
+  check('pressing * favorites the selection', toggled.includes('n-fav'), JSON.stringify(toggled));
+  // Context menu entry reflects the current favorite state.
+  const favZoom = Math.min((1600 - 96) / favLayout.width, (1000 - 96) / favLayout.height, 1);
+const favPan = { x: (1600 - favLayout.width * favZoom) / 2, y: (1000 - favLayout.height * favZoom) / 2 };
+const favEvent = new window.MouseEvent('contextmenu', {
+  bubbles: true, cancelable: true,
+  clientX: (10 + 40) * favZoom + favPan.x,
+  clientY: (10 + 40) * favZoom + favPan.y,
+});
+  await React.act(async () => { favCanvas.dispatchEvent(favEvent); await wait(60); });
+  const favMenu = favHost.querySelector('[data-testid="dag-context-menu"]');
+  check('the node menu offers a favorite action',
+    (favMenu?.textContent ?? '').includes('ws.menu.favorite') || (favMenu?.textContent ?? '').includes('ws.menu.unfavorite'),
+    favMenu?.textContent ?? '');
+  await React.act(async () => { favRoot.unmount(); });
+  favHost.remove();
+}
+
 // --- multi-selection: marquee, stability, lock, escape ----------------------
 {
   const selHost = window.document.createElement('div');
