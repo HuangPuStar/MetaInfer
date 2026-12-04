@@ -61,6 +61,7 @@ export const DOMAIN_TABLE_NAMES = Object.freeze([
   'collection_members',
   'attributes',
   'namespaces',
+  'questions',
   'actor_keys',
 ]);
 export const STORAGE_NAME_RE = /^[a-z][a-z0-9_]*$/;
@@ -758,6 +759,70 @@ export async function openStore(ctx, config = {}) {
 
   /** Changes since a project revision (S10). `full` means the journal cannot answer. */
   // ---------------------------------------------------------------------------
+  // Questions: anchored, asynchronously answered. A question references nodes and
+  // other questions (its own DAG) and records the baseline it was asked against.
+  // ---------------------------------------------------------------------------
+  const questionKeyOf = (projectId, id) => `${projectId}__${id}`;
+
+  function listQuestions(projectId, filter = {}) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.questions.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      if (filter.status !== undefined && filter.status !== null && value.status !== filter.status) continue;
+      out.push(value);
+    }
+    return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  }
+
+  function getQuestion(projectId, id) {
+    return tables.questions.get(questionKeyOf(projectId, id));
+  }
+
+  async function saveQuestion(projectId, question) {
+    guardWrite('saveQuestion');
+    await tables.questions.put(questionKeyOf(projectId, question.id), question);
+    try {
+      wal.append({
+        projectId,
+        kind: question.__created === true ? 'question.created' : 'question.updated',
+        payload: { id: question.id, status: question.status },
+      });
+    } catch { /* ignore */ }
+    return question;
+  }
+
+  async function answerQuestion(projectId, id, answer = {}) {
+    guardWrite('answerQuestion');
+    const current = tables.questions.get(questionKeyOf(projectId, id));
+    if (current === undefined) return null;
+    const next = {
+      ...current,
+      status: 'answered',
+      answer: {
+        text: String(answer.text ?? ''),
+        evidence: Array.isArray(answer.evidence) ? answer.evidence : [],
+        by: answer.by ?? null,
+        at: Date.now(),
+      },
+      answeredAt: Date.now(),
+    };
+    delete next.__created;
+    await tables.questions.put(questionKeyOf(projectId, id), next);
+    try {
+      wal.append({ projectId, kind: 'question.answered', payload: { id, by: answer.by ?? null } });
+    } catch { /* ignore */ }
+    return next;
+  }
+
+  async function deleteQuestion(projectId, id) {
+    guardWrite('deleteQuestion');
+    await tables.questions.delete(questionKeyOf(projectId, id));
+    try { wal.append({ projectId, kind: 'question.deleted', payload: { id } }); } catch { /* ignore */ }
+    return { deleted: true };
+  }
+
+  // ---------------------------------------------------------------------------
   // Attributes (tags): namespaced, multi-valued annotations on any subject. The
   // namespace registry decides cardinality/visibility; the store only persists.
   // ---------------------------------------------------------------------------
@@ -1121,6 +1186,11 @@ export async function openStore(ctx, config = {}) {
     listFavorites,
     addFavorite,
     removeFavorite,
+    listQuestions,
+    getQuestion,
+    saveQuestion,
+    answerQuestion,
+    deleteQuestion,
     listAttributes,
     setAttribute,
     removeAttribute,

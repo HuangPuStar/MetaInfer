@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+/**
+ * Questions probe.
+ *
+ * A question is anchored (nodes and/or other questions), carries the baseline it was
+ * asked against, and is answered asynchronously. When an answer arrives it carries the
+ * evidence the agent consulted, so the human can follow the read set.
+ */
+import assert from 'node:assert/strict';
+import { openStore } from '../host/store.js';
+import { createKernel } from '../host/kernel/instance.js';
+import { createLabService } from '../host/lab-service.js';
+import { createOperatorAuthority } from '../host/operator-token.js';
+import { memoryDomain, storeContext } from './lib/memory-domain.mjs';
+
+let failed = 0;
+function check(name, condition, detail = '') {
+  if (condition) console.log(`ok   ${name}`);
+  else { failed += 1; console.log(`FAIL ${name}${detail ? ` — ${detail}` : ''}`); }
+}
+
+const domain = memoryDomain();
+const store = await openStore(storeContext(domain));
+const projectId = 'q-p';
+await store.saveProject({ id: projectId, name: 'questions', mode: 'manual', config: {}, counters: {} });
+const base = { projectId, prompt: 'p', status: 'completed', timestamps: { createdAt: 1, updatedAt: 2 } };
+for (const id of ['n-1', 'n-2']) await store.saveNode(projectId, { ...base, id, title: id });
+
+const service = createLabService({
+  ctx: { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } },
+  store,
+  kernel: createKernel({ store }),
+  git: null, runtime: null, transcript: null, orchestrator: null,
+  auto: { statusOf: () => ({ status: 'off', pauseReason: null }) },
+  cluster: null, clusterAdmin: null, operatorAuthority: createOperatorAuthority(),
+});
+
+const walStart = store.walLatestSeq(projectId).seq;
+const first = await service.questionAsk(projectId, {
+  text: 'why did n-1 switch to TN layout?',
+  nodeIds: ['n-1', 'n-2'],
+  priority: -500,
+  by: 'human:operator',
+});
+check('a question stores its anchors, priority and baseline',
+  first.id?.startsWith('q-') && first.anchors?.nodes?.length === 2 && first.priority === -500 && first.status === 'open' && first.baseline !== undefined,
+  JSON.stringify(first));
+
+let badAnchor = null;
+try { await service.questionAsk(projectId, { text: 'x', nodeIds: ['nope'] }); } catch (error) { badAnchor = error; }
+check('a question cannot anchor to a missing node', badAnchor !== null && /node not found/.test(badAnchor.message ?? ''), String(badAnchor?.message));
+
+const second = await service.questionAsk(projectId, {
+  text: 'does the same hold for n-2?',
+  nodeIds: ['n-2'],
+  refs: [first.id],
+  by: 'human:operator',
+});
+check('a question can reference another question',
+  second.anchors?.refs?.includes(first.id), JSON.stringify(second.anchors));
+
+let badRef = null;
+try { await service.questionAsk(projectId, { text: 'x', refs: ['q-nope'] }); } catch (error) { badRef = error; }
+check('a question cannot reference a missing question', badRef !== null, String(badRef?.message));
+
+const open = await service.questionList(projectId, { status: 'open' });
+check('open questions are listed', open.questions.length === 2, String(open.questions.length));
+
+const answered = await service.questionAnswer(projectId, first.id, {
+  text: 'n-1 switched to TN because the NT layout read the h matrix with a strided access pattern.',
+  evidence: [{ kind: 'node', ref: 'n-1' }, { kind: 'commit', ref: 'db3dd975' }],
+  by: 'agent:expert:matrixcore',
+});
+check('answering moves the question to answered and keeps the evidence',
+  answered.status === 'answered' && answered.answer?.evidence?.length === 2 && answered.answer?.by === 'agent:expert:matrixcore',
+  JSON.stringify(answered.answer));
+
+const openAfter = await service.questionList(projectId, { status: 'open' });
+check('answered questions leave the open list', openAfter.questions.length === 1 && openAfter.questions[0].id === second.id);
+
+let emptyAnswer = null;
+try { await service.questionAnswer(projectId, second.id, { text: '   ' }); } catch (error) { emptyAnswer = error; }
+check('an empty answer is rejected', emptyAnswer !== null, String(emptyAnswer?.message));
+
+const resolved = await service.questionResolve(projectId, first.id, { by: 'human:operator' });
+check('a question can be resolved', resolved.status === 'resolved' && resolved.resolvedBy === 'human:operator');
+
+const walKinds = store.walQuery({ projectId, fromSeq: walStart, limit: 100 }).entries.map((entry) => entry.kind);
+check('the WAL records question lifecycle',
+  ['question.created', 'question.answered', 'question.updated'].every((kind) => walKinds.includes(kind)),
+  JSON.stringify([...new Set(walKinds)]));
+
+const viaTool = await service.agentTool({ action: 'question_list', projectId }, { kind: 'human', id: 'operator' });
+check('agents can list questions through the tool', Array.isArray(viaTool?.questions), JSON.stringify(viaTool).slice(0, 100));
+
+await store.close();
+console.log(failed === 0 ? '\nquestion-selftest: all checks passed' : `\nquestion-selftest: ${failed} check(s) failed`);
+process.exit(failed === 0 ? 0 : 1);

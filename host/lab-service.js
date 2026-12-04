@@ -1103,6 +1103,79 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   }
 
   // ---------------------------------------------------------------------------
+  // Questions: anchored to nodes/other questions, asked asynchronously and answered
+  // by any agent (the expert loop or an operator's assistant) through the tool API.
+  // ---------------------------------------------------------------------------
+  function questionList(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const status = firstString(input.status);
+    const rows = store.listQuestions(project.id, status === '' ? {} : { status });
+    return publicView({ projectId: project.id, questions: rows });
+  }
+
+  function questionGet(projectId, questionId) {
+    const project = requireProject(projectId);
+    const question = store.getQuestion(project.id, questionId);
+    if (question === undefined) throw new LabError('question_not_found', `question not found: ${questionId}`, 404);
+    return publicView(question);
+  }
+
+  async function questionAsk(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const text = firstString(input.text).trim();
+    if (text === '') throw new LabError('bad_request', 'question text is required', 400);
+    const nodeIds = asStringArray(input.nodeIds ?? input.anchors);
+    for (const nodeId of nodeIds) {
+      if (store.getNode(project.id, nodeId) === undefined) {
+        throw new LabError('node_not_found', `node not found: ${nodeId}`, 404);
+      }
+    }
+    const refs = asStringArray(input.refs);
+    for (const ref of refs) {
+      if (store.getQuestion(project.id, ref) === undefined) {
+        throw new LabError('question_not_found', `referenced question not found: ${ref}`, 404);
+      }
+    }
+    const priorityValue = Number.isFinite(Number(input.priority)) ? Math.trunc(Number(input.priority)) : 0;
+    const question = {
+      id: 'q-' + randomUUID().slice(0, 8),
+      projectId: project.id,
+      text,
+      anchors: { nodes: nodeIds, refs },
+      priority: priorityValue,
+      status: 'open',
+      baseline: { revision: project.revision ?? 0, at: Date.now() },
+      askedBy: input.by ?? null,
+      at: Date.now(),
+      __created: true,
+    };
+    await store.saveQuestion(project.id, question);
+    return publicView(question);
+  }
+
+  async function questionAnswer(projectId, questionId, input = {}) {
+    const project = requireProject(projectId);
+    if (store.getQuestion(project.id, questionId) === undefined) {
+      throw new LabError('question_not_found', `question not found: ${questionId}`, 404);
+    }
+    const text = firstString(input.text).trim();
+    if (text === '') throw new LabError('bad_request', 'answer text is required', 400);
+    const evidence = Array.isArray(input.evidence) ? input.evidence : [];
+    const answered = await store.answerQuestion(project.id, questionId, { text, evidence, by: input.by ?? null });
+    return publicView(answered);
+  }
+
+  async function questionResolve(projectId, questionId, input = {}) {
+    const project = requireProject(projectId);
+    const current = store.getQuestion(project.id, questionId);
+    if (current === undefined) throw new LabError('question_not_found', `question not found: ${questionId}`, 404);
+    const next = { ...current, status: 'resolved', resolvedBy: input.by ?? null, resolvedAt: Date.now() };
+    delete next.__created;
+    await store.saveQuestion(project.id, next);
+    return publicView(next);
+  }
+
+  // ---------------------------------------------------------------------------
   // Attributes (tags) with a namespace registry.
   //
   // A key is `prefix:name`. The prefix decides cardinality/visibility and whether
@@ -7237,6 +7310,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'changes_since') return changesSince(input?.projectId, input?.sinceRevision);
     if (action === 'wal_query') return walQuery(input);
     if (action === 'wal_latest') return walLatest(input?.projectId);
+    if (action === 'question_list') return questionList(input?.projectId, input ?? {});
+    if (action === 'question_get') return questionGet(input?.projectId, input?.questionId);
+    if (action === 'question_ask') return questionAsk(input?.projectId, input ?? {});
+    if (action === 'question_answer') return questionAnswer(input?.projectId, input?.questionId, input ?? {});
+    if (action === 'question_resolve') return questionResolve(input?.projectId, input?.questionId, input ?? {});
     if (action === 'namespace_list') return namespaceList(input?.projectId);
     if (action === 'namespace_register') return namespaceRegister(input?.projectId, input ?? {});
     if (action === 'attribute_list') return attributesOf(input?.projectId, firstString(input?.subjectType) || 'node', firstString(input?.subjectId));
@@ -7485,6 +7563,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     addFavorite,
     removeFavorite,
     searchProject,
+    questionList,
+    questionGet,
+    questionAsk,
+    questionAnswer,
+    questionResolve,
     namespaceList,
     namespaceRegister,
     attributesOf,
