@@ -684,6 +684,13 @@ export async function openStore(ctx, config = {}) {
   async function drainEvents(projectId) {
     let total = 0;
     for (let guard = 0; guard < 100_000; guard += 1) {
+      // Cold-start bug (罗海民 retest): the event index is LAZY now, so
+      // indexFor().events is empty until ensureEvents runs — checking the length
+      // first read 0 and the drain exited without ever archiving, so every boot
+      // still parsed the full hot table. Load the project's events BEFORE the
+      // count check. (The old regression test masked this by calling listEvents
+      // first, which populates the index.)
+      ensureEvents(projectId);
       const before = indexFor(projectId).events.length;
       if (before <= archive.hotEvents) break;
       const result = await archiveEvents(projectId);

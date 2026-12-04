@@ -34,6 +34,21 @@ test('pageEvents returns hot tail alongside archived events', async () => {
   assert.ok(last.events.length >= 1, 'hot tail must be pageable');
 });
 
+test('drainEvents archives on a COLD START too (no listEvents warm-up first)', async () => {
+  const root = '/tmp/ead-c'; rmSync(root, { recursive: true, force: true });
+  const domain = memoryDomain();
+  const old = await fixture(domain, 100000, root); // old default: nothing archives
+  await old.push(1200);
+  assert.equal((await old.store.listEventSegments('p')).length, 0);
+  // Reopen with the small hotEvents and drain WITHOUT touching listEvents first —
+  // the lazy index must be populated by drainEvents itself, not by a prior read.
+  const ctx = storeContext(domain, { kernel: { hotEvents: 1000, eventArchiveRoot: root } });
+  const store = await openStore(ctx);
+  const moved = await store.drainEvents('p');
+  assert.ok(moved > 0, `cold-start drain must archive, moved ${moved}`);
+  assert.ok(moved >= 200, `expected most of the 1200 records archived, moved ${moved}`);
+});
+
 test('drainEvents migrates a pre-existing oversized hot table and keeps history', async () => {
   const root = '/tmp/ead-b'; rmSync(root, { recursive: true, force: true });
   const domain = memoryDomain();
