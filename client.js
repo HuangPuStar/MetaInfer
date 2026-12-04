@@ -4284,6 +4284,7 @@ window.__ModuleLoader__.load({
       '.rl-selection-chips { color: var(--dsw-alias-label-secondary); white-space: nowrap; }',
       '.rl-selection-ids { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-selection-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }',
+      '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
       '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
       '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
       '.rl-favorite-row:hover { background: var(--dsw-alias-bg-layer-2); }',
@@ -14685,6 +14686,7 @@ window.__ModuleLoader__.load({
         ctx.strokeRect(x, y, w, h);
         ctx.restore();
       }
+      if (typeof options.paintMinimap === 'function') options.paintMinimap(size, view);
       return { items: visible.items.length, edges: edgeCount, labels: detail };
     }
     // #endregion dag-canvas-scene
@@ -14812,6 +14814,7 @@ window.__ModuleLoader__.load({
           selectedIds: selection instanceof Set ? selection : new Set(selection ?? []),
           favoriteIds,
           marquee: marqueeRef.current,
+          paintMinimap,
           hoverId: view.hoverId,
           highlightIds: searchMatches.length > 0 ? searchMatches : (searchHitId !== null ? [searchHitId] : []),
           related,
@@ -15048,6 +15051,8 @@ window.__ModuleLoader__.load({
       // Space-drag and middle-drag pan; a plain left drag is a marquee. This is the
       // PowerPoint/Figma convention and the only way a distant multi-node selection
       // can be made without losing what was already picked.
+      const minimapRef = React.useRef(null);
+      const minimapCacheRef = React.useRef({ scene: null, canvas: null, bounds: null });
       const spaceRef = React.useRef(false);
       const marqueeRef = React.useRef(null);
       const selectionOf = () => (selection instanceof Set ? selection : new Set(selection ?? []));
@@ -15363,6 +15368,92 @@ window.__ModuleLoader__.load({
         }),
       );
 
+      /** Content bounds of the whole graph, cached per scene. */
+      const sceneBounds = () => {
+        const scene = sceneRef.current;
+        const cache = minimapCacheRef.current;
+        if (cache.scene === scene && cache.bounds !== null) return cache.bounds;
+        let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+        for (const item of scene?.items ?? []) {
+          minX = Math.min(minX, item.x); minY = Math.min(minY, item.y);
+          maxX = Math.max(maxX, item.x + item.w); maxY = Math.max(maxY, item.y + item.h);
+        }
+        const bounds = Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+        cache.scene = scene;
+        cache.bounds = bounds;
+        return bounds;
+      };
+
+      /**
+       * Minimap: the whole graph at a glance, with the viewport rectangle and the
+       * selected/favorite markers. Content is cached per scene; only the viewport
+       * rectangle is redrawn while panning.
+       */
+      const paintMinimap = (size, view) => {
+        const canvas = minimapRef.current;
+        if (!canvas || !(size.width > 0)) return;
+        const width = canvas.width;
+        const height = canvas.height;
+        const dpr = view.dpr || 1;
+        const ctx = canvas.getContext('2d');
+        // Headless canvases (jsdom) expose a partial context; the minimap is purely
+        // decorative, so degrade instead of throwing inside paint().
+        if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.strokeRect !== 'function') return;
+        const bounds = sceneBounds();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width / dpr, height / dpr);
+        if (bounds === null) return;
+        const cssW = width / dpr;
+        const cssH = height / dpr;
+        const pad = 4;
+        const scale = Math.min((cssW - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (cssH - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+        const ox = pad - bounds.minX * scale;
+        const oy = pad - bounds.minY * scale;
+        const cache = minimapCacheRef.current;
+        if (cache.canvas === null || cache.scene !== sceneRef.current) {
+          const off = typeof document !== 'undefined' && typeof document.createElement === 'function' ? document.createElement('canvas') : null;
+          if (off !== null) {
+            off.width = width;
+            off.height = height;
+            const octx = off.getContext('2d');
+            if (octx && typeof octx.fillRect === 'function') {
+              octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              const theme = dagTheme();
+              for (const item of sceneRef.current?.items ?? []) {
+                octx.fillStyle = item.color ?? theme.muted;
+                octx.fillRect(ox + item.x * scale, oy + item.y * scale, Math.max(1, item.w * scale), Math.max(1, item.h * scale));
+              }
+            }
+            cache.canvas = off;
+          }
+        }
+        if (cache.canvas !== null && typeof ctx.drawImage === 'function') ctx.drawImage(cache.canvas, 0, 0, cssW, cssH);
+        const theme = dagTheme();
+        // Viewport rectangle.
+        const vx = ox + (-view.pan.x / view.zoom) * scale;
+        const vy = oy + (-view.pan.y / view.zoom) * scale;
+        const vw = (size.width / view.zoom) * scale;
+        const vh = (size.height / view.zoom) * scale;
+        ctx.strokeStyle = theme.accent;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(vx, vy, vw, vh);
+        // Selected + favorite markers.
+        const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+        const favs = favoriteIds instanceof Set ? favoriteIds : new Set();
+        for (const item of sceneRef.current?.items ?? []) {
+          const isSelected = ids.has(item.id);
+          const isFav = favs.has(item.id);
+          if (!isSelected && !isFav) continue;
+          ctx.fillStyle = isSelected ? theme.accent : theme.text;
+          const px = ox + (item.x + item.w / 2) * scale;
+          const py = oy + (item.y + item.h / 2) * scale;
+          if (typeof ctx.arc !== 'function') break;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
       // Focus the current selection: fit its bounding box, or the whole graph when
       // the selection is empty.
       const focusSelection = () => {
@@ -15426,6 +15517,48 @@ window.__ModuleLoader__.load({
         { className: 'rl-canvas' + (dragRef.current !== null ? ' rl-canvas-dragging' : ''), ref: hostRef, onContextMenu },
         rail ?? null,
         selectionBar ?? null,
+        h('canvas', {
+          className: 'rl-minimap',
+          'data-testid': 'dag-minimap',
+          ref: minimapRef,
+          width: 176 * 2,
+          height: 120 * 2,
+          style: { width: '176px', height: '120px' },
+          onPointerDown: (event) => {
+            const canvas = minimapRef.current;
+            const bounds = sceneBounds();
+            if (!canvas || bounds === null) return;
+            const rect = canvas.getBoundingClientRect();
+            const pad = 4;
+            const scale = Math.min((176 - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (120 - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+            const ox = pad - bounds.minX * scale;
+            const oy = pad - bounds.minY * scale;
+            const worldX = ((event.clientX ?? 0) - rect.left - ox) / scale;
+            const worldY = ((event.clientY ?? 0) - rect.top - oy) / scale;
+            const view = viewRef.current;
+            const size = sizeRef.current;
+            view.pan = { x: size.width / 2 - worldX * view.zoom, y: size.height / 2 - worldY * view.zoom };
+            schedule();
+            try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+          },
+          onPointerMove: (event) => {
+            if (event?.buttons !== 1) return;
+            const canvas = minimapRef.current;
+            const bounds = sceneBounds();
+            if (!canvas || bounds === null) return;
+            const rect = canvas.getBoundingClientRect();
+            const pad = 4;
+            const scale = Math.min((176 - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (120 - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+            const ox = pad - bounds.minX * scale;
+            const oy = pad - bounds.minY * scale;
+            const worldX = ((event.clientX ?? 0) - rect.left - ox) / scale;
+            const worldY = ((event.clientY ?? 0) - rect.top - oy) / scale;
+            const view = viewRef.current;
+            const size = sizeRef.current;
+            view.pan = { x: size.width / 2 - worldX * view.zoom, y: size.height / 2 - worldY * view.zoom };
+            schedule();
+          },
+        }),
         h('canvas', {
           ref: canvasRef,
           className: 'rl-dag-canvas',

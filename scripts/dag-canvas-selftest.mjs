@@ -734,6 +734,18 @@ const favEvent = new window.MouseEvent('contextmenu', {
   check('a locked selection survives a new marquee', seen.ids.size === lockedBase, String(seen.ids.size));
   await React.act(async () => { setLocked(false); await wait(20); });
 
+  const minimap = selHost.querySelector('[data-testid="dag-minimap"]');
+  check('the canvas mounts a minimap', minimap !== null);
+  if (minimap !== null) {
+    minimap.getBoundingClientRect = () => ({ left: 0, top: 0, width: 176, height: 120, right: 176, bottom: 120, x: 0, y: 0 });
+    const clearsBefore = stub.calls.clear;
+    await React.act(async () => {
+      minimap.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 88, clientY: 60, button: 0 }));
+      await wait(80);
+    });
+    check('clicking the minimap repaints the canvas', stub.calls.clear > clearsBefore, String(stub.calls.clear - clearsBefore));
+  }
+
   check('selection changes do not re-render per node', seen.renders < 12, String(seen.renders));
   await React.act(async () => { selRoot.unmount(); });
   selHost.remove();
