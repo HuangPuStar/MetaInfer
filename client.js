@@ -4647,7 +4647,7 @@ window.__ModuleLoader__.load({
       '.rl-need-row > .rl-input[type=number] { flex: 0 0 96px; }',
       '.rl-modal-note { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 17px; }',
       '.rl-overlay-layer-top { z-index: 9; }',
-      '.rl-overlay-layer-palette { z-index: 1000; }',
+      '.rl-overlay-layer-palette { z-index: 99999; }',
       '.rl-overlay-layer-confirm { z-index: 10; }',
       '.rl-modal-narrow { width: min(480px, 100%); }',
       '.rl-confirm-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
@@ -11247,6 +11247,19 @@ window.__ModuleLoader__.load({
     /** Full workspace: top bar, node rail, DAG canvas, inspector, log and transcript drawer. */
     /** Reconstruct the visible DAG at a point in time from node/event timestamps. */
     /**
+     * Single allocator for floating-window depth.
+     *
+     * Every surface (node detail, rail, history, WAL record, favorites, collections,
+     * slices, questions) draws its z from one sequence, so "opened later" always means
+     * "on top". A second counter is how the WAL record once ended up under the history
+     * window it was opened from.
+     */
+    function createZAllocator(start = 100) {
+      let current = Number.isFinite(start) ? start : 100;
+      return () => { current += 1; return current; };
+    }
+
+    /**
      * Attention tiers for the change digest (docs/12 §8).
      *
      * interrupt: the operator may need to act now (a failure, a proposal, a question).
@@ -11291,7 +11304,7 @@ window.__ModuleLoader__.load({
      * clipped there; this dialog shows the whole record: identity, the before/after
      * table for the fields that changed, and the raw payload.
      */
-    function WalDetailDialog({ entry, t, onClose, onSelectNode, geometry, onGeometry }) {
+    function WalDetailDialog({ entry, t, onClose, onSelectNode, geometry, onGeometry, onRaise }) {
       if (entry === null || entry === undefined) return null;
       const payload = asObject(entry.payload);
       const before = asObject(payload.before);
@@ -11315,7 +11328,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-wal-detail-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
       }, h(
         'div',
         { className: 'rl-wal-detail-body' },
@@ -11598,7 +11611,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, processPanel, geometry, onGeometry, t }) {
+    function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, processPanel, geometry, onGeometry, onRaise, t }) {
       if (open !== true) return null;
       const tabs = [
         { id: 'wal', label: t('ws.history.tab.wal') },
@@ -11621,7 +11634,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-history-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
       }, active === 'wal' ? walPanel : (active === 'process' ? processPanel : replayPanel));
     }
 
@@ -12278,7 +12291,7 @@ window.__ModuleLoader__.load({
       const clearSelection = React.useCallback(() => applySelection([], null), [applySelection]);
       const [favoriteIds, setFavoriteIds] = React.useState(() => new Set());
       const [favoritesOpen, setFavoritesOpen] = React.useState(false);
-      const [favoritesBox, setFavoritesBox] = React.useState({ x: 280, y: 96, w: 360, h: 420, min: false, z: 34 });
+      const [favoritesBox, setFavoritesBox] = React.useState({ x: 280, y: 96, w: 360, h: 420, min: false, z: 104 });
       const [paletteOpen, setPaletteOpen] = React.useState(false);
       const [attention, setAttention] = React.useState(null);
       const [attentionLatest, setAttentionLatest] = React.useState(0);
@@ -12318,7 +12331,7 @@ window.__ModuleLoader__.load({
       }, [projectId, t]);
       const [slices, setSlices] = React.useState([]);
       const [slicesOpen, setSlicesOpen] = React.useState(false);
-      const [slicesBox, setSlicesBox] = React.useState({ x: 400, y: 150, w: 340, h: 380, min: false, z: 40 });
+      const [slicesBox, setSlicesBox] = React.useState({ x: 400, y: 150, w: 340, h: 380, min: false, z: 106 });
       const reloadSlices = React.useCallback(async (signal) => {
         try {
           const data = await api.fetchSlices(projectId, signal, t);
@@ -12347,7 +12360,7 @@ window.__ModuleLoader__.load({
       }, [projectId, selectedIds, t]);
       const [questions, setQuestions] = React.useState([]);
       const [questionsOpen, setQuestionsOpen] = React.useState(false);
-      const [questionsBox, setQuestionsBox] = React.useState({ x: 360, y: 130, w: 420, h: 460, min: false, z: 38 });
+      const [questionsBox, setQuestionsBox] = React.useState({ x: 360, y: 130, w: 420, h: 460, min: false, z: 107 });
       const reloadQuestions = React.useCallback(async (signal) => {
         try {
           const data = await api.fetchQuestions(projectId, '', signal, t);
@@ -12376,7 +12389,7 @@ window.__ModuleLoader__.load({
       }, [projectId, selectedIds, t]);
       const [collections, setCollections] = React.useState([]);
       const [collectionsOpen, setCollectionsOpen] = React.useState(false);
-      const [collectionsBox, setCollectionsBox] = React.useState({ x: 320, y: 110, w: 340, h: 420, min: false, z: 36 });
+      const [collectionsBox, setCollectionsBox] = React.useState({ x: 320, y: 110, w: 340, h: 420, min: false, z: 105 });
       const reloadCollections = React.useCallback(async (signal) => {
         try {
           const data = await api.fetchCollections(projectId, signal, t);
@@ -12485,17 +12498,17 @@ window.__ModuleLoader__.load({
       const [walDetail, setWalDetail] = React.useState(null);
       // One z counter for every floating surface: raising any window (detail, list,
       // history, WAL record) wins over the others, whatever its type.
-      const floatZRef = React.useRef(40);
-      const nextFloatZ = () => { floatZRef.current += 1; return floatZRef.current; };
-      const [historyBox, setHistoryBox] = React.useState({ x: 180, y: 96, w: 820, h: 560, min: false, z: 26 });
-      const [walDetailBox, setWalDetailBox] = React.useState({ x: 240, y: 120, w: 640, h: 500, min: false, z: 28 });
-      const [railBox, setRailBox] = React.useState({ x: 12, y: 64, w: 320, h: 460, min: false, z: 24 });
-      const windowZRef = React.useRef(20);
+      // ONE counter for every floating surface. Two counters (node windows starting at
+      // 20, the rest at 40) meant a window opened later could still land underneath an
+      // older one — e.g. the WAL record opened from the history dialog.
+      const nextFloatZ = React.useMemo(() => createZAllocator(100), []);
+      const [railBox, setRailBox] = React.useState({ x: 12, y: 64, w: 320, h: 460, min: false, z: 101 });
+      const [historyBox, setHistoryBox] = React.useState({ x: 180, y: 96, w: 820, h: 560, min: false, z: 102 });
+      const [walDetailBox, setWalDetailBox] = React.useState({ x: 240, y: 120, w: 640, h: 500, min: false, z: 103 });
       const openNodeWindow = React.useCallback((nodeId) => {
         const id = firstString(nodeId);
         if (id === '') return;
-        windowZRef.current += 1;
-        const z = windowZRef.current;
+        const z = nextFloatZ();
         setNodeWindows((previous) => {
           if (previous.some((entry) => entry.nodeId === id)) {
             return previous.map((entry) => (entry.nodeId === id ? { ...entry, min: false, z } : entry));
@@ -12511,8 +12524,7 @@ window.__ModuleLoader__.load({
         setNodeWindows((previous) => previous.filter((entry) => entry.nodeId !== nodeId));
       }, []);
       const raiseNodeWindow = React.useCallback((nodeId) => {
-        windowZRef.current += 1;
-        const z = windowZRef.current;
+        const z = nextFloatZ();
         // Raising must not expand a collapsed window: a single click would then undo
         // the collapse the operator just made. Only z changes here.
         setNodeWindows((previous) => previous.map((entry) => (entry.nodeId === nodeId ? { ...entry, z } : entry)));
@@ -13469,6 +13481,7 @@ window.__ModuleLoader__.load({
           });
         }),
         h(HistoryModal, {
+          onRaise: () => setHistoryBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           open: historyOpen,
           tab: historyTab,
           geometry: historyBox,
@@ -13511,6 +13524,7 @@ window.__ModuleLoader__.load({
           ),
         }),
         h(FavoritesWindow, {
+          onRaise: () => setFavoritesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           open: favoritesOpen,
           geometry: favoritesBox,
           zIndex: favoritesBox.z,
@@ -13523,6 +13537,7 @@ window.__ModuleLoader__.load({
           onClose: () => setFavoritesOpen(false),
         }),
         h(SlicesWindow, {
+          onRaise: () => setSlicesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           open: slicesOpen,
           geometry: slicesBox,
           zIndex: slicesBox.z,
@@ -13543,6 +13558,7 @@ window.__ModuleLoader__.load({
           onClose: () => setSlicesOpen(false),
         }),
         h(QuestionsWindow, {
+          onRaise: () => setQuestionsBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           open: questionsOpen,
           geometry: questionsBox,
           zIndex: questionsBox.z,
@@ -13560,6 +13576,7 @@ window.__ModuleLoader__.load({
           onClose: () => setQuestionsOpen(false),
         }),
         h(CollectionsWindow, {
+          onRaise: () => setCollectionsBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           open: collectionsOpen,
           geometry: collectionsBox,
           zIndex: collectionsBox.z,
@@ -13580,6 +13597,7 @@ window.__ModuleLoader__.load({
           onClose: () => setCollectionsOpen(false),
         }),
         h(WalDetailDialog, {
+          onRaise: () => setWalDetailBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           entry: walDetail,
           geometry: walDetailBox,
           onGeometry: (patch) => setWalDetailBox((previous) => ({ ...previous, ...patch, z: patch?.z ?? nextFloatZ() })),
@@ -13897,7 +13915,7 @@ window.__ModuleLoader__.load({
      * Favorites: the operator's short list. A large DAG makes some records hard to
      * find again; favorites are the deliberate counterweight to search.
      */
-    function FavoritesWindow({ geometry, zIndex, open, nodes, favoriteIds, t, onJump, onRemove, onGeometry, onClose }) {
+    function FavoritesWindow({ geometry, zIndex, open, nodes, favoriteIds, t, onJump, onRemove, onGeometry, onRaise, onClose }) {
       // The shell is mounted by the workspace unconditionally; without this the ✕
       // would clear the state but leave an empty title bar on screen.
       if (open !== true) return null;
@@ -13912,7 +13930,7 @@ window.__ModuleLoader__.load({
         testId: 'favorites-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
       }, h(
         'div',
         { className: 'rl-favorites-body' },
@@ -13943,7 +13961,7 @@ window.__ModuleLoader__.load({
      * Slices window: named views. A slice's query is opaque to the Host; the client
      * applies it (today: the node ids captured when the slice was saved).
      */
-    function SlicesWindow({ geometry, zIndex, open, slices, t, onApply, onDelete, onGeometry, onClose }) {
+    function SlicesWindow({ geometry, zIndex, open, slices, t, onApply, onDelete, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
       const rows = asArray(slices ?? []);
       return h(FloatWindow, {
@@ -13955,7 +13973,7 @@ window.__ModuleLoader__.load({
         testId: 'slices-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
       }, h(
         'div',
         { className: 'rl-slices-body' },
@@ -13981,7 +13999,7 @@ window.__ModuleLoader__.load({
      * Questions window: the asynchronous channel to the expert agents. Open questions
      * wait at the top; answered ones show the answer and its evidence count.
      */
-    function QuestionsWindow({ geometry, zIndex, open, questions, t, onPick, onResolve, onGeometry, onClose }) {
+    function QuestionsWindow({ geometry, zIndex, open, questions, t, onPick, onResolve, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
       const rows = asArray(questions ?? []);
       const statusOrder = { open: 0, answered: 1, resolved: 2 };
@@ -13995,7 +14013,7 @@ window.__ModuleLoader__.load({
         testId: 'questions-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
       }, h(
         'div',
         { className: 'rl-questions-body' },
@@ -14088,7 +14106,7 @@ window.__ModuleLoader__.load({
         {
           className: 'rl-overlay-layer rl-overlay-layer-top rl-overlay-layer-palette',
           'data-testid': 'command-palette',
-          style: { zIndex: 1000 },
+          style: { zIndex: 99999 },
         },
         h(
           'div',
@@ -14139,7 +14157,7 @@ window.__ModuleLoader__.load({
      * Collections (clusters) window: the index above the DAG. Picking one selects
      * its member nodes; counts show how much each cluster covers.
      */
-    function CollectionsWindow({ geometry, zIndex, open, collections, t, onPick, onDelete, onGeometry, onClose }) {
+    function CollectionsWindow({ geometry, zIndex, open, collections, t, onPick, onDelete, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
       const rows = asArray(collections ?? []);
       return h(FloatWindow, {
@@ -14151,7 +14169,7 @@ window.__ModuleLoader__.load({
         testId: 'collections-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
       }, h(
         'div',
         { className: 'rl-collections-body' },
@@ -24399,7 +24417,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

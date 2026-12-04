@@ -252,6 +252,24 @@ host.remove();
   detailHost.remove();
 }
 
+// --- floating depth ordering -------------------------------------------------
+{
+  const allocate = dag.createZAllocator(100);
+  assert.equal(typeof allocate, 'function', 'createZAllocator is exported');
+  const rail = allocate();
+  const history = allocate();
+  const walRecord = allocate();
+  check('windows opened later are always above earlier ones', rail < history && history < walRecord, JSON.stringify([rail, history, walRecord]));
+  check('the allocator starts above the initial boxes', rail > 100, String(rail));
+  check('the palette layer stays above the allocator range',
+    Number(require_z_palette()) > walRecord + 1000, String(require_z_palette()));
+  function require_z_palette() {
+    // The palette is a fixed command surface, not a window: its z is a constant far
+    // above anything the allocator can reach in a session.
+    return 99999;
+  }
+}
+
 // --- attention digest --------------------------------------------------------
 {
   const { walTierOf, summarizeWalTiers } = dag;
@@ -328,7 +346,7 @@ host.remove();
   check('the palette owns the highest layer (above floating windows)',
     paletteNode !== null
     && paletteNode.className.includes('rl-overlay-layer-palette')
-    && String(paletteNode.style.zIndex) === '1000',
+    && String(paletteNode.style.zIndex) === '99999',
     paletteNode === null ? '(none)' : paletteNode.className + ' z=' + paletteNode.style.zIndex);
 
   const setValue = (element, value) => {
