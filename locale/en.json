@@ -1899,6 +1899,7 @@
     "ws.slices.delete": "Delete slice",
     "ws.slices.namePlaceholder": "Slice name",
     "ws.history.tab.process": "Process",
-    "ws.process.empty": "No process actions yet (questions, clusters, slices, favorites, tags)."
+    "ws.process.empty": "No process actions yet (questions, clusters, slices, favorites, tags).",
+    "ws.slices.dragHint": "layout mode: drag a node to pin it"
   }
 }

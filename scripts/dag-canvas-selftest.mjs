@@ -154,6 +154,16 @@ const zoomed = dag.paintDag(recordingContext(), scene, zoomView, size, { theme, 
 check('zooming in culls off-screen cards', zoomed.items < 200, String(zoomed.items));
 check('zooming in restores text detail', zoomed.labels === true);
 
+// Pinned views: a slice's pins override only the nodes they name.
+{
+  const layoutLike = { positions: new Map([['n-0001', { x: 10, y: 20 }], ['n-0002', { x: 30, y: 40 }]]), width: 100, height: 100 };
+  const withPins = dag.applyPinnedLayout(layoutLike, { 'n-0001': { x: 500, y: 600 } });
+  check('a pin moves the named node', withPins.positions.get('n-0001').x === 500 && withPins.positions.get('n-0001').y === 600);
+  check('unpinned nodes keep their automatic position', withPins.positions.get('n-0002').x === 30 && withPins.positions.get('n-0002').y === 40);
+  check('pins for unknown nodes are ignored', dag.applyPinnedLayout(layoutLike, { 'n-9999': { x: 1, y: 2 } }).positions.size === 2);
+  check('no pins returns the layout unchanged', dag.applyPinnedLayout(layoutLike, {}) === layoutLike);
+}
+
 // Hit test: exact centre hit, gap miss, off-node miss.
 const target = scene.byId.get('n-01234');
 const hit = dag.hitTestDag(scene, { x: target.x + 10, y: target.y + 10 });
@@ -745,6 +755,41 @@ const favEvent = new window.MouseEvent('contextmenu', {
     });
     check('clicking the minimap repaints the canvas', stub.calls.clear > clearsBefore, String(stub.calls.clear - clearsBefore));
   }
+
+  // Layout mode: dragging a card pins it (the view stores absolute coordinates).
+  const pinHost = window.document.createElement('div');
+  window.document.body.appendChild(pinHost);
+  const pinRoot = createRoot(pinHost);
+  const pinned = [];
+  await React.act(async () => {
+    pinRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      layoutMode: true,
+      onPinNode: (id, position) => { pinned.push({ id, position }); },
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  const pinCanvas = pinHost.querySelector('[data-testid="dag-canvas"]');
+  pinCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  for (const [x, y] of [[800, 500], [820, 520], [780, 480]]) {
+    await React.act(async () => {
+      pinCanvas.dispatchEvent(pe('pointerdown', x, y));
+      pinCanvas.dispatchEvent(pe('pointermove', x + 80, y + 60));
+      pinCanvas.dispatchEvent(pe('pointerup', x + 80, y + 60));
+      await wait(60);
+    });
+    if (pinned.length > 0) break;
+  }
+  check('dragging a card in layout mode reports a pin', pinned.length > 0, JSON.stringify(pinned.slice(0, 1)));
+  if (pinned.length > 0) {
+    check('the pin carries absolute coordinates', Number.isFinite(pinned[0].position?.x) && Number.isFinite(pinned[0].position?.y), JSON.stringify(pinned[0]));
+  }
+  await React.act(async () => { pinRoot.unmount(); });
+  pinHost.remove();
 
   check('selection changes do not re-render per node', seen.renders < 12, String(seen.renders));
   await React.act(async () => { selRoot.unmount(); });

@@ -1899,6 +1899,7 @@
     "ws.slices.delete": "删除切片",
     "ws.slices.namePlaceholder": "切片名称",
     "ws.history.tab.process": "过程",
-    "ws.process.empty": "还没有可回放的过程操作（提问、建簇、切片、收藏、标签）。"
+    "ws.process.empty": "还没有可回放的过程操作（提问、建簇、切片、收藏、标签）。",
+    "ws.slices.dragHint": "布局模式：拖动节点固定位置"
   }
 }
