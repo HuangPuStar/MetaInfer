@@ -199,4 +199,11 @@ check('the hot event table default is small so storageDomain.open stays fast', /
 check('an activation drain migrates oversized hot event tables into the archive', /async function drainEvents/.test(storeSrc) && /drainEvents/.test(read('index.js')));
 check('pageEvents loads the lazily-indexed hot tail before paging (hot-tail drop regression)', /function pageEvents[\s\S]{0,260}ensureEvents\(projectId\)/.test(storeSrc));
 
+const budgetWriter = read('host/dispatch/host-budget-writer.js');
+const hostAdmission = read('host/dispatch/host-admission.js');
+const hostBudget = read('host/dispatch/host-budget.js');
+check('a grace-expired terminal reservation can be force-released without touching the normal cleanup gate (wave14)', /forceTerminalRelease/.test(budgetWriter) && /forceTerminalRelease/.test(hostBudget) && /releaseOrphanTerminal/.test(hostAdmission));
+check('the reaper sweeps terminal nodes that still hold a reservation past a TTL', /terminal_reservation_released/.test(runtime) && /terminalReservationTtlMinutes/.test(runtime));
+check('the terminal-reservation TTL is a registered config key', /terminalReservationTtlMinutes/.test(service));
+
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

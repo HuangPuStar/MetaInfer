@@ -693,6 +693,54 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'no_effect_released', idleMs: staleIdleMs });
         } catch { /* a changed owner is handled by the next sweep */ }
       }
+      // Terminal reservation release (wave14, j20r1n18): a failed/cancelled/
+      // completed node can keep a hostBudgetReservation — e.g. failed +
+      // external-pending(effectStarted=true) whose cleanup could not be verified,
+      // which neither the planned no-effect sweep nor the running ghost sweep
+      // covers — and it froze an arm for 58 min (host_budget_held on retry,
+      // node_not_editable on edit). The attempt is over, so after a short grace
+      // TTL the local slot is released (budget.release now allows terminal
+      // releases); a durable node commit is the fallback if the broker path
+      // cannot be reached.
+      let terminalReservationTtlMinutes = 2;
+      try { terminalReservationTtlMinutes = Number(project.config?.terminalReservationTtlMinutes ?? 2); } catch { terminalReservationTtlMinutes = 2; }
+      const terminalReservationTtlMs = Math.max(0, Number.isFinite(terminalReservationTtlMinutes) && terminalReservationTtlMinutes >= 0 ? terminalReservationTtlMinutes : 2) * 60_000;
+      for (const stored of store.listNodes(project.id)) {
+        if (!['failed', 'cancelled', 'completed'].includes(stored.status)) continue;
+        const reservation = stored.hostBudgetReservation;
+        if (!reservation) continue;
+        const staleKey = keyOf(project.id, stored.id);
+        if (active.has(staleKey)) continue;
+        const terminalAt = Number(stored.timestamps?.completedAt ?? stored.timestamps?.lastActivityAt ?? 0) || nowMs;
+        if (Math.max(0, nowMs - terminalAt) < terminalReservationTtlMs) continue;
+        // Normal path: cleanup already verified, so the ordinary release clears it.
+        try { await hostAdmission?.release?.(project.id, stored.id); } catch { /* broker release is best-effort */ }
+        // Grace-expired path: cleanup never verified, so drive the force-terminal
+        // release — ONE commit clears the durable reservation + stale ownership
+        // AND the in-memory pending (the verified-clean gate stays for the
+        // normal finalize path).
+        try { await hostAdmission?.releaseOrphanTerminal?.(project.id, stored.id); } catch { /* fall through to the durable commit */ }
+        // Durable fallback: if the reservation (or stale ownership) is still
+        // present after the broker release attempt, commit the cleanup directly.
+        const fresh = store.getNode(project.id, stored.id) ?? stored;
+        if (fresh.hostBudgetReservation === undefined && fresh.claim === undefined && fresh.admission === undefined) {
+          outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'terminal_reservation_released', via: 'broker' });
+          continue;
+        }
+        const next = structuredClone(fresh);
+        for (const field of ['claim', 'admission', 'lease', 'resourcesHeld', 'sandboxGate', 'hostBudgetGate', 'hostBudgetReservation', 'resourceWait']) delete next[field];
+        next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
+        try {
+          const result = await kernel.executor.commit(project.id, {
+            actor: { kind: 'system', id: 'reaper' },
+            causeId: `terminal-reservation-release:${stored.id}`,
+            ...(Number.isInteger(next.rev) ? { basis: next.rev } : {}),
+            mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/host_budget_released',
+              eventData: { reason: 'terminal node held a reservation past the grace TTL; the local slot is released so the arm can dispatch', reservationState: reservation.state, effectStarted: reservation.effectStarted === true } }],
+          });
+          if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'terminal_reservation_released', via: 'reaper' });
+        } catch { /* the next sweep retries */ }
+      }
       for (const stored of store.listNodes(project.id)) {
         if (stored.status !== 'running') continue;
         if (stored.sandbox || needsSandbox(stored)) continue;
