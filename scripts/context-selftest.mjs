@@ -315,3 +315,20 @@ for (const result of results) {
 }
 console.log(`\n${results.length - failed}/${results.length} context checks passed`);
 process.exit(failed === 0 ? 0 : 1);
+
+test('an idle gap between passes re-grants the exploration window', () => {
+  const state = { now: 0 };
+  const budget = createExplorationBudget({ maxQueries: 2, maxQueryTokens: 1_000, wallClockMs: 60_000, idleResetMs: 30_000, clock: () => state.now });
+  assert.equal(budget.charge({ bytes: 10 }).ok, true);
+  assert.equal(budget.charge({ bytes: 10 }).ok, true);
+  assert.equal(budget.charge({ bytes: 10 }).code, 'budget_exhausted');
+  state.now += 5_000;
+  assert.equal(budget.charge({ bytes: 10 }).code, 'budget_exhausted', 'a short gap keeps the pass exhausted');
+  state.now += 25_000; // quiet for 30 s: the next call belongs to a fresh pass
+  const fresh = budget.charge({ bytes: 10 });
+  assert.equal(fresh.ok, true);
+  assert.equal(fresh.remaining.queries, 1);
+  const wall = createExplorationBudget({ maxQueries: 5, maxQueryTokens: 1_000, wallClockMs: 60_000, idleResetMs: 30_000, clock: () => state.now });
+  state.now += 61_000;
+  assert.equal(wall.charge({ bytes: 0 }).ok, true, 'the wall clock restarts after the idle gap');
+});
