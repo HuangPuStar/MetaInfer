@@ -180,6 +180,21 @@ export function turnIdOf(event) {
   return data?.turnId ?? data?.turn?.id ?? event?.turnId ?? null;
 }
 
+/**
+ * A merge turn is one model turn of short tool calls, so silence is unambiguous:
+ * the provider stream died. The watchdog ends the attempt instead of holding the
+ * slot until the node deadline (which used to fail it with an opaque
+ * "Host attempt terminated" twenty minutes later).
+ */
+export const MERGE_STALL_MS = 6 * 60_000;
+
+/** @returns {boolean} true when a running merge attempt has been silent too long. */
+export function mergeAttemptStalled({ kind, phase, lastActivityAt, now = Date.now(), stallMs = MERGE_STALL_MS }) {
+  if (kind !== 'merge' || phase !== 'running') return false;
+  const last = Number(lastActivityAt) || 0;
+  return last > 0 && now - last >= Math.max(0, Number(stallMs) || 0);
+}
+
 /** Compare filesystem paths across Windows slash/case normalisation. */
 function sameFsPath(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string') return left === right;
@@ -292,6 +307,7 @@ async function terminatePids(pids) {
  * @param {{ctx: object, store: object, git: object}} deps
  */
 const WIP_CHECKPOINT_MS = 10 * 60_000;
+const MERGE_STALL_SWEEP_MS = 60_000;
 
 export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, sandboxFactory, sandboxBackend, sandboxAdmission, hostAdmission }) {
   const active = new Map(); // key -> entry
@@ -399,6 +415,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   }
   async function hostDisposeHandles(entry) {
     if (entry.wipTimer) { clearInterval(entry.wipTimer); entry.wipTimer = null; }
+    if (entry.stallTimer) { clearInterval(entry.stallTimer); entry.stallTimer = null; }
     const activation = entry.activation; entry.activation = null;
     try { await activation?.dispose?.(); } finally { await disposeAnchor({ anchorSessionId: entry.owner.anchorSessionId }); }
   }
@@ -569,7 +586,11 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       try {
         await hostDisposeHandles(entry); hostNode(entry);
         const cancelled = ['cancel', 'dispose', 'preempted', 'requeue'].includes(kind);
-        return await hostTerminal(entry, cancelled ? 'cancelled' : 'failed', { kind, requestedAt, preemptionPayload: payload, stage: kind === 'timeout' ? 'timeout' : 'run', error: payload.message ?? payload.reason ?? (cancelled ? 'cancelled by user' : 'Host attempt terminated') });
+        const timeoutMinutes = Math.max(1, Math.round((Number(current.timeboxMs) || 0) / 60_000));
+        const fallbackMessage = kind === 'timeout'
+          ? `node exceeded its ${timeoutMinutes} minute deadline and was terminated`
+          : cancelled ? 'cancelled by user' : 'Host attempt terminated';
+        return await hostTerminal(entry, cancelled ? 'cancelled' : 'failed', { kind, requestedAt, preemptionPayload: payload, stage: kind === 'timeout' ? 'timeout' : 'run', error: payload.message ?? payload.reason ?? fallbackMessage });
       } catch (error) {
         // Never write through a changed owner, including a late release ACK.
         return hostResult(entry, 'held', error.code ?? 'HOST_CLEANUP_UNCONFIRMED');
@@ -1046,6 +1067,25 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         })();
       }, WIP_CHECKPOINT_MS);
       entry.wipTimer.unref?.();
+      // End a stalled merge turn early: a dead provider stream must not look
+      // like a 20-minute merge that then fails without a usable diagnostic.
+      if (node.kind === 'merge') {
+        entry.stallTimer = setInterval(() => {
+          void (async () => {
+            try {
+              if (entry.done || entry.terminating || entry.phase !== 'running') return;
+              const live = hostLive(entry);
+              if (!mergeAttemptStalled({ kind: live.kind ?? node.kind, phase: entry.phase,
+                lastActivityAt: live.timestamps?.lastActivityAt ?? live.timestamps?.startedAt })) return;
+              const last = Number(live.timestamps?.lastActivityAt ?? live.timestamps?.startedAt ?? 0);
+              const idleMinutes = Math.max(1, Math.round((Date.now() - last) / 60_000));
+              await hostEnd(entry, 'stall', { message: { code: 'merge_stalled',
+                message: `merge turn was silent for ${idleMinutes} min (no session activity); the attempt was ended so the slot is freed and the merge can be retried` } });
+            } catch { /* the sweep must never end the attempt twice */ }
+          })();
+        }, MERGE_STALL_SWEEP_MS);
+        entry.stallTimer.unref?.();
+      }
       seedNodeSandbox(current.sessionId, project, current);
       activation.result.then(result => node.kind === 'merge' ? onMergeTurnEnd(projectId, nodeId, result) : hostFinish(entry, result), error => hostFinish(entry, null, error)).catch(() => {});
       return hostResult(entry, 'started');
