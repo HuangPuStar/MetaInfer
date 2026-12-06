@@ -1974,6 +1974,10 @@
     "ws.query.replace": "Select matches",
     "ws.query.add": "Add to selection",
     "ws.query.status.any": "any",
-    "ws.menu.querySelect": "Select by query…"
+    "ws.menu.querySelect": "Select by query…",
+    "ws.select.windowTitle": "Selected nodes",
+    "ws.select.empty": "Nothing selected yet. Click on the canvas, or add matches with the query below.",
+    "ws.select.openHint": "Open the selection panel",
+    "ws.select.pill": "{count} selected"
   }
 }

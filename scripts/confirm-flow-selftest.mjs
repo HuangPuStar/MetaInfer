@@ -125,6 +125,9 @@ check('the slices window lists the fixture slices', sliceRows.length === 2, Stri
 const nameButton = [...host.querySelectorAll('.rl-slice-name')].find((button) => (button.textContent ?? '') === 'two nodes');
 check('the view list shows the two-node view', nameButton !== undefined);
 await React.act(async () => { nameButton.click(); await wait(120); });
+const openSelection = host.querySelector('[data-testid="open-selection"]');
+check('the toolbar offers the selection window', openSelection !== null);
+await React.act(async () => { openSelection.click(); await wait(80); });
 check('applying a view selects its nodes', host.querySelectorAll('.rl-selection-row').length === 2,
   String(host.querySelectorAll('.rl-selection-row').length));
 const railButton = [...host.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.rail.show');

@@ -481,6 +481,55 @@ host.remove();
   sHost.remove();
 }
 
+// --- selection window -------------------------------------------------------
+{
+  const SelectionWindow = mod.__components.SelectionWindow;
+  assert.equal(typeof SelectionWindow, 'function', 'SelectionWindow is exported');
+  const wHost = window.document.createElement('div');
+  window.document.body.appendChild(wHost);
+  const wRoot = createRoot(wHost);
+  const removed = [];
+  const focused = [];
+  const applied = [];
+  let cleared = 0;
+  const nodes = [
+    { id: 'n-1', title: 'one', status: 'completed' },
+    { id: 'n-2', title: 'two', status: 'failed' },
+  ];
+  await React.act(async () => {
+    wRoot.render(React.createElement(SelectionWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 520, h: 520 }, zIndex: 30, t,
+      ids: new Set(['n-1', 'n-2']), nodes, locked: false,
+      onFocusNode: (id) => focused.push(id),
+      onRemove: (id) => removed.push(id),
+      onClear: () => { cleared += 1; },
+      onBatchTag: () => {}, onAsk: () => {}, onSaveView: () => {}, onFavorite: () => {}, onCopy: () => {},
+      onRunQuery: async () => ({ ids: ['n-3'], count: 1 }),
+      onApplyQuery: (ids, mode) => applied.push([ids, mode]),
+      onToggleLock: () => {}, onClose: () => {}, onGeometry: () => {},
+    }));
+    await wait(50);
+  });
+  const rows = [...wHost.querySelectorAll('.rl-selection-row')];
+  check('the selection window lists selected nodes', rows.length === 2, String(rows.length));
+  await React.act(async () => { rows[0].querySelector('.rl-selection-title').click(); await wait(20); });
+  check('a row focuses its node', focused.length === 1 && focused[0] === 'n-1');
+  await React.act(async () => { rows[1].querySelector('.rl-selection-remove').click(); await wait(20); });
+  check('a row can be dropped from the selection', removed.length === 1 && removed[0] === 'n-2');
+  const tagButton = [...wHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.select.tag');
+  check('the window offers batch tagging', tagButton !== undefined);
+  const clearButton = [...wHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.menu.clearSelection');
+  await React.act(async () => { clearButton.click(); await wait(20); });
+  check('the window can clear the selection', cleared === 1);
+  const preview = [...wHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.query.preview');
+  await React.act(async () => { preview.click(); await wait(60); });
+  const addButton = [...wHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.query.add');
+  await React.act(async () => { addButton.click(); await wait(30); });
+  check('a query inside the window can add matches', applied.length === 1 && applied[0][1] === 'add' && applied[0][0][0] === 'n-3', JSON.stringify(applied));
+  await React.act(async () => { wRoot.unmount(); });
+  wHost.remove();
+}
+
 // --- query window -----------------------------------------------------------
 {
   const NodeQueryWindow = mod.__components.NodeQueryWindow;

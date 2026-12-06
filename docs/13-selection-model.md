@@ -92,3 +92,16 @@ zooms and a plain wheel pans. The tool is remembered per browser
 - **select by query** — `GET /node-query` (status/kind/text/tag) drives the query
   window: preview count, then replace the selection or append to it. The same query is
   exposed to agents as `node_query`.
+
+## Selection workspace (floating window)
+
+The bottom bar is a pill (`已选 N`, click opens the window). The window
+`SelectionWindow` is the selection's home:
+
+- **list**: every selected node (status, title, id); click focuses, × removes;
+- **query**: status / text / tag, preview count, then 选中匹配 (replace) or 追加到选择;
+- **batch actions**: 打标签, 提问, 保存视图, 收藏, 复制 ID, 清空;
+- **lock**: freeze canvas selection changes while inspecting.
+
+The same window is reachable from the toolbar (☑ N) and stays in sync with the
+canvas because it renders the live selection set.
