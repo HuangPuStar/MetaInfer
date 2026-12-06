@@ -509,6 +509,9 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       maxPendingProposals: previous.advisor?.maxPendingProposals ?? 20,
       timeoutSeconds: previous.advisor?.timeoutSeconds ?? 180,
       reviewers: previous.advisor?.reviewers ?? [],
+      ...(previous.advisor?.roleTimeouts && typeof previous.advisor.roleTimeouts === 'object'
+        ? { roleTimeouts: previous.advisor.roleTimeouts }
+        : {}),
     };
     if (input.advisor.maxProposalsPerPass !== undefined) {
       advisor.maxProposalsPerPass = integer(input.advisor.maxProposalsPerPass, 'config.advisor.maxProposalsPerPass', advisor.maxProposalsPerPass, 1, 10);
@@ -531,6 +534,20 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     }
     if (input.advisor.timeoutSeconds !== undefined) {
       advisor.timeoutSeconds = integer(input.advisor.timeoutSeconds, 'config.advisor.timeoutSeconds', advisor.timeoutSeconds, 30, 1800);
+    }
+    if (input.advisor.roleTimeouts !== undefined) {
+      const table = input.advisor.roleTimeouts;
+      if (!table || typeof table !== 'object' || Array.isArray(table)) {
+        throw new LabError('bad_request', 'config.advisor.roleTimeouts must be an object');
+      }
+      const roles = {};
+      for (const [role, raw] of Object.entries(table)) {
+        if (!['branch', 'lead', 'advisor', 'expert', 'chief'].includes(role)) {
+          throw new LabError('bad_request', `config.advisor.roleTimeouts.${role} is not a known role`);
+        }
+        roles[role] = integer(raw, `config.advisor.roleTimeouts.${role}`, null, 30, 1800);
+      }
+      advisor.roleTimeouts = roles;
     }
     if (input.advisor.reviewers !== undefined) {
       if (!Array.isArray(input.advisor.reviewers)) {
