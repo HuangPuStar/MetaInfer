@@ -820,8 +820,17 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         const next = structuredClone(stored);
         const attempt = Array.isArray(next.attempts) ? next.attempts[next.attempts.length - 1] : null;
         if (attempt && !attempt.endedAt) { attempt.endedAt = nowMs; attempt.status = 'failed'; attempt.stopReason = 'ghost'; }
-        next.status = 'failed';
-        next.error = { code: 'ghost_attempt', message: 'node was marked running but no Host attempt exists; the stale ownership was released. Check the worker log and retry.', at: nowMs, stage: 'run' };
+        // wave24 (j20r1n18): a merge node that dies silently has usually already
+        // produced its merge commit in the worktree — marking it failed throws that
+        // away and the branch stays unjoined. Requeue it instead so the next attempt
+        // finishes the merge from the intact worktree.
+        const mergeGhost = stored.kind === 'merge';
+        next.status = mergeGhost ? 'planned' : 'failed';
+        if (mergeGhost) {
+          next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
+        } else {
+          next.error = { code: 'ghost_attempt', message: 'node was marked running but no Host attempt exists; the stale ownership was released. Check the worker log and retry.', at: nowMs, stage: 'run' };
+        }
         next.deadlineAt = null;
         next.termination = { ...(next.termination ?? {}), kind: 'ghost', requestedAt: nowMs, killedAt: nowMs, verifiedClean: true, leftover: [] };
         delete next.claim;
@@ -837,10 +846,13 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
             actor: { kind: 'system', id: 'reaper' },
             causeId: `ghost:${stored.id}`,
             ...(Number.isInteger(next.rev) ? { basis: next.rev } : {}),
-            mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/failed',
-              eventData: { stage: 'run', message: next.error.message, ghost: true, idleMs } }],
+            mutations: [mergeGhost
+              ? { op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/ownership_cleared',
+                eventData: { reason: 'merge attempt had no live host attempt; requeued from its worktree', ghost: true, idleMs } }
+              : { op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/failed',
+                eventData: { stage: 'run', message: next.error.message, ghost: true, idleMs } }],
           });
-          if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'freed', idleMs });
+          if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: mergeGhost ? 'merge_requeued' : 'freed', idleMs });
         } catch { /* a changed owner is handled by the next sweep */ }
       }
     }

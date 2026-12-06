@@ -278,6 +278,27 @@ test('routing.orphanRunningMinutes reaps a dead worker before the lease TTL', as
   await f.runtime.dispose();
 });
 
+test('a silent merge attempt is requeued, not failed, so its worktree merge survives', async () => {
+  const f = fixture({ routing: { orphanRunningMinutes: 5 }, node: { kind: 'merge' } });
+  const base = Date.now();
+  f.replace({
+    status: 'running',
+    currentAttempt: 1,
+    attempts: [{ startedAt: base - 30 * 60_000, status: 'running' }],
+    timestamps: { createdAt: base - 30 * 60_000, startedAt: base - 30 * 60_000, lastActivityAt: base - 20 * 60_000 },
+    hostBudgetReservation: { reservationId: 'rsv-merge-ghost', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'external-pending', effectStarted: true, createdAt: base - 30 * 60_000 },
+    resourcesHeld: { gpu: 1 },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.equal(outcomes[0]?.action, 'merge_requeued', JSON.stringify(outcomes));
+  assert.equal(f.node.status, 'planned', 'a merge ghost goes back to the queue');
+  assert.equal(f.node.error, undefined, 'no ghost_attempt failure is written for a merge');
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  assert.equal(f.node.attempts[0].stopReason, 'ghost');
+  await f.runtime.dispose();
+});
+
 test('without orphanRunningMinutes a 10-minute orphan still waits for the lease TTL', async () => {
   const f = fixture();
   const base = Date.now();
