@@ -866,6 +866,42 @@ const favEvent = new window.MouseEvent('contextmenu', {
   panHost.remove();
 }
 
+// --- a real pointer click (down+up, no synthetic click) must select -----------
+{
+  const clickHost = window.document.createElement('div');
+  window.document.body.appendChild(clickHost);
+  const clickRoot = createRoot(clickHost);
+  const writes = [];
+  await React.act(async () => {
+    clickRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set(),
+      onSelectionChange: (ids) => writes.push([...ids]),
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(140);
+  });
+  const clickCanvas = clickHost.querySelector('[data-testid="dag-canvas"]');
+  clickCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const down = (x, y) => new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  const up = (x, y) => new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  for (const [x, y] of [[800, 500], [820, 520], [400, 300], [1200, 700], [200, 200], [1000, 400]]) {
+    await React.act(async () => {
+      clickCanvas.dispatchEvent(down(x, y));
+      clickCanvas.dispatchEvent(up(x, y));
+      await wait(60);
+    });
+    if (writes.length > 0) break;
+  }
+  check('a plain pointer click on a card selects it', writes.length > 0 && writes[writes.length - 1].length === 1,
+    JSON.stringify(writes.slice(-2)));
+  await React.act(async () => { clickRoot.unmount(); });
+  clickHost.remove();
+}
+
 // --- multi-selection: marquee, stability, lock, escape ----------------------
 {
   const selHost = window.document.createElement('div');

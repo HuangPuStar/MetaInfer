@@ -16706,12 +16706,14 @@ window.__ModuleLoader__.load({
         // changes nothing. See applyCardClick for the whole policy. A locked
         // selection ignores clicks entirely, like it ignores marquees.
         if (selectionLocked === true) { suppressClickRef.current = true; schedule(); return; }
-        const hit = hitTestDag(sceneRef.current, {
-          clientX: event?.clientX ?? 0,
-          clientY: event?.clientY ?? 0,
-        });
-        applyCardClick(hit, event);
-        suppressClickRef.current = true;
+        // Screen -> world: hitTestDag works in world coordinates. Passing client
+        // coordinates made every click miss once the click path started suppressing
+        // the synthetic click that used to cover for it.
+        const hit = hitTestDag(sceneRef.current, worldPointOf(event));
+        if (hit !== null) {
+          applyCardClick(hit, event);
+          suppressClickRef.current = true;
+        }
         schedule();
       };
       const onClick = (event) => {
