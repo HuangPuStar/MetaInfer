@@ -15,6 +15,18 @@ The bug this document exists for: `setSelectedId` used to set
 deep link, node created) therefore collapsed a careful multi-selection to one node.
 Focus must never change membership.
 
+## Canvas tools
+
+| tool | icon | behaviour |
+|---|---|---|
+| 普通 (pointer) | 🖱 | click a card selects **only** it; blank click clears; blank drag pans; card drag moves/pins it |
+| 选择 (select) | ⬚ | click adds/focuses; marquee replace/add/subtract; blank click keeps |
+| 平移 (pan) | ✋ | left drag pans everywhere |
+
+Middle/right/space drags pan in every tool; one-finger touch drag pans; Ctrl/⌘+wheel
+zooms and a plain wheel pans. The tool is remembered per browser
+(`dsw.metainfer.canvasTool`).
+
 ## Click policy (canvas)
 
 | gesture | effect |
@@ -72,3 +84,11 @@ Focus must never change membership.
 - `confirm-flow-selftest`
   - applying a two-node view selects two
   - clicking a node in the rail keeps both selected
+
+## Batch operations on the selection
+
+- **batch tag** — tray button or context menu; one `prefix:name=value` is applied to
+  every selected node (`attribute.set` per node);
+- **select by query** — `GET /node-query` (status/kind/text/tag) drives the query
+  window: preview count, then replace the selection or append to it. The same query is
+  exposed to agents as `node_query`.

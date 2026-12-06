@@ -82,8 +82,8 @@ const tokenBody = (entry) => {
   return {};
 };
 
-check('the policy table has exactly 62 unique method+path rows',
-  ROUTE_POLICY.length === 62 && new Set(ROUTE_POLICY.map((row) => `${row.method} ${row.path}`)).size === 62,
+check('the policy table has exactly 63 unique method+path rows',
+  ROUTE_POLICY.length === 63 && new Set(ROUTE_POLICY.map((row) => `${row.method} ${row.path}`)).size === 63,
   JSON.stringify({ rows: ROUTE_POLICY.length }));
 
 const registeredPairs = registrations.flatMap((row) => row.methods.map((method) => `${method} ${row.path}`)).sort();

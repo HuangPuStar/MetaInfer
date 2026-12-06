@@ -1166,6 +1166,50 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   }
 
   // ---------------------------------------------------------------------------
+  // Query-based node selection: the operator's "select everything that matches".
+  // Status/kind are typed fields; text scans title/id/prompt/report; tag matches an
+  // attribute key (optionally key=value).
+  // ---------------------------------------------------------------------------
+  function queryNodes(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const status = firstString(input.status).trim();
+    const kind = firstString(input.kind).trim();
+    const text = firstString(input.text).trim().toLowerCase();
+    const tag = firstString(input.tag).trim();
+    const eq = tag.indexOf('=');
+    const tagKey = tag === '' ? '' : (eq >= 0 ? tag.slice(0, eq).trim() : tag);
+    const tagValue = eq >= 0 ? tag.slice(eq + 1).trim() : null;
+    const attributes = new Map();
+    for (const attribute of store.listAttributes(project.id)) {
+      if (attribute.subjectType !== 'node') continue;
+      const list = attributes.get(attribute.subjectId) ?? [];
+      list.push(attribute);
+      attributes.set(attribute.subjectId, list);
+    }
+    const ids = [];
+    for (const node of store.listNodes(project.id)) {
+      if (status !== '' && status !== 'any' && firstString(node.status) !== status) continue;
+      if (kind !== '' && firstString(node.kind) !== kind) continue;
+      if (text !== '') {
+        const haystack = [node.id, node.title, node.prompt, node.successCriteria, node.reportText]
+          .filter((value) => typeof value === 'string')
+          .join('\n')
+          .toLowerCase();
+        if (!haystack.includes(text)) continue;
+      }
+      if (tagKey !== '') {
+        const list = attributes.get(String(node.id)) ?? [];
+        const hit = list.some((attribute) => attribute.key === tagKey
+          && (tagValue === null || tagValue === '' || (Array.isArray(attribute.values) ? attribute.values : []).includes(tagValue)));
+        if (!hit) continue;
+      }
+      ids.push(String(node.id));
+    }
+    ids.sort();
+    return publicView({ projectId: project.id, count: ids.length, ids });
+  }
+
+  // ---------------------------------------------------------------------------
   // Questions: anchored to nodes/other questions, asked asynchronously and answered
   // by any agent (the expert loop or an operator's assistant) through the tool API.
   // ---------------------------------------------------------------------------
@@ -7403,6 +7447,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'slice_create') return sliceCreate(input?.projectId, input ?? {});
     if (action === 'slice_update') return sliceUpdate(input?.projectId, input?.sliceId, input ?? {});
     if (action === 'slice_delete') return sliceDelete(input?.projectId, input?.sliceId);
+    if (action === 'node_query') return queryNodes(input?.projectId, input ?? {});
     if (action === 'question_list') return questionList(input?.projectId, input ?? {});
     if (action === 'question_get') return questionGet(input?.projectId, input?.questionId);
     if (action === 'question_ask') return questionAsk(input?.projectId, input ?? {});
@@ -7661,6 +7706,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     sliceCreate,
     sliceUpdate,
     sliceDelete,
+    queryNodes,
     questionList,
     questionGet,
     questionAsk,

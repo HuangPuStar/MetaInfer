@@ -45,6 +45,7 @@ window.__ModuleLoader__.load({
       attributes: 'api/metainfer-research-lab/attributes',
       questions: 'api/metainfer-research-lab/questions',
       slices: 'api/metainfer-research-lab/slices',
+      nodeQuery: 'api/metainfer-research-lab/node-query',
       namespaces: 'api/metainfer-research-lab/namespaces',
       commands: 'api/metainfer-research-lab/commands',
       runs: 'api/metainfer-research-lab/runs',
@@ -824,10 +825,12 @@ window.__ModuleLoader__.load({
       "ws.canvas.hint": "拖拽平移 · 滚轮缩放 · 点击节点查看详情",
       "ws.canvas.hint2": "拖动=框选 · 空格/中键拖动=平移 · Esc=清空选择",
       "ws.canvas.label": "实验 DAG 画布",
+      "ws.canvas.mode.normal": "普通",
+      "ws.canvas.mode.normalHint": "点击节点只选中它；空白处拖动平移；拖动节点移动。适合浏览",
       "ws.canvas.mode.pan": "平移",
-      "ws.canvas.mode.panHint": "左键拖动画布平移；切回选择以框选",
+      "ws.canvas.mode.panHint": "左键拖动平移；中键/右键/空格随时可平移；Ctrl+滚轮缩放",
       "ws.canvas.mode.select": "选择",
-      "ws.canvas.mode.selectHint": "左键框选；拖动已选节点移动；中键/右键/空格拖动平移；Ctrl+滚轮缩放",
+      "ws.canvas.mode.selectHint": "点击节点加入选择；拖动空白框选；Shift 追加、Alt 减选；Cmd/Ctrl 切换",
       "ws.canvas.searchGo": "定位",
       "ws.canvas.searchHint": "输入节点号（或标题片段）后回车定位；快捷键 / 或 Ctrl+F",
       "ws.canvas.searchHit": "已定位 {id}",
@@ -1424,6 +1427,7 @@ window.__ModuleLoader__.load({
       "ws.menu.approve": "批准提案",
       "ws.menu.ask": "提问（{count} 个选中）…",
       "ws.menu.askNode": "提问此节点…",
+      "ws.menu.batchTag": "批量打标签…",
       "ws.menu.cancel": "■ 取消运行",
       "ws.menu.clearSelection": "取消选中",
       "ws.menu.cluster": "建簇…",
@@ -1446,6 +1450,7 @@ window.__ModuleLoader__.load({
       "ws.menu.priorityLower": "降低优先级",
       "ws.menu.priorityRaise": "提升优先级",
       "ws.menu.prioritySet": "设为 {class}",
+      "ws.menu.querySelect": "按查询选择…",
       "ws.menu.reject": "拒绝提案",
       "ws.menu.removeFromSelection": "从选择中移除",
       "ws.menu.retry": "重试",
@@ -1636,6 +1641,18 @@ window.__ModuleLoader__.load({
       "ws.push.stdout": "输出",
       "ws.push.submit": "推送",
       "ws.push.title": "推送分支与 tag",
+      "ws.query.add": "追加到选择",
+      "ws.query.count": "匹配 {count} 个节点",
+      "ws.query.notRun": "尚未查询",
+      "ws.query.preview": "预览",
+      "ws.query.replace": "选中匹配",
+      "ws.query.status": "状态",
+      "ws.query.status.any": "全部",
+      "ws.query.tag": "标签",
+      "ws.query.tagPlaceholder": "user:topic 或 user:topic=tn",
+      "ws.query.text": "文本",
+      "ws.query.textPlaceholder": "标题/ID/prompt/报告…",
+      "ws.query.title": "按查询选择",
       "ws.questions.anchors": "锚定 {count} 个节点",
       "ws.questions.ask": "提问",
       "ws.questions.empty": "还没有问题。框选节点后点「提问」。",
@@ -1750,6 +1767,7 @@ window.__ModuleLoader__.load({
       "ws.select.lock": "锁定",
       "ws.select.removeOne": "从选择中移除",
       "ws.select.slice": "保存视图",
+      "ws.select.tag": "打标签",
       "ws.select.unlock": "解锁",
       "ws.sessions.allNodes": "全部节点",
       "ws.sessions.attempt": "第 {index} 次尝试",
@@ -1974,6 +1992,10 @@ window.__ModuleLoader__.load({
       "ws.tabs.sessions": "会话记录",
       "ws.tabs.settings": "设置",
       "ws.tabs.trace": "Profile 追踪",
+      "ws.tag.batchApply": "应用",
+      "ws.tag.batchDone": "已为 {count} 个节点打上 {key}",
+      "ws.tag.batchPlaceholder": "user:topic=tn（对 {count} 个节点生效）",
+      "ws.tag.batchTitle": "批量打标签",
       "ws.tags.add": "添加",
       "ws.tags.placeholder": "前缀:名称=值（如 user:topic=tn）",
       "ws.tags.remove": "移除标签",
@@ -2777,10 +2799,12 @@ window.__ModuleLoader__.load({
       "ws.canvas.hint": "Drag to pan · scroll to zoom · click a node for details",
       "ws.canvas.hint2": "Drag = marquee · Space/middle-drag = pan · Esc = clear selection",
       "ws.canvas.label": "experiment DAG canvas",
+      "ws.canvas.mode.normal": "Pointer",
+      "ws.canvas.mode.normalHint": "Click a node to select only it; drag blank space to pan; drag a node to move it",
       "ws.canvas.mode.pan": "Pan",
-      "ws.canvas.mode.panHint": "Left-drag pans the canvas; switch back to Select to marquee",
+      "ws.canvas.mode.panHint": "Left-drag pans; middle/right/space also pan; Ctrl+wheel zooms",
       "ws.canvas.mode.select": "Select",
-      "ws.canvas.mode.selectHint": "Left-drag to marquee; drag selected cards to move; middle/right/space-drag to pan; Ctrl+wheel to zoom",
+      "ws.canvas.mode.selectHint": "Click adds to the selection; drag blank space to marquee; Shift add, Alt subtract, Cmd/Ctrl toggle",
       "ws.canvas.searchGo": "Go",
       "ws.canvas.searchHint": "Type a node id (or part of a title) and press Enter; shortcut / or Ctrl+F",
       "ws.canvas.searchHit": "Located {id}",
@@ -3377,6 +3401,7 @@ window.__ModuleLoader__.load({
       "ws.menu.approve": "Approve proposal",
       "ws.menu.ask": "Ask about {count} selected…",
       "ws.menu.askNode": "Ask about this node…",
+      "ws.menu.batchTag": "Batch tag…",
       "ws.menu.cancel": "■ Cancel run",
       "ws.menu.clearSelection": "Clear selection",
       "ws.menu.cluster": "New collection…",
@@ -3399,6 +3424,7 @@ window.__ModuleLoader__.load({
       "ws.menu.priorityLower": "Lower priority",
       "ws.menu.priorityRaise": "Raise priority",
       "ws.menu.prioritySet": "Set to {class}",
+      "ws.menu.querySelect": "Select by query…",
       "ws.menu.reject": "Reject proposal",
       "ws.menu.removeFromSelection": "Remove from selection",
       "ws.menu.retry": "Retry",
@@ -3589,6 +3615,18 @@ window.__ModuleLoader__.load({
       "ws.push.stdout": "Output",
       "ws.push.submit": "Push",
       "ws.push.title": "Push branches & tags",
+      "ws.query.add": "Add to selection",
+      "ws.query.count": "{count} matching nodes",
+      "ws.query.notRun": "not run yet",
+      "ws.query.preview": "Preview",
+      "ws.query.replace": "Select matches",
+      "ws.query.status": "Status",
+      "ws.query.status.any": "any",
+      "ws.query.tag": "Tag",
+      "ws.query.tagPlaceholder": "user:topic or user:topic=tn",
+      "ws.query.text": "Text",
+      "ws.query.textPlaceholder": "title/id/prompt/report…",
+      "ws.query.title": "Select by query",
       "ws.questions.anchors": "{count} anchored nodes",
       "ws.questions.ask": "Ask",
       "ws.questions.empty": "No questions yet. Select nodes and press Ask.",
@@ -3703,6 +3741,7 @@ window.__ModuleLoader__.load({
       "ws.select.lock": "Lock",
       "ws.select.removeOne": "Remove from selection",
       "ws.select.slice": "Save view",
+      "ws.select.tag": "Tag",
       "ws.select.unlock": "Unlock",
       "ws.sessions.allNodes": "All nodes",
       "ws.sessions.attempt": "Attempt {index}",
@@ -3927,6 +3966,10 @@ window.__ModuleLoader__.load({
       "ws.tabs.sessions": "Sessions",
       "ws.tabs.settings": "Settings",
       "ws.tabs.trace": "Profiling",
+      "ws.tag.batchApply": "Apply",
+      "ws.tag.batchDone": "Tagged {count} nodes with {key}",
+      "ws.tag.batchPlaceholder": "user:topic=tn (applies to {count} nodes)",
+      "ws.tag.batchTitle": "Batch tag",
       "ws.tags.add": "Add",
       "ws.tags.placeholder": "prefix:name=value (e.g. user:topic=tn)",
       "ws.tags.remove": "Remove tag",
@@ -5684,6 +5727,14 @@ window.__ModuleLoader__.load({
       },
       fetchReplayAll(projectId, signal, t, options) {
         return fetchReplayAll(projectId, signal, t, options);
+      },
+      /** Query-based node selection. */
+      fetchNodeQuery(projectId, query, signal, t) {
+        const search = new URLSearchParams({ projectId });
+        for (const key of ['status', 'kind', 'text', 'tag']) {
+          if (typeof query?.[key] === 'string' && query[key] !== '') search.set(key, query[key]);
+        }
+        return requestJson(ROUTES.nodeQuery + '?' + search.toString(), { signal }, t);
       },
       /** Saved slices (views) of a project. */
       fetchSlices(projectId, signal, t) {
@@ -12579,6 +12630,16 @@ window.__ModuleLoader__.load({
         }
       }, [projectId, selectedIds, t]);
       const [questions, setQuestions] = React.useState([]);
+      const runNodeQuery = React.useCallback((query) => api.fetchNodeQuery(projectId, query, undefined, t), [projectId, t]);
+      const applyQuerySelection = React.useCallback((ids, mode) => {
+        const list = asArray(ids).map((value) => firstString(value)).filter((value) => value !== '');
+        if (mode === 'add') {
+          applySelection([...new Set([...selectedIds, ...list])], list.length > 0 ? list[0] : null);
+        } else {
+          applySelection(list, list.length > 0 ? list[0] : null);
+        }
+        setQueryOpen(false);
+      }, [applySelection, selectedIds]);
       const [threadOpen, setThreadOpen] = React.useState(false);
       const [threadQuestion, setThreadQuestion] = React.useState(null);
       const [threadBusy, setThreadBusy] = React.useState(false);
@@ -12775,6 +12836,13 @@ window.__ModuleLoader__.load({
       // 20, the rest at 40) meant a window opened later could still land underneath an
       // older one — e.g. the WAL record opened from the history dialog.
       const nextFloatZ = React.useMemo(() => createZAllocator(100), []);
+      const [queryOpen, setQueryOpen] = React.useState(false);
+      const [queryBox, setQueryBox] = React.useState({ x: 420, y: 170, w: 380, h: 320, min: false, z: 108 });
+      const openQuery = React.useCallback(() => {
+        setQueryOpen(true);
+        setQueryBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+      }, [nextFloatZ]);
+
       const [promptState, setPromptState] = React.useState(null);
       const [promptBox, setPromptBox] = React.useState({ x: 420, y: 180, w: 340, h: 180, min: false, z: 105 });
       const askPrompt = React.useCallback((options) => {
@@ -12782,6 +12850,34 @@ window.__ModuleLoader__.load({
         setPromptBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
       }, [nextFloatZ]);
       const closePrompt = React.useCallback(() => setPromptState(null), []);
+      const batchTagSelection = React.useCallback(() => {
+        const ids = [...selectedIds];
+        if (ids.length === 0) return;
+        askPrompt({
+          title: t('ws.tag.batchTitle'),
+          placeholder: t('ws.tag.batchPlaceholder', { count: ids.length }),
+          confirmLabel: t('ws.tag.batchApply'),
+          onConfirm: (raw) => {
+            const text = firstString(raw).trim();
+            if (text === '') return;
+            const at = text.indexOf('=');
+            const key = (at >= 0 ? text.slice(0, at) : text).trim();
+            const value = at >= 0 ? text.slice(at + 1).trim() : 'true';
+            if (key === '') return;
+            closePrompt();
+            void (async () => {
+              let failed = 0;
+              for (const id of ids) {
+                try {
+                  await api.command({ type: 'attribute.set', projectId, subjectType: 'node', subjectId: id, key, value }, undefined, t);
+                } catch { failed += 1; }
+              }
+              if (failed > 0) setActionError(t('ws.tag.batchDone', { count: ids.length - failed, key }) + ` (${failed} failed)`);
+            })();
+          },
+        });
+      }, [askPrompt, closePrompt, projectId, selectedIds, t]);
+
       const handleSelectionAction = React.useCallback((action, nodeId = null) => {
         const clicked = firstString(nodeId);
         const ids = [...selectedIds];
@@ -12796,6 +12892,7 @@ window.__ModuleLoader__.load({
         if (action === 'focus') { setFocusToken((value) => value + 1); return; }
         if (action === 'copy') { void copyTextToClipboard(ids.join('\n')); return; }
         if (action === 'favorite') { toggleFavoritesOfSelection(); return; }
+        if (action === 'tag') { batchTagSelection(); return; }
         if (action === 'ask') {
           const targets = clicked !== '' && !ids.includes(clicked) ? [clicked] : ids;
           if (targets.length === 0) return;
@@ -12829,7 +12926,7 @@ window.__ModuleLoader__.load({
           });
           return;
         }
-      }, [applySelection, askPrompt, clearSelection, closePrompt, createCollectionFromSelection, openThread, saveIdea, saveSliceFromSelection, selectedIds, toggleFavoritesOfSelection]);
+      }, [applySelection, askPrompt, batchTagSelection, clearSelection, closePrompt, createCollectionFromSelection, openThread, saveIdea, saveSliceFromSelection, selectedIds, toggleFavoritesOfSelection]);
 
       const [confirmState, setConfirmState] = React.useState(null);
       const confirmResolverRef = React.useRef(null);
@@ -12947,11 +13044,19 @@ window.__ModuleLoader__.load({
       // Views: an active slice may pin nodes to absolute coordinates. Pins override the
       // automatic layout for those nodes only, so the same node can sit differently in
       // different slices (docs/12 §5).
-      const [panMode, setPanMode] = React.useState(() => {
+      const [canvasTool, setCanvasTool] = React.useState(() => {
         try {
-          return typeof localStorage !== 'undefined' && localStorage?.getItem('dsw.metainfer.canvasMode') === 'pan';
-        } catch { return false; }
+          const stored = typeof localStorage !== 'undefined' ? localStorage?.getItem('dsw.metainfer.canvasTool') : null;
+          if (stored === 'normal' || stored === 'select' || stored === 'pan') return stored;
+          // Migrate the old two-state preference.
+          return typeof localStorage !== 'undefined' && localStorage?.getItem('dsw.metainfer.canvasMode') === 'pan' ? 'pan' : 'select';
+        } catch { return 'select'; }
       });
+      const changeCanvasTool = React.useCallback((next) => {
+        const tool = next === 'normal' || next === 'pan' ? next : 'select';
+        setCanvasTool(tool);
+        try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.canvasTool', tool); } catch { /* best effort */ }
+      }, []);
       const [activeSliceId, setActiveSliceId] = React.useState(null);
       const activeSlice = slices.find((row) => row.id === activeSliceId) ?? null;
       const pinnedLayout = React.useMemo(
@@ -13714,15 +13819,14 @@ window.__ModuleLoader__.load({
             edges: displayEdges,
             layout: pinnedLayout,
             layoutMode: activeSlice !== null,
-            panMode,
-            onPanModeChange: (next) => {
-              setPanMode(next === true);
-              try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.canvasMode', next === true ? 'pan' : 'select'); } catch { /* best effort */ }
-            },
+            panMode: canvasTool === 'pan',
+            canvasTool,
+            onCanvasToolChange: changeCanvasTool,
             viewActive: activeSlice !== null,
             activeSliceName: activeSlice?.name ?? '',
             onPinNodes: pinNodes,
             onSelectionAction: handleSelectionAction,
+            onOpenQuery: openQuery,
             selectedId,
             selection: selectedIds,
             selectionLocked,
@@ -13762,6 +13866,7 @@ window.__ModuleLoader__.load({
               t,
               onFocus: () => setFocusToken((value) => value + 1),
               onToggleLock: () => setSelectionLocked((value) => !value),
+              onTag: () => batchTagSelection(),
               onFocusNode: (nodeId) => applySelection([...selectedIds], firstString(nodeId)),
               onRemoveNode: (nodeId) => {
                 const next = new Set(selectedIds);
@@ -13967,6 +14072,17 @@ window.__ModuleLoader__.load({
           onRemove: (nodeId) => { void toggleFavorite(nodeId); },
           onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
           onClose: () => setFavoritesOpen(false),
+        }),
+        h(NodeQueryWindow, {
+          onRaise: () => setQueryBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: queryOpen,
+          geometry: queryBox,
+          zIndex: queryBox.z,
+          t,
+          onRun: runNodeQuery,
+          onApply: applyQuerySelection,
+          onGeometry: (patch) => setQueryBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setQueryOpen(false),
         }),
         h(PromptWindow, {
           onRaise: () => setPromptBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
@@ -14321,7 +14437,7 @@ window.__ModuleLoader__.load({
      * Selection tray: what is selected, how much of it, and the few actions that
      * make sense for a set. It never clears on its own — the operator decides.
      */
-    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onFocusNode, onRemoveNode }) {
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onTag, onFocusNode, onRemoveNode }) {
       // Compact and interactive: the tray is the selection's home, so it lists the
       // nodes (click to focus, ✕ to drop one) instead of only counting them.
       const list = Array.from(ids ?? []);
@@ -14348,6 +14464,7 @@ window.__ModuleLoader__.load({
               variant: locked ? 'primary' : 'ghost',
               onClick: onToggleLock,
             }),
+            typeof onTag === 'function' ? h(LabButton, { label: t('ws.select.tag'), variant: 'ghost', onClick: onTag }) : null,
             )),
         h('div', { className: 'rl-selection-list' },
           rows.map((node) => h('div', { key: 'sel-' + nodeIdOf(node), className: 'rl-selection-row' },
@@ -14470,6 +14587,90 @@ window.__ModuleLoader__.load({
                 onClick: () => setPendingDelete(row.id),
               }, '✕')))),
       ));
+    }
+
+    /**
+     * Query window: select every node that matches a small query.
+     *
+     * Runs on the Host (status/kind are typed fields, text scans title/id/prompt/report,
+     * tag matches an attribute key or key=value), so the result is the same set the
+     * agent API would see.
+     */
+    function NodeQueryWindow({ geometry, zIndex, open, t, onRun, onApply, onClose, onGeometry, onRaise }) {
+      if (open !== true) return null;
+      const [status, setStatus] = React.useState('any');
+      const [text, setText] = React.useState('');
+      const [tag, setTag] = React.useState('');
+      const [result, setResult] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState('');
+      const run = async () => {
+        setBusy(true);
+        setError('');
+        try {
+          const data = await onRun({ status, text, tag });
+          setResult({ ids: asArray(asObject(data).ids), count: Number(asObject(data).count) || 0 });
+        } catch (reason) {
+          setError(describeError(reason, t));
+        } finally {
+          setBusy(false);
+        }
+      };
+      const apply = (mode) => {
+        if (result === null) return;
+        onApply(result.ids, mode);
+      };
+      const body = h(
+        'div',
+        { className: 'rl-query-body' },
+        h('label', { className: 'rl-query-row' },
+          h('span', null, t('ws.query.status')),
+          h('select', {
+            className: 'rl-input',
+            value: status,
+            'aria-label': t('ws.query.status'),
+            onChange: (event) => setStatus(event.target.value),
+          },
+          ['any', 'planned', 'running', 'completed', 'failed', 'cancelled'].map((value) => h('option', { key: 'st-' + value, value }, t('ws.query.status.' + value))))),
+        h('label', { className: 'rl-query-row' },
+          h('span', null, t('ws.query.text')),
+          h('input', {
+            className: 'rl-input',
+            value: text,
+            placeholder: t('ws.query.textPlaceholder'),
+            'aria-label': t('ws.query.text'),
+            onInput: (event) => setText(event.target.value),
+            onChange: (event) => setText(event.target.value),
+          })),
+        h('label', { className: 'rl-query-row' },
+          h('span', null, t('ws.query.tag')),
+          h('input', {
+            className: 'rl-input',
+            value: tag,
+            placeholder: t('ws.query.tagPlaceholder'),
+            'aria-label': t('ws.query.tag'),
+            onInput: (event) => setTag(event.target.value),
+            onChange: (event) => setTag(event.target.value),
+          })),
+        error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, error),
+        h('p', { className: 'rl-query-count' }, result === null
+          ? t('ws.query.notRun')
+          : t('ws.query.count', { count: result.count })),
+        h('div', { className: 'rl-thread-actions' },
+          h(LabButton, { label: t('ws.query.preview'), variant: 'ghost', disabled: busy, onClick: () => { void run(); } }),
+          h(LabButton, { label: t('ws.query.replace'), variant: 'primary', disabled: busy || result === null, onClick: () => apply('replace') }),
+          h(LabButton, { label: t('ws.query.add'), variant: 'ghost', disabled: busy || result === null, onClick: () => apply('add') })),
+      );
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 420, y: 170, w: 380, h: 320 },
+        zIndex,
+        title: t('ws.query.title'),
+        t,
+        testId: 'node-query',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, body);
     }
 
     /** Small floating input window used by menu actions that need a name. */
@@ -16121,7 +16322,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, onPanModeChange, onSelectionAction, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, canvasTool, onCanvasToolChange, onSelectionAction, onOpenQuery, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -16462,8 +16663,11 @@ window.__ModuleLoader__.load({
       const minimapRef = React.useRef(null);
       const minimapCacheRef = React.useRef({ scene: null, canvas: null, bounds: null });
       const spaceRef = React.useRef(false);
+      const tool = canvasTool === 'normal' || canvasTool === 'select' || canvasTool === 'pan'
+        ? canvasTool
+        : (panMode === true ? 'pan' : 'select');
       const panModeRef = React.useRef(false);
-      panModeRef.current = panMode === true;
+      panModeRef.current = tool === 'pan';
       const marqueeRef = React.useRef(null);
       const selectionOf = () => (selection instanceof Set ? selection : new Set(selection ?? []));
       // A pointerdown/up pair already decided the selection; the synthetic click that
@@ -16548,13 +16752,51 @@ window.__ModuleLoader__.load({
         const panning = button === 1
           || button === 2
           || touch
-          || (button === 0 && (spaceRef.current || panModeRef.current));
+          || (button === 0 && (spaceRef.current || tool === 'pan'));
         if (button !== 0 && button !== 1 && button !== 2) return;
         movedRef.current = 0;
-        // Dragging a SELECTED card moves it (and pins it into the current view). Blank
-        // space still starts a marquee, so encasing a group keeps working, and an
-        // unselected card starts a marquee too (otherwise it could never be included).
-        if (button === 0 && spaceRef.current !== true && panModeRef.current !== true) {
+        const hitAtDown = button === 0 ? hitTestDag(sceneRef.current, worldPointOf(event)) : null;
+
+        // 普通: one node at a time. Click a card to select just it; a drag on blank
+        // space pans; a drag on a card moves that card.
+        if (button === 0 && !panning && tool === 'normal' && selectionLocked !== true) {
+          if (hitAtDown !== null) {
+            const world = worldPointOf(event);
+            const starts = new Map([[hitAtDown.id, { x: hitAtDown.x, y: hitAtDown.y }]]);
+            dragRef.current = {
+              mode: 'node',
+              ids: [hitAtDown.id],
+              starts,
+              grabX: world.x - hitAtDown.x,
+              grabY: world.y - hitAtDown.y,
+              startWorld: world,
+              startX: event.clientX ?? 0,
+              startY: event.clientY ?? 0,
+              single: true,
+            };
+            viewRef.current.dragPositions = new Map(starts);
+            setDragKind('node');
+            try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+            schedule();
+            return;
+          }
+          dragRef.current = {
+            mode: 'pan',
+            blank: true,
+            startX: event.clientX ?? 0,
+            startY: event.clientY ?? 0,
+            panX: viewRef.current.pan.x,
+            panY: viewRef.current.pan.y,
+          };
+          setDragKind('pan');
+          try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+          schedule();
+          return;
+        }
+
+        // 选择: dragging a SELECTED card moves the whole selection; blank space starts
+        // a marquee, and an unselected card also starts a marquee so it can be added.
+        if (button === 0 && spaceRef.current !== true && tool === 'select') {
           const hit = hitTestDag(sceneRef.current, worldPointOf(event));
           const selected = hit !== null && (selection instanceof Set ? selection.has(hit.id) : selectionOf().has(hit.id));
           if (hit !== null && selected) {
@@ -16668,11 +16910,24 @@ window.__ModuleLoader__.load({
           const positions = viewRef.current.dragPositions;
           const moved = movedRef.current;
           viewRef.current.dragPositions = null;
+          if (drag.single === true) {
+            // 普通: a click selects exactly this node; a drag moves it and selects it.
+            selectIds(new Set([drag.ids[0]]), drag.ids[0]);
+            suppressClickRef.current = true;
+          }
           // A plain click on a selected card must not pin it (and must not create a
           // view): only an actual drag writes coordinates.
           if (moved > 3 && positions instanceof Map && typeof onPinNodes === 'function') {
             onPinNodes([...positions.entries()].map(([id, point]) => ({ id, x: point.x, y: point.y })));
           }
+          schedule();
+          return;
+        }
+        if (drag.mode === 'pan' && drag.blank === true && movedRef.current <= 4) {
+          // 普通: clicking empty space clears the single selection (the one place a
+          // click is allowed to clear; 选择 mode never clears).
+          selectIds(new Set(), null);
+          suppressClickRef.current = true;
           schedule();
           return;
         }
@@ -16717,6 +16972,7 @@ window.__ModuleLoader__.load({
         schedule();
       };
       const onClick = (event) => {
+        if (tool === 'normal') return; // endDrag owns clicks in 普通 mode
         // Real pointer input is handled in endDrag; a bare click (keyboard, tests,
         // synthetic) still selects, but must not run twice for the same gesture.
         if (suppressClickRef.current) { suppressClickRef.current = false; return; }
@@ -16769,6 +17025,8 @@ window.__ModuleLoader__.load({
             selectionCount === 0 ? null : { key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => selectionAction('ask') },
             selectionCount === 0 ? null : { key: 'favorite', label: t('ws.menu.favoriteSelection'), run: () => selectionAction('favorite') },
             selectionCount === 0 ? null : { key: 'copy', label: t('ws.menu.copySelection'), run: () => selectionAction('copy') },
+            selectionCount === 0 ? null : { key: 'tag', label: t('ws.menu.batchTag'), run: () => selectionAction('tag') },
+            { key: 'query', label: t('ws.menu.querySelect'), run: () => { if (typeof onOpenQuery === 'function') onOpenQuery(); } },
             selectionCount === 0 ? null : { key: 'collection', label: t('ws.menu.cluster'), run: () => selectionAction('collection') },
             selectionCount === 0 ? null : { key: 'slice', label: t('ws.menu.saveView'), run: () => selectionAction('slice') },
             selectionCount === 0 ? null : { key: 'idea', label: t('ws.menu.idea'), run: () => selectionAction('idea') },
@@ -17128,21 +17386,37 @@ window.__ModuleLoader__.load({
           // this is a preference for trackpads and tablets, not a mode you are stuck in.
           h('span', { className: 'rl-mode-switch', 'data-testid': 'canvas-mode' },
             h(LabButton, {
-              label: '↖',
-              variant: panMode === true ? 'ghost' : 'primary',
+              label: '🖱',
+              variant: tool === 'normal' ? 'primary' : 'ghost',
+              title: t('ws.canvas.mode.normal') + '：' + t('ws.canvas.mode.normalHint'),
+              ariaLabel: t('ws.canvas.mode.normal'),
+              testId: 'mode-normal',
+              onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('normal'); },
+            }),
+            h(LabButton, {
+              label: '⬚',
+              variant: tool === 'select' ? 'primary' : 'ghost',
               title: t('ws.canvas.mode.select') + '：' + t('ws.canvas.mode.selectHint'),
               ariaLabel: t('ws.canvas.mode.select'),
               testId: 'mode-select',
-              onClick: () => { if (panMode === true && typeof onPanModeChange === 'function') onPanModeChange(false); },
+              onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('select'); },
             }),
             h(LabButton, {
               label: '✋',
-              variant: panMode === true ? 'primary' : 'ghost',
+              variant: tool === 'pan' ? 'primary' : 'ghost',
               title: t('ws.canvas.mode.pan') + '：' + t('ws.canvas.mode.panHint'),
               ariaLabel: t('ws.canvas.mode.pan'),
               testId: 'mode-pan',
-              onClick: () => { if (panMode !== true && typeof onPanModeChange === 'function') onPanModeChange(true); },
+              onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('pan'); },
             })),
+          h(LabButton, {
+            label: '⌕',
+            variant: 'ghost',
+            title: t('ws.query.title'),
+            ariaLabel: t('ws.query.title'),
+            testId: 'open-query',
+            onClick: onOpenQuery,
+          }),
           // The current view, always visible and clickable: it opens the view list.
           h(LabButton, {
             label: t('ws.views.current', {
@@ -25239,6 +25513,7 @@ window.__ModuleLoader__.load({
         QuestionThreadWindow,
         PromptWindow,
         SlicesWindow,
+        NodeQueryWindow,
         AttentionBanner,
         HistoryModal,
         ReplayBar,

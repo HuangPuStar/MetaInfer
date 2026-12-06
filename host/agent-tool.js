@@ -51,6 +51,7 @@ const ACTION_ENUM = [
   'question_answer',
   'question_message',
   'question_resolve',
+  'node_query',
   'slice_list',
   'slice_create',
   'slice_update',

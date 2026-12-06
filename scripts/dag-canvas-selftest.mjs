@@ -830,6 +830,52 @@ const favEvent = new window.MouseEvent('contextmenu', {
   nodeMenuHost.remove();
 }
 
+// --- normal (single-select) tool --------------------------------------------
+{
+  const nHost = window.document.createElement('div');
+  window.document.body.appendChild(nHost);
+  const nRoot = createRoot(nHost);
+  const writes = [];
+  await React.act(async () => {
+    nRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set([nodes[0].id, nodes[1].id]),
+      canvasTool: 'normal',
+      onSelectionChange: (ids) => writes.push([...ids]),
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(140);
+  });
+  const nCanvas = nHost.querySelector('[data-testid="dag-canvas"]');
+  nCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const down = (x, y) => new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  const up = (x, y) => new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  for (const [x, y] of [[800, 500], [820, 520], [400, 300], [1200, 700], [200, 200], [1000, 400]]) {
+    await React.act(async () => {
+      nCanvas.dispatchEvent(down(x, y));
+      nCanvas.dispatchEvent(up(x, y));
+      await wait(60);
+    });
+    if (writes.some((ids) => ids.length === 1)) break;
+  }
+  check('normal tool: clicking a node selects exactly one',
+    writes.some((ids) => ids.length === 1) && writes.filter((ids) => ids.length === 1).every((ids) => ids.length === 1),
+    JSON.stringify(writes.slice(-2)));
+  const blankWrite = writes.length;
+  await React.act(async () => {
+    nCanvas.dispatchEvent(down(8, 8));
+    nCanvas.dispatchEvent(up(8, 8));
+    await wait(60);
+  });
+  check('normal tool: clicking blank space clears the selection',
+    writes.length > blankWrite && writes[writes.length - 1].length === 0, JSON.stringify(writes.slice(-1)));
+  await React.act(async () => { nRoot.unmount(); });
+  nHost.remove();
+}
+
 // --- pan mode ---------------------------------------------------------------
 {
   const panHost = window.document.createElement('div');

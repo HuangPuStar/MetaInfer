@@ -481,6 +481,83 @@ host.remove();
   sHost.remove();
 }
 
+// --- query window -----------------------------------------------------------
+{
+  const NodeQueryWindow = mod.__components.NodeQueryWindow;
+  assert.equal(typeof NodeQueryWindow, 'function', 'NodeQueryWindow is exported');
+  const qHost = window.document.createElement('div');
+  window.document.body.appendChild(qHost);
+  const qRoot = createRoot(qHost);
+  const applied = [];
+  await React.act(async () => {
+    qRoot.render(React.createElement(NodeQueryWindow, {
+      open: true, geometry: { x: 100, y: 80, w: 380, h: 320 }, zIndex: 30, t,
+      onRun: async (query) => ({ ids: query.status === 'failed' ? ['n-2'] : ['n-1', 'n-2', 'n-3'], count: query.status === 'failed' ? 1 : 3 }),
+      onApply: (ids, mode) => { applied.push([ids, mode]); },
+      onClose: () => {}, onGeometry: () => {},
+    }));
+    await wait(40);
+  });
+  const select = qHost.querySelector('select');
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+  await React.act(async () => {
+    setter.call(select, 'failed');
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(20);
+  });
+  const preview = [...qHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.query.preview');
+  await React.act(async () => { preview.click(); await wait(60); });
+  check('the query window shows the match count', (qHost.textContent ?? '').includes('ws.query.count'), qHost.textContent ?? '');
+  const replaceButton = [...qHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.query.replace');
+  await React.act(async () => { replaceButton.click(); await wait(30); });
+  check('selecting the matches reports the ids', applied.length === 1 && applied[0][0].length === 1 && applied[0][1] === 'replace', JSON.stringify(applied));
+  const addButton = [...qHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.query.add');
+  await React.act(async () => { addButton.click(); await wait(30); });
+  check('the add mode is reported separately', applied.length === 2 && applied[1][1] === 'add', JSON.stringify(applied));
+  await React.act(async () => { qRoot.unmount(); });
+  qHost.remove();
+}
+
+// --- selection tray ----------------------------------------------------------
+{
+  const SelectionBar = mod.__components.SelectionBar;
+  assert.equal(typeof SelectionBar, 'function', 'SelectionBar is exported');
+  const barHost = window.document.createElement('div');
+  window.document.body.appendChild(barHost);
+  const barRoot = createRoot(barHost);
+  const focused = [];
+  const removed = [];
+  const tagged = [];
+  const ids = new Set(['n-1', 'n-2']);
+  const nodes = [
+    { id: 'n-1', title: 'one', status: 'completed' },
+    { id: 'n-2', title: 'two', status: 'failed' },
+  ];
+  await React.act(async () => {
+    barRoot.render(React.createElement(SelectionBar, {
+      ids, nodes, locked: false, t,
+      onFocus: () => {},
+      onToggleLock: () => {},
+      onTag: () => { tagged.push(1); },
+      onFocusNode: (id) => focused.push(id),
+      onRemoveNode: (id) => removed.push(id),
+    }));
+    await wait(40);
+  });
+  const rows = [...barHost.querySelectorAll('.rl-selection-row')];
+  check('the tray lists the selected nodes', rows.length === 2, String(rows.length));
+  await React.act(async () => { rows[0].querySelector('.rl-selection-title').click(); await wait(20); });
+  check('clicking a row focuses that node', focused.length === 1 && focused[0] === 'n-1', JSON.stringify(focused));
+  await React.act(async () => { rows[1].querySelector('.rl-selection-remove').click(); await wait(20); });
+  check('a row can be removed from the selection', removed.length === 1 && removed[0] === 'n-2', JSON.stringify(removed));
+  const tagButton = [...barHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.select.tag');
+  check('the tray offers batch tagging', tagButton !== undefined);
+  await React.act(async () => { tagButton.click(); await wait(20); });
+  check('batch tagging reports the action', tagged.length === 1);
+  await React.act(async () => { barRoot.unmount(); });
+  barHost.remove();
+}
+
 // --- prompt window ----------------------------------------------------------
 {
   const PromptWindow = mod.__components.PromptWindow;
