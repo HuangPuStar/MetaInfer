@@ -253,6 +253,45 @@ test('the real leak shape (no lastActivityAt/grantedAt, only reservation.created
   await f.runtime.dispose();
 });
 
+test('routing.orphanRunningMinutes reaps a dead worker before the lease TTL', async () => {
+  // wave24 c1/c4 shape: the node is `running` with a live-looking reservation but
+  // the runtime has no active entry (the worker session ended silently). With the
+  // lease TTL alone this waits 30 minutes; an arm that sets orphanRunningMinutes
+  // gets it back within that bound instead of losing half its timebox.
+  const f = fixture({ routing: { orphanRunningMinutes: 5 } });
+  const base = Date.now();
+  f.replace({
+    status: 'running',
+    currentAttempt: 1,
+    attempts: [{ startedAt: base - 12 * 60_000, status: 'running' }],
+    timestamps: { createdAt: base - 12 * 60_000, startedAt: base - 12 * 60_000, lastActivityAt: base - 10 * 60_000 },
+    hostBudgetReservation: { reservationId: 'rsv-orphan', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'external-pending', effectStarted: true, createdAt: base - 12 * 60_000 },
+    resourcesHeld: { gpu: 1 },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.equal(outcomes[0]?.action, 'freed', JSON.stringify(outcomes));
+  assert.equal(f.node.status, 'failed');
+  assert.equal(f.node.error?.code, 'ghost_attempt');
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  assert.equal(f.node.attempts[0].stopReason, 'ghost');
+  await f.runtime.dispose();
+});
+
+test('without orphanRunningMinutes a 10-minute orphan still waits for the lease TTL', async () => {
+  const f = fixture();
+  const base = Date.now();
+  f.replace({
+    status: 'running',
+    currentAttempt: 1,
+    timestamps: { startedAt: base - 12 * 60_000, lastActivityAt: base - 10 * 60_000 },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.deepEqual(outcomes, [], 'the default lease TTL must not be tightened implicitly');
+  assert.equal(f.node.status, 'running');
+  await f.runtime.dispose();
+});
+
 test('a no-effect reservation with a live attempt is never swept', async () => {
   const f = fixture();
   await f.grant();

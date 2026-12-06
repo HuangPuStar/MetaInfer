@@ -801,6 +801,14 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           } catch { /* the deadline watchdog still ends it */ }
         }
       }
+      // wave24 (j20r1n18): the ghost TTL was the lease TTL (30 min), so a node
+      // whose worker session died silently kept the single slot for half its
+      // timebox while every sibling sat in HOST_SLOTS. routing.orphanRunningMinutes
+      // lets an arm pick a tighter bound; the lease TTL stays the ceiling.
+      let orphanMinutes = 0;
+      try { orphanMinutes = Number(project.config?.routing?.orphanRunningMinutes ?? 0); } catch { orphanMinutes = 0; }
+      const ghostTtlMs = (Number.isFinite(orphanMinutes) && orphanMinutes > 0)
+        ? Math.min(ttlMs, orphanMinutes * 60_000) : ttlMs;
       for (const stored of store.listNodes(project.id)) {
         if (stored.status !== 'running') continue;
         if (stored.sandbox || needsSandbox(stored)) continue;
@@ -808,7 +816,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         if (active.has(key)) continue;
         const last = Number(stored.timestamps?.lastActivityAt ?? stored.timestamps?.startedAt ?? nowMs);
         const idleMs = Math.max(0, nowMs - last);
-        if (idleMs < ttlMs) continue;
+        if (idleMs < ghostTtlMs) continue;
         const next = structuredClone(stored);
         const attempt = Array.isArray(next.attempts) ? next.attempts[next.attempts.length - 1] : null;
         if (attempt && !attempt.endedAt) { attempt.endedAt = nowMs; attempt.status = 'failed'; attempt.stopReason = 'ghost'; }
