@@ -1851,12 +1851,26 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       });
     }
     if (meta.escalation) {
-      mutations.push({
-        op: 'project.update',
-        set: { reviewEscalations: [...(project.reviewEscalations ?? []), meta.escalation] },
-        eventType: 'review/escalated',
-        eventData: { leadId: meta.escalation.leadId, branchId: meta.escalation.branchId, codes: meta.escalation.codes, epoch: meta.escalation.epoch },
-      });
+      // wave22 (j20r1n18): the escalation predicates are state predicates, not
+      // events: while a branch keeps one low-confidence or conflicting node the
+      // same (branch, codes, epoch) tuple is recomputed on every lead cycle and
+      // was re-emitted with every created node. The chief's per-epoch review
+      // budget then ran out on duplicates and later escalations were silently
+      // dropped (node/high_review_unreviewed). Re-emitting the same tuple in one
+      // epoch carries no new information, so skip it.
+      const codesKey = [...(meta.escalation.codes ?? [])].sort().join(',');
+      const alreadyReported = (project.reviewEscalations ?? []).some((prior) => prior
+        && prior.branchId === meta.escalation.branchId
+        && prior.epoch === meta.escalation.epoch
+        && [...(prior.codes ?? [])].sort().join(',') === codesKey);
+      if (!alreadyReported) {
+        mutations.push({
+          op: 'project.update',
+          set: { reviewEscalations: [...(project.reviewEscalations ?? []), meta.escalation] },
+          eventType: 'review/escalated',
+          eventData: { leadId: meta.escalation.leadId, branchId: meta.escalation.branchId, codes: meta.escalation.codes, epoch: meta.escalation.epoch },
+        });
+      }
     }
     const consumption = candidateConsumptionMutation(project, meta, nodeId);
     if (consumption) mutations.push(consumption);
@@ -3107,8 +3121,20 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       const title = clampNodeTitle(rawTitle);
       if (isBlank(title)) throw new LabError('bad_request', 'title is required', 400);
       const bounds = nodeTimeboxBounds(project);
+      // wave23 (j20r1n18): a merge inherits the project default timebox, so a
+      // 20-minute project produced 20-minute merges of 60-minute branches and
+      // every one of them timed out (kind='merge' is also exempt from
+      // maybeAutoRetry, so the branch stayed unmerged forever). Give the merge
+      // at least as much room as its longest parent, capped by the schema.
+      const inheritedMinutes = (() => {
+        const rows = parents
+          .map((parent) => Math.round(Number(parent.timeboxMs ?? 0) / 60000)
+            || Number(parent.timeboxMinutes ?? 0))
+          .filter((value) => Number.isInteger(value) && value > 0);
+        return rows.length > 0 ? Math.max(...rows) : bounds.default;
+      })();
       const timeboxMinutes = input?.timeboxMinutes === undefined || input?.timeboxMinutes === null
-        ? bounds.default
+        ? Math.min(bounds.max, Math.max(bounds.default, inheritedMinutes))
         : input.timeboxMinutes;
       if (!Number.isInteger(timeboxMinutes) || timeboxMinutes < bounds.min || timeboxMinutes > bounds.max) {
         throw new LabError('bad_request', `timeboxMinutes must be ${bounds.min}..${bounds.max} (got ${formatReceivedValue(timeboxMinutes)})`, 400);
