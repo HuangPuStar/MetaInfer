@@ -1265,7 +1265,16 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     }
     const attemptCap = zeroProgressRoot ? maxAttempts + 2 : maxAttempts;
     if (attempts >= attemptCap) return false;
-    if (node.kind === 'merge' || node.status !== 'failed' || hostUnresolved(node)) return false;
+    // A merge used to be exempt from every retry (a 20-minute join that timed out
+    // stayed failed forever and the branch was never merged). With the short merge
+    // budget a timeout is cheap, so merges retry too -- but only on timeout, and only
+    // while scheduling.mergeMaxAttempts (default 2) allows it.
+    const isMerge = node.kind === 'merge';
+    if (isMerge) {
+      const mergeCap = Math.max(1, Number(project.config?.scheduling?.mergeMaxAttempts ?? 2));
+      if (stage !== 'timeout' || attempts >= mergeCap) return false;
+    }
+    if (node.status !== 'failed' || hostUnresolved(node)) return false;
     if (stage === 'timeout') {
       // A timeout that left a WIP checkpoint commit is not "no progress": the
       // worktree advanced, so retrying resumes from real work instead of

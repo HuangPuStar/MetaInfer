@@ -3133,8 +3133,17 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
           .filter((value) => Number.isInteger(value) && value > 0);
         return rows.length > 0 ? Math.max(...rows) : bounds.default;
       })();
+      // 08's field data: joins were 38% of all nodes with a 1.8% completion rate, and
+      // every one of them burned its whole timebox. Inheriting the parents' budget
+      // makes that worse on a 60-minute arm, so a merge gets a SHORT budget of its own
+      // (scheduling.mergeTimeboxMinutes, default 10) -- a join is a git operation with
+      // a model turn on top, not a second experiment. If a real conflict needs longer,
+      // raise the key for that project.
+      const mergeBudget = Number(project.config?.scheduling?.mergeTimeboxMinutes ?? 10);
       const timeboxMinutes = input?.timeboxMinutes === undefined || input?.timeboxMinutes === null
-        ? Math.min(bounds.max, Math.max(bounds.default, inheritedMinutes))
+        ? Math.min(bounds.max, Math.max(bounds.min,
+            Math.min(Number.isFinite(mergeBudget) && mergeBudget > 0 ? mergeBudget : 10,
+              Math.max(bounds.default, inheritedMinutes))))
         : input.timeboxMinutes;
       if (!Number.isInteger(timeboxMinutes) || timeboxMinutes < bounds.min || timeboxMinutes > bounds.max) {
         throw new LabError('bad_request', `timeboxMinutes must be ${bounds.min}..${bounds.max} (got ${formatReceivedValue(timeboxMinutes)})`, 400);
