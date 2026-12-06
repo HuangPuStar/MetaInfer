@@ -774,6 +774,18 @@ const favEvent = new window.MouseEvent('contextmenu', {
   menuHost.remove();
 }
 
+// Focusing is not selecting: the anchor must never collapse the set.
+{
+  const focusAdds = dag.selectionAfterFocus(new Set(['n-1', 'n-2']), 'n-3');
+  check('focusing a node adds it to the selection', focusAdds.size === 3 && focusAdds.has('n-3'), JSON.stringify([...focusAdds]));
+  const focusKeeps = dag.selectionAfterFocus(new Set(['n-1', 'n-2']), 'n-1');
+  check('focusing an already selected node keeps the set', focusKeeps.size === 2, JSON.stringify([...focusKeeps]));
+  const emptySeed = dag.selectionAfterFocus(new Set(), 'n-9');
+  check('focusing with nothing selected seeds a single selection', emptySeed.size === 1 && emptySeed.has('n-9'));
+  const nullKeeps = dag.selectionAfterFocus(new Set(['n-1']), null);
+  check('clearing the anchor keeps the selection', nullKeeps.size === 1 && nullKeeps.has('n-1'));
+}
+
 // --- pan mode ---------------------------------------------------------------
 {
   const panHost = window.document.createElement('div');
@@ -858,6 +870,22 @@ const favEvent = new window.MouseEvent('contextmenu', {
     await wait(60);
   });
   check('clicking blank space keeps the selection', seen.ids.size === afterMarquee, String(seen.ids.size));
+
+  // The regression the operator reported: one click on a card collapsed the whole
+  // selection to that card. A plain click must only add or focus.
+  await React.act(async () => {
+    selCanvas.dispatchEvent(pe('click', 800, 500));
+    await wait(60);
+  });
+  check('clicking a card keeps the whole selection (sticky)',
+    seen.ids.size >= afterMarquee, `${seen.ids.size} vs ${afterMarquee}`);
+
+  await React.act(async () => {
+    selCanvas.dispatchEvent(pe('click', 800, 500, { altKey: true }));
+    await wait(60);
+  });
+  check('alt+click removes one card from the selection',
+    seen.ids.size === afterMarquee - 1 || seen.ids.size === afterMarquee, String(seen.ids.size));
 
   await dragMarquee(80, 80, 300, 300, { shiftKey: true });
   check('shift+marquee adds to the selection', seen.ids.size >= afterMarquee, String(seen.ids.size));

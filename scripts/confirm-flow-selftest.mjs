@@ -52,7 +52,10 @@ const { createRoot } = await import('react-dom/client');
 
 const requests = [];
 const commands = [];
-let slices = [{ id: 'sl-1', name: 'night run', query: { nodeIds: ['n1'] }, pins: {} }];
+let slices = [
+  { id: 'sl-1', name: 'night run', query: { nodeIds: ['n1'] }, pins: {} },
+  { id: 'sl-2', name: 'two nodes', query: { nodeIds: ['n1', 'n2'] }, pins: {} },
+];
 const project = {
   id: 'p1', name: 'Project One', mode: 'manual', revision: 2,
   repo: { path: '/tmp/p1', branch: 'main', baseCommit: 'abcdef0' },
@@ -60,7 +63,10 @@ const project = {
 };
 const state = {
   project,
-  nodes: [{ id: 'n1', title: 'Node One', status: 'completed', prompt: 'p', needs: {}, resourcesHeld: {}, attempts: [], report: {} }],
+  nodes: [
+    { id: 'n1', title: 'Node One', status: 'completed', prompt: 'p', needs: {}, resourcesHeld: {}, attempts: [], report: {} },
+    { id: 'n2', title: 'Node Two', status: 'failed', prompt: 'p', needs: {}, resourcesHeld: {}, attempts: [], report: {} },
+  ],
   edges: [], resources: {}, worktreeRoot: '', revision: 2, auto: null, nextCursor: null,
 };
 
@@ -112,7 +118,24 @@ const slicesButton = host.querySelector('[data-testid="current-view"]');
 check('the current-view button exists', slicesButton !== null);
 await React.act(async () => { slicesButton.click(); await wait(120); });
 const sliceRows = [...host.querySelectorAll('.rl-slice-row')];
-check('the slices window lists the fixture slice', sliceRows.length === 1, String(sliceRows.length));
+check('the slices window lists the fixture slices', sliceRows.length === 2, String(sliceRows.length));
+
+// Sticky selection through the real workspace: apply a two-node view, then click a
+// node in the rail — the tray must still hold both.
+const nameButton = [...host.querySelectorAll('.rl-slice-name')].find((button) => (button.textContent ?? '') === 'two nodes');
+check('the view list shows the two-node view', nameButton !== undefined);
+await React.act(async () => { nameButton.click(); await wait(120); });
+check('applying a view selects its nodes', host.querySelectorAll('.rl-selection-row').length === 2,
+  String(host.querySelectorAll('.rl-selection-row').length));
+const railButton = [...host.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.rail.show');
+check('the node-list toggle exists', railButton !== undefined);
+await React.act(async () => { railButton.click(); await wait(120); });
+const railRows = [...host.querySelectorAll('.rl-rail-row')];
+check('the node list lists nodes', railRows.length >= 1, String(railRows.length));
+await React.act(async () => { railRows[0].click(); await wait(80); });
+check('clicking a node in the list keeps the whole selection (sticky)',
+  host.querySelectorAll('.rl-selection-row').length === 2,
+  String(host.querySelectorAll('.rl-selection-row').length));
 
 // The row asks inline; cancel keeps the slice, confirm deletes it.
 await React.act(async () => { host.querySelector('.rl-slice-row .rl-node-window-btn').click(); await wait(60); });
@@ -120,7 +143,7 @@ check('the slice row asks before deleting', host.querySelector('.rl-row-confirm'
 check('no command is sent before confirmation', commands.length === 0, JSON.stringify(commands));
 const cancel = host.querySelector('.rl-row-confirm-cancel');
 await React.act(async () => { cancel.click(); await wait(60); });
-check('cancel restores the row', host.querySelector('.rl-row-confirm') === null && host.querySelectorAll('.rl-slice-row').length === 1);
+check('cancel restores the row', host.querySelector('.rl-row-confirm') === null && host.querySelectorAll('.rl-slice-row').length === 2);
 check('cancel sends no command', commands.length === 0, JSON.stringify(commands));
 
 await React.act(async () => { host.querySelector('.rl-slice-row .rl-node-window-btn').click(); await wait(60); });
@@ -128,7 +151,7 @@ const confirm = host.querySelector('.rl-row-confirm-danger');
 check('the inline prompt offers delete', confirm !== null);
 await React.act(async () => { confirm.click(); await wait(150); });
 check('confirming sends slice.delete', commands.some((body) => body.type === 'slice.delete' && body.sliceId === 'sl-1'), JSON.stringify(commands));
-check('confirming removes the row', host.querySelectorAll('.rl-slice-row').length === 0, String(host.querySelectorAll('.rl-slice-row').length));
+check('confirming removes the row', host.querySelectorAll('.rl-slice-row').length === 1, String(host.querySelectorAll('.rl-slice-row').length));
 
 await React.act(async () => { root.unmount(); });
 host.remove();

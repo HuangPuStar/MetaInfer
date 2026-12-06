@@ -1420,8 +1420,10 @@ window.__ModuleLoader__.load({
       "ws.log.expand": "展开",
       "ws.log.openRun": "查看运行",
       "ws.log.title": "活动日志",
+      "ws.menu.addToSelection": "加入选择",
       "ws.menu.approve": "批准提案",
-      "ws.menu.ask": "提问…",
+      "ws.menu.ask": "提问（{count} 个选中）…",
+      "ws.menu.askNode": "提问此节点…",
       "ws.menu.cancel": "■ 取消运行",
       "ws.menu.clearSelection": "取消选中",
       "ws.menu.cluster": "建簇…",
@@ -1439,11 +1441,13 @@ window.__ModuleLoader__.load({
       "ws.menu.focusSelection": "聚焦选中",
       "ws.menu.idea": "记灵感…",
       "ws.menu.native": "打开原生会话",
+      "ws.menu.onlyThis": "只选中此节点",
       "ws.menu.priority": "优先级",
       "ws.menu.priorityLower": "降低优先级",
       "ws.menu.priorityRaise": "提升优先级",
       "ws.menu.prioritySet": "设为 {class}",
       "ws.menu.reject": "拒绝提案",
+      "ws.menu.removeFromSelection": "从选择中移除",
       "ws.menu.retry": "重试",
       "ws.menu.saveView": "保存视图…",
       "ws.menu.start": "▶ 启动节点",
@@ -1989,7 +1993,7 @@ window.__ModuleLoader__.load({
       "ws.termination.yes": "是",
       "ws.thread.agent": "agent",
       "ws.thread.human": "我",
-      "ws.thread.intro": "针对当前选中的节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
+      "ws.thread.intro": "针对当前 {count} 个锚定节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
       "ws.thread.new": "新提问",
       "ws.thread.placeholder": "输入问题…",
       "ws.thread.send": "发送",
@@ -3369,8 +3373,10 @@ window.__ModuleLoader__.load({
       "ws.log.expand": "Expand",
       "ws.log.openRun": "View run",
       "ws.log.title": "Activity log",
+      "ws.menu.addToSelection": "Add to selection",
       "ws.menu.approve": "Approve proposal",
-      "ws.menu.ask": "Ask…",
+      "ws.menu.ask": "Ask about {count} selected…",
+      "ws.menu.askNode": "Ask about this node…",
       "ws.menu.cancel": "■ Cancel run",
       "ws.menu.clearSelection": "Clear selection",
       "ws.menu.cluster": "New collection…",
@@ -3388,11 +3394,13 @@ window.__ModuleLoader__.load({
       "ws.menu.focusSelection": "Focus selection",
       "ws.menu.idea": "Capture idea…",
       "ws.menu.native": "Open native session",
+      "ws.menu.onlyThis": "Select only this node",
       "ws.menu.priority": "Priority",
       "ws.menu.priorityLower": "Lower priority",
       "ws.menu.priorityRaise": "Raise priority",
       "ws.menu.prioritySet": "Set to {class}",
       "ws.menu.reject": "Reject proposal",
+      "ws.menu.removeFromSelection": "Remove from selection",
       "ws.menu.retry": "Retry",
       "ws.menu.saveView": "Save view…",
       "ws.menu.start": "▶ Start node",
@@ -3938,7 +3946,7 @@ window.__ModuleLoader__.load({
       "ws.termination.yes": "yes",
       "ws.thread.agent": "agent",
       "ws.thread.human": "me",
-      "ws.thread.intro": "Ask about the current selection. Every question gets its own thread and answering agent, and you can follow up.",
+      "ws.thread.intro": "Ask about the {count} anchored node(s). Every question gets its own thread and agent, and you can follow up.",
       "ws.thread.new": "new",
       "ws.thread.placeholder": "Type your question…",
       "ws.thread.send": "Send",
@@ -11415,6 +11423,20 @@ window.__ModuleLoader__.load({
       return merged;
     }
 
+    /**
+     * Selection after focusing one node.
+     *
+     * Focus (anchor) and membership are different things: focusing must add the node
+     * or keep the set, never replace it. Collapsing a multi-selection to one node was
+     * the bug — every `setSelectedId` call site did exactly that.
+     */
+    function selectionAfterFocus(current, id) {
+      const next = new Set(current instanceof Set ? current : new Set(current ?? []));
+      const key = id === null || id === undefined ? '' : String(id);
+      if (key !== '') next.add(key);
+      return next;
+    }
+
     /** Coordinates of `ids` in a layout, rounded, as a view's pins map. */
     function pinsForNodes(positions, ids) {
       const pins = {};
@@ -12469,7 +12491,10 @@ window.__ModuleLoader__.load({
       const setSelectedId = React.useCallback((id) => {
         const next = id === null || id === undefined || id === '' ? null : String(id);
         setSelectedIdRaw(next);
-        setSelectedIds(next === null ? new Set() : new Set([next]));
+        // Anchor only, plus a seed when nothing is selected yet. Never collapse the
+        // set: membership changes are explicit (click adds, Alt/Cmd removes, menu
+        // clears). Clearing the anchor (null) leaves the selection untouched.
+        if (next !== null) setSelectedIds((previous) => selectionAfterFocus(previous, next));
       }, []);
       const applySelection = React.useCallback((ids, anchorId) => {
         const list = Array.isArray(ids) ? ids : Array.from(ids ?? []);
@@ -12555,14 +12580,18 @@ window.__ModuleLoader__.load({
       const [threadOpen, setThreadOpen] = React.useState(false);
       const [threadQuestion, setThreadQuestion] = React.useState(null);
       const [threadBusy, setThreadBusy] = React.useState(false);
+      const [threadTargets, setThreadTargets] = React.useState([]);
       const [threadBox, setThreadBox] = React.useState({ x: 380, y: 140, w: 460, h: 520, min: false, z: 110 });
-      const openThread = React.useCallback((question) => {
+      const openThread = React.useCallback((question, targets) => {
         setThreadQuestion(question ?? null);
+        // The anchors are fixed when the window opens: the selection may change while
+        // the operator is typing, and the question must still be about what they saw.
+        setThreadTargets(Array.isArray(targets) ? targets : [...selectedIds]);
         setThreadOpen(true);
         setThreadBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
-      }, []);
+      }, [selectedIds]);
       const sendNewQuestion = React.useCallback(async (text) => {
-        const ids = [...selectedIds];
+        const ids = threadTargets;
         setThreadBusy(true);
         try {
           const created = await api.command({ type: 'question.ask', projectId, text, nodeIds: ids }, undefined, t);
@@ -12682,9 +12711,12 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true; controller.abort(); };
       }, [projectId, t]);
       const jumpToNode = React.useCallback((nodeId) => {
-        setSelectedId(nodeId);
+        const id = firstString(nodeId);
+        if (id === '') return;
+        setSelectedIdRaw(id);
+        setSelectedIds((previous) => selectionAfterFocus(previous, id));
         setFocusToken((value) => value + 1);
-      }, [setSelectedId]);
+      }, []);
       const toggleFavorite = React.useCallback(async (nodeId) => {
         const id = firstString(nodeId);
         if (id === '') return;
@@ -12748,15 +12780,24 @@ window.__ModuleLoader__.load({
         setPromptBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
       }, [nextFloatZ]);
       const closePrompt = React.useCallback(() => setPromptState(null), []);
-      const handleSelectionAction = React.useCallback((action) => {
+      const handleSelectionAction = React.useCallback((action, nodeId = null) => {
+        const clicked = firstString(nodeId);
         const ids = [...selectedIds];
+        if (action === 'only' && clicked !== '') { applySelection([clicked], clicked); return; }
+        if (action === 'add' && clicked !== '') { applySelection([...new Set([...ids, clicked])], clicked); return; }
+        if (action === 'remove' && clicked !== '') {
+          const next = ids.filter((id) => id !== clicked);
+          applySelection(next, next.length > 0 ? next[0] : null);
+          return;
+        }
         if (action === 'clear') { clearSelection(); return; }
         if (action === 'focus') { setFocusToken((value) => value + 1); return; }
         if (action === 'copy') { void copyTextToClipboard(ids.join('\n')); return; }
         if (action === 'favorite') { toggleFavoritesOfSelection(); return; }
         if (action === 'ask') {
-          if (ids.length === 0) return;
-          openThread(null);
+          const targets = clicked !== '' && !ids.includes(clicked) ? [clicked] : ids;
+          if (targets.length === 0) return;
+          openThread(null, targets);
           return;
         }
         if (action === 'collection') {
@@ -12786,7 +12827,7 @@ window.__ModuleLoader__.load({
           });
           return;
         }
-      }, [askPrompt, clearSelection, closePrompt, createCollectionFromSelection, openThread, saveIdea, saveSliceFromSelection, selectedIds, toggleFavoritesOfSelection]);
+      }, [applySelection, askPrompt, clearSelection, closePrompt, createCollectionFromSelection, openThread, saveIdea, saveSliceFromSelection, selectedIds, toggleFavoritesOfSelection]);
 
       const [confirmState, setConfirmState] = React.useState(null);
       const confirmResolverRef = React.useRef(null);
@@ -13799,7 +13840,7 @@ window.__ModuleLoader__.load({
           project,
           nodes,
           selectedId,
-          onSelect: setSelectedId,
+          onSelect: (nodeId) => jumpToNode(nodeId),
           open: railOpen,
           geometry: railBox,
           onGeometry: (patch) => setRailBox((previous) => ({ ...previous, ...patch })),
@@ -13931,6 +13972,7 @@ window.__ModuleLoader__.load({
           busy: threadBusy,
           t,
           onCreate: sendNewQuestion,
+          targets: threadTargets,
           onMessage: sendThreadMessage,
           onGeometry: (patch) => setThreadBox((previous) => ({ ...previous, ...patch })),
           onClose: () => { setThreadOpen(false); setThreadQuestion(null); },
@@ -14459,7 +14501,7 @@ window.__ModuleLoader__.load({
      * Asking opens this window instead of a one-line composer: the question can be
      * followed up, and every answer lands in the same thread with its evidence.
      */
-    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, t, onCreate, onMessage, onClose, onGeometry, onRaise }) {
+    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, targets, t, onCreate, onMessage, onClose, onGeometry, onRaise }) {
       if (open !== true) return null;
       const [draft, setDraft] = React.useState('');
       const [error, setError] = React.useState('');
@@ -14492,7 +14534,7 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-thread-body' },
         active === null
-          ? h('p', { className: 'rl-hint' }, t('ws.thread.intro'))
+          ? h('p', { className: 'rl-hint' }, t('ws.thread.intro', { count: asArray(targets).length }))
           : h('div', { className: 'rl-thread-messages' },
               messages.map((message, index) => h('div', {
                 key: 'msg-' + index,
@@ -16422,6 +16464,36 @@ window.__ModuleLoader__.load({
         };
       }, []);
 
+      /**
+       * The single policy for clicking a card.
+       *
+       * A plain click never removes anything: it adds the card to the selection (or
+       * keeps the set when it is already there) and focuses it. Removing is explicit —
+       * Alt+click, the tray row's ✕, or 清空 in the context menu — because the operator
+       * builds a selection across many clicks and one stray click must not destroy it.
+       */
+      const applyCardClick = (hit, event) => {
+        if (hit === null) return;
+        const current = selectionOf();
+        const next = new Set(current);
+        const additive = event?.shiftKey === true;
+        const toggle = event?.metaKey === true || event?.ctrlKey === true;
+        const subtractive = event?.altKey === true;
+        if (subtractive) {
+          next.delete(hit.id);
+          selectIds(next, next.has(hit.id) ? hit.id : (next.size > 0 ? [...next][0] : null));
+          return;
+        }
+        if (toggle && current.has(hit.id)) {
+          next.delete(hit.id);
+          selectIds(next, next.size > 0 ? [...next][0] : null);
+          return;
+        }
+        next.add(hit.id);
+        selectIds(next, hit.id);
+        void additive;
+      };
+
       const selectIds = (ids, anchorId) => {
         if (typeof onSelectionChange === 'function') { onSelectionChange(ids, anchorId === undefined ? null : anchorId); return; }
         // Legacy single-selection callers (and probes) only pass onSelect.
@@ -16612,28 +16684,15 @@ window.__ModuleLoader__.load({
           schedule();
           return;
         }
-        // A click (no drag): select the card under the cursor, or do nothing on blank
-        // space — clicking the background must never throw away a hard-won selection.
+        // A click (no drag): add or focus the card under the cursor; a blank click
+        // changes nothing. See applyCardClick for the whole policy. A locked
+        // selection ignores clicks entirely, like it ignores marquees.
+        if (selectionLocked === true) { suppressClickRef.current = true; schedule(); return; }
         const hit = hitTestDag(sceneRef.current, {
           clientX: event?.clientX ?? 0,
           clientY: event?.clientY ?? 0,
         });
-        if (hit === null) { schedule(); return; }
-        if (selectionOf().has(hit.id)) {
-          // Keep the set: a click on one of the selected cards focuses it, it does not
-          // throw the rest away.
-          selectIds(new Set(selectionOf()), hit.id);
-          suppressClickRef.current = true;
-          schedule();
-          return;
-        }
-        const next = new Set(selectionOf());
-        if (event?.metaKey === true || event?.ctrlKey === true) {
-          if (next.has(hit.id)) next.delete(hit.id); else next.add(hit.id);
-          selectIds(next, next.has(hit.id) ? hit.id : null);
-        } else {
-          selectIds(new Set([hit.id]), hit.id);
-        }
+        applyCardClick(hit, event);
         suppressClickRef.current = true;
         schedule();
       };
@@ -16644,14 +16703,7 @@ window.__ModuleLoader__.load({
         if (movedRef.current > 6) { movedRef.current = 0; return; }
         if (selectionLocked === true) return;
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
-        if (hit === null) return; // blank click keeps the selection
-        const next = new Set(selectionOf());
-        if (event?.metaKey === true || event?.ctrlKey === true) {
-          if (next.has(hit.id)) next.delete(hit.id); else next.add(hit.id);
-          selectIds(next, next.has(hit.id) ? hit.id : null);
-        } else {
-          selectIds(new Set([hit.id]), hit.id);
-        }
+        applyCardClick(hit, event); // blank click changes nothing
       };
       const onDoubleClick = (event) => {
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
@@ -16688,11 +16740,13 @@ window.__ModuleLoader__.load({
       };
 
       const selectionCount = (selection instanceof Set ? selection : new Set(selection ?? [])).size;
-      const selectionAction = (action) => { if (typeof onSelectionAction === 'function') onSelectionAction(action); };
+      const selectionAction = (action, nodeId = null) => {
+        if (typeof onSelectionAction === 'function') onSelectionAction(action, nodeId);
+      };
       const menuItemsFor = (nodeId) => {
         if (nodeId === null) {
           return [
-            selectionCount === 0 ? null : { key: 'ask', label: t('ws.menu.ask'), run: () => selectionAction('ask') },
+            selectionCount === 0 ? null : { key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => selectionAction('ask') },
             selectionCount === 0 ? null : { key: 'favorite', label: t('ws.menu.favoriteSelection'), run: () => selectionAction('favorite') },
             selectionCount === 0 ? null : { key: 'copy', label: t('ws.menu.copySelection'), run: () => selectionAction('copy') },
             selectionCount === 0 ? null : { key: 'collection', label: t('ws.menu.cluster'), run: () => selectionAction('collection') },
@@ -16759,8 +16813,15 @@ window.__ModuleLoader__.load({
           if (typeof build !== 'function') return null;
           return { key: id, ...build() };
         }).filter(Boolean);
-        // Asking is a selection-level action, so it sits at the top of a node menu too.
-        menuItems.unshift({ key: 'ask', label: t('ws.menu.ask'), run: () => selectionAction('ask') });
+        // Node menu: membership is explicit, so a plain click can stay sticky.
+        const inSelection = (selection instanceof Set ? selection : new Set(selection ?? [])).has(nodeId);
+        menuItems.unshift({ key: 'ask', label: t(inSelection ? 'ws.menu.ask' : 'ws.menu.askNode'), run: () => selectionAction('ask', nodeId) });
+        menuItems.unshift(inSelection
+          ? { key: 'only', label: t('ws.menu.onlyThis'), run: () => selectionAction('only', nodeId) }
+          : { key: 'add', label: t('ws.menu.addToSelection'), run: () => selectionAction('add', nodeId) });
+        if (inSelection) {
+          menuItems.unshift({ key: 'remove', label: t('ws.menu.removeFromSelection'), run: () => selectionAction('remove', nodeId) });
+        }
         return menuItems;
       };
 
@@ -25137,7 +25198,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
