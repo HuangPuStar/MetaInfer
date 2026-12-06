@@ -776,14 +776,58 @@ const favEvent = new window.MouseEvent('contextmenu', {
 
 // Focusing is not selecting: the anchor must never collapse the set.
 {
-  const focusAdds = dag.selectionAfterFocus(new Set(['n-1', 'n-2']), 'n-3');
-  check('focusing a node adds it to the selection', focusAdds.size === 3 && focusAdds.has('n-3'), JSON.stringify([...focusAdds]));
+  const focusKeepsExisting = dag.selectionAfterFocus(new Set(['n-1', 'n-2']), 'n-3');
+  check('navigation never grows an existing selection', focusKeepsExisting.size === 2 && !focusKeepsExisting.has('n-3'), JSON.stringify([...focusKeepsExisting]));
   const focusKeeps = dag.selectionAfterFocus(new Set(['n-1', 'n-2']), 'n-1');
   check('focusing an already selected node keeps the set', focusKeeps.size === 2, JSON.stringify([...focusKeeps]));
   const emptySeed = dag.selectionAfterFocus(new Set(), 'n-9');
   check('focusing with nothing selected seeds a single selection', emptySeed.size === 1 && emptySeed.has('n-9'));
   const nullKeeps = dag.selectionAfterFocus(new Set(['n-1']), null);
   check('clearing the anchor keeps the selection', nullKeeps.size === 1 && nullKeeps.has('n-1'));
+}
+
+// Right-click must not change membership; the node menu acts on the clicked node.
+{
+  const nodeMenuHost = window.document.createElement('div');
+  window.document.body.appendChild(nodeMenuHost);
+  const nodeMenuRoot = createRoot(nodeMenuHost);
+  const selectionWrites = [];
+  const nodeActions = [];
+  await React.act(async () => {
+    nodeMenuRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set([nodes[0].id, nodes[1].id]),
+      onSelectionChange: (ids) => selectionWrites.push([...ids]),
+      onSelectionAction: (action, nodeId) => nodeActions.push([action, nodeId]),
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  const nodeMenuCanvas = nodeMenuHost.querySelector('[data-testid="dag-canvas"]');
+  nodeMenuCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  let items = [];
+  for (const [x, y] of [[800, 500], [820, 520], [400, 300], [1200, 700], [200, 200]]) {
+    await React.act(async () => {
+      nodeMenuCanvas.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+      await wait(40);
+    });
+    items = [...nodeMenuHost.querySelectorAll('[role="menuitem"]')];
+    if (items.some((item) => (item.textContent ?? '') === 'ws.menu.askNode')) break;
+  }
+  check('right-click does not change the selection', selectionWrites.length === 0, JSON.stringify(selectionWrites));
+  const membershipItem = items.find((item) => ['ws.menu.onlyThis', 'ws.menu.addToSelection'].includes((item.textContent ?? '').trim()));
+  check('the node menu offers an explicit membership action', membershipItem !== undefined, JSON.stringify(items.map((item) => item.textContent)));
+  if (membershipItem !== undefined) {
+    await React.act(async () => { membershipItem.click(); await wait(30); });
+    check('a membership action carries the clicked node id',
+      nodeActions.length === 1 && typeof nodeActions[0][1] === 'string' && nodeActions[0][1] !== '',
+      JSON.stringify(nodeActions));
+  }
+  await React.act(async () => { nodeMenuRoot.unmount(); });
+  nodeMenuHost.remove();
 }
 
 // --- pan mode ---------------------------------------------------------------

@@ -27,7 +27,7 @@ Focus must never change membership.
 | click on blank space | nothing — the selection survives |
 | marquee, non-empty | replace, unless Shift (add) / Alt (subtract) |
 | marquee, empty | nothing — a miss is not a clear |
-| right click | never changes membership; opens the menu |
+| right click | never changes membership (not even the anchor); opens the menu |
 | double click | opens the detail window; the first click of the pair follows the plain-click rule |
 | touch tap | plain click; touch drag pans |
 | lock on | canvas gestures do not change the selection; the tray and menu still work |
@@ -40,7 +40,9 @@ Focus must never change membership.
 - marquee with Shift / Alt;
 - applying a view, picking a collection, or clicking question anchors — these are
   explicit "make this the selection" commands and replace it;
-- search / WAL / rail / favorites jumps — **add** the target (focus is not a clear).
+- search / WAL / rail / favorites jumps — **focus only**: they move the anchor and
+  seed the selection only when it is empty, because navigating must not grow the set
+  that Ask/Collection/Save-view will later act on.
 
 ## Audit: every place membership can change
 
@@ -49,10 +51,13 @@ Focus must never change membership.
 | `applySelection` (workspace) | replace; only called by explicit commands (view apply, collection pick, question anchors, clear, tray remove) |
 | `clearSelection` | replace with empty; only the menu and Esc |
 | `setSelectedId` | anchor only; seeds `[id]` when the selection is empty |
+| stale ids | pruned when the node is no longer in the project (replay subsets keep them) |
+| document Escape | clears the selection only when focus is not in a field/window/menu and the set is not locked |
 | `selectionAfterFocus` | pure helper behind `setSelectedId` / `jumpToNode`; union, never collapse |
 | `DagCanvas.applyCardClick` | the single click policy (endDrag and onClick both call it) |
 | `DagCanvas` marquee | replace/add/subtract, empty marquee is a no-op |
-| `DagCanvas` context menu | never writes membership; menu items call `onSelectionAction(action, nodeId)` |
+| `DagCanvas` context menu | never writes membership or the anchor; menu items call `onSelectionAction(action, nodeId)`; the canvas `onSelect` hook is anchor-only |
+| `jumpToNode` | anchor + seed only when empty |
 | `jumpToNode` | anchor + add (search, WAL, rail, favorites) |
 | `NodeRail` click | `jumpToNode` |
 | deep link (`resolveDeepLinkSelection`) | anchor (+ seed when empty) |

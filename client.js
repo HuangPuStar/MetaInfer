@@ -11433,7 +11433,9 @@ window.__ModuleLoader__.load({
     function selectionAfterFocus(current, id) {
       const next = new Set(current instanceof Set ? current : new Set(current ?? []));
       const key = id === null || id === undefined ? '' : String(id);
-      if (key !== '') next.add(key);
+      // Seed only when the operator has nothing selected yet. Navigating to a node
+      // (search, rail, WAL) must not silently grow the set they will later act on.
+      if (key !== '' && next.size === 0) next.add(key);
       return next;
     }
 
@@ -13061,9 +13063,19 @@ window.__ModuleLoader__.load({
       }, [projectId, selectedId]);
 
       React.useEffect(() => {
-        if (selectedId === null) return;
-        for (const node of nodes) if (nodeIdOf(node) === selectedId) return;
-        setSelectedId(null);
+        if (!Array.isArray(nodes)) return;
+        const present = new Set(nodes.map((node) => nodeIdOf(node)));
+        // Membership must not outlive the nodes themselves: a deleted node used to
+        // stay in the tray forever once focusing stopped clearing the set.
+        setSelectedIds((previous) => {
+          let changed = false;
+          const next = new Set();
+          for (const id of previous) {
+            if (present.has(id)) next.add(id); else changed = true;
+          }
+          return changed ? next : previous;
+        });
+        if (selectedId !== null && !present.has(selectedId)) setSelectedIdRaw(null);
       }, [nodes, selectedId]);
 
       React.useEffect(() => {
@@ -13076,6 +13088,12 @@ window.__ModuleLoader__.load({
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
           if (event?.key !== 'Escape') return;
+          // Escape belongs to whatever has focus: a text field, a floating window or
+          // the palette first; only a bare canvas Escape clears the selection.
+          const target = event?.target;
+          const tag = target?.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable === true) return;
+          if (typeof target?.closest === 'function' && target.closest('.rl-node-windows, .rl-modal, .rl-overlay-layer, .rl-canvas-toolbar, .rl-dag-menu')) return;
           if (confirmRequest !== null) {
             setConfirmRequest(null);
             return;
@@ -13131,11 +13149,11 @@ window.__ModuleLoader__.load({
           }
           if (continueNodeId !== null) setContinueNodeId(null);
           else if (copilotOpen) setCopilotOpen(false);
-          else setSelectedId(null);
+          else if (selectionLocked !== true) clearSelection();
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
-      }, [continueNodeId, successorOpen, runsOpen, confirmRequest, autoConfirmOpen, deleteOpen, projectMenuOpen, mergeCreateOpen, finishMergeNodeId, pushOpen, clusterOpen, clusterConfigOpen, replayOpen, copilotOpen]);
+      }, [continueNodeId, successorOpen, runsOpen, confirmRequest, autoConfirmOpen, deleteOpen, projectMenuOpen, mergeCreateOpen, finishMergeNodeId, pushOpen, clusterOpen, clusterConfigOpen, replayOpen, copilotOpen, clearSelection, selectionLocked]);
 
       React.useEffect(() => {
         if (confirmRequest === null) return;
@@ -13751,10 +13769,10 @@ window.__ModuleLoader__.load({
                 applySelection([...next], next.size > 0 ? [...next][0] : null);
               },
             }),
-            onSelectionAction: (action) => handleSelectionAction(action),
+            onSelectionAction: handleSelectionAction,
             now: displayNow,
             busyKey,
-            onSelect: setSelectedId,
+            onSelect: (nodeId) => setSelectedIdRaw(nodeId === null || nodeId === undefined || nodeId === '' ? null : String(nodeId)),
             onOpenNative: openNodeNative,
             onContinue: requestContinue,
             onNodeAction: handleNodeAction,
@@ -13828,7 +13846,7 @@ window.__ModuleLoader__.load({
         h(ProjectTabPanel, { key: 'sessions', tab: 'sessions', active: activeTab === 'sessions' },
           mountedTabs.has('sessions') ? h(SessionsTab, { projectId, nodes, onOpenSession: openSessionNative, t }) : null),
         h(ProjectTabPanel, { key: 'audit', tab: 'audit', active: activeTab === 'audit' },
-          mountedTabs.has('audit') ? h(AuditTab, { projectId, nodes, onOpenNode: (nodeId) => { setSelectedId(nodeId); noteNode(nodeId); selectTab('dag'); }, t }) : null),
+          mountedTabs.has('audit') ? h(AuditTab, { projectId, nodes, onOpenNode: (nodeId) => { jumpToNode(nodeId); noteNode(nodeId); selectTab('dag'); }, t }) : null),
         h(ProjectTabPanel, { key: 'trace', tab: 'trace', active: activeTab === 'trace' },
           mountedTabs.has('trace') ? h(ProfilerTab, { projectId, nodes, request: traceRequest, t, active: activeTab === 'trace' }) : null),
       ];
@@ -13909,7 +13927,7 @@ window.__ModuleLoader__.load({
           t,
           walPanel: h(WalLogPanel, {
             projectId,
-            onSelect: setSelectedId,
+            onSelect: (nodeId) => { jumpToNode(nodeId); },
             onDetail: (entry) => { setWalDetail(entry); setWalDetailBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })); },
             t,
           }),
@@ -14055,7 +14073,7 @@ window.__ModuleLoader__.load({
           onGeometry: (patch) => setWalDetailBox((previous) => ({ ...previous, ...patch, z: patch?.z ?? nextFloatZ() })),
           t,
           onClose: () => setWalDetail(null),
-          onSelectNode: (nodeId) => { setSelectedId(nodeId); setWalDetail(null); },
+          onSelectNode: (nodeId) => { jumpToNode(nodeId); setWalDetail(null); },
         }),
       );
 
@@ -14073,7 +14091,7 @@ window.__ModuleLoader__.load({
           nodeCount: nodes.length,
           runningCount,
           runningNodes,
-          onLocateNode: (nodeId) => { if (nodeId) { setSelectedId(nodeId); noteNode(nodeId); selectTab('dag'); } },
+          onLocateNode: (nodeId) => { if (nodeId) { jumpToNode(nodeId); noteNode(nodeId); selectTab('dag'); } },
           auto: autoState,
           pendingProposals: Math.max(pendingProposalsCount, Math.round(numberOr(snapshot?.pendingProposals, 0))),
           autoBusy,
