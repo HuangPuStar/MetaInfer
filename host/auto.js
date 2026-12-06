@@ -806,7 +806,13 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       // whole driver at paused:errors after three timeouts, so nothing was
       // dispatched until someone ran dispatch_once by hand.
       const retryableLeadFailure = Boolean(leadFailure) && state.lastLeadRetryable === true;
-      state.errorStreak = (result.errors.length > 0 && !retryableLeadFailure) ? state.errorStreak + 1 : 0;
+      // wave24: an advisory expert that times out is not a planning failure. Counting
+      // `expert <id>: ...` in the generic breaker parked a healthy arm at paused:errors
+      // after three expert timeouts even though every lead cycle had succeeded. Only
+      // the roles that actually gate planning keep the breaker alive.
+      const blockingErrors = (Array.isArray(result.errors) ? result.errors : [])
+        .filter((text) => /^(lead|advisor|branch|chief)\b/.test(String(text)));
+      state.errorStreak = (blockingErrors.length > 0 && !retryableLeadFailure) ? state.errorStreak + 1 : 0;
       const fresh = store.getProject(projectId);
       if (!fresh) return undefined;
       if (state.cycles >= (auto.maxCycles ?? 50)) return pause(projectId, 'maxCycles');
