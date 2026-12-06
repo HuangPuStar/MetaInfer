@@ -379,3 +379,61 @@ test('actual runtime pump invokes common host-budget waiting admission even for 
  const f=fixture({node:{execution:{driver:'dsh',sandboxProfile:'pclab19'},resourceWait:{backend:'host-budget',retryAfter:0}}});let common=0;
  f.admission.pumpLeases=async()=>{common++;};await f.runtime.pumpLeases();assert.equal(common,1);assert.ok(!f.calls.includes('cluster.acquire'));
 });
+
+test('a failed node that kept its external-pending reservation is swept after the TTL', async () => {
+  // wave14 shape (j20r1n18): the attempt died, leaving external-pending on a
+  // failed node; snapshot() keeps counting it, node.retry answers
+  // host_budget_held and the single-slot arm freezes. Terminal nodes cannot own
+  // a lease, so the reaper releases it — status stays terminal.
+  const f = fixture();
+  const base = Date.now();
+  f.replace({
+    status: 'failed', currentAttempt: 1,
+    error: { stage: 'run', message: 'Host attempt terminated' },
+    claim: { decisionId: 'd1', broker: 'local-soft', leaseId: 'raw-1' },
+    admission: { id: 'a1' },
+    resourcesHeld: { gpu: 1 },
+    hostBudgetReservation: {
+      reservationId: 'rsv-term', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'external-pending', effectStarted: true, forAttempt: 1, createdAt: base - 10 * 60_000,
+      bound: { brokerId: 'local-pool', leaseId: 'local-1' },
+    },
+    timestamps: { createdAt: base - 20 * 60_000, lastActivityAt: base - 10 * 60_000 },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.equal(outcomes.filter((row) => row.action === 'terminal_released').length, 1, JSON.stringify(outcomes));
+  assert.ok(f.calls.includes('node/ownership_cleared'), f.calls.join(','));
+  assert.equal(f.node.hostBudgetReservation, undefined, 'stale terminal reservation cleared');
+  assert.equal(f.node.claim, undefined);
+  assert.equal(f.node.status, 'failed', 'the terminal status itself is preserved');
+  await f.runtime.dispose();
+});
+
+test('a fresh terminal reservation survives and a live one is never touched', async () => {
+  const f = fixture();
+  const base = Date.now();
+  f.replace({ status: 'failed', currentAttempt: 1, hostBudgetReservation: { state: 'external-pending', effectStarted: true, createdAt: base }, timestamps: { lastActivityAt: base } });
+  const early = await f.runtime.sweepGhostAttempts(base + 30_000);
+  assert.deepEqual(early.filter((row) => row.action === 'terminal_released'), [], 'fresh terminal reservation must survive');
+  assert.ok(f.node.hostBudgetReservation);
+  await f.runtime.dispose();
+});
+
+test('retry succeeds after a terminal reservation is swept', async () => {
+  const f = fixture();
+  const base = Date.now();
+  f.replace({
+    status: 'failed', currentAttempt: 1,
+    error: { stage: 'run', message: 'Host attempt terminated' },
+    resourcesHeld: { gpu: 1 },
+    hostBudgetReservation: { state: 'external-pending', effectStarted: true, createdAt: base - 10 * 60_000 },
+    timestamps: { lastActivityAt: base - 10 * 60_000 },
+  });
+  await assert.rejects(f.runtime.retry('p', 'n'), /held|budget|cleanup|unresolved/i);
+  await f.runtime.sweepGhostAttempts(base);
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  const retried = await f.runtime.retry('p', 'n');
+  assert.equal(f.node.status, 'planned');
+  assert.equal(retried.routed, true);
+  await f.runtime.dispose();
+});
