@@ -1845,6 +1845,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         return { nodeId: node.id, title: node.title, idleMs: Math.max(0, now - last), lastActivityAt: last || null };
       })
       .filter((row) => row.idleMs >= stallMs);
+    const pools = project.config?.resourcePools ?? {};
+    const held = {};
+    for (const node of running) {
+      for (const [key, amount] of Object.entries(node.resourcesHeld ?? {})) held[key] = (held[key] ?? 0) + Number(amount || 0);
+    }
+    const freeSlots = Object.keys(pools).length > 0
+      ? Object.entries(pools).reduce((sum, [key, total]) => sum + Math.max(0, Number(total) - (held[key] ?? 0)), 0)
+      : Math.max(0, Number(project.config?.maxRunningNodes ?? 1) - running.length);
     const starving = runnableQueue(nodes, now)
       .map((node) => {
         const queuedAt = runnableSince(node) ?? 0;
@@ -1856,7 +1864,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
           queuedAt: queuedAt || null,
         };
       })
-      .filter((row) => row.waitingMs >= starveMs);
+      // A runnable node is only starving when there is a free slot to run it in.
+      // On a single-GPU arm every queued node crosses the threshold by design;
+      // reporting those as starvation floods the event log with false positives
+      // (wave25: 8-10 starving_node events per hour per arm with nothing wrong).
+      .filter((row) => freeSlots > 0 && row.waitingMs >= starveMs);
     const autoStatus = auto?.statusOf?.(projectId) ?? null;
     const pauseReason = autoStatus?.status === 'paused' ? (autoStatus.pauseReason || 'unknown') : null;
     const blockedBy = Array.isArray(autoStatus?.blockedBy) ? autoStatus.blockedBy : [];
@@ -1864,14 +1876,6 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const openDisputes = (Array.isArray(project.disputes) ? project.disputes : [])
       .map((record) => effectiveDispute(record, now))
       .filter((record) => record.status === 'pending');
-    const pools = project.config?.resourcePools ?? {};
-    const held = {};
-    for (const node of running) {
-      for (const [key, amount] of Object.entries(node.resourcesHeld ?? {})) held[key] = (held[key] ?? 0) + Number(amount || 0);
-    }
-    const freeSlots = Object.keys(pools).length > 0
-      ? Object.entries(pools).reduce((sum, [key, total]) => sum + Math.max(0, Number(total) - (held[key] ?? 0)), 0)
-      : Math.max(0, Number(project.config?.maxRunningNodes ?? 1) - running.length);
     const overload = queueOverloadState(nodes, freeSlots);
     if (!overload.overloaded) queueOverloadSince.delete(projectId);
     else if (!queueOverloadSince.has(projectId)) queueOverloadSince.set(projectId, now);

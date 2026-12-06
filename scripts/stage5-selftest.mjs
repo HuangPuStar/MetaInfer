@@ -432,6 +432,26 @@ check('a starving node escalates once with a starving_node event',
   && store.listEvents(observerProjectId).filter((event) => event.type === 'observer/escalation' && event.data?.code === 'starving_node' && event.data?.nodeId === 'starving').length === 1,
   JSON.stringify({ first: starvedEscalation, second: starvedAgain }));
 
+// A queued node on a fully occupied arm is queueing, not starvation: with a
+// single GPU slot held by a running node the observer must stay quiet.
+const busyProjectId = 'stage5-busy-p';
+await store.saveProject({ id: busyProjectId, revision: 0, counters: { eventSeq: 0 }, config: { resourcePools: { gpu: 1 }, maxRunningNodes: 1 }, createdAt: 0, updatedAt: 0 });
+kernel.load(busyProjectId);
+await kernel.executor.commit(busyProjectId, {
+  actor: { kind: 'human', id: 'test' },
+  mutations: [
+    { op: 'node.create', node: { id: 'busy-run', title: 'running', status: 'running', priority: { class: 'p1' }, resourcesHeld: { gpu: 1 }, timestamps: { createdAt: Date.now() - 60_000, startedAt: Date.now() - 30_000, lastActivityAt: Date.now() } } },
+    { op: 'node.create', node: { id: 'busy-queue', title: 'queued', status: 'planned', priority: { class: 'p2' }, timestamps: { createdAt: Date.now() - 11 * 60_000 } } },
+  ],
+});
+const busySnapshot = service.observerSnapshot(busyProjectId);
+const busyEscalation = await service.escalateStalled(busyProjectId);
+check('a queued node on a fully occupied arm is not reported as starving',
+  busySnapshot.starving.length === 0
+  && busyEscalation.starving.length === 0
+  && store.listEvents(busyProjectId).filter((event) => event.type === 'observer/escalation' && event.data?.code === 'starving_node').length === 0,
+  JSON.stringify({ starving: busySnapshot.starving, escalated: busyEscalation }));
+
 const pausedProjectId = 'stage5-paused-p';
 await store.saveProject({ id: pausedProjectId, revision: 0, counters: { eventSeq: 0 }, config: {}, createdAt: 0, updatedAt: 0 });
 kernel.load(pausedProjectId);
