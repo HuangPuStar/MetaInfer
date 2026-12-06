@@ -1646,6 +1646,7 @@ window.__ModuleLoader__.load({
       "ws.query.notRun": "尚未查询",
       "ws.query.preview": "预览",
       "ws.query.replace": "选中匹配",
+      "ws.query.running": "查询中…",
       "ws.query.status": "状态",
       "ws.query.status.any": "全部",
       "ws.query.tag": "标签",
@@ -3624,6 +3625,7 @@ window.__ModuleLoader__.load({
       "ws.query.notRun": "not run yet",
       "ws.query.preview": "Preview",
       "ws.query.replace": "Select matches",
+      "ws.query.running": "querying…",
       "ws.query.status": "Status",
       "ws.query.status.any": "any",
       "ws.query.tag": "Tag",
@@ -4586,15 +4588,22 @@ window.__ModuleLoader__.load({
       '.rl-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
       '.rl-mode-switch .rl-btn { padding: 1px 7px; font-size: 12px; line-height: 18px; min-width: 24px; }',
       '.rl-view-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-query-body { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }',
+      '.rl-query-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--dsw-alias-label-secondary); font-size: 12px; }',
+      '.rl-query-row select.rl-input { height: 28px; padding: 2px 6px; }',
+      '.rl-query-count { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }',
       '.rl-selection-pill { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 8; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 90%, transparent); backdrop-filter: blur(10px); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); font-size: 12px; }',
       '.rl-selection-pill-count { border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }',
       '.rl-selection-pill-clear { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; font-size: 13px; line-height: 1; }',
-      '.rl-selection-window { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; min-height: 0; flex: 1 1 auto; }',
-      '.rl-selection-list-tall { max-height: none; flex: 1 1 auto; min-height: 80px; }',
+      '.rl-selection-window { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; min-height: 0; flex: 1 1 auto; overflow: auto; }',
+      '.rl-selection-list-tall { flex: 0 1 auto; min-height: 80px; max-height: 46vh; overflow: auto; }',
       '.rl-selection-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
-      '.rl-selection-query { display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr) auto auto auto; gap: 4px; align-items: center; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; }',
-      '.rl-selection-query .rl-input { height: 24px; font-size: 11.5px; min-width: 0; }',
-      '.rl-selection-query-count { grid-column: 1 / -1; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-selection-query { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; }',
+      '.rl-selection-query .rl-input { height: 26px; font-size: 12px; min-width: 0; }',
+      '.rl-selection-query select.rl-input { flex: 0 0 auto; min-width: 108px; max-width: 140px; padding: 2px 6px; }',
+      '.rl-selection-query input.rl-input { flex: 1 1 120px; }',
+      '.rl-selection-query .rl-btn { flex: 0 0 auto; }',
+      '.rl-selection-query-count { flex: 1 1 100%; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
       '.rl-selection-foot { display: flex; justify-content: flex-end; }',
       '.rl-selection-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }',
       '.rl-selection-list { display: flex; flex-direction: column; gap: 1px; max-height: 108px; overflow: auto; min-width: 180px; }',
@@ -14673,14 +14682,23 @@ window.__ModuleLoader__.load({
         setError('');
         try {
           const data = await onRunQuery({ status, text, tag });
-          setPreview({ ids: asArray(asObject(data).ids), count: Number(asObject(data).count) || 0 });
+          const next = { ids: asArray(asObject(data).ids), count: Number(asObject(data).count) || 0 };
+          setPreview(next);
+          return next;
         } catch (reason) {
           setError(describeError(reason, t));
+          return null;
         } finally {
           setBusy(false);
         }
       };
-      const apply = (mode) => { if (preview !== null) onApplyQuery(preview.ids, mode); };
+      // Selecting matches also works without pressing 预览 first: the query runs and
+      // applies in one click, which is the common path.
+      const apply = async (mode) => {
+        const current = preview ?? await run();
+        if (current === null) return;
+        onApplyQuery(current.ids, mode);
+      };
       const body = h(
         'div',
         { className: 'rl-selection-window' },
@@ -14733,9 +14751,11 @@ window.__ModuleLoader__.load({
             onChange: (event) => setTag(event.target.value),
           }),
           h(LabButton, { label: t('ws.query.preview'), variant: 'ghost', disabled: busy, onClick: () => { void run(); } }),
-          h(LabButton, { label: t('ws.query.replace'), variant: 'primary', disabled: busy || preview === null, onClick: () => apply('replace') }),
-          h(LabButton, { label: t('ws.query.add'), variant: 'ghost', disabled: busy || preview === null, onClick: () => apply('add') }),
-          h('span', { className: 'rl-selection-query-count' }, preview === null ? t('ws.query.notRun') : t('ws.query.count', { count: preview.count }))),
+          h(LabButton, { label: t('ws.query.replace'), variant: 'primary', disabled: busy, onClick: () => { void apply('replace'); } }),
+          h(LabButton, { label: t('ws.query.add'), variant: 'ghost', disabled: busy, onClick: () => { void apply('add'); } }),
+          h('span', { className: 'rl-selection-query-count' }, busy
+            ? t('ws.query.running')
+            : (preview === null ? t('ws.query.notRun') : t('ws.query.count', { count: preview.count })))),
         error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, error),
         h('div', { className: 'rl-selection-foot' },
           h(LabButton, { label: t('ws.menu.clearSelection'), variant: 'ghost', onClick: onClear })),

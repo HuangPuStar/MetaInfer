@@ -120,6 +120,23 @@ await React.act(async () => { slicesButton.click(); await wait(120); });
 const sliceRows = [...host.querySelectorAll('.rl-slice-row')];
 check('the slices window lists the fixture slices', sliceRows.length === 2, String(sliceRows.length));
 
+// The selection window's query must reach the host (this is the wiring the operator
+// uses when pressing 预览).
+await React.act(async () => {
+  const openSelection = host.querySelector('[data-testid="open-selection"]');
+  if (openSelection !== null) openSelection.click();
+  await wait(80);
+});
+const queryPreview = [...host.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.query.preview');
+check('the selection window offers a query preview', queryPreview !== undefined);
+if (queryPreview !== undefined) {
+  const before = requests.filter((path) => path.includes('/node-query')).length;
+  await React.act(async () => { queryPreview.click(); await wait(120); });
+  check('previewing calls the host query endpoint',
+    requests.filter((path) => path.includes('/node-query')).length === before + 1,
+    JSON.stringify(requests.filter((path) => path.includes('/node-query'))));
+}
+
 // Sticky selection through the real workspace: apply a two-node view, then click a
 // node in the rail — the tray must still hold both.
 const nameButton = [...host.querySelectorAll('.rl-slice-name')].find((button) => (button.textContent ?? '') === 'two nodes');

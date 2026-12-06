@@ -1978,6 +1978,7 @@
     "ws.select.windowTitle": "选中的节点",
     "ws.select.empty": "还没有选中任何节点。在画布上点选，或用下面的查询批量加入。",
     "ws.select.openHint": "打开选择面板",
-    "ws.select.pill": "已选 {count}"
+    "ws.select.pill": "已选 {count}",
+    "ws.query.running": "查询中…"
   }
 }
