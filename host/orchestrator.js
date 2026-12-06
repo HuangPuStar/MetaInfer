@@ -3134,7 +3134,12 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       }
       const rawTitle = typeof input?.title === 'string' && input.title.trim()
         ? input.title
-        : `Merge: ${parents.map((parent) => parent.title).join(' ⊕ ')}`;
+        // 08 asked for a parent-set fingerprint in the title: two joins of the same
+        // parents are then obvious at a glance in the DAG instead of looking like
+        // legitimate parallel work.
+        : `Merge: ${parents.map((parent) => parent.title).join(' ⊕ ')} [${createHash('sha256')
+          .update(parents.map((parent) => parent.id).sort().join('|'))
+          .digest('hex').slice(0, 6)}]`;
       const title = clampNodeTitle(rawTitle);
       if (isBlank(title)) throw new LabError('bad_request', 'title is required', 400);
       const bounds = nodeTimeboxBounds(project);
