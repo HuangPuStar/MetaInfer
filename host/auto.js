@@ -756,7 +756,6 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         state.lastPlanSkip = state.lastThrottle.skipReason;
         return pause(projectId, 'quota_backoff');
       }
-      state.errorStreak = result.errors.length > 0 ? state.errorStreak + 1 : 0;
       if (leadFailure) {
         const failedLeadRun = result.cycle?.leadRunId && typeof store.getRun === 'function'
           ? store.getRun(projectId, result.cycle.leadRunId)
@@ -802,6 +801,12 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         state.lastLeadErrorDetail = null;
         state.lastLeadRetryable = null;
       }
+      // #24 (08): a retryable lead failure already has its own backoff
+      // (leadBackoffUntil). Counting it in the generic breaker as well paused the
+      // whole driver at paused:errors after three timeouts, so nothing was
+      // dispatched until someone ran dispatch_once by hand.
+      const retryableLeadFailure = Boolean(leadFailure) && state.lastLeadRetryable === true;
+      state.errorStreak = (result.errors.length > 0 && !retryableLeadFailure) ? state.errorStreak + 1 : 0;
       const fresh = store.getProject(projectId);
       if (!fresh) return undefined;
       if (state.cycles >= (auto.maxCycles ?? 50)) return pause(projectId, 'maxCycles');

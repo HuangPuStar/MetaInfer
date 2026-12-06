@@ -5002,9 +5002,20 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (!orchestrator || typeof orchestrator.createMergeNode !== 'function') return { ok: true, projectId, created: [] };
     if (!git) return { ok: true, projectId, created: [] };
     const nodes = store.listNodes(projectId);
-    const existing = new Set(nodes
-      .filter((node) => node.kind === 'merge' && Array.isArray(node.parentIds))
-      .map((node) => [...node.parentIds].sort().join(',')));
+    const merges = nodes.filter((node) => node.kind === 'merge' && Array.isArray(node.parentIds));
+    const existing = new Set(merges.map((node) => [...node.parentIds].sort().join(',')));
+    // #21 (08): a duplicate join is not an identical set, it is an INCREASING set --
+    // siblings complete one by one, so {a,b} becomes {a,b,c} then {a,b,c,d}, and the
+    // exact-set check lets every increment through. Each duplicate holds a slot for a
+    // full timebox (08 saw >=12 copies on one arm; joins were 38% of all nodes with a
+    // 1.8% completion rate). Dedupe by lineage: one in-flight join per child set, and
+    // only when at least two children have never been joined.
+    const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+    const inFlight = merges.filter((node) => !TERMINAL.has(node.status));
+    const mergedChildren = new Set(merges.flatMap((node) => node.parentIds));
+    // A single-slot arm must never hold two joins at once; configurable for multi-GPU.
+    const maxActiveJoins = Number(project.config?.scheduling?.maxActiveJoins ?? 1);
+    if (inFlight.length >= Math.max(1, maxActiveJoins)) return { ok: true, projectId, created: [], skipped: 'join_in_flight' };
     const byParent = new Map();
     for (const node of nodes) {
       if (node.status !== 'completed' || !node.git?.headCommit) continue;
@@ -5018,6 +5029,8 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       if (children.length < 2 || children.length > 4) continue;
       const ids = children.map((node) => node.id).sort();
       if (existing.has(ids.join(','))) continue;
+      // A child already covered by a live or finished join must not be joined again.
+      if (ids.filter((id) => !mergedChildren.has(id)).length < 2) continue;
       try {
         const result = await orchestrator.createMergeNode(projectId, {
           parentIds: ids,
