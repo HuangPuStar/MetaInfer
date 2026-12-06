@@ -403,6 +403,12 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       // project may opt out with routing.autoRetry=false.
       autoRetry: previous.routing?.autoRetry ?? true,
       maxAttempts: previous.routing?.maxAttempts ?? 2,
+      // wave15 (j20r1n18): opt-in retry for a timeout that committed nothing.
+      retryTimeoutWithoutCheckpoint: previous.routing?.retryTimeoutWithoutCheckpoint ?? false,
+      // wave23 (j20r1n18): a live worker can go silent for tens of minutes
+      // (no activity, no tokens, no error) while it still holds the only GPU
+      // slot. 0 disables the watchdog.
+      silentWorkerMinutes: previous.routing?.silentWorkerMinutes ?? 0,
     };
     if (input.routing.advisorMaySelectModels !== undefined) {
       routing.advisorMaySelectModels = input.routing.advisorMaySelectModels === true;
@@ -413,8 +419,17 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     if (input.routing.autoRetry !== undefined) {
       routing.autoRetry = input.routing.autoRetry === true;
     }
+    if (input.routing.retryTimeoutWithoutCheckpoint !== undefined) {
+      routing.retryTimeoutWithoutCheckpoint = input.routing.retryTimeoutWithoutCheckpoint === true;
+    }
+    if (input.routing.silentWorkerMinutes !== undefined) {
+      routing.silentWorkerMinutes = integer(input.routing.silentWorkerMinutes, 'config.routing.silentWorkerMinutes', routing.silentWorkerMinutes, 0, 240);
+    }
     if (input.routing.maxAttempts !== undefined) {
-      routing.maxAttempts = integer(input.routing.maxAttempts, 'config.routing.maxAttempts', routing.maxAttempts, 1, 3);
+      // wave21 (j20r1n18): 3 attempts is too few to keep a short-timebox arm alive --
+      // a 20-minute root that has no completed siblings gets attemptCap = max+2,
+      // so the schema cap must leave headroom for the "keep experimenting" mode.
+      routing.maxAttempts = integer(input.routing.maxAttempts, 'config.routing.maxAttempts', routing.maxAttempts, 1, 10);
     }
     config.routing = routing;
   }

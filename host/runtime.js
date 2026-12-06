@@ -180,21 +180,6 @@ export function turnIdOf(event) {
   return data?.turnId ?? data?.turn?.id ?? event?.turnId ?? null;
 }
 
-/**
- * A merge turn is one model turn of short tool calls, so silence is unambiguous:
- * the provider stream died. The watchdog ends the attempt instead of holding the
- * slot until the node deadline (which used to fail it with an opaque
- * "Host attempt terminated" twenty minutes later).
- */
-export const MERGE_STALL_MS = 6 * 60_000;
-
-/** @returns {boolean} true when a running merge attempt has been silent too long. */
-export function mergeAttemptStalled({ kind, phase, lastActivityAt, now = Date.now(), stallMs = MERGE_STALL_MS }) {
-  if (kind !== 'merge' || phase !== 'running') return false;
-  const last = Number(lastActivityAt) || 0;
-  return last > 0 && now - last >= Math.max(0, Number(stallMs) || 0);
-}
-
 /** Compare filesystem paths across Windows slash/case normalisation. */
 function sameFsPath(left, right) {
   if (typeof left !== 'string' || typeof right !== 'string') return left === right;
@@ -307,7 +292,6 @@ async function terminatePids(pids) {
  * @param {{ctx: object, store: object, git: object}} deps
  */
 const WIP_CHECKPOINT_MS = 10 * 60_000;
-const MERGE_STALL_SWEEP_MS = 60_000;
 
 export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, sandboxFactory, sandboxBackend, sandboxAdmission, hostAdmission }) {
   const active = new Map(); // key -> entry
@@ -415,7 +399,6 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   }
   async function hostDisposeHandles(entry) {
     if (entry.wipTimer) { clearInterval(entry.wipTimer); entry.wipTimer = null; }
-    if (entry.stallTimer) { clearInterval(entry.stallTimer); entry.stallTimer = null; }
     const activation = entry.activation; entry.activation = null;
     try { await activation?.dispose?.(); } finally { await disposeAnchor({ anchorSessionId: entry.owner.anchorSessionId }); }
   }
@@ -586,11 +569,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       try {
         await hostDisposeHandles(entry); hostNode(entry);
         const cancelled = ['cancel', 'dispose', 'preempted', 'requeue'].includes(kind);
-        const timeoutMinutes = Math.max(1, Math.round((Number(current.timeboxMs) || 0) / 60_000));
-        const fallbackMessage = kind === 'timeout'
-          ? `node exceeded its ${timeoutMinutes} minute deadline and was terminated`
-          : cancelled ? 'cancelled by user' : 'Host attempt terminated';
-        return await hostTerminal(entry, cancelled ? 'cancelled' : 'failed', { kind, requestedAt, preemptionPayload: payload, stage: kind === 'timeout' ? 'timeout' : 'run', error: payload.message ?? payload.reason ?? fallbackMessage });
+        return await hostTerminal(entry, cancelled ? 'cancelled' : 'failed', { kind, requestedAt, preemptionPayload: payload, stage: kind === 'timeout' ? 'timeout' : 'run', error: payload.message ?? payload.reason ?? (cancelled ? 'cancelled by user' : 'Host attempt terminated') });
       } catch (error) {
         // Never write through a changed owner, including a late release ACK.
         return hostResult(entry, 'held', error.code ?? 'HOST_CLEANUP_UNCONFIRMED');
@@ -714,53 +693,92 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'no_effect_released', idleMs: staleIdleMs });
         } catch { /* a changed owner is handled by the next sweep */ }
       }
-      // Terminal reservation release (wave14, j20r1n18): a failed/cancelled/
-      // completed node can keep a hostBudgetReservation — e.g. failed +
-      // external-pending(effectStarted=true) whose cleanup could not be verified,
-      // which neither the planned no-effect sweep nor the running ghost sweep
-      // covers — and it froze an arm for 58 min (host_budget_held on retry,
-      // node_not_editable on edit). The attempt is over, so after a short grace
-      // TTL the local slot is released (budget.release now allows terminal
-      // releases); a durable node commit is the fallback if the broker path
-      // cannot be reached.
-      let terminalReservationTtlMinutes = 2;
-      try { terminalReservationTtlMinutes = Number(project.config?.terminalReservationTtlMinutes ?? 2); } catch { terminalReservationTtlMinutes = 2; }
-      const terminalReservationTtlMs = Math.max(0, Number.isFinite(terminalReservationTtlMinutes) && terminalReservationTtlMinutes >= 0 ? terminalReservationTtlMinutes : 2) * 60_000;
+      // Terminal reservation sweep (wave14 defect, j20r1n18): a node that dies
+      // on timebox/worker error can leave `hostBudgetReservation` on the node.
+      // A terminal node never starts again, but snapshot() keeps counting the
+      // leftover: `node.retry` answers host_budget_held (hostUnresolved) and
+      // `node.edit` refuses it because only planned nodes are editable, so on a
+      // single-slot pool the whole arm freezes while auto keeps cycling. Release
+      // whatever ownership a terminal node still holds after a short TTL.
+      let terminalTtlMinutes = 2;
+      try { terminalTtlMinutes = Number(project.config?.reservationTerminalTtlMinutes ?? 2); } catch { terminalTtlMinutes = 2; }
+      const terminalTtlMs = Math.max(1, Number.isFinite(terminalTtlMinutes) && terminalTtlMinutes > 0 ? terminalTtlMinutes : 2) * 60_000;
       for (const stored of store.listNodes(project.id)) {
-        if (!['failed', 'cancelled', 'completed'].includes(stored.status)) continue;
-        const reservation = stored.hostBudgetReservation;
-        if (!reservation) continue;
+        if (!['failed', 'cancelled'].includes(stored.status)) continue;
+        if (!stored.hostBudgetReservation && !stored.claim && !stored.admission && !stored.lease
+          && !stored.resourcesHeld && !stored.hostBudgetGate
+          && !(stored.hostBudgetCleanup && stored.hostBudgetCleanup.verifiedClean !== true)) continue;
         const staleKey = keyOf(project.id, stored.id);
         if (active.has(staleKey)) continue;
-        const terminalAt = Number(stored.timestamps?.completedAt ?? stored.timestamps?.lastActivityAt ?? 0) || nowMs;
-        if (Math.max(0, nowMs - terminalAt) < terminalReservationTtlMs) continue;
-        // Normal path: cleanup already verified, so the ordinary release clears it.
-        try { await hostAdmission?.release?.(project.id, stored.id); } catch { /* broker release is best-effort */ }
-        // Grace-expired path: cleanup never verified, so drive the force-terminal
-        // release — ONE commit clears the durable reservation + stale ownership
-        // AND the in-memory pending (the verified-clean gate stays for the
-        // normal finalize path).
-        try { await hostAdmission?.releaseOrphanTerminal?.(project.id, stored.id); } catch { /* fall through to the durable commit */ }
-        // Durable fallback: if the reservation (or stale ownership) is still
-        // present after the broker release attempt, commit the cleanup directly.
-        const fresh = store.getNode(project.id, stored.id) ?? stored;
-        if (fresh.hostBudgetReservation === undefined && fresh.claim === undefined && fresh.admission === undefined) {
-          outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'terminal_reservation_released', via: 'broker' });
-          continue;
-        }
-        const next = structuredClone(fresh);
-        for (const field of ['claim', 'admission', 'lease', 'resourcesHeld', 'sandboxGate', 'hostBudgetGate', 'hostBudgetReservation', 'resourceWait']) delete next[field];
+        const staleReservation = stored.hostBudgetReservation;
+        const staleLast = Number(stored.timestamps?.lastActivityAt ?? staleReservation?.createdAt
+          ?? staleReservation?.bound?.grantedAt ?? stored.timestamps?.updatedAt ?? 0) || nowMs;
+        const staleIdleMs = Math.max(0, nowMs - staleLast);
+        if (staleIdleMs < terminalTtlMs) continue;
+        try { await hostAdmission?.release?.(project.id, stored.id); } catch { /* orphan cleanup handles it */ }
+        const next = structuredClone(stored);
+        delete next.claim;
+        delete next.admission;
+        delete next.hostBudgetReservation;
+        delete next.hostBudgetGate;
+        delete next.lease;
+        delete next.resourcesHeld;
+        if (next.hostBudgetCleanup && next.hostBudgetCleanup.verifiedClean !== true) delete next.hostBudgetCleanup;
+        delete next.resourceWait;
         next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
         try {
           const result = await kernel.executor.commit(project.id, {
             actor: { kind: 'system', id: 'reaper' },
-            causeId: `terminal-reservation-release:${stored.id}`,
+            causeId: `terminal-reservation:${stored.id}`,
             ...(Number.isInteger(next.rev) ? { basis: next.rev } : {}),
-            mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/host_budget_released',
-              eventData: { reason: 'terminal node held a reservation past the grace TTL; the local slot is released so the arm can dispatch', reservationState: reservation.state, effectStarted: reservation.effectStarted === true } }],
+            mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/ownership_cleared',
+              eventData: { reason: 'terminal node kept host ownership past the TTL', nodeStatus: stored.status, reservationState: staleReservation?.state ?? null, idleMs: staleIdleMs } }],
           });
-          if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'terminal_reservation_released', via: 'reaper' });
-        } catch { /* the next sweep retries */ }
+          if (result.ok === true) {
+            outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'terminal_released', idleMs: staleIdleMs });
+            // wave20 (j20r1n18): the failure that left this reservation behind also
+            // asked maybeAutoRetry for a retry, which refused because
+            // hostUnresolved() was still true at that instant. Nobody retried
+            // afterwards, so the arm parked in noProgress with a recoverable node.
+            // Ownership is gone now, so honour the retry the failure wanted.
+            try {
+              const terminalRetryable = project.config.routing?.retryTimeoutWithoutCheckpoint === true
+                && project.config.routing?.autoRetry !== false
+                && /host attempt terminated/i.test(String(stored.error?.message ?? ''));
+              if (terminalRetryable) {
+                const cap = (project.config.routing?.maxAttempts ?? 2) + 2;
+                if ((Array.isArray(stored.attempts) ? stored.attempts.length : 0) < cap) {
+                  await hostRetry(project.id, stored.id, {});
+                }
+              }
+            } catch { /* the arm can still be retried by hand */ }
+          }
+        } catch { /* a changed owner is handled by the next sweep */ }
+      }
+      // Silent-worker watchdog (wave23 defect, j20r1n18): a live attempt whose
+      // worker stops emitting activity (hung provider stream, dead CLI) keeps
+      // its reservation until the full timebox expires -- 43 minutes of a
+      // single-slot arm parked in `waiting(capacityFull)` with no event at all.
+      // Opt in with routing.silentWorkerMinutes.
+      let silentMinutes = 0;
+      try { silentMinutes = Number(project.config?.routing?.silentWorkerMinutes ?? 0); } catch { silentMinutes = 0; }
+      if (Number.isFinite(silentMinutes) && silentMinutes > 0) {
+        const silentMs = silentMinutes * 60_000;
+        for (const stored of store.listNodes(project.id)) {
+          if (stored.status !== 'running') continue;
+          const silentKey = keyOf(project.id, stored.id);
+          const silentEntry = active.get(silentKey);
+          if (!silentEntry || silentEntry.phase !== 'running') continue;
+          const silentLast = Number(stored.timestamps?.lastActivityAt ?? stored.timestamps?.startedAt ?? 0) || nowMs;
+          const silentIdleMs = Math.max(0, nowMs - silentLast);
+          if (silentIdleMs < silentMs) continue;
+          try {
+            await hostEnd(silentEntry, 'timeout', {
+              message: `worker produced no activity for ${Math.round(silentIdleMs / 60000)} minutes (routing.silentWorkerMinutes=${silentMinutes})`,
+            });
+            outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'silent_worker_ended', idleMs: silentIdleMs });
+          } catch { /* the deadline watchdog still ends it */ }
+        }
       }
       for (const stored of store.listNodes(project.id)) {
         if (stored.status !== 'running') continue;
@@ -1028,25 +1046,6 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         })();
       }, WIP_CHECKPOINT_MS);
       entry.wipTimer.unref?.();
-      // End a stalled merge turn early: a dead provider stream must not look
-      // like a 20-minute merge that then fails without a usable diagnostic.
-      if (node.kind === 'merge') {
-        entry.stallTimer = setInterval(() => {
-          void (async () => {
-            try {
-              if (entry.done || entry.terminating || entry.phase !== 'running') return;
-              const live = hostLive(entry);
-              if (!mergeAttemptStalled({ kind: live.kind ?? node.kind, phase: entry.phase,
-                lastActivityAt: live.timestamps?.lastActivityAt ?? live.timestamps?.startedAt })) return;
-              const last = Number(live.timestamps?.lastActivityAt ?? live.timestamps?.startedAt ?? 0);
-              const idleMinutes = Math.max(1, Math.round((Date.now() - last) / 60_000));
-              await hostEnd(entry, 'stall', { message: { code: 'merge_stalled',
-                message: `merge turn was silent for ${idleMinutes} min (no session activity); the attempt was ended so the slot is freed and the merge can be retried` } });
-            } catch { /* the sweep must never end the attempt twice */ }
-          })();
-        }, MERGE_STALL_SWEEP_MS);
-        entry.stallTimer.unref?.();
-      }
       seedNodeSandbox(current.sessionId, project, current);
       activation.result.then(result => node.kind === 'merge' ? onMergeTurnEnd(projectId, nodeId, result) : hostFinish(entry, result), error => hostFinish(entry, null, error)).catch(() => {});
       return hostResult(entry, 'started');
@@ -1214,7 +1213,18 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     if (!hostAdmission) return false;
     const maxAttempts = project.config.routing?.maxAttempts ?? 2;
     const attempts = Array.isArray(node.attempts) ? node.attempts.length : 0;
-    if (attempts >= maxAttempts) return false;
+    // wave20 (j20r1n18): a seed/root that timed out before any node completed is
+    // an undersized-timebox problem, not a dead branch. Give it two extra
+    // attempts (timebox grows in the timeout branch below) so the arm can still
+    // make progress instead of parking in noProgress forever.
+    const isRootNode = !Array.isArray(node.parentIds) || node.parentIds.length === 0;
+    let zeroProgressRoot = false;
+    if (isRootNode) {
+      try { zeroProgressRoot = (store.listNodes(project.id) || []).filter((x) => x.status === 'completed').length === 0; }
+      catch { zeroProgressRoot = false; }
+    }
+    const attemptCap = zeroProgressRoot ? maxAttempts + 2 : maxAttempts;
+    if (attempts >= attemptCap) return false;
     if (node.kind === 'merge' || node.status !== 'failed' || hostUnresolved(node)) return false;
     if (stage === 'timeout') {
       // A timeout that left a WIP checkpoint commit is not "no progress": the
@@ -1224,7 +1234,35 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       const head = node.git?.headCommit ?? null;
       const base = node.git?.baseCommit ?? null;
       const hasCheckpoint = head !== null && base !== null && head !== base;
-      if (!hasCheckpoint) return false;
+      // wave15 (j20r1n18): a 60-min timeout that never committed anything used to
+      // be non-retryable, so the only node in the DAG stayed failed, auto kept
+      // cycling noProgress and the arm burned the rest of its window. Opt in via
+      // routing.retryTimeoutWithoutCheckpoint; maxAttempts still bounds the loop.
+      if (!hasCheckpoint && project.config.routing?.retryTimeoutWithoutCheckpoint !== true) return false;
+      // wave20 (j20r1n18): a root that timed out with nothing produced means the
+      // timebox is too small for the task at hand, not that the task is
+      // hopeless. Grow the node timebox (up to maxNodeTimeoutMinutes) before the
+      // retry so the arm does not burn every attempt on the same too-short slice
+      // and then park the whole DAG in noProgress.
+      try {
+        const cap = Math.max(1, Number(project.config.maxNodeTimeoutMinutes ?? 240));
+        const cur = Math.round(Number(node.timeboxMs ?? 0) / 60000);
+        const isRoot = !Array.isArray(node.parentIds) || node.parentIds.length === 0;
+        const completed = (store.listNodes(project.id) || []).filter((x) => x.status === 'completed').length;
+        if (isRoot && completed === 0 && cur > 0 && cur < cap) {
+          node.timeboxMs = Math.min(cap, Math.ceil(cur * 1.5)) * 60000;
+        }
+      } catch { /* best-effort: keep the existing timebox if the store is unavailable */ }
+      await hostRetry(project.id, node.id, {});
+      return true;
+    }
+    // wave19 (j20r1n18): a host-side attempt abort ("Host attempt terminated")
+    // reaches this hook with stage 'run' when the attempt never produced a
+    // result (hung worker, no tokens, no checkpoint). With
+    // routing.retryTimeoutWithoutCheckpoint the arm must resume instead of
+    // parking the only node in the DAG; maxAttempts still bounds the loop.
+    if (/host attempt terminated/i.test(String(node?.error?.message ?? ''))
+        && project.config.routing?.retryTimeoutWithoutCheckpoint === true) {
       await hostRetry(project.id, node.id, {});
       return true;
     }
