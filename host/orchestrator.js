@@ -3064,6 +3064,26 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
   }
 
   /** Create a multi-parent merge node and freeze/seal every parent commit. */
+  /**
+   * 08's field data: joins were 38% of all nodes with a 1.8% completion rate, and every
+   * one of them burned its whole timebox. Inheriting the parents' budget made that worse
+   * on a 60-minute arm, so a merge gets a SHORT budget of its own
+   * (scheduling.mergeTimeboxMinutes, default 10) -- a join is a git operation with a model
+   * turn on top, not a second experiment. If a real conflict needs longer, raise the key.
+   */
+  function mergeTimeboxMinutes(project, parents) {
+    const bounds = nodeTimeboxBounds(project);
+    const inherited = (parents ?? [])
+      .map((parent) => Math.round(Number(parent?.timeboxMs ?? 0) / 60000)
+        || Number(parent?.timeboxMinutes ?? 0))
+      .filter((value) => Number.isInteger(value) && value > 0);
+    const inheritedMinutes = inherited.length > 0 ? Math.max(...inherited) : bounds.default;
+    const raw = Number(project?.config?.scheduling?.mergeTimeboxMinutes ?? 10);
+    const budget = Number.isFinite(raw) && raw > 0 ? raw : 10;
+    return Math.min(bounds.max, Math.max(bounds.min,
+      Math.min(budget, Math.max(bounds.default, inheritedMinutes))));
+  }
+
   async function createMergeNode(projectId, input) {
     if (requireProject(projectId).config?.mergePolicy?.allowed === false) {
       throw new LabError('merge_disabled',
@@ -3148,24 +3168,8 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       // every one of them timed out (kind='merge' is also exempt from
       // maybeAutoRetry, so the branch stayed unmerged forever). Give the merge
       // at least as much room as its longest parent, capped by the schema.
-      const inheritedMinutes = (() => {
-        const rows = parents
-          .map((parent) => Math.round(Number(parent.timeboxMs ?? 0) / 60000)
-            || Number(parent.timeboxMinutes ?? 0))
-          .filter((value) => Number.isInteger(value) && value > 0);
-        return rows.length > 0 ? Math.max(...rows) : bounds.default;
-      })();
-      // 08's field data: joins were 38% of all nodes with a 1.8% completion rate, and
-      // every one of them burned its whole timebox. Inheriting the parents' budget
-      // makes that worse on a 60-minute arm, so a merge gets a SHORT budget of its own
-      // (scheduling.mergeTimeboxMinutes, default 10) -- a join is a git operation with
-      // a model turn on top, not a second experiment. If a real conflict needs longer,
-      // raise the key for that project.
-      const mergeBudget = Number(project.config?.scheduling?.mergeTimeboxMinutes ?? 10);
       const timeboxMinutes = input?.timeboxMinutes === undefined || input?.timeboxMinutes === null
-        ? Math.min(bounds.max, Math.max(bounds.min,
-            Math.min(Number.isFinite(mergeBudget) && mergeBudget > 0 ? mergeBudget : 10,
-              Math.max(bounds.default, inheritedMinutes))))
+        ? mergeTimeboxMinutes(project, parents)
         : input.timeboxMinutes;
       if (!Number.isInteger(timeboxMinutes) || timeboxMinutes < bounds.min || timeboxMinutes > bounds.max) {
         throw new LabError('bad_request', `timeboxMinutes must be ${bounds.min}..${bounds.max} (got ${formatReceivedValue(timeboxMinutes)})`, 400);
@@ -3354,6 +3358,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     step,
     createSuccessor,
     createMergeNode,
+    mergeTimeboxMinutes,
     approveProposal,
     rejectProposal,
     listRuns,
