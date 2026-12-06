@@ -258,13 +258,19 @@ export const ROLE_TIMEOUT_DEFAULTS = Object.freeze({
   branch: 60_000,
   lead: 90_000,
   advisor: DEFAULT_ADVISOR_TIMEOUT_SECONDS * 1000,
-  chief: 180_000,
+  // 08: 180 s was too tight for arbitration on a reasoning model (35 timeouts at
+  // ~181.5 s vs p90 completed 158.7 s over 48 h). 360 s keeps the separate-exception
+  // window but stops converting healthy-but-slow chief turns into breaker errors.
+  chief: 360_000,
   // 08's Patch C: an expert run is a full model turn. A reasoning model cannot
   // finish in 60 s, and an expert that times out silently contributes nothing while
   // still burning the cycle. Keep 180 s as the floor and let a project raise it.
   expert: 180_000,
 });
-const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'advisor', 'expert']);
+// 08: chief is the arbitration role and routinely needs >180 s on a reasoning
+// model (p90 completed 159 s, failures clustered at 181 s). Allow a project to
+// raise it like the other planning roles; default stays 180 s when unset.
+const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'advisor', 'expert', 'chief']);
 
 /** Per-role override: config.advisor.roleTimeouts = { lead: 300, expert: 600 }. */
 function configuredRoleSeconds(project, role) {

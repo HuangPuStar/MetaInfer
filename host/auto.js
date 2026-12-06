@@ -663,6 +663,16 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     }
     const shouldPlan = !wipFull && (actionables.length > 0 || trigger.trigger || empty || pendingCandidates > 0 || blockedCandidates > 0);
 
+    // 08 (#34): an idle streak reset "because a node is in flight" used to be
+    // followed by another plan on the very next tick, so a driver with one long
+    // node span cycled ~30x/min (E0: 453 empty cycles in 40 min, journal spam,
+    // busy window delaying dispatch). While the cooldown is active keep the
+    // dispatch fast path above, but do not run another planning cycle.
+    if (shouldPlan && state.planSkipUntil && Date.now() < state.planSkipUntil) {
+      state.lastPlanSkip = 'plan cooldown after idle reset with work in flight (#34)';
+      return undefined;
+    }
+
     if (!shouldPlan) {
       if (proposed.length > 0) return waiting(projectId, 'awaitingConfirmation');
       if (runnable.length > 0 && !anyFits(runnable, capacity)) {
@@ -734,6 +744,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         state.throttledStreak = 0;
         if (progress > 0) {
           state.idleStreak = 0;
+          state.planSkipUntil = 0;
           state.quotaResumeAt = 0;
           state.resumeAt = 0;
           state.quotaRemaining = null;
@@ -859,6 +870,8 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         const runnableNow = runnableQueue(atPause, Date.now()).length > 0;
         if (runningNow || runnableNow) {
           state.idleStreak = 0;
+          // bound the re-plan rate while work is in flight (bug #34)
+          state.planSkipUntil = Date.now() + 60_000;
           return undefined;
         }
         const activeWork = atPause.some((node) => node.status === 'proposed');
