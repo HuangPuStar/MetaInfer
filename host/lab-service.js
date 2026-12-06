@@ -29,7 +29,7 @@ import { createExplorationBudget } from './context/limits.js';
 import { createLedgerReader } from './context/ledger.js';
 import { normalizePriority } from './kernel/priority.js';
 import { isNonBlockingSuccessor, runnableQueue, runnableSince } from './kernel/runnable.js';
-import { NEXT_STEPS, rejection, toActionable } from './kernel/errors.js';
+import { NEXT_STEPS, projectArgumentDiagnostics, rejection, toActionable } from './kernel/errors.js';
 import { PRIORITY_CLASSES, classBudgetOf } from './dispatch/reservation.js';
 import { DISPUTE_CLASS_MAP, DISPUTE_DEFAULT_ACTION, createDisputeRecord, disputeActorVerdict, disputeAuthorityVerdict, effectiveDispute, expireDisputeRecord, reopenDisputeRecord, resolveDisputeRecord } from './kernel/disputes.js';
 import { listNodeTraces, resolveNodeTracePath } from './profiler/node-traces.js';
@@ -765,9 +765,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   const budgets = new Map();
   const MAX_BUDGET_SESSIONS = 128;
   function requireProject(projectId) {
-    const project = typeof projectId === 'string' ? store.getProject(projectId) : undefined;
-    if (!project) throw new LabError('project_not_found', `unknown project: ${projectId}`, 404);
-    return project;
+    const project = typeof projectId === 'string' && projectId.trim() !== ''
+      ? store.getProject(projectId)
+      : undefined;
+    if (project) return project;
+    let candidates = [];
+    try { candidates = store.listProjects() ?? []; } catch { /* diagnostics stay best effort */ }
+    const diagnostic = projectArgumentDiagnostics(projectId, candidates);
+    throw new LabError(diagnostic.code, diagnostic.message, diagnostic.status);
   }
 
   /**
@@ -6967,6 +6972,17 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   }
 
   async function agentTool(input, exec = null) {
+    // Aliases: models routinely pass project_id/node_id/run_id (snake_case from
+    // prose) or a display label in projectId. Accept the snake_case aliases
+    // explicitly (never silently drop them), then let requireProject() produce a
+    // diagnostic error for labels/typos instead of "unknown project: undefined".
+    if (input && typeof input === 'object') {
+      const aliased = { ...input };
+      for (const [alias, canonical] of [['project_id', 'projectId'], ['node_id', 'nodeId'], ['run_id', 'runId'], ['session_id', 'sessionId'], ['intent_id', 'intentId']]) {
+        if (aliased[canonical] == null && aliased[alias] != null) { aliased[canonical] = aliased[alias]; delete aliased[alias]; }
+      }
+      input = aliased;
+    }
     const action = input?.action;
     let actor;
     try {

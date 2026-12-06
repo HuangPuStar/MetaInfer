@@ -120,7 +120,12 @@ export const AGENT_TOOL_PARAMETERS = {
   type: 'object',
   properties: {
         action: { type: 'string', enum: ACTION_ENUM },
-        projectId: { type: 'string' },
+        projectId: { type: 'string', description: 'the lab project id, e.g. "prj-0140a8b2" (call `projects` when unsure; a display label like "E0" is NOT accepted)' },
+        project_id: { type: 'string', description: 'deprecated snake_case alias of projectId; prefer projectId' },
+        node_id: { type: 'string', description: 'deprecated snake_case alias of nodeId; prefer nodeId' },
+        run_id: { type: 'string', description: 'deprecated snake_case alias of runId; prefer runId' },
+        session_id: { type: 'string', description: 'deprecated snake_case alias of sessionId; prefer sessionId' },
+        intent_id: { type: 'string', description: 'deprecated snake_case alias of intentId; prefer intentId' },
         nodeId: { type: 'string' },
         text: { type: 'string', description: 'message text for message_node, or natural-language placement policy for compile_placement' },
         afterSeq: { type: 'number', description: 'transcript cursor' },

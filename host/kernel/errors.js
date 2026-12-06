@@ -55,6 +55,80 @@ const RETRYABLE = new Set([
 ]);
 
 /**
+ * Project-argument diagnostics (usability A4b).
+ *
+ * Callers reach this tool through an LLM: they routinely pass `project_id`
+ * (snake_case) or a display label ("E0") instead of the lab id. A bare
+ * "unknown project: undefined" is not repairable, so every failure names the
+ * received value and the closest real ids.
+ */
+
+/** A short display label such as E0/E5/A1 — never a lab id. */
+export function looksLikeProjectLabel(value) {
+  return typeof value === 'string' && /^[A-Za-z]{1,4}\d{0,3}$/.test(value.trim());
+}
+
+/** Rank projects whose id or name matches the (mistyped) query. */
+export function rankProjectCandidates(query, projects) {
+  if (typeof query !== 'string' || !Array.isArray(projects)) return [];
+  const wanted = query.trim().toLowerCase();
+  if (!wanted) return [];
+  // Short labels ("e0") must not match ids by substring — prj-c9197e03 contains
+  // "e0" but is E5, and a confident wrong suggestion is worse than none.
+  const tokenMatch = wanted.length >= 2
+    && projects.some((project) => String(project?.name ?? '').toLowerCase()
+      .split(/[^a-z0-9]+/).filter(Boolean).includes(wanted));
+  const substringMatch = wanted.length >= 8;
+  const ranked = [];
+  for (const project of projects) {
+    const id = String(project?.id ?? '');
+    const name = String(project?.name ?? '');
+    if (!id) continue;
+    const nameTokens = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const score = id === query ? 0
+      : name.toLowerCase() === wanted ? 1
+        : tokenMatch && nameTokens.includes(wanted) ? 2
+          : substringMatch && (id.toLowerCase().includes(wanted) || name.toLowerCase().includes(wanted)) ? 2
+            : -1;
+    if (score >= 0) ranked.push({ id, name, score });
+  }
+  ranked.sort((a, b) => a.score - b.score || a.id.localeCompare(b.id));
+  return ranked;
+}
+
+/** Build the diagnostic for a missing/unknown projectId. */
+export function projectArgumentDiagnostics(projectId, projects) {
+  if (typeof projectId !== 'string' || projectId.trim() === '') {
+    const got = projectId === undefined ? 'undefined' : JSON.stringify(projectId);
+    return {
+      code: 'project_not_found',
+      status: got === 'undefined' ? 404 : 400,
+      message:
+        `missing required argument projectId (got ${got}); argument names are camelCase — ` +
+        'pass projectId, e.g. {"projectId":"prj-0140a8b2"}; call projects to list ids',
+    };
+  }
+  const candidates = rankProjectCandidates(projectId, projects);
+  let hint = '';
+  if (candidates.length > 0) {
+    hint = '; did you mean ' + candidates.slice(0, 3)
+      .map((item) => item.name ? `${item.id} (${JSON.stringify(item.name).slice(0, 60)})` : item.id)
+      .join(', ') + '?';
+  } else if (Array.isArray(projects) && projects.length > 0) {
+    const recent = [...projects]
+      .filter((project) => project?.id)
+      .sort((a, b) => Number(b?.updatedAt ?? 0) - Number(a?.updatedAt ?? 0))
+      .slice(0, 3)
+      .map((project) => project.id);
+    if (recent.length > 0) hint = '; recent ids: ' + recent.join(', ');
+  }
+  const label = looksLikeProjectLabel(projectId)
+    ? '; that looks like a display label, not a lab project id (ids look like prj-0140a8b2) — call projects and use the id'
+    : '';
+  return { code: 'project_not_found', status: 404, message: `unknown project: ${projectId}${hint}${label}` };
+}
+
+/**
  * @param {unknown} error
  * @param {{action?: string, extra?: object}} [context]
  * @returns {{ok: false, error: {code: string, message: string, nextStep: string, retryable: boolean, action?: string}}}
