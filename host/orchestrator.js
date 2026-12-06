@@ -259,8 +259,22 @@ export const ROLE_TIMEOUT_DEFAULTS = Object.freeze({
   lead: 90_000,
   advisor: DEFAULT_ADVISOR_TIMEOUT_SECONDS * 1000,
   chief: 180_000,
+  // 08's Patch C: an expert run is a full model turn. A reasoning model cannot
+  // finish in 60 s, and an expert that times out silently contributes nothing while
+  // still burning the cycle. Keep 180 s as the floor and let a project raise it.
+  expert: 180_000,
 });
 const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'advisor', 'expert']);
+
+/** Per-role override: config.advisor.roleTimeouts = { lead: 300, expert: 600 }. */
+function configuredRoleSeconds(project, role) {
+  const table = project?.config?.advisor?.roleTimeouts;
+  if (!table || typeof table !== 'object') return null;
+  const raw = table[role];
+  if (raw === undefined || raw === null || raw === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
 
 function configuredAdvisorSeconds(project) {
   const raw = project?.config?.advisor?.timeoutSeconds;
@@ -272,6 +286,8 @@ function configuredAdvisorSeconds(project) {
 export function roleTimeoutMs(project, role) {
   const fallback = ROLE_TIMEOUT_DEFAULTS[role] ?? ROLE_RUN_TIMEOUT_MS;
   if (!CONFIGURABLE_ROLE_TIMEOUTS.has(role)) return fallback;
+  const perRole = configuredRoleSeconds(project, role);
+  if (perRole !== null) return Math.max(30_000, Math.min(1_800_000, Math.round(perRole) * 1000));
   const configured = configuredAdvisorSeconds(project);
   if (configured === null) return fallback;
   return Math.max(30_000, Math.min(1_800_000, Math.round(configured) * 1000));
@@ -279,6 +295,7 @@ export function roleTimeoutMs(project, role) {
 
 function roleTimeoutSource(project, role) {
   if (!CONFIGURABLE_ROLE_TIMEOUTS.has(role)) return 'role-default';
+  if (configuredRoleSeconds(project, role) !== null) return 'config.advisor.roleTimeouts';
   return configuredAdvisorSeconds(project) !== null ? 'config.advisor.timeoutSeconds' : 'role-default';
 }
 
