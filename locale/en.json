@@ -1979,6 +1979,9 @@
     "ws.select.empty": "Nothing selected yet. Click on the canvas, or add matches with the query below.",
     "ws.select.openHint": "Open the selection panel",
     "ws.select.pill": "{count} selected",
-    "ws.query.running": "querying…"
+    "ws.query.running": "querying…",
+    "ws.query.alreadyIn": "in",
+    "ws.query.addOne": "Add to selection",
+    "ws.query.more": "showing the first 100; {count} more"
   }
 }

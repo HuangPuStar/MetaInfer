@@ -491,6 +491,7 @@ host.remove();
   const removed = [];
   const focused = [];
   const applied = [];
+  const addedMatches = [];
   let cleared = 0;
   const nodes = [
     { id: 'n-1', title: 'one', status: 'completed' },
@@ -504,8 +505,9 @@ host.remove();
       onRemove: (id) => removed.push(id),
       onClear: () => { cleared += 1; },
       onBatchTag: () => {}, onAsk: () => {}, onSaveView: () => {}, onFavorite: () => {}, onCopy: () => {},
-      onRunQuery: async () => ({ ids: ['n-3'], count: 1 }),
+      onRunQuery: async () => ({ ids: ['n-3', 'n-4'], count: 2 }),
       onApplyQuery: (ids, mode) => applied.push([ids, mode]),
+      onAddMatch: (id) => addedMatches.push(id),
       onToggleLock: () => {}, onClose: () => {}, onGeometry: () => {},
     }));
     await wait(50);
@@ -521,6 +523,16 @@ host.remove();
   const clearButton = [...wHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.menu.clearSelection');
   await React.act(async () => { clearButton.click(); await wait(20); });
   check('the window can clear the selection', cleared === 1);
+  const preview = [...wHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.query.preview');
+  await React.act(async () => { preview.click(); await wait(60); });
+  const matchRows = [...wHost.querySelectorAll('.rl-selection-matches .rl-selection-row')];
+  check('the query result lists the matched nodes', matchRows.length === 2, String(matchRows.length));
+  const addOne = matchRows[0].querySelector('.rl-selection-add');
+  check('a match can be added on its own', addOne !== null);
+  if (addOne !== null) {
+    await React.act(async () => { addOne.click(); await wait(20); });
+    check('adding one match reports the node id', addedMatches.length === 1 && addedMatches[0] === 'n-3', JSON.stringify(addedMatches));
+  }
   const addButton = [...wHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.query.add');
   await React.act(async () => { addButton.click(); await wait(60); });
   check('a query inside the window can add matches', applied.length === 1 && applied[0][1] === 'add' && applied[0][0][0] === 'n-3', JSON.stringify(applied));

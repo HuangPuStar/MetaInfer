@@ -1642,7 +1642,10 @@ window.__ModuleLoader__.load({
       "ws.push.submit": "推送",
       "ws.push.title": "推送分支与 tag",
       "ws.query.add": "追加到选择",
+      "ws.query.addOne": "加入选择",
+      "ws.query.alreadyIn": "已选",
       "ws.query.count": "匹配 {count} 个节点",
+      "ws.query.more": "仅显示前 100 个，另有 {count} 个",
       "ws.query.notRun": "尚未查询",
       "ws.query.preview": "预览",
       "ws.query.replace": "选中匹配",
@@ -3621,7 +3624,10 @@ window.__ModuleLoader__.load({
       "ws.push.submit": "Push",
       "ws.push.title": "Push branches & tags",
       "ws.query.add": "Add to selection",
+      "ws.query.addOne": "Add to selection",
+      "ws.query.alreadyIn": "in",
       "ws.query.count": "{count} matching nodes",
+      "ws.query.more": "showing the first 100; {count} more",
       "ws.query.notRun": "not run yet",
       "ws.query.preview": "Preview",
       "ws.query.replace": "Select matches",
@@ -4598,6 +4604,11 @@ window.__ModuleLoader__.load({
       '.rl-selection-window { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; min-height: 0; flex: 1 1 auto; overflow: auto; }',
       '.rl-selection-list-tall { flex: 0 1 auto; min-height: 80px; max-height: 46vh; overflow: auto; }',
       '.rl-selection-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-selection-matches { display: flex; flex-direction: column; gap: 4px; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; min-height: 0; }',
+      '.rl-selection-match-head { display: flex; align-items: center; gap: 8px; }',
+      '.rl-selection-match-count { flex: 1 1 auto; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }',
+      '.rl-selection-in { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-selection-add { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 1; padding: 1px 6px; cursor: pointer; }',
       '.rl-selection-query { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; }',
       '.rl-selection-query .rl-input { height: 26px; font-size: 12px; min-width: 0; }',
       '.rl-selection-query select.rl-input { flex: 0 0 auto; min-width: 108px; max-width: 140px; padding: 2px 6px; }',
@@ -14114,6 +14125,11 @@ window.__ModuleLoader__.load({
             next.delete(firstString(id));
             applySelection([...next], next.size > 0 ? [...next][0] : null);
           },
+          onAddMatch: (id) => {
+            const key = firstString(id);
+            if (key === '' || selectedIds.has(key)) return;
+            applySelection([...selectedIds, key], key);
+          },
           onClear: clearSelection,
           onBatchTag: () => batchTagSelection(),
           onAsk: (ids) => openThread(null, ids),
@@ -14667,7 +14683,7 @@ window.__ModuleLoader__.load({
      * or dropped, and the same window can add matches from a query (by status/text/tag)
      * or run the batch actions (tag, ask, save view, favorite, copy, clear).
      */
-    function SelectionWindow({ geometry, zIndex, open, ids, nodes, locked, t, onFocusNode, onRemove, onClear, onBatchTag, onAsk, onSaveView, onFavorite, onCopy, onRunQuery, onApplyQuery, onToggleLock, onGeometry, onRaise, onClose }) {
+    function SelectionWindow({ geometry, zIndex, open, ids, nodes, locked, t, onFocusNode, onRemove, onAddMatch, onClear, onBatchTag, onAsk, onSaveView, onFavorite, onCopy, onRunQuery, onApplyQuery, onToggleLock, onGeometry, onRaise, onClose }) {
       if (open !== true) return null;
       const list = Array.from(ids ?? []);
       const byId = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
@@ -14727,6 +14743,25 @@ window.__ModuleLoader__.load({
               h('span', { className: 'rl-selection-id' }, id),
               h('button', { type: 'button', className: 'rl-selection-remove', title: t('ws.select.removeOne'), onClick: () => onRemove(id) }, '×'));
           })),
+        preview === null
+          ? null
+          : h('div', { className: 'rl-selection-matches' },
+              h('div', { className: 'rl-selection-match-head' },
+                h('span', { className: 'rl-selection-match-count' }, t('ws.query.count', { count: preview.count })),
+                h(LabButton, { label: t('ws.query.add'), variant: 'ghost', onClick: () => { void apply('add'); } }),
+                h(LabButton, { label: t('ws.query.replace'), variant: 'primary', onClick: () => { void apply('replace'); } })),
+              h('div', { className: 'rl-selection-list' },
+                preview.ids.slice(0, 100).map((id) => {
+                  const node = byId.get(id) ?? { id, title: id, status: 'planned' };
+                  return h('div', { key: 'match-' + id, className: 'rl-selection-row' },
+                    h(StatusDot, { status: nodeStatusOf(node) }),
+                    h('button', { type: 'button', className: 'rl-selection-title', title: nodeTitleOf(node, t), onClick: () => onFocusNode(id) }, nodeTitleOf(node, t)),
+                    h('span', { className: 'rl-selection-id' }, id),
+                    ids.has(id)
+                      ? h('span', { className: 'rl-selection-in' }, t('ws.query.alreadyIn'))
+                      : h('button', { type: 'button', className: 'rl-selection-add', title: t('ws.query.addOne'), onClick: () => onAddMatch(id) }, '+'));
+                }),
+                preview.ids.length > 100 ? h('span', { className: 'rl-selection-more' }, t('ws.query.more', { count: preview.ids.length - 100 })) : null)),
         h('div', { className: 'rl-selection-query' },
           h('select', {
             className: 'rl-input',
