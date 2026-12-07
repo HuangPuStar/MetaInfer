@@ -15582,6 +15582,9 @@ window.__ModuleLoader__.load({
       const orbitSessionRef = React.useRef(null);
       const rotateLatchRef = React.useRef(false);
       const lastTapRef = React.useRef({ key: '', time: 0 });
+      const physicalKeysRef = React.useRef(new Set());
+      const pendingKeyRef = React.useRef(null);
+      const pendingTimerRef = React.useRef(0);
       const leftDownRef = React.useRef(false);
       const pointerPosRef = React.useRef(null);
       const pivotModeRef = React.useRef('model');
@@ -16045,24 +16048,61 @@ window.__ModuleLoader__.load({
             return;
           }
           if (['w', 'a', 's', 'd', 'z', 'c'].includes(key)) {
-            if (['w', 'a', 's', 'd'].includes(key) && event.repeat !== true) {
-              const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-              const last = lastTapRef.current;
-              if (last.key === key && now - last.time < 320) {
-                // Double-tap: hold to rotate instead of pan.
-                rotateLatchRef.current = true;
-                if (!rotationActiveRef.current) {
-                  rotationActiveRef.current = true;
-                  beginOrbit();
-                }
-              }
-              lastTapRef.current = { key, time: now };
-            }
-            keysRef.current.add(key);
-            if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
             event.preventDefault?.();
-            force();
-            ensureLoop();
+            if (key === 'z' || key === 'c') {
+              physicalKeysRef.current.add(key);
+              keysRef.current.add(key);
+              if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              force();
+              ensureLoop();
+              return;
+            }
+            physicalKeysRef.current.add(key);
+            const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            const last = lastTapRef.current;
+            const pendingKey = pendingKeyRef.current;
+            // A second press inside the window is a double-tap: the pending single-tap
+            // action is cancelled before it can fire, so no pan happens first.
+            if (last.key === key && now - last.time < 320 && pendingKey === null) {
+              if (pendingTimerRef.current !== 0) { clearTimeout(pendingTimerRef.current); pendingTimerRef.current = 0; }
+              pendingKeyRef.current = null;
+              lastTapRef.current = { key: '', time: 0 };
+              rotateLatchRef.current = true;
+              if (!rotationActiveRef.current) {
+                rotationActiveRef.current = true;
+                beginOrbit();
+              }
+              keysRef.current.add(key);
+              force();
+              ensureLoop();
+              return;
+            }
+            lastTapRef.current = { key, time: now };
+            if (pendingKey !== null && pendingKey !== key) {
+              if (pendingTimerRef.current !== 0) { clearTimeout(pendingTimerRef.current); pendingTimerRef.current = 0; }
+              pendingKeyRef.current = null;
+              if (physicalKeysRef.current.has(pendingKey)) keysRef.current.add(pendingKey);
+            }
+            if (leftDownRef.current) {
+              keysRef.current.add(key);
+              force();
+              ensureLoop();
+              return;
+            }
+            // Defer the single-tap action until the double-tap window expires: holding
+            // starts panning 260ms after the first press instead of jumping the gun.
+            pendingKeyRef.current = key;
+            pendingTimerRef.current = setTimeout(() => {
+              pendingTimerRef.current = 0;
+              const pending = pendingKeyRef.current;
+              pendingKeyRef.current = null;
+              if (pending !== null && physicalKeysRef.current.has(pending)) {
+                keysRef.current.add(pending);
+                lastTapRef.current = { key: '', time: 0 };
+                force();
+                ensureLoop();
+              }
+            }, 260);
             return;
           }
           if (['1', '2', '3', '4'].includes(key)) setFocusPlane(Number(key) - 1);
@@ -16072,6 +16112,11 @@ window.__ModuleLoader__.load({
         };
         const onKeyUp = (event) => {
           const key = String(event.key).toLowerCase();
+          physicalKeysRef.current.delete(key);
+          if (pendingKeyRef.current === key) {
+            if (pendingTimerRef.current !== 0) { clearTimeout(pendingTimerRef.current); pendingTimerRef.current = 0; }
+            pendingKeyRef.current = null;
+          }
           keysRef.current.delete(key === ' ' ? 'space' : key);
           if (['w', 'a', 's', 'd'].includes(key)) {
             const anyHeld = ['w', 'a', 's', 'd'].some((name) => keysRef.current.has(name));

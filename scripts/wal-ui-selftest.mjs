@@ -971,11 +971,12 @@ host.remove();
     canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 360, clientY: 240, button: 2 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 360, clientY: 240, button: 2 }));
     await wait(150);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
     canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-    await wait(200);
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+    await wait(50);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+    await wait(220);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
     await wait(150);
   });
   check('key rotation with a fitting model uses the model centre',
@@ -1074,6 +1075,29 @@ host.remove();
   });
   check('Z moves the camera back', readZoomKey() > zoomAfterC, `${zoomAfterC} -> ${readZoomKey()}`);
 
+  const panBeforeTap = read().pan;
+  const yawBeforeTap = read().yaw;
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    await wait(60);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
+    await wait(80);
+  });
+  check('a quick single tap does not pan or rotate',
+    read().pan === panBeforeTap && Math.abs(read().yaw - yawBeforeTap) < 0.001,
+    `${panBeforeTap} -> ${read().pan}`);
+
+  const panBeforeFirstTap = read().pan;
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+    await wait(80);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
+    await wait(100);
+  });
+  check('the first click of a double does not pan',
+    read().pan === panBeforeFirstTap, `${panBeforeFirstTap} -> ${read().pan}`);
+
+  await wait(400); // let the previous tap fall outside the double-tap window
   const yawBeforeDouble = read().yaw;
   const panBeforeDouble = read().pan;
   await React.act(async () => {
@@ -1081,7 +1105,8 @@ host.remove();
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
     await wait(40);
     canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-    await wait(250);
+    await wait(120);
+    await wait(130);
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
     await wait(150);
   });
@@ -1094,7 +1119,7 @@ host.remove();
   const yawBeforePlain = read().yaw;
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
-    await wait(180);
+    await wait(500);
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
     await wait(80);
   });
