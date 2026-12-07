@@ -1614,6 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
+      "ws.planes.controls3d": "左键拖动旋转 · 右键/Shift/Ctrl+左键平移 · 中键拖动缩放 · 滚轮朝光标缩放 · WASD/方向键平移 · Q/E 缩放 · 1-4 聚焦平面 · R 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3640,6 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
+      "ws.planes.controls3d": "left drag: orbit · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: pan · Q/E: zoom · 1-4: focus · R: reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -4713,7 +4715,7 @@ window.__ModuleLoader__.load({
       '.rl-overlay-slider { display: inline-flex; align-items: center; gap: 4px; color: var(--dsw-alias-label-secondary); font-size: 10.5px; }',
       '.rl-overlay-slider input { width: 64px; }',
       '.rl-space3d { position: relative; flex: 1 1 auto; min-height: 0; }',
-      '.rl-space3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; }',
+      '.rl-space3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }',
       '.rl-space3d-tools { position: absolute; right: 10px; top: 8px; z-index: 2; display: flex; gap: 4px; }',
       '.rl-planes-shell { display: flex; flex-direction: column; min-height: 0; height: 100%; }',
       '.rl-planes-shell > .rl-workspace-grid { flex: 1 1 auto; min-height: 0; }',
@@ -15500,8 +15502,47 @@ window.__ModuleLoader__.load({
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const size = useElementSize(hostRef);
-      const cameraRef = React.useRef({ yaw: -0.38, tilt: 0.42, zoom: 0.9 });
+      const cameraRef = React.useRef({ yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0 });
+      const targetRef = React.useRef({ yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0 });
+      const keysRef = React.useRef(new Set());
+      const rafRef = React.useRef(0);
       const dragRef = React.useRef(null);
+      // Damped orbit/fly camera: pointer and keys move a target, the rAF loop eases
+      // the rendered camera toward it, so every gesture is smooth and interruptible.
+      const ensureLoop = React.useCallback(() => {
+        if (rafRef.current !== 0) return;
+        const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        let last = clock();
+        const step = (now) => {
+          const stamp = typeof now === 'number' && Number.isFinite(now) ? now : clock();
+          const dt = Math.min(0.05, Math.max(0.001, (stamp - last) / 1000));
+          last = stamp;
+          const cam = cameraRef.current;
+          const target = targetRef.current;
+          const keys = keysRef.current;
+          const speed = 320 * (keys.has('shift') ? 2.2 : 1);
+          const dx = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
+          const dy = (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0);
+          if (dx !== 0 || dy !== 0) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
+          if (keys.has('e')) target.zoom = Math.min(3, target.zoom * (1 + 1.8 * dt));
+          if (keys.has('q')) target.zoom = Math.max(0.2, target.zoom * (1 - 1.8 * dt));
+          let moving = false;
+          const ease = 1 - Math.exp(-dt * 14);
+          for (const key of ['yaw', 'tilt', 'zoom', 'panX', 'panY']) {
+            const diff = target[key] - cam[key];
+            const epsilon = key === 'zoom' ? 0.0002 : 0.0005;
+            if (Math.abs(diff) > epsilon) { cam[key] += diff * ease; moving = true; }
+            else cam[key] = target[key];
+          }
+          // Keep painting while keys are held even if this frame's delta is tiny.
+          if (keys.size > 0) moving = true;
+          if (moving) force();
+          if (!moving && keys.size === 0) { rafRef.current = 0; return; }
+          rafRef.current = requestAnimationFrame(step);
+        };
+        rafRef.current = requestAnimationFrame(step);
+      }, []);
+      React.useEffect(() => () => { if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current); rafRef.current = 0; }, []);
       const [frame, force] = React.useReducer((value) => value + 1, 0);
       const pointsRef = React.useRef([]);
       const projectedRef = React.useRef([]);
@@ -15581,7 +15622,7 @@ window.__ModuleLoader__.load({
           const rz = -px * sy + pz * cy;
           const ry = py * cx - rz * sx;
           const depth = py * sx + rz * cx;
-          return { x: width / 2 + rx * scale, y: height / 2 + ry * scale, depth };
+          return { x: width / 2 + rx * scale + camera.panX, y: height / 2 + ry * scale + camera.panY, depth };
         };
         const palette = dagTheme();
         const cardSize = bounds === null ? { width: 0.02, height: 0.008 } : {
@@ -15689,11 +15730,30 @@ window.__ModuleLoader__.load({
         projectedRef.current = projected;
         ctx.fillStyle = '#94a3b8';
         ctx.font = '10px sans-serif';
-        ctx.fillText?.('拖动旋转 · 滚轮缩放 · 点击选中 · 1-4 聚焦平面', 10, height - 10);
+        ctx.fillText?.(t('ws.planes.controls3d'), 10, height - 10);
       }, [size, t, focusPlane, selectedIds, frame, edges]);
 
       const onPointerDown = (event) => {
-        dragRef.current = { x: event.clientX ?? 0, y: event.clientY ?? 0, yaw: cameraRef.current.yaw, tilt: cameraRef.current.tilt, moved: 0 };
+        const button = event.button ?? 0;
+        const modifier = event.shiftKey === true || event.ctrlKey === true || event.metaKey === true;
+        // OrbitControls mapping (the web standard): left = orbit, right or left+modifier
+        // = pan, middle drag = dolly. Space+drag also pans, for trackpads.
+        const mode = button === 1 ? 'dolly'
+          : (button === 2 || modifier || keysRef.current.has('space')) ? 'pan'
+            : 'orbit';
+        const cam = targetRef.current;
+        dragRef.current = {
+          mode,
+          x: event.clientX ?? 0,
+          y: event.clientY ?? 0,
+          yaw: cam.yaw,
+          tilt: cam.tilt,
+          panX: cam.panX,
+          panY: cam.panY,
+          zoom: cam.zoom,
+          moved: 0,
+        };
+        ensureLoop();
         try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
       };
       const onPointerMove = (event) => {
@@ -15702,17 +15762,21 @@ window.__ModuleLoader__.load({
         const dx = (event.clientX ?? 0) - drag.x;
         const dy = (event.clientY ?? 0) - drag.y;
         drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
-        cameraRef.current = {
-          ...cameraRef.current,
-          yaw: Math.max(-0.9, Math.min(0.9, drag.yaw + dx * 0.006)),
-          tilt: Math.max(0.06, Math.min(0.9, drag.tilt - dy * 0.004)),
-        };
-        force();
+        if (drag.mode === 'pan') {
+          targetRef.current.panX = drag.panX + dx;
+          targetRef.current.panY = drag.panY + dy;
+        } else if (drag.mode === 'dolly') {
+          targetRef.current.zoom = Math.max(0.2, Math.min(3, drag.zoom * Math.exp(-dy * 0.004)));
+        } else {
+          targetRef.current.yaw = Math.max(-1.2, Math.min(1.2, drag.yaw + dx * 0.006));
+          targetRef.current.tilt = Math.max(0.02, Math.min(1.25, drag.tilt - dy * 0.004));
+        }
+        ensureLoop();
       };
       const onPointerUp = (event) => {
         const drag = dragRef.current;
         dragRef.current = null;
-        if (drag === null || drag.moved > 4) return;
+        if (drag === null || drag.moved > 4 || drag.mode !== 'orbit') return;
         const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
         const x = (event.clientX ?? 0) - rect.left;
         const y = (event.clientY ?? 0) - rect.top;
@@ -15730,22 +15794,74 @@ window.__ModuleLoader__.load({
       };
       const onWheel = (event) => {
         event.preventDefault?.();
-        cameraRef.current = { ...cameraRef.current, zoom: Math.max(0.3, Math.min(2.4, cameraRef.current.zoom * Math.exp(-(event.deltaY ?? 0) * 0.001))) };
-        force();
+        const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        const mx = (event.clientX ?? 0) - rect.left;
+        const my = (event.clientY ?? 0) - rect.top;
+        const cam = targetRef.current;
+        const next = Math.max(0.2, Math.min(3, cam.zoom * Math.exp(-(event.deltaY ?? 0) * 0.0012)));
+        const ratio = next / cam.zoom;
+        // Zoom toward the cursor: the point under the pointer stays put.
+        cam.panX = mx - (mx - cam.panX) * ratio;
+        cam.panY = my - (my - cam.panY) * ratio;
+        cam.zoom = next;
+        ensureLoop();
       };
       React.useEffect(() => {
-        const onKey = (event) => {
-          if (['1', '2', '3', '4'].includes(event.key)) setFocusPlane(Number(event.key) - 1);
-          if (event.key === 'Escape') setFocusPlane(null);
-          if (String(event.key).toLowerCase() === 'f') cameraRef.current = { yaw: 0, tilt: 0.02, zoom: 0.9 };
+        const isTyping = (target) => target && typeof target.closest === 'function'
+          && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
+        const onKeyDown = (event) => {
+          if (isTyping(event.target)) return;
+          const key = String(event.key).toLowerCase();
+          if (key === ' ') { keysRef.current.add('space'); event.preventDefault?.(); return; }
+          if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) {
+            const step = 48;
+            const target = targetRef.current;
+            if (key === 'arrowleft') target.panX += step;
+            if (key === 'arrowright') target.panX -= step;
+            if (key === 'arrowup') target.panY += step;
+            if (key === 'arrowdown') target.panY -= step;
+            event.preventDefault?.();
+            ensureLoop();
+            return;
+          }
+          if (['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) {
+            keysRef.current.add(key);
+            if (key !== 'shift') event.preventDefault?.();
+            ensureLoop();
+            return;
+          }
+          if (['1', '2', '3', '4'].includes(key)) setFocusPlane(Number(key) - 1);
+          if (key === 'escape') setFocusPlane(null);
+          if (key === 'f') { targetRef.current = { ...targetRef.current, yaw: 0, tilt: 0.02 }; ensureLoop(); }
+          if (key === 'r') { targetRef.current = { yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0 }; setFocusPlane(null); ensureLoop(); }
         };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-      }, []);
-      return h('div', { className: 'rl-space3d', ref: hostRef, 'data-testid': 'space-planes', 'data-frame': String(frame) },
+        const onKeyUp = (event) => {
+          const key = String(event.key).toLowerCase();
+          keysRef.current.delete(key === ' ' ? 'space' : key);
+        };
+        const onBlur = () => keysRef.current.clear();
+        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('keyup', onKeyUp);
+        window.addEventListener('blur', onBlur);
+        return () => {
+          window.removeEventListener('keydown', onKeyDown);
+          window.removeEventListener('keyup', onKeyUp);
+          window.removeEventListener('blur', onBlur);
+        };
+      }, [ensureLoop]);
+      return h('div', {
+        className: 'rl-space3d',
+        ref: hostRef,
+        'data-testid': 'space-planes',
+        'data-frame': String(frame),
+        'data-yaw': cameraRef.current.yaw.toFixed(4),
+        'data-tilt': cameraRef.current.tilt.toFixed(4),
+        'data-zoom': cameraRef.current.zoom.toFixed(4),
+        'data-pan': cameraRef.current.panX.toFixed(1) + ',' + cameraRef.current.panY.toFixed(1),
+      },
         h('div', { className: 'rl-space3d-tools' },
-          h(LabButton, { label: t('ws.planes.front'), variant: 'ghost', onClick: () => { cameraRef.current = { yaw: 0, tilt: 0.02, zoom: 0.9 }; force(); } }),
-          h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => { cameraRef.current = { yaw: -0.38, tilt: 0.42, zoom: 0.9 }; setFocusPlane(null); force(); } })),
+          h(LabButton, { label: t('ws.planes.front'), variant: 'ghost', onClick: () => { targetRef.current = { ...targetRef.current, yaw: 0, tilt: 0.02 }; ensureLoop(); } }),
+          h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => { targetRef.current = { yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0 }; setFocusPlane(null); ensureLoop(); } })),
         h('canvas', {
           ref: canvasRef,
           className: 'rl-space3d-canvas',
@@ -15753,6 +15869,7 @@ window.__ModuleLoader__.load({
           onPointerMove,
           onPointerUp,
           onWheel,
+          onContextMenu: (event) => event?.preventDefault?.(),
         }));
     }
 

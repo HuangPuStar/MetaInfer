@@ -2026,6 +2026,7 @@
     "ws.planes.opacity": "opacity",
     "ws.menu.selection": "Selection",
     "ws.planes.focusLayer": "Focus",
-    "ws.planes.allLayers": "All"
+    "ws.planes.allLayers": "All",
+    "ws.planes.controls3d": "left drag: orbit · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: pan · Q/E: zoom · 1-4: focus · R: reset"
   }
 }

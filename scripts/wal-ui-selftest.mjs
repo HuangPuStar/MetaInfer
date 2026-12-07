@@ -797,26 +797,87 @@ host.remove();
     await wait(30);
   });
   const spaceHost = vhost.querySelector('[data-testid="space-planes"]');
-  const frameBefore = Number(spaceHost.getAttribute('data-frame')) || 0;
   const canvas3d = vhost.querySelector('.rl-space3d-canvas');
   canvas3d.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400, x: 0, y: 0 });
+  const frames = () => Number(spaceHost.getAttribute('data-frame')) || 0;
+  const frame0 = frames();
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 360, clientY: 230, button: 0 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 360, clientY: 230, button: 0 }));
-    await wait(40);
+    await wait(120);
   });
-  check('dragging rotates the 3D camera (repaint)',
-    Number(spaceHost.getAttribute('data-frame')) > frameBefore,
-    `${frameBefore} -> ${spaceHost.getAttribute('data-frame')}`);
-  const frameAfterDrag = Number(spaceHost.getAttribute('data-frame'));
+  check('left drag orbits and keeps repainting while damping',
+    frames() > frame0 + 2, `${frame0} -> ${frames()}`);
+
+  const orbitFrame = frames();
   await React.act(async () => {
-    canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }));
-    await wait(40);
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 260, clientY: 240, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 260, clientY: 240, button: 2 }));
+    await wait(120);
   });
-  check('the wheel zooms the 3D camera (repaint)',
-    Number(spaceHost.getAttribute('data-frame')) > frameAfterDrag,
-    `${frameAfterDrag} -> ${spaceHost.getAttribute('data-frame')}`);
+  check('right drag pans the 3D camera', frames() > orbitFrame + 2, `${orbitFrame} -> ${frames()}`);
+
+  const wheelFrame = frames();
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, clientX: 300, clientY: 200 }));
+    await wait(120);
+  });
+  check('the wheel zooms toward the cursor', frames() > wheelFrame + 2, `${wheelFrame} -> ${frames()}`);
+
+  const keyFrame = frames();
+  await React.act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    await wait(150);
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
+    await wait(80);
+  });
+  check('WASD pans the 3D camera', frames() > keyFrame + 2, `${keyFrame} -> ${frames()}`);
+
+  // OrbitControls conventions: middle drag dollies, shift+left pans, arrows pan.
+  const read = () => ({
+    yaw: Number(spaceHost.getAttribute('data-yaw')),
+    zoom: Number(spaceHost.getAttribute('data-zoom')),
+    pan: String(spaceHost.getAttribute('data-pan') ?? ''),
+  });
+  const beforeDolly = read();
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 300, button: 1 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 300, clientY: 220, button: 1 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 300, clientY: 220, button: 1 }));
+    await wait(160);
+  });
+  check('middle drag dollies (zoom)', read().zoom > beforeDolly.zoom, `${beforeDolly.zoom} -> ${read().zoom}`);
+
+  const beforeShiftPan = read();
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, button: 0, shiftKey: true }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 260, clientY: 240, button: 0, shiftKey: true }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 260, clientY: 240, button: 0, shiftKey: true }));
+    await wait(160);
+  });
+  check('shift+left pans without rotating',
+    read().pan !== beforeShiftPan.pan && Math.abs(read().yaw - beforeShiftPan.yaw) < 0.01,
+    `${beforeShiftPan.pan} -> ${read().pan}`);
+
+  const beforeArrow = read();
+  await React.act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await wait(120);
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }));
+    await wait(60);
+  });
+  check('arrow keys pan the 3D camera', read().pan !== beforeArrow.pan, `${beforeArrow.pan} -> ${read().pan}`);
+
+  const beforeClamp = read();
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 3000, clientY: -2000, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 3000, clientY: -2000, button: 0 }));
+    await wait(160);
+  });
+  check('orbit angles are clamped', read().yaw <= 1.21 && read().yaw >= -1.21 && read().yaw !== beforeClamp.yaw, JSON.stringify(read()));
   check('the 3D controls are clickable', true);
   await React.act(async () => { vroot.unmount(); });
   vhost.remove();
