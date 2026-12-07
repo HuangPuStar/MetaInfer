@@ -563,14 +563,43 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       state.resumeAt = 0;
     }
 
+    // Filling free slots never needs a model call, so it must not be gated by
+    // the planning breakers. Capacity pauses (maxNodes/maxDeferred) only stop
+    // *creating* nodes; the runnable queue still has to drain, otherwise a
+    // planned node sits idle forever behind a cap that has nothing to do with
+    // it (wave28 g3: maxNodes=3, one runnable planned node, zero running).
+    const drain = async () => {
+      if (typeof dispatchOnce !== 'function' || busy.has(projectId)) return 0;
+      try {
+        const round = await dispatchOnce(projectId, { maxStarts: 4 });
+        const started = Number(round?.started ?? 0);
+        if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: Date.now() };
+        if (started > 0) {
+          state.dispatchStarted = (state.dispatchStarted ?? 0) + started;
+          state.lastDispatchAt = Date.now();
+          state.lastCycleAt = Date.now();
+          state.idleStreak = 0;
+        }
+        return started;
+      } catch {
+        return 0;
+      }
+    };
+
     // --- breakers ----------------------------------------------------------
     if (state.cycles >= (auto.maxCycles ?? 50)) return pause(projectId, 'maxCycles');
     if (state.startedAt && Date.now() - state.startedAt >= (auto.maxWallClockMs ?? 6 * 60 * 60 * 1000)) {
       return pause(projectId, 'maxWallClock');
     }
     const maxDeferred = project.config.maxDeferred ?? 20;
-    if (nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred) return pause(projectId, 'maxDeferred');
-    if (newNodeCount(nodes) >= (project.config.maxNodes ?? 1024)) return pause(projectId, 'maxNodes');
+    const capReached = nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred
+      || newNodeCount(nodes) >= (project.config.maxNodes ?? 1024);
+    if (capReached) {
+      // Drain first, then report the pause: a node cap forbids creating nodes,
+      // not running the ones already planned.
+      if (await drain() > 0) return undefined;
+      return pause(projectId, nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred ? 'maxDeferred' : 'maxNodes');
+    }
     const tokenLimit = auto.maxTokens ?? 0;
     if (tokenLimit > 0 && tokensUsed(projectId) >= tokenLimit) return pause(projectId, 'maxTokens');
     const costLimit = auto.maxCostUsd ?? 0;
@@ -611,27 +640,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     // Deterministic fast path (B3/B10): fill free slots without a model call.
     // Only when it actually starts something do we skip the planning cycle;
     // otherwise the cycle still runs so a waiting expert can be consulted.
-    if (typeof dispatchOnce === 'function' && !busy.has(projectId)) {
-      try {
-        const round = await dispatchOnce(projectId, { maxStarts: 4 });
-        if (round?.started > 0) {
-          busy.add(projectId);
-          try {
-            state.dispatchStarted = (state.dispatchStarted ?? 0) + round.started;
-            state.lastDispatch = { started: round.started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: Date.now() };
-            state.lastDispatchAt = Date.now();
-            state.lastCycleAt = Date.now();
-            state.idleStreak = 0;
-          } finally {
-            busy.delete(projectId);
-          }
-          return undefined;
-        }
-        if (round) state.lastDispatch = { started: round.started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: Date.now() };
-      } catch {
-        // Dispatch is best-effort on the tick; the cycle below still runs.
-      }
-    }
+    if (await drain() > 0) return undefined;
     // Unreviewed completed leaves are always worth planning for; queue depth is
     // paced by the low-water trigger so a long-running batch is not replanned
     // every tick. An empty queue is also a planning event, not an immediate
