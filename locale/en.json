@@ -2027,6 +2027,6 @@
     "ws.menu.selection": "Selection",
     "ws.planes.focusLayer": "Focus",
     "ws.planes.allLayers": "All",
-    "ws.planes.controls3d": "WASD pan · Shift+WASD rotate · left button held: W/S dolly along the cursor ray · left-drag orbit · C/Z unlimited dolly · wheel dolly · 1-4 focus · Home front · Backspace reset"
+    "ws.planes.controls3d": "hold WASD to pan · double-tap WASD then hold to rotate (A/D yaw, W/S pitch) · wheel dollies the camera (perspective zoom) · left-drag orbit · left held: W/S dolly along the cursor ray · C/Z unlimited dolly · 1-4 focus · Home front · Backspace reset"
   }
 }

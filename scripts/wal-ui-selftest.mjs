@@ -1074,16 +1074,20 @@ host.remove();
   });
   check('Z moves the camera back', readZoomKey() > zoomAfterC, `${zoomAfterC} -> ${readZoomKey()}`);
 
-  const yawBeforeShift = read().yaw;
+  const yawBeforeDouble = read().yaw;
+  const panBeforeDouble = read().pan;
   await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
     canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-    await wait(220);
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
-    await wait(120);
+    await wait(40);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+    await wait(250);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
+    await wait(150);
   });
-  check('shift+D rotates (yaw increases)', read().yaw > yawBeforeShift, `${yawBeforeShift} -> ${read().yaw}`);
+  check('double-tap + hold D rotates instead of panning',
+    read().yaw > yawBeforeDouble && read().pan === panBeforeDouble,
+    `${yawBeforeDouble}/${panBeforeDouble} -> ${read().yaw}/${read().pan}`);
 
   await wait(500); // let the previous rotation settle before sampling
   const panBeforePlain = read().pan;

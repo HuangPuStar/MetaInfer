@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转 · 按住左键时 W/S 沿光标方向推进/远离 · 左键拖动旋转 · C/Z 无限前进/后退 · 滚轮前后移动 · 1-4 聚焦 · Home 正面 · Backspace 复位",
+      "ws.planes.controls3d": "WASD 长按平移 · 双击 WASD 后长按旋转（A/D 左右，W/S 上下）· 滚轮前后移动摄像机（近大远小）· 左键拖动旋转 · 左键按住时 W/S 朝光标推进/远离 · C/Z 无限前进/后退 · 1-4 聚焦 · Home 正面 · Backspace 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "WASD pan · Shift+WASD rotate · left button held: W/S dolly along the cursor ray · left-drag orbit · C/Z unlimited dolly · wheel dolly · 1-4 focus · Home front · Backspace reset",
+      "ws.planes.controls3d": "hold WASD to pan · double-tap WASD then hold to rotate (A/D yaw, W/S pitch) · wheel dollies the camera (perspective zoom) · left-drag orbit · left held: W/S dolly along the cursor ray · C/Z unlimited dolly · 1-4 focus · Home front · Backspace reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -15580,6 +15580,8 @@ window.__ModuleLoader__.load({
       const timerRef = React.useRef(0);
       const rotationActiveRef = React.useRef(false);
       const orbitSessionRef = React.useRef(null);
+      const rotateLatchRef = React.useRef(false);
+      const lastTapRef = React.useRef({ key: '', time: 0 });
       const leftDownRef = React.useRef(false);
       const pointerPosRef = React.useRef(null);
       const pivotModeRef = React.useRef('model');
@@ -15611,8 +15613,8 @@ window.__ModuleLoader__.load({
             if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; zoomHold = Math.max(zoomHold, hold[name]); }
             else hold[name] = 0;
           }
-          // Shift turns the same WASD cluster into rotation; without it WASD pans.
-          const rotating = keys.has('shift');
+          // A double-tap on a WASD key latches rotation for that hold; a single hold pans.
+          const rotating = rotateLatchRef.current;
           let yawHold = 0;
           let pitchHold = 0;
           for (const name of ['a', 'd', 'w', 's']) {
@@ -16042,18 +16044,23 @@ window.__ModuleLoader__.load({
             ensureLoop();
             return;
           }
-          if (['w', 'a', 's', 'd', 'z', 'c', 'shift'].includes(key)) {
-            const wasRotating = rotationActiveRef.current;
-            const willRotate = key === 'shift'
-              ? ['w', 'a', 's', 'd'].some((name) => keysRef.current.has(name))
-              : (keysRef.current.has('shift') || event.shiftKey === true);
-            if (!wasRotating && willRotate && (['w', 'a', 's', 'd'].includes(key) || key === 'shift')) {
-              rotationActiveRef.current = true;
-              beginOrbit();
+          if (['w', 'a', 's', 'd', 'z', 'c'].includes(key)) {
+            if (['w', 'a', 's', 'd'].includes(key) && event.repeat !== true) {
+              const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              const last = lastTapRef.current;
+              if (last.key === key && now - last.time < 320) {
+                // Double-tap: hold to rotate instead of pan.
+                rotateLatchRef.current = true;
+                if (!rotationActiveRef.current) {
+                  rotationActiveRef.current = true;
+                  beginOrbit();
+                }
+              }
+              lastTapRef.current = { key, time: now };
             }
             keysRef.current.add(key);
             if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
-            if (key !== 'shift') event.preventDefault?.();
+            event.preventDefault?.();
             force();
             ensureLoop();
             return;
@@ -16066,10 +16073,10 @@ window.__ModuleLoader__.load({
         const onKeyUp = (event) => {
           const key = String(event.key).toLowerCase();
           keysRef.current.delete(key === ' ' ? 'space' : key);
-          if (key === 'shift' || ['w', 'a', 's', 'd'].includes(key)) {
-            const stillRotating = keysRef.current.has('shift')
-              && ['w', 'a', 's', 'd'].some((name) => keysRef.current.has(name));
-            if (!stillRotating) {
+          if (['w', 'a', 's', 'd'].includes(key)) {
+            const anyHeld = ['w', 'a', 's', 'd'].some((name) => keysRef.current.has(name));
+            if (!anyHeld) {
+              rotateLatchRef.current = false;
               rotationActiveRef.current = false;
               orbitSessionRef.current = null;
             }
