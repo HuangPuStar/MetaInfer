@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "左键拖动旋转（可无限圈）· 右键/Shift/Ctrl+左键平移 · 中键拖动缩放 · 滚轮朝光标缩放 · WASD/方向键移动视口 · Q/E 缩放 · 1-4 聚焦平面 · R 复位",
+      "ws.planes.controls3d": "WASD 平移视口 · Q/E 缩放 · Z/C 左右转 · R/F 上下转 · Shift 加速 · 滚轮朝光标缩放 · 左键拖动旋转 · 右键/Shift+左键平移 · 1-4 聚焦平面 · Home 正面 · Backspace 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "left drag: orbit (endless) · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: move the viewport · Q/E: zoom · 1-4: focus · R: reset",
+      "ws.planes.controls3d": "WASD pan · Q/E zoom · Z/C yaw · R/F pitch · Shift faster · wheel zoom-to-cursor · left-drag orbit · right/shift-drag pan · 1-4 focus · Home front · Backspace reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -15550,6 +15550,16 @@ window.__ModuleLoader__.load({
             if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; zoomHold = Math.max(zoomHold, hold[name]); }
             else hold[name] = 0;
           }
+          let yawHold = 0;
+          for (const name of ['z', 'c']) {
+            if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; yawHold = Math.max(yawHold, hold[name]); }
+            else hold[name] = 0;
+          }
+          let pitchHold = 0;
+          for (const name of ['r', 'f']) {
+            if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; pitchHold = Math.max(pitchHold, hold[name]); }
+            else hold[name] = 0;
+          }
           const speed = cameraTravelSpeed(760, moveHold, keys.has('shift'));
           const zoomRate = cameraZoomRate(3.4, zoomHold);
           // Arrow/WASD keys move the *viewport*, not the model: pressing Right looks
@@ -15559,6 +15569,14 @@ window.__ModuleLoader__.load({
           if (dx !== 0 || dy !== 0) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
           if (keys.has('e')) target.zoom = Math.min(MAX_ZOOM, target.zoom * (1 + zoomRate * dt));
           if (keys.has('q')) target.zoom = Math.max(MIN_ZOOM, target.zoom * (1 - zoomRate * dt));
+          // Rotation on the same left-hand cluster: Z/C yaw (look left/right), R/F pitch
+          // (look up/down), matching the drag convention.
+          const yawRate = 1.8 * (1 + Math.min(4, yawHold * 0.02));
+          const pitchRate = 1.2 * (1 + Math.min(4, pitchHold * 0.02));
+          if (keys.has('z')) target.yaw += yawRate * dt;
+          if (keys.has('c')) target.yaw -= yawRate * dt;
+          if (keys.has('r')) target.tilt -= pitchRate * dt;
+          if (keys.has('f')) target.tilt += pitchRate * dt;
           speedRef.current = speed;
           let moving = false;
           const ease = 1 - Math.exp(-dt * 14);
@@ -15874,7 +15892,7 @@ window.__ModuleLoader__.load({
             ensureLoop();
             return;
           }
-          if (['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) {
+          if (['w', 'a', 's', 'd', 'q', 'e', 'z', 'c', 'r', 'f', 'shift'].includes(key)) {
             keysRef.current.add(key);
             if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
             if (key !== 'shift') event.preventDefault?.();
@@ -15884,8 +15902,8 @@ window.__ModuleLoader__.load({
           }
           if (['1', '2', '3', '4'].includes(key)) setFocusPlane(Number(key) - 1);
           if (key === 'escape') setFocusPlane(null);
-          if (key === 'f') { targetRef.current = { ...targetRef.current, yaw: 0, tilt: 0.02 }; ensureLoop(); }
-          if (key === 'r') { targetRef.current = { yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0 }; setFocusPlane(null); ensureLoop(); }
+          if (key === 'home') { targetRef.current = { ...targetRef.current, yaw: 0, tilt: 0.02 }; ensureLoop(); }
+          if (key === 'backspace' || key === 'delete') { targetRef.current = { ...HOME_CAMERA }; setFocusPlane(null); ensureLoop(); }
         };
         const onKeyUp = (event) => {
           const key = String(event.key).toLowerCase();

@@ -940,6 +940,25 @@ host.remove();
     `${centerBefore} -> ${spaceHost.getAttribute('data-center')}`);
 
   // Held keys accelerate: pure math, independent of timer jitter.
+  // Left-hand rotation keys: Z/C yaw, R/F pitch, matching the drag convention.
+  const beforeYawKey = read();
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', bubbles: true }));
+    await wait(180);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'z', bubbles: true }));
+    await wait(120);
+  });
+  check('Z looks left (yaw increases)', read().yaw > beforeYawKey.yaw, `${beforeYawKey.yaw} -> ${read().yaw}`);
+  const tiltOf = () => Number(spaceHost.getAttribute('data-tilt'));
+  const beforePitchKey = { tilt: tiltOf() };
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+    await wait(180);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'r', bubbles: true }));
+    await wait(120);
+  });
+  check('R looks up (tilt decreases)', tiltOf() < beforePitchKey.tilt, `${beforePitchKey.tilt} -> ${tiltOf()}`);
+
   check('travel speed is 2x the old base and accelerates',
     dag.cameraTravelSpeed(760, 0, false) === 760
     && dag.cameraTravelSpeed(760, 0, true) === 1520
