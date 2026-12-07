@@ -938,6 +938,17 @@ host.remove();
     && String(spaceHost.getAttribute('data-pan')) === panOnDown,
     `${centerOnDown} -> ${spaceHost.getAttribute('data-center')}`);
 
+  // Drag rotates the same way as the keys: right-drag looks right (yaw up).
+  const yawBeforeDrag = read().yaw;
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    await wait(250);
+  });
+  check('right-drag rotates the same way as Shift+D (yaw up)',
+    read().yaw > yawBeforeDrag, `${yawBeforeDrag} -> ${read().yaw}`);
+
   // Pivot rule: model fits => model centre; model overflows all four sides => viewport.
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 2 }));

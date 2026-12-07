@@ -15988,10 +15988,10 @@ window.__ModuleLoader__.load({
         } else if (drag.mode === 'dolly') {
           targetRef.current.dist = drag.dist * Math.exp(dy * 0.004);
         } else {
-          // Same convention for orbiting, and no angle limits: the camera can spin
-          // endlessly in both axes (values are kept in a sane numeric range).
-          targetRef.current.yaw = drag.yaw - dx * 0.006;
-          targetRef.current.tilt = drag.tilt + dy * 0.004;
+          // Drag rotates in the same direction as Shift+WASD (right-drag looks right),
+          // with no angle limits: the camera can spin endlessly in both axes.
+          targetRef.current.yaw = drag.yaw + dx * 0.006;
+          targetRef.current.tilt = drag.tilt - dy * 0.004;
         }
         ensureLoop();
       };
