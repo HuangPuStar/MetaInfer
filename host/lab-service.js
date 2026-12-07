@@ -580,10 +580,12 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       idleCycleLimit: previous.auto?.idleCycleLimit ?? 3,
       debounceMs: previous.auto?.debounceMs ?? 1500,
       cooldownMs: previous.auto?.cooldownMs ?? 5000,
+      cycleTimeoutMs: previous.auto?.cycleTimeoutMs ?? 0,
       maxTokens: previous.auto?.maxTokens ?? 0,
       maxCostUsd: previous.auto?.maxCostUsd ?? 0,
     };
     if (input.auto.maxCycles !== undefined) auto.maxCycles = integer(input.auto.maxCycles, 'config.auto.maxCycles', auto.maxCycles, 1, 1000);
+    if (input.auto.cycleTimeoutMs !== undefined) auto.cycleTimeoutMs = integer(input.auto.cycleTimeoutMs, 'config.auto.cycleTimeoutMs', auto.cycleTimeoutMs, 60_000, 3_600_000);
     if (input.auto.maxWallClockMs !== undefined) auto.maxWallClockMs = integer(input.auto.maxWallClockMs, 'config.auto.maxWallClockMs', auto.maxWallClockMs, 60_000, 7 * 24 * 60 * 60 * 1000);
     if (input.auto.idleCycleLimit !== undefined) auto.idleCycleLimit = integer(input.auto.idleCycleLimit, 'config.auto.idleCycleLimit', auto.idleCycleLimit, 1, 20);
     if (input.auto.debounceMs !== undefined) auto.debounceMs = integer(input.auto.debounceMs, 'config.auto.debounceMs', auto.debounceMs, 0, 60_000);
