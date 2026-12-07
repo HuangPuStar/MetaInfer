@@ -2027,6 +2027,6 @@
     "ws.menu.selection": "选择",
     "ws.planes.focusLayer": "聚焦层",
     "ws.planes.allLayers": "全部",
-    "ws.planes.controls3d": "左键拖动旋转 · 右键/Shift/Ctrl+左键平移 · 中键拖动缩放 · 滚轮朝光标缩放 · WASD/方向键移动视口 · Q/E 缩放 · 1-4 聚焦平面 · R 复位"
+    "ws.planes.controls3d": "左键拖动旋转（可无限圈）· 右键/Shift/Ctrl+左键平移 · 中键拖动缩放 · 滚轮朝光标缩放 · WASD/方向键移动视口 · Q/E 缩放 · 1-4 聚焦平面 · R 复位"
   }
 }

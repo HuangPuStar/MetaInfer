@@ -2027,6 +2027,6 @@
     "ws.menu.selection": "Selection",
     "ws.planes.focusLayer": "Focus",
     "ws.planes.allLayers": "All",
-    "ws.planes.controls3d": "left drag: orbit · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: move the viewport · Q/E: zoom · 1-4: focus · R: reset"
+    "ws.planes.controls3d": "left drag: orbit (endless) · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: move the viewport · Q/E: zoom · 1-4: focus · R: reset"
   }
 }

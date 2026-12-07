@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "左键拖动旋转 · 右键/Shift/Ctrl+左键平移 · 中键拖动缩放 · 滚轮朝光标缩放 · WASD/方向键移动视口 · Q/E 缩放 · 1-4 聚焦平面 · R 复位",
+      "ws.planes.controls3d": "左键拖动旋转（可无限圈）· 右键/Shift/Ctrl+左键平移 · 中键拖动缩放 · 滚轮朝光标缩放 · WASD/方向键移动视口 · Q/E 缩放 · 1-4 聚焦平面 · R 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "left drag: orbit · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: move the viewport · Q/E: zoom · 1-4: focus · R: reset",
+      "ws.planes.controls3d": "left drag: orbit (endless) · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: move the viewport · Q/E: zoom · 1-4: focus · R: reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -15813,13 +15813,16 @@ window.__ModuleLoader__.load({
         const dy = (event.clientY ?? 0) - drag.y;
         drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
         if (drag.mode === 'pan') {
-          targetRef.current.panX = drag.panX + dx;
-          targetRef.current.panY = drag.panY + dy;
+          // Viewport-relative, like the arrow keys: drag right => look right.
+          targetRef.current.panX = drag.panX - dx;
+          targetRef.current.panY = drag.panY - dy;
         } else if (drag.mode === 'dolly') {
           targetRef.current.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, drag.zoom * Math.exp(-dy * 0.004)));
         } else {
-          targetRef.current.yaw = Math.max(-1.2, Math.min(1.2, drag.yaw + dx * 0.006));
-          targetRef.current.tilt = Math.max(0.02, Math.min(1.25, drag.tilt - dy * 0.004));
+          // Same convention for orbiting, and no angle limits: the camera can spin
+          // endlessly in both axes (values are kept in a sane numeric range).
+          targetRef.current.yaw = drag.yaw - dx * 0.006;
+          targetRef.current.tilt = drag.tilt + dy * 0.004;
         }
         ensureLoop();
       };

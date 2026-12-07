@@ -883,14 +883,29 @@ host.remove();
     Number(String(read().pan).split(',')[1]) > Number(String(beforeUp.pan).split(',')[1]),
     `${beforeUp.pan} -> ${read().pan}`);
 
-  const beforeClamp = read();
+  const beforeSpin = read();
   await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 3000, clientY: -2000, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 3000, clientY: -2000, button: 0 }));
-    await wait(160);
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 100, clientY: 200, button: 0 }));
+    for (let step = 1; step <= 20; step += 1) {
+      canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 100 + step * 200, clientY: 200, button: 0 }));
+    }
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 4100, clientY: 200, button: 0 }));
+    await wait(400);
   });
-  check('orbit angles are clamped', read().yaw <= 1.21 && read().yaw >= -1.21 && read().yaw !== beforeClamp.yaw, JSON.stringify(read()));
+  check('orbit can spin freely (no angle limit)', Math.abs(read().yaw) > Math.PI * 2 && Math.abs(read().yaw - beforeSpin.yaw) > Math.PI,
+    `${beforeSpin.yaw} -> ${read().yaw}`);
+
+  // Drag direction is viewport-relative: right-drag looks right (content left).
+  const beforeDragPan = read();
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 320, clientY: 200, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 320, clientY: 200, button: 2 }));
+    await wait(200);
+  });
+  check('right-drag pans the viewport right (content moves left)',
+    Number(String(read().pan).split(',')[0]) < Number(String(beforeDragPan.pan).split(',')[0]),
+    `${beforeDragPan.pan} -> ${read().pan}`);
 
   // Zoom range is wide (0.02..80), not the old 0.2..3.
   const readZoom = () => Number(spaceHost.getAttribute('data-zoom'));
