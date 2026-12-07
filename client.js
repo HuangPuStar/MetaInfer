@@ -2022,6 +2022,7 @@ window.__ModuleLoader__.load({
       "ws.termination.verifiedClean": "已验证无残留",
       "ws.termination.yes": "是",
       "ws.thread.agent": "agent",
+      "ws.thread.failed": "回答失败",
       "ws.thread.human": "我",
       "ws.thread.intro": "针对当前 {count} 个锚定节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
       "ws.thread.new": "新提问",
@@ -2029,6 +2030,7 @@ window.__ModuleLoader__.load({
       "ws.thread.send": "发送",
       "ws.thread.sendHint": "⌘/Ctrl+Enter 发送",
       "ws.thread.title": "提问",
+      "ws.thread.waiting": "等待回答中…（agent 正在读取锚定节点）",
       "ws.trace.action.bound": "是否 compute / memory bound",
       "ws.trace.action.call-context": "完整代码调用上下文",
       "ws.trace.action.code-path": "为什么选中这个 kernel",
@@ -4004,6 +4006,7 @@ window.__ModuleLoader__.load({
       "ws.termination.verifiedClean": "Verified clean",
       "ws.termination.yes": "yes",
       "ws.thread.agent": "agent",
+      "ws.thread.failed": "answer failed",
       "ws.thread.human": "me",
       "ws.thread.intro": "Ask about the {count} anchored node(s). Every question gets its own thread and agent, and you can follow up.",
       "ws.thread.new": "new",
@@ -4011,6 +4014,7 @@ window.__ModuleLoader__.load({
       "ws.thread.send": "Send",
       "ws.thread.sendHint": "⌘/Ctrl+Enter to send",
       "ws.thread.title": "Ask",
+      "ws.thread.waiting": "waiting for the answer… (the agent is reading the anchored nodes)",
       "ws.trace.action.bound": "Compute or memory bound?",
       "ws.trace.action.call-context": "Full code call context",
       "ws.trace.action.code-path": "Why was this kernel selected?",
@@ -4629,6 +4633,7 @@ window.__ModuleLoader__.load({
       '.rl-thread-agent { background: transparent; border-color: var(--dsw-alias-border-l2); }',
       '.rl-thread-role { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; }',
       '.rl-thread-text { margin: 0; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; }',
+      '.rl-thread-waiting { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }',
       '.rl-thread-evidence { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
       '.rl-thread-compose { display: flex; flex-direction: column; gap: 6px; }',
       '.rl-thread-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; }',
@@ -5782,6 +5787,11 @@ window.__ModuleLoader__.load({
       fetchQuestions(projectId, status, signal, t) {
         const search = new URLSearchParams({ projectId });
         if (typeof status === 'string' && status !== '') search.set('status', status);
+        return requestJson(ROUTES.questions + '?' + search.toString(), { signal }, t);
+      },
+      /** One question (thread + status) for the live thread window. */
+      fetchQuestion(projectId, questionId, signal, t) {
+        const search = new URLSearchParams({ projectId, questionId });
         return requestJson(ROUTES.questions + '?' + search.toString(), { signal }, t);
       },
       /** Attributes (tags) of one subject. */
@@ -12703,6 +12713,32 @@ window.__ModuleLoader__.load({
           setThreadBusy(false);
         }
       }, [projectId, selectedIds, t]);
+      // While the last message is the operator's, the answer pass is running out of
+      // band: poll that question so the reply appears without a page refresh.
+      React.useEffect(() => {
+        if (threadOpen !== true || threadQuestion === null) return undefined;
+        const messages = asArray(threadQuestion.messages);
+        const last = messages[messages.length - 1];
+        if (last === undefined || last.role !== 'human') return undefined;
+        let cancelled = false;
+        let tries = 0;
+        const tick = async () => {
+          if (cancelled) return;
+          tries += 1;
+          try {
+            const data = await api.fetchQuestion(projectId, threadQuestion.id, undefined, t);
+            const row = asObject(data);
+            if (!cancelled && firstString(row.id) !== '') {
+              setThreadQuestion(row);
+              setQuestions((previous) => previous.map((entry) => (entry.id === row.id ? row : entry)));
+            }
+          } catch { /* keep polling */ }
+          if (!cancelled && tries < 120) setTimeout(tick, 1500);
+        };
+        const timer = setTimeout(tick, 700);
+        return () => { cancelled = true; clearTimeout(timer); };
+      }, [threadOpen, threadQuestion, projectId, t]);
+
       const sendThreadMessage = React.useCallback(async (questionId, text) => {
         setThreadBusy(true);
         try {
@@ -14984,6 +15020,12 @@ window.__ModuleLoader__.load({
                 ? null
                 : h('span', { className: 'rl-thread-evidence' }, t('ws.questions.evidence', { count: asArray(message.evidence).length })),
               ))),
+        active !== null && asArray(active.messages).length > 0 && asArray(active.messages)[asArray(active.messages).length - 1].role === 'human'
+          ? h('p', { className: 'rl-thread-waiting' }, t('ws.thread.waiting'))
+          : null,
+        active !== null && firstString(active.answerError) !== ''
+          ? h('p', { className: 'rl-error-text', role: 'alert' }, t('ws.thread.failed') + ': ' + String(active.answerError).slice(0, 200))
+          : null,
         error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, error),
         h('div', { className: 'rl-thread-compose' },
           h('textarea', {
@@ -17312,7 +17354,11 @@ window.__ModuleLoader__.load({
         }).filter(Boolean);
         // Node menu: membership is explicit, so a plain click can stay sticky.
         const inSelection = (selection instanceof Set ? selection : new Set(selection ?? [])).has(nodeId);
-        menuItems.unshift({ key: 'ask', label: t(inSelection ? 'ws.menu.ask' : 'ws.menu.askNode'), run: () => selectionAction('ask', nodeId) });
+        menuItems.unshift({
+          key: 'ask',
+          label: inSelection ? t('ws.menu.ask', { count: selectionCount }) : t('ws.menu.askNode'),
+          run: () => selectionAction('ask', nodeId),
+        });
         menuItems.unshift(inSelection
           ? { key: 'only', label: t('ws.menu.onlyThis'), run: () => selectionAction('only', nodeId) }
           : { key: 'add', label: t('ws.menu.addToSelection'), run: () => selectionAction('add', nodeId) });

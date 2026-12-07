@@ -3342,8 +3342,81 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     cycleLocks.clear();
   }
 
+  const questionRuns = new Set();
+
+  /**
+   * Answer one question thread, out of band.
+   *
+   * Unlike the cycle pass this runs on demand (question.ask / question.message) so a
+   * question gets an answer even when auto mode is off. The thread is sent as context,
+   * which makes follow-ups real multi-turn conversations.
+   */
+  async function answerQuestionNow(projectId, questionId) {
+    if (questionRuns.has(questionId)) return null;
+    questionRuns.add(questionId);
+    try {
+      const project = requireProject(projectId);
+      const question = store.getQuestion(projectId, questionId);
+      if (question === undefined) return null;
+      const messages = Array.isArray(question.messages) ? question.messages.slice(-12) : [];
+      const anchorIds = Array.isArray(question.anchors?.nodes) ? question.anchors.nodes : [];
+      const anchors = anchorIds
+        .map((nodeId) => store.getNode(projectId, nodeId))
+        .filter((node) => node !== undefined)
+        .slice(0, 6)
+        .map((node) => `- ${node.id} [${node.status}] ${node.title ?? ''}: ${String(node.report?.summary ?? node.reportText ?? '').slice(0, 400)}`);
+      const thread = messages.map((message) => `${message.role === 'agent' ? 'Expert' : 'Operator'}: ${String(message.text ?? '').slice(0, 1200)}`);
+      const prompt = [
+        'You are answering an operator in a research DAG tool. Answer from the evidence below; if it is insufficient, say what is missing.',
+        'The conversation so far:',
+        thread.length > 0 ? thread.join('\n') : '(empty)',
+        '',
+        'Anchored nodes:',
+        anchors.length > 0 ? anchors.join('\n') : '(none)',
+        '',
+        'Answer the LAST operator message. Return JSON: {"answer": string (<= 800 chars), "evidence": [{"kind":"node"|"commit"|"report","ref": string,"note": string}]}',
+      ].join('\n');
+      const schema = {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          answer: { type: 'string' },
+          evidence: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: { kind: { type: 'string' }, ref: { type: 'string' }, note: { type: 'string' } },
+              required: ['kind', 'ref'],
+            },
+          },
+        },
+        required: ['answer'],
+      };
+      const cycle = { id: 'qcycle-' + questionId, projectId, startedAt: Date.now(), createdNodeIds: [], startedNodeIds: [], skipped: [], errors: [] };
+      const snapshot = buildAdvisorSnapshot(store, project);
+      const { record, failure } = await runRole(project, 'advisor', cycle, prompt, schema, snapshot, { timeoutMs: 180_000 });
+      if (failure !== null && failure !== undefined) {
+        await store.withWritePermit(() => store.saveQuestion(projectId, { ...question, answerError: record.error ?? record.failureSummary ?? 'answer failed', updatedAt: Date.now() }));
+        return null;
+      }
+      const output = record?.output ?? null;
+      const text = output !== null && typeof output === 'object' && typeof output.answer === 'string' ? output.answer.trim() : '';
+      if (text === '') return null;
+      const evidence = Array.isArray(output.evidence) ? output.evidence : [];
+      const answered = await store.withWritePermit(() => store.answerQuestion(projectId, questionId, { text, evidence, by: 'agent:advisor' }));
+      const threadNext = [...(Array.isArray(answered?.messages) ? answered.messages : []), { role: 'agent', text, at: Date.now(), by: 'agent:advisor', evidence }];
+      const next = { ...answered, messages: threadNext, answerError: null };
+      await store.withWritePermit(() => store.saveQuestion(projectId, next));
+      return next;
+    } finally {
+      questionRuns.delete(questionId);
+    }
+  }
+
   return {
     step,
+    answerQuestionNow,
     createSuccessor,
     createMergeNode,
     approveProposal,

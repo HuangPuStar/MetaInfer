@@ -1982,6 +1982,8 @@
     "ws.query.running": "查询中…",
     "ws.query.alreadyIn": "已选",
     "ws.query.addOne": "加入选择",
-    "ws.query.more": "仅显示前 100 个，另有 {count} 个"
+    "ws.query.more": "仅显示前 100 个，另有 {count} 个",
+    "ws.thread.waiting": "等待回答中…（agent 正在读取锚定节点）",
+    "ws.thread.failed": "回答失败"
   }
 }

@@ -796,13 +796,14 @@ const favEvent = new window.MouseEvent('contextmenu', {
   await React.act(async () => {
     nodeMenuRoot.render(React.createElement(DagCanvas, {
       nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
-      selection: new Set([nodes[0].id, nodes[1].id]),
+      selection: new Set(nodes.map((node) => node.id)),
       onSelectionChange: (ids) => selectionWrites.push([...ids]),
       onSelectionAction: (action, nodeId) => nodeActions.push([action, nodeId]),
       onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
       onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
       onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
-      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop,
+      t: (key, params) => (params !== undefined && typeof params.count === 'number' ? key + '#' + params.count : key),
     }));
     await wait(120);
   });
@@ -815,9 +816,11 @@ const favEvent = new window.MouseEvent('contextmenu', {
       await wait(40);
     });
     items = [...nodeMenuHost.querySelectorAll('[role="menuitem"]')];
-    if (items.some((item) => (item.textContent ?? '') === 'ws.menu.askNode')) break;
+    if (items.some((item) => ['ws.menu.onlyThis', 'ws.menu.addToSelection', 'ws.menu.removeFromSelection'].includes((item.textContent ?? '').trim()))) break;
   }
   check('right-click does not change the selection', selectionWrites.length === 0, JSON.stringify(selectionWrites));
+  const askLabel = items.map((item) => item.textContent ?? '').find((label) => label.startsWith('ws.menu.ask'));
+  check('the ask label carries the selection count', typeof askLabel === 'string' && askLabel.startsWith('ws.menu.ask#'), String(askLabel));
   const membershipItem = items.find((item) => ['ws.menu.onlyThis', 'ws.menu.addToSelection'].includes((item.textContent ?? '').trim()));
   check('the node menu offers an explicit membership action', membershipItem !== undefined, JSON.stringify(items.map((item) => item.textContent)));
   if (membershipItem !== undefined) {

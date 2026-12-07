@@ -1982,6 +1982,8 @@
     "ws.query.running": "querying…",
     "ws.query.alreadyIn": "in",
     "ws.query.addOne": "Add to selection",
-    "ws.query.more": "showing the first 100; {count} more"
+    "ws.query.more": "showing the first 100; {count} more",
+    "ws.thread.waiting": "waiting for the answer… (the agent is reading the anchored nodes)",
+    "ws.thread.failed": "answer failed"
   }
 }

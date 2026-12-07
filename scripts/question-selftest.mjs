@@ -19,6 +19,8 @@ function check(name, condition, detail = '') {
   else { failed += 1; console.log(`FAIL ${name}${detail ? ` — ${detail}` : ''}`); }
 }
 
+const answerRuns = [];
+let autoAnswer = false;
 const domain = memoryDomain();
 const store = await openStore(storeContext(domain));
 const projectId = 'q-p';
@@ -33,6 +35,17 @@ const service = createLabService({
   git: null, runtime: null, transcript: null, orchestrator: null,
   auto: { statusOf: () => ({ status: 'off', pauseReason: null }) },
   cluster: null, clusterAdmin: null, operatorAuthority: createOperatorAuthority(),
+  orchestrator: {
+    async answerQuestionNow(projectId, questionId) {
+      answerRuns.push(questionId);
+      if (!autoAnswer) return null;
+      const current = store.getQuestion(projectId, questionId);
+      const messages = [...(Array.isArray(current?.messages) ? current.messages : []), { role: 'agent', text: 'auto answer', at: Date.now(), by: 'agent:advisor' }];
+      const next = { ...current, messages, status: 'answered', answer: { text: 'auto answer', evidence: [] } };
+      await store.withWritePermit(() => store.saveQuestion(projectId, next));
+      return next;
+    },
+  },
 });
 
 store.setStrictWrites('throw');
@@ -105,6 +118,18 @@ const replied = await service.questionAnswer(projectId, threaded.id, { text: 'be
 check('an answer appends an agent message to the thread',
   replied.messages.length === 3 && replied.messages[2].role === 'agent' && replied.answer?.text === 'because',
   JSON.stringify(replied.messages.map((row) => row.role)));
+
+// --- the background answer pass is kicked on ask and on follow-up -------------
+{
+  autoAnswer = true;
+  await service.questionAsk(projectId, { text: 'will you answer?', nodeIds: ['n-1'] });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  check('asking a question starts an answer run', answerRuns.length >= 1, String(answerRuns.length));
+  const lastId = answerRuns[answerRuns.length - 1];
+  await service.questionMessage(projectId, lastId, { text: 'and then?' });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  check('a follow-up starts another answer run', answerRuns.filter((id) => id === lastId).length === 2, JSON.stringify(answerRuns));
+}
 
 // --- ideas are questions of a different kind ---------------------------------
 const idea = await service.questionAsk(projectId, { text: 'try split-K for the down projection', kind: 'idea', by: 'human:operator' });

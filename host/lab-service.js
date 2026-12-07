@@ -1213,6 +1213,16 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   // Questions: anchored to nodes/other questions, asked asynchronously and answered
   // by any agent (the expert loop or an operator's assistant) through the tool API.
   // ---------------------------------------------------------------------------
+  /** Kick the out-of-band answer pass; failures stay on the question for the UI. */
+  function answerInBackground(projectId, questionId) {
+    if (orchestrator === null || typeof orchestrator.answerQuestionNow !== 'function') return;
+    void Promise.resolve()
+      .then(() => orchestrator.answerQuestionNow(projectId, questionId))
+      .catch((error) => {
+        try { ctx?.logger?.warn?.(`question answer failed: ${error?.message ?? error}`); } catch { /* ignore */ }
+      });
+  }
+
   function questionList(projectId, input = {}) {
     const project = requireProject(projectId);
     const status = firstString(input.status);
@@ -1266,6 +1276,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       __created: true,
     };
     await permitted(() => store.saveQuestion(project.id, question));
+    void answerInBackground(project.id, question.id);
     return publicView(question);
   }
 
@@ -1295,7 +1306,19 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const next = { ...current, messages, status: 'open', updatedAt: Date.now() };
     delete next.__created;
     await permitted(() => store.saveQuestion(project.id, next));
+    void answerInBackground(project.id, questionId);
     return publicView(next);
+  }
+
+  async function questionAnswerNow(projectId, questionId) {
+    const project = requireProject(projectId);
+    const question = store.getQuestion(project.id, questionId);
+    if (question === undefined) throw new LabError('question_not_found', `question not found: ${questionId}`, 404);
+    if (orchestrator === null || typeof orchestrator.answerQuestionNow !== 'function') {
+      throw new LabError('unavailable', 'answer runtime is unavailable', 503);
+    }
+    const answered = await orchestrator.answerQuestionNow(project.id, questionId);
+    return publicView(answered ?? store.getQuestion(project.id, questionId));
   }
 
   async function questionResolve(projectId, questionId, input = {}) {
@@ -7453,6 +7476,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'question_ask') return questionAsk(input?.projectId, input ?? {});
     if (action === 'question_answer') return questionAnswer(input?.projectId, input?.questionId, input ?? {});
     if (action === 'question_message') return questionMessage(input?.projectId, input?.questionId, input ?? {});
+    if (action === 'question_answer_now') return questionAnswerNow(input?.projectId, input?.questionId);
     if (action === 'question_resolve') return questionResolve(input?.projectId, input?.questionId, input ?? {});
     if (action === 'namespace_list') return namespaceList(input?.projectId);
     if (action === 'namespace_register') return namespaceRegister(input?.projectId, input ?? {});
@@ -7713,6 +7737,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     questionAnswer,
     questionMessage,
     questionResolve,
+    questionAnswerNow,
     namespaceList,
     namespaceRegister,
     attributesOf,
