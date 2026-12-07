@@ -680,6 +680,14 @@ host.remove();
     questionMarker !== null && questionMarker.style.left === '200px' && questionMarker.style.top === '65px',
     `${questionMarker?.style.left}/${questionMarker?.style.top}`);
   check('layer opacity is adjustable', oHost.querySelectorAll('input[type="range"]').length === 3);
+  const focusInquiry = oHost.querySelector('[data-testid="focus-layer-inquiry"]');
+  check('overlay has layer focus buttons', focusInquiry !== null);
+  const familyMarkerBefore = markers.find((marker) => marker.classList.contains('rl-overlay-family'));
+  await React.act(async () => { focusInquiry.click(); await wait(30); });
+  check('focusing a layer fades the others',
+    Number(familyMarkerBefore.style.opacity) <= 0.05 && Number(questionMarker.style.opacity) >= 0.95,
+    `family=${familyMarkerBefore.style.opacity} inquiry=${questionMarker.style.opacity}`);
+  await React.act(async () => { oHost.querySelector('[data-testid="focus-layer-all"]').click(); await wait(30); });
   const slider = oHost.querySelectorAll('input[type="range"]')[0];
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
   await React.act(async () => {
@@ -750,6 +758,7 @@ host.remove();
   await React.act(async () => {
     vroot.render(React.createElement(Plane3DView, {
       nodes: [{ id: 'n1', title: 'one', status: 'completed' }, { id: 'n2', title: 'two', status: 'failed' }],
+      edges: [{ from: 'n1', to: 'n2' }],
       layout,
       questions: [{ id: 'q1', text: 'why', anchors: { nodes: ['n1'] } }],
       collections: [{ id: 'c1', name: 'TN', members: [{ type: 'node', id: 'n1' }] }],
@@ -767,6 +776,27 @@ host.remove();
     [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.reset').click();
     await wait(30);
   });
+  const spaceHost = vhost.querySelector('[data-testid="space-planes"]');
+  const frameBefore = Number(spaceHost.getAttribute('data-frame')) || 0;
+  const canvas3d = vhost.querySelector('.rl-space3d-canvas');
+  canvas3d.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400, x: 0, y: 0 });
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 360, clientY: 230, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 360, clientY: 230, button: 0 }));
+    await wait(40);
+  });
+  check('dragging rotates the 3D camera (repaint)',
+    Number(spaceHost.getAttribute('data-frame')) > frameBefore,
+    `${frameBefore} -> ${spaceHost.getAttribute('data-frame')}`);
+  const frameAfterDrag = Number(spaceHost.getAttribute('data-frame'));
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }));
+    await wait(40);
+  });
+  check('the wheel zooms the 3D camera (repaint)',
+    Number(spaceHost.getAttribute('data-frame')) > frameAfterDrag,
+    `${frameAfterDrag} -> ${spaceHost.getAttribute('data-frame')}`);
   check('the 3D controls are clickable', true);
   await React.act(async () => { vroot.unmount(); });
   vhost.remove();

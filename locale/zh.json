@@ -2024,6 +2024,8 @@
     "ws.planes.modeOverlay": "叠加",
     "ws.planes.overlayHint": "层透明度",
     "ws.planes.opacity": "透明度",
-    "ws.menu.selection": "选择"
+    "ws.menu.selection": "选择",
+    "ws.planes.focusLayer": "聚焦层",
+    "ws.planes.allLayers": "全部"
   }
 }

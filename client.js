@@ -1606,6 +1606,7 @@ window.__ModuleLoader__.load({
       "ws.operator.nextStep": "请重试获取当前凭据，再明确重做本次操作；此前的操作不会自动重放。",
       "ws.operator.reload": "刷新",
       "ws.planes.addSelection": "加入当前选择",
+      "ws.planes.allLayers": "全部",
       "ws.planes.anchors": "锚定 {count}",
       "ws.planes.child": "建子簇",
       "ws.planes.code": "代码",
@@ -1620,6 +1621,7 @@ window.__ModuleLoader__.load({
       "ws.planes.familyChildTitle": "用当前选择建子簇",
       "ws.planes.familyEmpty": "还没有簇。选中节点后可以建簇。",
       "ws.planes.familyHint": "簇可以嵌套：一个簇本身可以作为上层簇的成员。",
+      "ws.planes.focusLayer": "聚焦层",
       "ws.planes.front": "正面",
       "ws.planes.gotoRecords": "在记录平面选中这些节点",
       "ws.planes.inquiry": "问询",
@@ -3630,6 +3632,7 @@ window.__ModuleLoader__.load({
       "ws.operator.nextStep": "Retry to obtain the current credential, then repeat your action explicitly. The previous action will not be replayed.",
       "ws.operator.reload": "Reload",
       "ws.planes.addSelection": "Add selection",
+      "ws.planes.allLayers": "All",
       "ws.planes.anchors": "{count} anchored",
       "ws.planes.child": "New child",
       "ws.planes.code": "Code",
@@ -3644,6 +3647,7 @@ window.__ModuleLoader__.load({
       "ws.planes.familyChildTitle": "Create a child cluster from the selection",
       "ws.planes.familyEmpty": "No cluster yet. Select nodes to create one.",
       "ws.planes.familyHint": "Clusters nest: a cluster can be a member of a higher-level cluster.",
+      "ws.planes.focusLayer": "Focus",
       "ws.planes.front": "Front",
       "ws.planes.gotoRecords": "Select these records in the records plane",
       "ws.planes.inquiry": "Inquiry",
@@ -4692,6 +4696,9 @@ window.__ModuleLoader__.load({
       '.rl-stack-empty { position: absolute; left: 10px; top: 22px; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
       '.rl-stack-records-band { border-bottom: 0; }',
       '.rl-stack-records { position: absolute; inset: 0; }',
+      '.rl-planes-records-host { position: absolute; inset: 0; display: flex; min-width: 0; min-height: 0; }',
+      '.rl-planes-records-host > * { flex: 1 1 auto; min-width: 0; min-height: 0; }',
+      '.rl-planes-records-host .rl-canvas { width: 100%; height: 100%; }',
       '.rl-stack-records .rl-workspace-grid { height: 100%; flex: none; }',
       '.rl-stack-records .rl-canvas { height: 100%; }',
       '.rl-stack-tick { position: absolute; width: 1px; background: color-mix(in srgb, #10b981 55%, transparent); pointer-events: none; }',
@@ -14401,7 +14408,7 @@ window.__ModuleLoader__.load({
                 })
             : planeView === 'space'
               ? h(Plane3DView, {
-                  nodes, layout: pinnedLayout, questions, collections, commits: codeCommits,
+                  nodes, edges: displayEdges, layout: pinnedLayout, questions, collections, commits: codeCommits,
                   selectedIds, t,
                   onOpenThread: (row) => openThread(row),
                   onSelectNodes: (ids) => {
@@ -15368,7 +15375,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'rl-stack-band-body' }, renderBandBody(band.key)))),
         h('div', { className: 'rl-stack-band rl-stack-records-band', style: { flex: '0.5 1 0' }, 'data-testid': 'stack-band-records' },
           h('span', { className: 'rl-stack-band-title' }, t('ws.planes.records')),
-          h('div', { className: 'rl-stack-records' }, records)),
+          h('div', { className: 'rl-stack-records' }, h('div', { className: 'rl-planes-records-host' }, records))),
         hovered === null ? null : hovered.anchors.map((anchorId) => {
           const x = place(screenX(worldX(anchorId)));
           if (x === null) return null;
@@ -15391,7 +15398,14 @@ window.__ModuleLoader__.load({
       const hostRef = React.useRef(null);
       const size = useElementSize(hostRef);
       const [opacity, setOpacity] = React.useState({ inquiry: 0.85, family: 0.6, code: 0.55 });
+      const [focusLayer, setFocusLayer] = React.useState('all');
       const [hover, setHover] = React.useState(null);
+      // Focusing a layer keeps it readable and fades the others to almost nothing.
+      const effectiveOpacity = (kind) => {
+        const key = kind === 'question' ? 'inquiry' : kind === 'family' ? 'family' : 'code';
+        if (focusLayer === 'all') return opacity[key];
+        return focusLayer === key ? Math.max(0.95, opacity[key]) : 0.05;
+      };
       const worldPoint = (nodeId) => (layout?.positions instanceof Map ? layout.positions.get(String(nodeId)) : undefined);
       const toScreen = (point) => {
         if (point === undefined || canvasView === null) return null;
@@ -15425,9 +15439,9 @@ window.__ModuleLoader__.load({
             return at === null ? null : { x1: hovered.at.x, y1: hovered.at.y, x2: at.x, y2: at.y };
           }).filter(Boolean);
       const colorOf = (kind) => (kind === 'question' ? '#10b981' : kind === 'family' ? '#8b5cf6' : '#f59e0b');
-      const alphaOf = (kind) => (kind === 'question' ? opacity.inquiry : kind === 'family' ? opacity.family : opacity.code);
+      const alphaOf = effectiveOpacity;
       return h('div', { className: 'rl-overlay-shell', ref: hostRef, 'data-testid': 'overlay-planes' },
-        h('div', { className: 'rl-overlay-records' }, records),
+        h('div', { className: 'rl-overlay-records' }, h('div', { className: 'rl-planes-records-host' }, records)),
         h('svg', { className: 'rl-overlay-lines', width: '100%', height: '100%' },
           lines.map((line, index) => h('line', {
             key: 'line-' + index,
@@ -15455,6 +15469,14 @@ window.__ModuleLoader__.load({
           },
         }, marker.kind === 'question' ? String(marker.row.id ?? '') : marker.kind === 'family' ? String(marker.row.name ?? '').slice(0, 10) : String(marker.entry.commit).slice(0, 6))),
         h('div', { className: 'rl-overlay-controls' },
+          h('span', { className: 'rl-overlay-title' }, t('ws.planes.focusLayer')),
+          [['all', 'ws.planes.allLayers'], ['inquiry', 'ws.planes.inquiry'], ['family', 'ws.planes.family'], ['code', 'ws.planes.code']].map(([id, label]) => h(LabButton, {
+            key: 'focus-' + id,
+            label: t(label),
+            variant: focusLayer === id ? 'primary' : 'ghost',
+            testId: 'focus-layer-' + id,
+            onClick: () => setFocusLayer(id),
+          })),
           h('span', { className: 'rl-overlay-title' }, t('ws.planes.overlayHint')),
           [['inquiry', 'ws.planes.inquiry'], ['family', 'ws.planes.family'], ['code', 'ws.planes.code']].map(([key, label]) => h('label', { key: 'op-' + key, className: 'rl-overlay-slider' },
             h('span', null, t(label)),
@@ -15474,13 +15496,13 @@ window.__ModuleLoader__.load({
      * 2D canvas projection (no WebGL), so the plugin stays a single file: the camera is
      * pure math and every object is drawn as a billboarded rect.
      */
-    function Plane3DView({ nodes, layout, questions, collections, commits, t, selectedIds, onOpenThread, onSelectNodes, onSelectMembers }) {
+    function Plane3DView({ nodes, edges, layout, questions, collections, commits, t, selectedIds, onOpenThread, onSelectNodes, onSelectMembers }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const size = useElementSize(hostRef);
       const cameraRef = React.useRef({ yaw: -0.38, tilt: 0.42, zoom: 0.9 });
       const dragRef = React.useRef(null);
-      const [, force] = React.useReducer((value) => value + 1, 0);
+      const [frame, force] = React.useReducer((value) => value + 1, 0);
       const pointsRef = React.useRef([]);
       const projectedRef = React.useRef([]);
       const [focusPlane, setFocusPlane] = React.useState(null);
@@ -15585,6 +15607,31 @@ window.__ModuleLoader__.load({
           ctx.font = '11px sans-serif';
           ctx.fillText?.(planeNames[plane], label.x + 6, label.y - 6);
         }
+        // Records-plane edges: a sampled subset keeps the shape readable and the
+        // frame cheap; edges touching the selection are always drawn.
+        const edgeList = asArray(edges);
+        const stride = Math.max(1, Math.ceil(edgeList.length / 4000));
+        const worldToNormalized = (world) => (bounds === null ? null : {
+          x: (world.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+          y: (world.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+        });
+        ctx.lineWidth = 1;
+        for (let index = 0; index < edgeList.length; index += stride) {
+          const edge = edgeList[index];
+          const from = layout?.positions instanceof Map ? layout.positions.get(firstString(edge.from)) : undefined;
+          const to = layout?.positions instanceof Map ? layout.positions.get(firstString(edge.to)) : undefined;
+          if (from === undefined || to === undefined) continue;
+          const a = worldToNormalized(from); const b = worldToNormalized(to);
+          if (a === null || b === null) continue;
+          const pa = project({ ...a, z: 0 }); const pb = project({ ...b, z: 0 });
+          const selectedEdge = selectedIds instanceof Set && (selectedIds.has(firstString(edge.from)) || selectedIds.has(firstString(edge.to)));
+          ctx.strokeStyle = selectedEdge ? 'rgba(74,163,255,0.9)' : 'rgba(148,163,184,0.22)';
+          ctx.beginPath?.();
+          ctx.moveTo?.(pa.x, pa.y);
+          ctx.lineTo?.(pb.x, pb.y);
+          ctx.stroke?.();
+        }
+
         // Objects, near last.
         const projected = [];
         const sorted = [...pointsRef.current].sort((left, right) => project(right).depth - project(left).depth);
@@ -15615,7 +15662,7 @@ window.__ModuleLoader__.load({
         ctx.fillStyle = '#94a3b8';
         ctx.font = '10px sans-serif';
         ctx.fillText?.('拖动旋转 · 滚轮缩放 · 点击选中 · 1-4 聚焦平面', 10, height - 10);
-      }, [size, t, focusPlane, selectedIds]);
+      }, [size, t, focusPlane, selectedIds, frame, edges]);
 
       const onPointerDown = (event) => {
         dragRef.current = { x: event.clientX ?? 0, y: event.clientY ?? 0, yaw: cameraRef.current.yaw, tilt: cameraRef.current.tilt, moved: 0 };
@@ -15667,7 +15714,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
       }, []);
-      return h('div', { className: 'rl-space3d', ref: hostRef, 'data-testid': 'space-planes' },
+      return h('div', { className: 'rl-space3d', ref: hostRef, 'data-testid': 'space-planes', 'data-frame': String(frame) },
         h('div', { className: 'rl-space3d-tools' },
           h(LabButton, { label: t('ws.planes.front'), variant: 'ghost', onClick: () => { cameraRef.current = { yaw: 0, tilt: 0.02, zoom: 0.9 }; force(); } }),
           h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => { cameraRef.current = { yaw: -0.38, tilt: 0.42, zoom: 0.9 }; setFocusPlane(null); force(); } })),

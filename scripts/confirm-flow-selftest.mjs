@@ -169,6 +169,8 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   check('the view switch offers overlay', overlay !== null);
   await React.act(async () => { overlay.click(); await wait(160); });
   check('overlay view renders over the records', host.querySelector('[data-testid="overlay-planes"]') !== null);
+  check('overlay keeps the records canvas mounted',
+    host.querySelector('[data-testid="overlay-planes"] [data-testid="dag-canvas"]') !== null);
   const space = host.querySelector('[data-testid="view-space"]');
   check('the view switch offers 3D', space !== null);
   await React.act(async () => { space.click(); await wait(160); });

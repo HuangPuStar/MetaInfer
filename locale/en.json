@@ -2024,6 +2024,8 @@
     "ws.planes.modeOverlay": "Overlay",
     "ws.planes.overlayHint": "Layer opacity",
     "ws.planes.opacity": "opacity",
-    "ws.menu.selection": "Selection"
+    "ws.menu.selection": "Selection",
+    "ws.planes.focusLayer": "Focus",
+    "ws.planes.allLayers": "All"
   }
 }
