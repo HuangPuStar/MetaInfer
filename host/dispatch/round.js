@@ -34,6 +34,11 @@ export async function dispatchRound({
   let started = 0;
   const startedNodeIds = [];
   const skipped = [];
+  // Highest-ranked candidate that a capacity gate refused in this round. A
+  // lower-ranked node must never take the slot that frees up a moment later
+  // inside the same round: that is how a p0 join starves behind p2 experiment
+  // nodes forever (wave31 m2: p0 waited 17 minutes while p2 nodes started).
+  let capacityHeld = null;
   for (const node of candidates) {
     if (started >= maxStarts) break;
     if (shouldStop()) break;
@@ -54,6 +59,7 @@ export async function dispatchRound({
     }
     lastOutcome?.set(node.id, { status: result.status, reason: result.reason ?? null, startAt: result.startAt ?? null });
     if (result.status !== 'granted') {
+      if (!capacityHeld && result.status === 'queued') capacityHeld = node;
       skipped.push({ nodeId: node.id, status: result.status, reason: result.reason ?? null, position: result.position ?? null });
       continue;
     }
@@ -72,6 +78,41 @@ export async function dispatchRound({
       startedNodeIds.push(node.id);
     } else {
       skipped.push({ nodeId: node.id, status: 'rejected', code: decision.code ?? null, message: decision.message ?? null });
+    }
+  }
+  // Second chance for the held-back head: by the time the loop reached the
+  // lower-ranked candidates the slot may have been released, so one of them
+  // consumed it. Re-acquiring here keeps dispatch ordered without giving up
+  // backfill for slots that were free all along.
+  if (capacityHeld && started > 0 && started < maxStarts && !startedNodeIds.includes(capacityHeld.id)) {
+    const request = requestFor(projectId, capacityHeld);
+    const broker = brokerFor(request);
+    if (broker) {
+      let retry = null;
+      try {
+        retry = await broker.acquire(request);
+      } catch (error) {
+        retry = { status: 'error', message: String(error?.message ?? error) };
+      }
+      lastOutcome?.set(capacityHeld.id, { status: retry?.status ?? 'error', reason: retry?.reason ?? null, startAt: retry?.startAt ?? null });
+      if (retry?.status === 'granted') {
+        const decision = await submit({
+          kind: 'start',
+          nodeId: capacityHeld.id,
+          lease: retry.lease,
+          basis: Number.isSafeInteger(retry.basis) ? retry.basis : capacityHeld.rev ?? 0,
+          reason: reasonFor(capacityHeld, started + 1),
+          idempotencyKey: `start:${request.requestId}`,
+        });
+        if (decision.startOutcome && decision.startOutcome.status !== 'started') {
+          skipped.push({ nodeId: capacityHeld.id, status: decision.startOutcome.status, reason: decision.startOutcome.code ?? decision.code });
+        } else if (decision.ok) {
+          started += 1;
+          startedNodeIds.push(capacityHeld.id);
+        } else {
+          skipped.push({ nodeId: capacityHeld.id, status: 'rejected', code: decision.code ?? null, message: decision.message ?? null });
+        }
+      }
     }
   }
   return { started, startedNodeIds, skipped };
