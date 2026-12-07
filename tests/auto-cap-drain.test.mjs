@@ -84,3 +84,59 @@ test('the cap still pauses once the runnable queue is empty', async () => {
     auto.dispose();
   }
 });
+
+async function pausedFixture({ maxNodes = 1, nodes = [] } = {}) {
+  const store = await openStore(storeContext(memoryDomain()));
+  const projectId = 'auto-capped-p';
+  await store.saveProject({
+    id: projectId,
+    name: 'auto-capped',
+    mode: 'auto',
+    repo: {},
+    revision: 0,
+    counters: { eventSeq: 0 },
+    config: { maxRunningNodes: 1, maxNodes, resourcePools: {}, auto: { idleCycleLimit: 99, maxCycles: 99 } },
+    createdAt: 0,
+    updatedAt: 0,
+  });
+  const kernel = createKernel({ store });
+  const box = { started: 0, calls: 0 };
+  const auto = createAutoController({
+    store,
+    kernel,
+    cluster: null,
+    dispatchOnce: async () => {
+      box.calls += 1;
+      return { started: box.started, skipped: [] };
+    },
+    orchestrator: { step: async () => ({ created: [], started: [], errors: [] }) },
+    intervalMs: 60_000,
+  });
+  for (const node of nodes) await store.saveNode(projectId, { projectId, ...node });
+  return { auto, store, projectId, box };
+}
+
+test('a project already paused by maxNodes keeps draining the queue', async () => {
+  // wave30 k1: the pause had already been recorded when a later node finished.
+  // With no ticker running for paused projects the runnable node sat idle with
+  // zero running nodes until a human resumed the lab.
+  const { auto, projectId, box } = await pausedFixture({
+    maxNodes: 2,
+    nodes: [planned('n-0001'), planned('n-0002'), planned('n-0003')],
+  });
+  try {
+    auto.start(projectId);
+    await auto.tick();
+    assert.equal(auto.statusOf(projectId).pauseReason, 'maxNodes', 'the cap is still a pause');
+    const before = box.calls;
+    // A slot frees up while the driver is already paused.
+    box.started = 1;
+    await auto.tick();
+    assert.ok(box.calls > before, 'a capped pause must still poll the dispatch path');
+    const status = auto.statusOf(projectId);
+    assert.equal(status.status, 'paused', 'draining behind a cap must not resume planning');
+    assert.equal(status.pauseReason, 'maxNodes');
+  } finally {
+    auto.dispose();
+  }
+});

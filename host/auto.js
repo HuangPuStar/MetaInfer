@@ -916,6 +916,37 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     }
   }
 
+  // A capacity pause stops *creating* nodes; it must not stop the runnable
+  // queue from draining. The cycle drains once before pausing, but a node that
+  // finishes while the driver is already paused had no ticker to start the next
+  // one, so the queue froze until a human resumed the lab (wave30 k1: one
+  // planned node idle with zero running nodes behind `paused/maxNodes`).
+  // Keep the paused state (creation stays blocked) but let slots fill.
+  async function drainWhileCapped(projectId) {
+    if (busy.has(projectId)) return;
+    if (typeof dispatchOnce !== 'function') return;
+    const state = stateOf(projectId);
+    const now = Date.now();
+    if (now - Number(state.lastCappedDrainAt ?? 0) < 30_000) return;
+    const project = store.getProject(projectId);
+    if (!project) return;
+    busy.add(projectId);
+    state.lastCappedDrainAt = now;
+    try {
+      const round = await dispatchOnce(projectId, { maxStarts: 4 });
+      const started = Number(round?.started ?? 0);
+      if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: now };
+      if (started > 0) {
+        state.dispatchStarted = (state.dispatchStarted ?? 0) + started;
+        state.lastDispatchAt = now;
+        state.idleStreak = 0;
+        await saveEvent(project, 'auto/drained', { started, reason: state.pauseReason ?? null, at: now });
+      }
+    } catch { /* a failed drain must not turn a pause into an error */ } finally {
+      busy.delete(projectId);
+    }
+  }
+
   async function tick() {
     for (const project of store.listProjects()) {
       if (project.mode !== 'auto') continue;
@@ -941,7 +972,10 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       // the only caller.)
       const throttledWait = state.status === 'waiting'
         && (state.pauseReason === 'capacityFull' || state.pauseReason === 'awaitingGpu');
+      const cappedPause = state.status === 'paused'
+        && (state.pauseReason === 'maxNodes' || state.pauseReason === 'maxDeferred');
       if (state.status === 'running' || throttledWait) await tickOne(project.id);
+      else if (cappedPause) await drainWhileCapped(project.id);
     }
   }
 
