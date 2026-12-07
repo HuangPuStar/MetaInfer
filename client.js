@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转（方向与视角一致）· C/Z 摄像机无限前进/后退 · 滚轮前后移动 · 按住加速 · 模型未出界时绕模型中心旋转，四边都出界时绕视口中心 · 1-4 聚焦 · Home 正面 · Backspace 复位",
+      "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转 · 按住左键时 W/S 沿光标方向推进/远离 · 左键拖动旋转 · C/Z 无限前进/后退 · 滚轮前后移动 · 1-4 聚焦 · Home 正面 · Backspace 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "WASD pan · Shift+WASD rotate · C/Z dolly forward/back with no limit · wheel dolly · hold to accelerate · orbit the model centre until it overflows all four sides, then the viewport centre · 1-4 focus · Home front · Backspace reset",
+      "ws.planes.controls3d": "WASD pan · Shift+WASD rotate · left button held: W/S dolly along the cursor ray · left-drag orbit · C/Z unlimited dolly · wheel dolly · 1-4 focus · Home front · Backspace reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -15557,6 +15557,8 @@ window.__ModuleLoader__.load({
       const speedRef = React.useRef(0);
       const timerRef = React.useRef(0);
       const rotationActiveRef = React.useRef(false);
+      const leftDownRef = React.useRef(false);
+      const pointerPosRef = React.useRef(null);
       const pivotModeRef = React.useRef('model');
       const lastStepRef = React.useRef(0);
       const dragRef = React.useRef(null);
@@ -15606,7 +15608,45 @@ window.__ModuleLoader__.load({
           // right (the content slides left), pressing Up looks up (content slides down).
           const dx = (keys.has('a') || keys.has('arrowleft') ? 1 : 0) - (keys.has('d') || keys.has('arrowright') ? 1 : 0);
           const dy = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-          if (!rotating && (dx !== 0 || dy !== 0)) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
+          const rayDolly = leftDownRef.current && !rotating && (keys.has('w') || keys.has('s'));
+          if (!rotating && (dx !== 0 || dy !== 0) && !rayDolly) {
+            target.panX += dx * speed * dt;
+            target.panY += dy * speed * dt;
+          }
+          if (rayDolly) {
+            // W/S while the left button is down move the camera along the ray from the
+            // camera to the point under the cursor (S pulls away).
+            const rect = hostRef.current?.getBoundingClientRect?.() ?? { width: 800, height: 600, left: 0, top: 0 };
+            const width = Math.max(1, rect.width || 800);
+            const height = Math.max(1, rect.height || 600);
+            const pointer = pointerPosRef.current ?? { x: width / 2, y: height / 2 };
+            const focal = Math.min(width, height) * 0.62 * 3;
+            const mx = pointer.x - width / 2 - target.panX;
+            const my = pointer.y - height / 2 - target.panY;
+            const ccy = Math.cos(target.yaw); const ssy = Math.sin(target.yaw);
+            const ccx = Math.cos(target.tilt); const ssx = Math.sin(target.tilt);
+            // Inverse-rotate the camera ray (qx, qy, -1) into the world.
+            const worldFromRay = (qx, qy, qz) => {
+              const py = qy * ccx + qz * ssx;
+              const rz = -qy * ssx + qz * ccx;
+              const px = qx * ccy - rz * ssy;
+              const pz = qx * ssy + rz * ccy;
+              return { x: px / 1.6, y: py / 1.2, z: pz / 0.6 };
+            };
+            const rawDir = worldFromRay(mx / focal, my / focal, -1);
+            const dirLength = Math.hypot(rawDir.x, rawDir.y, rawDir.z) || 1;
+            const dir = { x: rawDir.x / dirLength, y: rawDir.y / dirLength, z: rawDir.z / dirLength };
+            const rawUp = worldFromRay(0, 0, 1);
+            const upLength = Math.hypot(rawUp.x, rawUp.y, rawUp.z) || 1;
+            const u = { x: rawUp.x / upLength, y: rawUp.y / upLength, z: rawUp.z / upLength };
+            const direction = keys.has('w') ? 1 : -1;
+            // Convert the pixel speed into world units at the current distance.
+            const t = direction * (speed * dt) * (Math.max(0.05, Math.abs(target.dist)) / focal) * 0.8;
+            target.cx += t * (dir.x + u.x);
+            target.cy += t * (dir.y + u.y);
+            target.cz += t * (dir.z + u.z);
+            target.dist -= t;
+          }
           // Z/C dolly: the camera physically moves forward/back, without limits, so it
           // can pass every plane and keep going.
           const dollyStep = (1.4 + dollyRate) * dt * (1 + Math.min(4, zoomHold * 0.02));
@@ -15881,6 +15921,7 @@ window.__ModuleLoader__.load({
         const modifier = event.shiftKey === true || event.ctrlKey === true || event.metaKey === true;
         // OrbitControls mapping (the web standard): left = orbit, right or left+modifier
         // = pan, middle drag = dolly. Space+drag also pans, for trackpads.
+        if (button === 0) leftDownRef.current = true;
         const mode = button === 1 ? 'dolly'
           : (button === 2 || modifier || keysRef.current.has('space')) ? 'pan'
             : 'orbit';
@@ -15901,6 +15942,8 @@ window.__ModuleLoader__.load({
         try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
       };
       const onPointerMove = (event) => {
+        const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        pointerPosRef.current = { x: (event.clientX ?? 0) - rect.left, y: (event.clientY ?? 0) - rect.top };
         const drag = dragRef.current;
         if (drag === null) return;
         const dx = (event.clientX ?? 0) - drag.x;
@@ -15921,6 +15964,7 @@ window.__ModuleLoader__.load({
         ensureLoop();
       };
       const onPointerUp = (event) => {
+        if ((event.button ?? 0) === 0) leftDownRef.current = false;
         const drag = dragRef.current;
         dragRef.current = null;
         if (drag === null || drag.moved > 4 || drag.mode !== 'orbit') return;

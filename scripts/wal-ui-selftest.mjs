@@ -965,6 +965,36 @@ host.remove();
     && dag.orbitUsesViewport({ minX: -10, maxX: 900, minY: -10, maxY: 700 }, 800, 600) === true
     && dag.orbitUsesViewport(null, 800, 600) === false);
 
+  // Left button held: W/S dolly along the camera-to-cursor ray.
+  const distBeforeRay = Number(spaceHost.getAttribute('data-dist'));
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    await wait(500);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
+    await wait(300);
+  });
+  check('left-held W pushes the camera toward the cursor',
+    Number(spaceHost.getAttribute('data-dist')) < distBeforeRay,
+    `${distBeforeRay} -> ${spaceHost.getAttribute('data-dist')}`);
+  const centerAfterRay = String(spaceHost.getAttribute('data-center'));
+  check('an off-centre cursor also shifts the camera laterally',
+    centerAfterRay !== '0.500,0.500,1.500', centerAfterRay);
+  const distAfterRay = Number(spaceHost.getAttribute('data-dist'));
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 's', bubbles: true }));
+    await wait(500);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 's', bubbles: true }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
+    await wait(300);
+  });
+  check('left-held S pulls the camera away',
+    Number(spaceHost.getAttribute('data-dist')) > distAfterRay,
+    `${distAfterRay} -> ${spaceHost.getAttribute('data-dist')}`);
+
   // Infinite dolly: hold C long enough to pass every plane.
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
