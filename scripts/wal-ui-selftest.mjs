@@ -911,6 +911,40 @@ host.remove();
     await wait(120);
   });
   check('dragging looks without selecting', picked3d.length === 0, JSON.stringify(picked3d));
+  check('a far camera orbits the model on drag',
+    String(spaceHost.getAttribute('data-lookmode')) === 'orbit',
+    String(spaceHost.getAttribute('data-lookmode')));
+  check('pivot mode is distance based',
+    dag.lookPivotMode({ x: 0.5, y: 0.5, z: 6 }, { min: { x: 0, y: 0, z: -0.9 }, max: { x: 1, y: 1, z: 0.9 } }) === 'orbit'
+    && dag.lookPivotMode({ x: 0.5, y: 0.5, z: 0.5 }, { min: { x: 0, y: 0, z: -0.9 }, max: { x: 1, y: 1, z: 0.9 } }) === 'fps');
+
+  // Reset, then put the camera just past the model centre (inside the box) and drag.
+  await React.act(async () => {
+    [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.reset').click();
+    await wait(300);
+    canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -900 }));
+    await wait(500);
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
+    await wait(200);
+  });
+  check('an inside camera looks in place (FPS)',
+    String(spaceHost.getAttribute('data-lookmode')) === 'fps'
+    && String(spaceHost.getAttribute('data-lookmode')) === 'fps',
+    String(spaceHost.getAttribute('data-lookmode')));
+  const insideCamera = String(spaceHost.getAttribute('data-camera'));
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 380, clientY: 230, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 380, clientY: 230, button: 0 }));
+    await wait(250);
+  });
+  const [ix, iy, iz] = String(insideCamera).split(',').map(Number);
+  const [nx, ny, nz] = String(spaceHost.getAttribute('data-camera')).split(',').map(Number);
+  check('an inside camera does not shift while looking',
+    Math.abs(nx - ix) < 0.01 && Math.abs(ny - iy) < 0.01 && Math.abs(nz - iz) < 0.01,
+    `${insideCamera} -> ${spaceHost.getAttribute('data-camera')}`);
 
   // Perspective traversal and size.
   {

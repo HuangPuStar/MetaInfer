@@ -2027,6 +2027,6 @@
     "ws.menu.selection": "选择",
     "ws.planes.focusLayer": "聚焦层",
     "ws.planes.allLayers": "全部",
-    "ws.planes.controls3d": "WASD 移动摄像机（FPS 式）· 按住左键拖动环视 · 单击选中对象 · 滚轮前后推进（透视，可穿过平面）"
+    "ws.planes.controls3d": "WASD 移动摄像机 · 拖动鼠标：远景绕模型旋转，近景第一人称环视 · 单击选中 · 滚轮前后推进（可穿过平面）"
   }
 }

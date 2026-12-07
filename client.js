@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "WASD 移动摄像机（FPS 式）· 按住左键拖动环视 · 单击选中对象 · 滚轮前后推进（透视，可穿过平面）",
+      "ws.planes.controls3d": "WASD 移动摄像机 · 拖动鼠标：远景绕模型旋转，近景第一人称环视 · 单击选中 · 滚轮前后推进（可穿过平面）",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "WASD move the camera (FPS style) · hold left button and drag to look · click to select · wheel moves forward/back",
+      "ws.planes.controls3d": "WASD move the camera · drag: orbit the model from afar, first-person look when inside · click to select · wheel moves forward/back",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -15553,6 +15553,23 @@ window.__ModuleLoader__.load({
      * 2D canvas projection (no WebGL), so the plugin stays a single file: the camera is
      * pure math and every object is drawn as a billboarded rect.
      */
+    /**
+     * The rotation pivot depends on where the camera is: outside the model it orbits
+     * the model centre (the model turns), inside or hugging it the camera rotates in
+     * place (FPS look).
+     */
+    function lookPivotMode(cameraPoint, box) {
+      const margin = 0.08;
+      const inside = cameraPoint.x >= box.min.x - margin && cameraPoint.x <= box.max.x + margin
+        && cameraPoint.y >= box.min.y - margin && cameraPoint.y <= box.max.y + margin
+        && cameraPoint.z >= box.min.z - margin && cameraPoint.z <= box.max.z + margin;
+      if (inside) return 'fps';
+      const dx = Math.max(box.min.x - cameraPoint.x, 0, cameraPoint.x - box.max.x);
+      const dy = Math.max(box.min.y - cameraPoint.y, 0, cameraPoint.y - box.max.y);
+      const dz = Math.max(box.min.z - cameraPoint.z, 0, cameraPoint.z - box.max.z);
+      return Math.hypot(dx, dy, dz) < 0.2 ? 'fps' : 'orbit';
+    }
+
     function Plane3DView({ nodes, edges, layout, questions, collections, commits, t, selectedIds, onOpenThread, onSelectNodes, onSelectMembers }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
@@ -15568,6 +15585,7 @@ window.__ModuleLoader__.load({
       const speedRef = React.useRef(0);
       const timerRef = React.useRef(0);
       const orbitSessionRef = React.useRef(null);
+      const lookModeRef = React.useRef('orbit');
       const lastStepRef = React.useRef(0);
       const dragRef = React.useRef(null);
       // Damped orbit/fly camera: pointer and keys move a target, the rAF loop eases
@@ -15617,18 +15635,25 @@ window.__ModuleLoader__.load({
           // view cannot jump.
           const session = orbitSessionRef.current;
           if (session !== null) {
+            // Rotate in projection space (the axes are scaled 1.6/1.2/0.6), so the
+            // pivot stays exactly where it is on screen.
+            const SX = 1.6; const SY = 1.2; const SZ = 0.6;
             const v = {
-              x: session.pivot.x - session.center.x,
-              y: session.pivot.y - session.center.y,
-              z: session.pivot.z - session.center.z,
+              x: (session.pivot.x - session.center.x) * SX,
+              y: (session.pivot.y - session.center.y) * SY,
+              z: (session.pivot.z - session.center.z) * SZ,
             };
             const w = cameraRotate(session.yaw, session.tilt, v);
             const vNew = cameraUnrotate(cam.yaw, cam.tilt, w);
-            cam.cx = session.pivot.x - vNew.x;
-            cam.cy = session.pivot.y - vNew.y;
-            cam.cz = session.pivot.z - vNew.z;
+            cam.cx = session.pivot.x - vNew.x / SX;
+            cam.cy = session.pivot.y - vNew.y / SY;
+            cam.cz = session.pivot.z - vNew.z / SZ;
             target.cx = cam.cx; target.cy = cam.cy; target.cz = cam.cz;
             moving = true;
+            if (Math.abs(target.yaw - cam.yaw) < 0.0002 && Math.abs(target.tilt - cam.tilt) < 0.0002) {
+              cam.yaw = target.yaw; cam.tilt = target.tilt;
+              orbitSessionRef.current = null;
+            }
           }
           if (keys.size > 0) moving = true;
           if (moving) force();
@@ -15670,8 +15695,12 @@ window.__ModuleLoader__.load({
       // FPS look: the camera position stays put; the orientation rotates around it.
       const beginLook = () => {
         const cam = cameraRef.current;
+        const point = cameraPosition(cam);
+        const box = { min: { x: 0, y: 0, z: -0.9 }, max: { x: 1, y: 1, z: 0.9 } };
+        const mode = lookPivotMode(point, box);
+        lookModeRef.current = mode;
         orbitSessionRef.current = {
-          pivot: cameraPosition(cam),
+          pivot: mode === 'fps' ? point : { x: 0.5, y: 0.5, z: 1.5 },
           yaw: cam.yaw,
           tilt: cam.tilt,
           center: { x: cam.cx, y: cam.cy, z: cam.cz },
@@ -15896,7 +15925,8 @@ window.__ModuleLoader__.load({
       const onPointerUp = (event) => {
         const drag = dragRef.current;
         dragRef.current = null;
-        if (drag !== null && drag.mode === 'orbit') orbitSessionRef.current = null;
+        // Keep the look session alive until the damped orientation settles, otherwise the
+        // camera would drift while the last frames play out after the button is released.
         if (drag === null || drag.moved > 4 || drag.mode !== 'orbit') return;
         const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
         const x = (event.clientX ?? 0) - rect.left;
@@ -15958,6 +15988,7 @@ window.__ModuleLoader__.load({
         'data-yaw': cameraRef.current.yaw.toFixed(4),
         'data-tilt': cameraRef.current.tilt.toFixed(4),
         'data-dist': cameraRef.current.dist.toFixed(4),
+        'data-lookmode': lookModeRef.current,
         'data-camera': (() => { const p = cameraPosition(cameraRef.current); return [p.x, p.y, p.z].map((v) => v.toFixed(3)).join(','); })(),
         'data-center': [cameraRef.current.cx, cameraRef.current.cy, cameraRef.current.cz].map((value) => value.toFixed(3)).join(','),
         'data-speed': speedRef.current.toFixed(0),
@@ -27188,7 +27219,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
