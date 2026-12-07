@@ -6307,6 +6307,28 @@ window.__ModuleLoader__.load({
       return base * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
     }
 
+    /** Camera rotation M = Rx(tilt) * Ry(yaw), applied to a world vector. */
+    function cameraRotate(yaw, tilt, v) {
+      const cy = Math.cos(yaw); const sy = Math.sin(yaw);
+      const cx = Math.cos(tilt); const sx = Math.sin(tilt);
+      const rx = v.x * cy + v.z * sy;
+      const rz = -v.x * sy + v.z * cy;
+      const ry = v.y * cx - rz * sx;
+      const depth = v.y * sx + rz * cx;
+      return { x: rx, y: ry, z: depth };
+    }
+
+    /** Inverse camera rotation M^T, applied to a camera-space vector. */
+    function cameraUnrotate(yaw, tilt, v) {
+      const cy = Math.cos(yaw); const sy = Math.sin(yaw);
+      const cx = Math.cos(tilt); const sx = Math.sin(tilt);
+      const py = v.y * cx + v.z * sx;
+      const rz = -v.y * sx + v.z * cx;
+      const px = v.x * cy - rz * sy;
+      const pz = v.x * sy + rz * cy;
+      return { x: px, y: py, z: pz };
+    }
+
     /** True only when the model overflows the viewport on all four sides. */
     function orbitUsesViewport(bounds, width, height) {
       if (bounds === null) return false;
@@ -15557,6 +15579,7 @@ window.__ModuleLoader__.load({
       const speedRef = React.useRef(0);
       const timerRef = React.useRef(0);
       const rotationActiveRef = React.useRef(false);
+      const orbitSessionRef = React.useRef(null);
       const leftDownRef = React.useRef(false);
       const pointerPosRef = React.useRef(null);
       const pivotModeRef = React.useRef('model');
@@ -15615,7 +15638,10 @@ window.__ModuleLoader__.load({
           }
           if (rayDolly) {
             // W/S while the left button is down move the camera along the ray from the
-            // camera to the point under the cursor (S pulls away).
+            // camera to the point under the cursor (S pulls away). This is not an orbit,
+            // so drop any frozen pivot first.
+            orbitSessionRef.current = null;
+            rotationActiveRef.current = false;
             const rect = hostRef.current?.getBoundingClientRect?.() ?? { width: 800, height: 600, left: 0, top: 0 };
             const width = Math.max(1, rect.width || 800);
             const height = Math.max(1, rect.height || 600);
@@ -15668,6 +15694,24 @@ window.__ModuleLoader__.load({
             if (Math.abs(diff) > epsilon) { cam[key] += diff * ease; moving = true; }
             else cam[key] = target[key];
           }
+          // Orbit around the frozen pivot by rotating the camera centre with the
+          // orientation change. At the press instant the transform is identity, so the
+          // view cannot jump.
+          const session = orbitSessionRef.current;
+          if (session !== null) {
+            const v = {
+              x: session.pivot.x - session.center.x,
+              y: session.pivot.y - session.center.y,
+              z: session.pivot.z - session.center.z,
+            };
+            const w = cameraRotate(session.yaw, session.tilt, v);
+            const vNew = cameraUnrotate(cam.yaw, cam.tilt, w);
+            cam.cx = session.pivot.x - vNew.x;
+            cam.cy = session.pivot.y - vNew.y;
+            cam.cz = session.pivot.z - vNew.z;
+            target.cx = cam.cx; target.cy = cam.cy; target.cz = cam.cz;
+            moving = true;
+          }
           if (keys.size > 0) moving = true;
           if (moving) force();
         };
@@ -15695,37 +15739,25 @@ window.__ModuleLoader__.load({
           minY = Math.min(minY, at.y); maxY = Math.max(maxY, at.y);
         }
         const covers = visibleCount > 0 && orbitUsesViewport({ minX, maxX, minY, maxY }, width, height);
+        let pivot;
         if (covers) {
-          // Viewport pivot: invert the pan through the current rotation.
           const focal = Math.min(width, height) * 0.62 * 3;
           const factor = focal / Math.max(0.02, cam.dist);
-          const cy = Math.cos(cam.yaw); const sy = Math.sin(cam.yaw);
-          const cx = Math.cos(cam.tilt); const sx = Math.sin(cam.tilt);
-          const qx = -cam.panX / Math.max(1e-6, factor);
-          const qy = -cam.panY / Math.max(1e-6, factor);
-          const py = qy * cx;
-          const rz = -qy * sx;
-          const px = qx * cy - rz * sy;
-          const pz = qx * sy + rz * cy;
-          cam.cx += px / 1.6;
-          cam.cy += py / 1.2;
-          cam.cz += pz / 0.6;
-          cam.panX = 0;
-          cam.panY = 0;
+          const local = cameraUnrotate(cam.yaw, cam.tilt, { x: -cam.panX / factor, y: -cam.panY / factor, z: 0 });
+          pivot = { x: cam.cx + local.x / 1.6, y: cam.cy + local.y / 1.2, z: cam.cz + local.z / 0.6 };
           pivotModeRef.current = 'viewport';
         } else {
-          // Model pivot: keep the model centre where it currently is on screen.
-          const model = { x: 0.5, y: 0.5, z: 1.5 };
-          const before = projectPlanePoint(cam, model, width, height);
-          cam.cx = model.x; cam.cy = model.y; cam.cz = model.z;
-          cam.panX = 0; cam.panY = 0;
-          const after = projectPlanePoint(cam, model, width, height);
-          if (before.visible && after.visible) {
-            cam.panX = before.x - after.x;
-            cam.panY = before.y - after.y;
-          }
+          pivot = { x: 0.5, y: 0.5, z: 1.5 };
           pivotModeRef.current = 'model';
         }
+        // Freeze the start orientation and centre; the ticker rotates the centre around
+        // the pivot instead of teleporting the camera, so pressing the button is silent.
+        orbitSessionRef.current = {
+          pivot,
+          yaw: cam.yaw,
+          tilt: cam.tilt,
+          center: { x: cam.cx, y: cam.cy, z: cam.cz },
+        };
       };
 
       const [frame, force] = React.useReducer((value) => value + 1, 0);
@@ -15967,6 +15999,7 @@ window.__ModuleLoader__.load({
         if ((event.button ?? 0) === 0) leftDownRef.current = false;
         const drag = dragRef.current;
         dragRef.current = null;
+        if (drag !== null && drag.mode === 'orbit') orbitSessionRef.current = null;
         if (drag === null || drag.moved > 4 || drag.mode !== 'orbit') return;
         const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
         const x = (event.clientX ?? 0) - rect.left;
@@ -16036,7 +16069,10 @@ window.__ModuleLoader__.load({
           if (key === 'shift' || ['w', 'a', 's', 'd'].includes(key)) {
             const stillRotating = keysRef.current.has('shift')
               && ['w', 'a', 's', 'd'].some((name) => keysRef.current.has(name));
-            if (!stillRotating) rotationActiveRef.current = false;
+            if (!stillRotating) {
+              rotationActiveRef.current = false;
+              orbitSessionRef.current = null;
+            }
           }
           delete keyTimesRef.current[key];
           holdFramesRef.current[key] = 0;

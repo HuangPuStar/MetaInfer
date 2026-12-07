@@ -924,6 +924,20 @@ host.remove();
   });
   check('moving back goes far away', readZoom() > 5, String(readZoom()));
 
+  // Pressing the button alone must not move the camera (no jitter).
+  const centerOnDown = String(spaceHost.getAttribute('data-center'));
+  const panOnDown = String(spaceHost.getAttribute('data-pan'));
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    await wait(120);
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    await wait(60);
+  });
+  check('mouse-down alone does not move the camera',
+    String(spaceHost.getAttribute('data-center')) === centerOnDown
+    && String(spaceHost.getAttribute('data-pan')) === panOnDown,
+    `${centerOnDown} -> ${spaceHost.getAttribute('data-center')}`);
+
   // Pivot rule: model fits => model centre; model overflows all four sides => viewport.
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 2 }));
@@ -967,6 +981,7 @@ host.remove();
 
   // Left button held: W/S dolly along the camera-to-cursor ray.
   const distBeforeRay = Number(spaceHost.getAttribute('data-dist'));
+  const centerBeforeRay = String(spaceHost.getAttribute('data-center'));
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
@@ -981,7 +996,7 @@ host.remove();
     `${distBeforeRay} -> ${spaceHost.getAttribute('data-dist')}`);
   const centerAfterRay = String(spaceHost.getAttribute('data-center'));
   check('an off-centre cursor also shifts the camera laterally',
-    centerAfterRay !== '0.500,0.500,1.500', centerAfterRay);
+    centerAfterRay !== centerBeforeRay, `${centerBeforeRay} -> ${centerAfterRay}`);
   const distAfterRay = Number(spaceHost.getAttribute('data-dist'));
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
