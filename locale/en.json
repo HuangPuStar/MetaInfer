@@ -1940,7 +1940,7 @@
     "ws.questions.openThread": "Thread",
     "ws.thread.title": "Ask",
     "ws.thread.new": "new",
-    "ws.thread.intro": "Ask about the {count} anchored node(s). Every question gets its own thread and agent, and you can follow up.",
+    "ws.thread.intro": "Ask about the {count} selected node(s). Every question gets its own thread and agent, and you can follow up.",
     "ws.thread.human": "me",
     "ws.thread.agent": "agent",
     "ws.thread.placeholder": "Type your question…",
@@ -1984,6 +1984,9 @@
     "ws.query.addOne": "Add to selection",
     "ws.query.more": "showing the first 100; {count} more",
     "ws.thread.waiting": "waiting for the answer… (the agent is reading the anchored nodes)",
-    "ws.thread.failed": "answer failed"
+    "ws.thread.failed": "answer failed",
+    "ws.thread.anchors": "Anchored nodes ({count})",
+    "ws.thread.selectAnchors": "Select these nodes",
+    "ws.thread.noAnchors": "This question has no anchored nodes"
   }
 }

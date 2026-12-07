@@ -2022,11 +2022,14 @@ window.__ModuleLoader__.load({
       "ws.termination.verifiedClean": "已验证无残留",
       "ws.termination.yes": "是",
       "ws.thread.agent": "agent",
+      "ws.thread.anchors": "锚定节点（{count}）",
       "ws.thread.failed": "回答失败",
       "ws.thread.human": "我",
-      "ws.thread.intro": "针对当前 {count} 个锚定节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
+      "ws.thread.intro": "针对当前 {count} 个节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
       "ws.thread.new": "新提问",
+      "ws.thread.noAnchors": "这个问题没有锚定节点",
       "ws.thread.placeholder": "输入问题…",
+      "ws.thread.selectAnchors": "选中这些节点",
       "ws.thread.send": "发送",
       "ws.thread.sendHint": "⌘/Ctrl+Enter 发送",
       "ws.thread.title": "提问",
@@ -4006,11 +4009,14 @@ window.__ModuleLoader__.load({
       "ws.termination.verifiedClean": "Verified clean",
       "ws.termination.yes": "yes",
       "ws.thread.agent": "agent",
+      "ws.thread.anchors": "Anchored nodes ({count})",
       "ws.thread.failed": "answer failed",
       "ws.thread.human": "me",
-      "ws.thread.intro": "Ask about the {count} anchored node(s). Every question gets its own thread and agent, and you can follow up.",
+      "ws.thread.intro": "Ask about the {count} selected node(s). Every question gets its own thread and agent, and you can follow up.",
       "ws.thread.new": "new",
+      "ws.thread.noAnchors": "This question has no anchored nodes",
       "ws.thread.placeholder": "Type your question…",
+      "ws.thread.selectAnchors": "Select these nodes",
       "ws.thread.send": "Send",
       "ws.thread.sendHint": "⌘/Ctrl+Enter to send",
       "ws.thread.title": "Ask",
@@ -4633,6 +4639,10 @@ window.__ModuleLoader__.load({
       '.rl-thread-agent { background: transparent; border-color: var(--dsw-alias-border-l2); }',
       '.rl-thread-role { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; }',
       '.rl-thread-text { margin: 0; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; }',
+      '.rl-thread-anchors { display: flex; flex-direction: column; gap: 4px; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; }',
+      '.rl-thread-anchors-head { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }',
+      '.rl-thread-anchors-actions { margin-left: auto; }',
+      '.rl-thread-anchors-list { display: flex; flex-direction: column; gap: 1px; max-height: 140px; overflow: auto; }',
       '.rl-thread-waiting { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }',
       '.rl-thread-evidence { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
       '.rl-thread-compose { display: flex; flex-direction: column; gap: 6px; }',
@@ -14215,10 +14225,13 @@ window.__ModuleLoader__.load({
           geometry: threadBox,
           zIndex: threadBox.z,
           question: threadQuestion,
+          targets: threadTargets,
+          nodes: nodes ?? [],
           busy: threadBusy,
           t,
+          onFocusNode: (nodeId) => jumpToNode(nodeId),
+          onSelectAnchors: (ids) => { const list = asArray(ids).map((value) => firstString(value)).filter(Boolean); if (list.length > 0) applySelection(list, list[0]); },
           onCreate: sendNewQuestion,
-          targets: threadTargets,
           onMessage: sendThreadMessage,
           onGeometry: (patch) => setThreadBox((previous) => ({ ...previous, ...patch })),
           onClose: () => { setThreadOpen(false); setThreadQuestion(null); },
@@ -14977,7 +14990,7 @@ window.__ModuleLoader__.load({
      * Asking opens this window instead of a one-line composer: the question can be
      * followed up, and every answer lands in the same thread with its evidence.
      */
-    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, targets, t, onCreate, onMessage, onClose, onGeometry, onRaise }) {
+    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, targets, nodes, t, onCreate, onMessage, onClose, onGeometry, onRaise, onFocusNode, onSelectAnchors }) {
       if (open !== true) return null;
       const [draft, setDraft] = React.useState('');
       const [error, setError] = React.useState('');
@@ -15011,7 +15024,34 @@ window.__ModuleLoader__.load({
         { className: 'rl-thread-body' },
         active === null
           ? h('p', { className: 'rl-hint' }, t('ws.thread.intro', { count: asArray(targets).length }))
-          : h('div', { className: 'rl-thread-messages' },
+          : null,
+        (() => {
+          // The anchors are the question's identity: show the nodes themselves, not a
+          // count, so reopening a historical question answers "what was this about?".
+          const anchorIds = asArray(active === null ? targets : asObject(active.anchors).nodes);
+          const byId = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
+          return h('div', { className: 'rl-thread-anchors', 'data-testid': 'thread-anchors' },
+            h('div', { className: 'rl-thread-anchors-head' },
+              h('span', null, t('ws.thread.anchors', { count: anchorIds.length })),
+              anchorIds.length === 0 ? null : h('span', { className: 'rl-thread-anchors-actions' },
+                h(LabButton, { label: t('ws.thread.selectAnchors'), variant: 'ghost', onClick: () => onSelectAnchors(anchorIds) }))),
+            anchorIds.length === 0
+              ? h('p', { className: 'rl-hint' }, t('ws.thread.noAnchors'))
+              : h('div', { className: 'rl-thread-anchors-list' },
+                  anchorIds.map((id) => {
+                    const node = byId.get(id) ?? { id, title: id, status: 'planned' };
+                    return h('div', { key: 'anchor-' + id, className: 'rl-selection-row' },
+                      h(StatusDot, { status: nodeStatusOf(node) }),
+                      h('button', {
+                        type: 'button',
+                        className: 'rl-selection-title',
+                        title: nodeTitleOf(node, t),
+                        onClick: () => onFocusNode(id),
+                      }, nodeTitleOf(node, t)),
+                      h('span', { className: 'rl-selection-id' }, id));
+                  })));
+        })(),
+        h('div', { className: 'rl-thread-messages' },
               messages.map((message, index) => h('div', {
                 key: 'msg-' + index,
                 className: 'rl-thread-message rl-thread-' + String(message.role ?? 'human'),

@@ -657,11 +657,14 @@ host.remove();
   const tRoot = createRoot(tHost);
   const sent = [];
   const created = [];
+  const focusedAnchors = [];
+  const selectedAnchors = [];
   await React.act(async () => {
     tRoot.render(React.createElement(QuestionThreadWindow, {
       open: true, geometry: { x: 100, y: 80, w: 460, h: 520 }, zIndex: 30, t,
       question: {
         id: 'q-1', agentId: 'qagent-1', status: 'open',
+        anchors: { nodes: ['n-1', 'n-2'] },
         messages: [
           { role: 'human', text: 'why TN?' },
           { role: 'agent', text: 'because strided reads', evidence: [{ kind: 'node', ref: 'n-1' }] },
@@ -669,6 +672,9 @@ host.remove();
       },
       onMessage: (id, text) => { sent.push([id, text]); },
       onCreate: (text) => { created.push(text); },
+      nodes: [{ id: 'n-1', title: 'one', status: 'completed' }, { id: 'n-2', title: 'two', status: 'failed' }],
+      onFocusNode: (id) => focusedAnchors.push(id),
+      onSelectAnchors: (ids) => selectedAnchors.push(ids),
       onClose: () => {}, onGeometry: () => {},
     }));
     await wait(40);
@@ -677,6 +683,16 @@ host.remove();
     (tHost.textContent ?? '').includes('why TN?') && (tHost.textContent ?? '').includes('because strided reads'),
     tHost.textContent ?? '');
   check('the thread shows the answering agent id', (tHost.textContent ?? '').includes('qagent-1'));
+  check('the thread lists the anchored node titles',
+    (tHost.textContent ?? '').includes('one') && (tHost.textContent ?? '').includes('two'),
+    tHost.textContent ?? '');
+  const anchorRows = [...tHost.querySelectorAll('.rl-thread-anchors .rl-selection-row')];
+  check('the anchor list has one row per node', anchorRows.length === 2, String(anchorRows.length));
+  await React.act(async () => { anchorRows[0].querySelector('.rl-selection-title').click(); await wait(20); });
+  check('clicking an anchor focuses it', focusedAnchors.length === 1 && focusedAnchors[0] === 'n-1', JSON.stringify(focusedAnchors));
+  const selectAnchors = [...tHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.thread.selectAnchors');
+  await React.act(async () => { selectAnchors.click(); await wait(20); });
+  check('the anchors can be selected together', selectedAnchors.length === 1 && selectedAnchors[0].length === 2, JSON.stringify(selectedAnchors));
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
   const input = tHost.querySelector('.rl-thread-input');
   await React.act(async () => {
