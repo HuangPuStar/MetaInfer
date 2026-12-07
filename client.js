@@ -2028,6 +2028,7 @@ window.__ModuleLoader__.load({
       "ws.thread.intro": "针对当前 {count} 个节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
       "ws.thread.new": "新提问",
       "ws.thread.noAnchors": "这个问题没有锚定节点",
+      "ws.thread.nodes": "对话节点（锚定 {count} · 证据 {evidence}）",
       "ws.thread.placeholder": "输入问题…",
       "ws.thread.selectAnchors": "选中这些节点",
       "ws.thread.send": "发送",
@@ -4015,6 +4016,7 @@ window.__ModuleLoader__.load({
       "ws.thread.intro": "Ask about the {count} selected node(s). Every question gets its own thread and agent, and you can follow up.",
       "ws.thread.new": "new",
       "ws.thread.noAnchors": "This question has no anchored nodes",
+      "ws.thread.nodes": "Conversation nodes ({count} anchored · {evidence} evidence)",
       "ws.thread.placeholder": "Type your question…",
       "ws.thread.selectAnchors": "Select these nodes",
       "ws.thread.send": "Send",
@@ -6170,6 +6172,74 @@ window.__ModuleLoader__.load({
      * @param {{status: string, childCount?: number, sealed?: boolean, isMerge?: boolean}} input
      * @returns {string[]} action ids in menu order
      */
+    /**
+     * Items of a node's context menu, shared by the canvas and the question thread.
+     *
+     * `actions` carries the callbacks: askNode/askSelection/only/add/remove for the
+     * selection level, and the node operations. The canvas passes its own handlers, so
+     * a menu opened from a list behaves exactly like the one from the DAG.
+     */
+    function nodeMenuItemsOf({ node, nodeId, favoriteIds, selection, selectionCount, t, actions }) {
+      const status = node === null ? 'planned' : nodeStatusOf(node);
+      const childCount = node?.childCount ?? 0;
+      const sealed = node === null ? false : nodeSealedFlagOf(node);
+      const isMerge = node === null ? false : nodeIsMergeOf(node);
+      const currentPriority = node === null ? '' : nodePriorityClassOf(node);
+      const act = actions ?? {};
+      const call = (name, ...args) => { if (typeof act[name] === 'function') act[name](...args); };
+      const builders = {
+        child: () => ({ label: t('ws.menu.createChild'), run: () => call('successor', nodeId) }),
+        files: () => ({ label: t('ws.menu.files'), run: () => call('files', nodeId) }),
+        detail: () => ({ label: t('ws.menu.detail'), run: () => call('detail', nodeId) }),
+        trace: () => ({ label: t('ws.menu.trace'), run: () => call('trace', nodeId) }),
+        native: () => ({ label: t('ws.menu.native'), run: () => call('native', nodeId) }),
+        start: () => ({ label: t('ws.menu.start'), run: () => call('nodeAction', 'node.start', nodeId) }),
+        cancel: () => ({ label: t('ws.menu.cancel'), run: () => call('nodeAction', 'node.cancel', nodeId) }),
+        continue: () => ({ label: t('ws.menu.continue'), run: () => call('continue', nodeId) }),
+        merge: () => ({ label: t('ws.menu.createMerge'), run: () => call('merge', nodeId) }),
+        approve: () => ({ label: t('ws.menu.approve'), run: () => call('proposalAction', 'approve', nodeId) }),
+        reject: () => ({ label: t('ws.menu.reject'), run: () => call('proposalAction', 'reject', nodeId) }),
+        retry: () => ({ label: t('ws.menu.retry'), run: () => call('retry', nodeId) }),
+        escalate: () => ({ label: t('ws.menu.escalate'), run: () => call('escalate', nodeId) }),
+        favorite: () => ({
+          label: (favoriteIds instanceof Set && favoriteIds.has(nodeId)) ? t('ws.menu.unfavorite') : t('ws.menu.favorite'),
+          run: () => call('favorite', nodeId),
+        }),
+        copy: () => ({ label: t('ws.menu.copyId'), run: () => { void copyTextToClipboard(nodeId); } }),
+        priority: () => ({
+          label: t('ws.menu.priority'),
+          children: [
+            { key: 'raise', label: t('ws.menu.priorityRaise'), run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'raise') } }) },
+            { key: 'lower', label: t('ws.menu.priorityLower'), run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'lower') } }) },
+            { key: 'sep', kind: 'separator' },
+            ...PRIORITY_ORDER.map((cls) => ({
+              key: 'set-' + cls,
+              label: (cls === currentPriority ? '✓ ' : '') + t('ws.menu.prioritySet', { class: t('priority.' + cls) }),
+              run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: cls } }),
+            })),
+          ],
+        }),
+      };
+      const actionsList = nodeActionsOf({ status, childCount, sealed, isMerge });
+      const items = actionsList.map((id) => {
+        const build = builders[id];
+        if (typeof build !== 'function') return null;
+        return { key: id, ...build() };
+      }).filter(Boolean);
+      const inSelection = (selection instanceof Set ? selection : new Set(selection ?? [])).has(nodeId);
+      if (inSelection) {
+        items.unshift({ key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => call('askSelection') });
+      } else {
+        items.unshift({ key: 'ask', label: t('ws.menu.askNode'), run: () => call('askNode', nodeId) });
+        if (selectionCount > 0) items.unshift({ key: 'ask-selection', label: t('ws.menu.ask', { count: selectionCount }), run: () => call('askSelection') });
+      }
+      items.unshift(inSelection
+        ? { key: 'only', label: t('ws.menu.onlyThis'), run: () => call('only', nodeId) }
+        : { key: 'add', label: t('ws.menu.addToSelection'), run: () => call('add', nodeId) });
+      if (inSelection) items.unshift({ key: 'remove', label: t('ws.menu.removeFromSelection'), run: () => call('remove', nodeId) });
+      return items;
+    }
+
     function nodeActionsOf({ status, childCount = 0, sealed = false, isMerge = false } = {}) {
       const leaf = childCount === 0;
       const actions = ['detail', 'child', 'files', 'trace', 'native', 'favorite'];
@@ -11496,6 +11566,64 @@ window.__ModuleLoader__.load({
     /** Full workspace: top bar, node rail, DAG canvas, inspector, log and transcript drawer. */
     /** Reconstruct the visible DAG at a point in time from node/event timestamps. */
     /**
+     * Context menu rendered outside the canvas (question thread, lists).
+     *
+     * Uses the same items and CSS as the DAG menu, so a right-click in a list offers
+     * exactly what a right-click on the canvas would.
+     */
+    function FloatingNodeMenu({ items, x, y, t, onClose }) {
+      const [openSubmenu, setOpenSubmenu] = React.useState(null);
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined;
+        const onDown = (event) => {
+          const target = event?.target;
+          if (typeof target?.closest === 'function' && target.closest('.rl-dag-menu-floating')) return;
+          onClose();
+        };
+        const onKey = (event) => { if (event?.key === 'Escape') onClose(); };
+        document.addEventListener('pointerdown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+          document.removeEventListener('pointerdown', onDown);
+          document.removeEventListener('keydown', onKey);
+        };
+      }, [onClose]);
+      const level = (list, depth, style) => h(
+        'div',
+        {
+          className: 'rl-dag-menu rl-dag-menu-floating' + (depth > 0 ? ' rl-dag-menu-sub' : ''),
+          role: 'menu',
+          style,
+          onPointerDown: (event) => event?.stopPropagation(),
+        },
+        list.map((item) => {
+          if (item?.kind === 'separator') return h('div', { key: 'sep-' + depth + '-' + item.key, className: 'rl-dag-menu-sep' });
+          const children = Array.isArray(item.children) ? item.children : [];
+          const open = children.length > 0 && openSubmenu === item.key;
+          return h('div', { key: 'wrap-' + item.key, className: 'rl-dag-menu-wrap' },
+            h('button', {
+              type: 'button',
+              role: 'menuitem',
+              className: 'rl-dag-menu-item' + (open ? ' rl-dag-menu-item-open' : ''),
+              onClick: (event) => {
+                if (children.length > 0) { event?.stopPropagation?.(); setOpenSubmenu(open ? null : item.key); return; }
+                onClose();
+                item.run?.();
+              },
+            },
+            h('span', { className: 'rl-dag-menu-label' }, item.label),
+            children.length > 0 ? h('span', { className: 'rl-dag-menu-arrow' }, '▸') : null),
+            open ? level(children, depth + 1, { top: 0, left: '100%' }) : null);
+        }),
+      );
+      return h('div', {
+        className: 'rl-floating-menu-layer',
+        'data-testid': 'floating-node-menu',
+        style: { position: 'fixed', left: Math.max(0, x), top: Math.max(0, y), zIndex: 100001 },
+      }, level(items, 0, { position: 'static' }));
+    }
+
+    /**
      * Destructive-action confirmation.
      *
      * Deletions and state-closing edits ask first. The provider lives in the workspace
@@ -14227,9 +14355,31 @@ window.__ModuleLoader__.load({
           question: threadQuestion,
           targets: threadTargets,
           nodes: nodes ?? [],
+          favoriteIds,
+          selectionCount: selectedIds.size,
+          menuActions: {
+            successor: openSuccessor,
+            files: openNodeFiles,
+            detail: openNodeWindow,
+            trace: openNodeTrace,
+            native: openNodeNative,
+            nodeAction: handleNodeAction,
+            continue: requestContinue,
+            merge: openMergeCreate,
+            proposalAction: requestProposalAction,
+            retry: requestRetry,
+            escalate: handleEscalate,
+            favorite: (nodeId) => { void toggleFavorite(nodeId); },
+            askSelection: () => handleSelectionAction('ask'),
+            askNode: (nodeId) => openThread(null, [firstString(nodeId)]),
+            only: (nodeId) => handleSelectionAction('only', nodeId),
+            add: (nodeId) => handleSelectionAction('add', nodeId),
+            remove: (nodeId) => handleSelectionAction('remove', nodeId),
+          },
           busy: threadBusy,
           t,
           onFocusNode: (nodeId) => jumpToNode(nodeId),
+          onOpenNodeDetail: (nodeId) => openNodeWindow(nodeId),
           onSelectAnchors: (ids) => { const list = asArray(ids).map((value) => firstString(value)).filter(Boolean); if (list.length > 0) applySelection(list, list[0]); },
           onCreate: sendNewQuestion,
           onMessage: sendThreadMessage,
@@ -14990,10 +15140,11 @@ window.__ModuleLoader__.load({
      * Asking opens this window instead of a one-line composer: the question can be
      * followed up, and every answer lands in the same thread with its evidence.
      */
-    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, targets, nodes, t, onCreate, onMessage, onClose, onGeometry, onRaise, onFocusNode, onSelectAnchors }) {
+    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, targets, nodes, favoriteIds, selectionCount, menuActions, t, onCreate, onMessage, onClose, onGeometry, onRaise, onFocusNode, onSelectAnchors, onOpenNodeDetail }) {
       if (open !== true) return null;
       const [draft, setDraft] = React.useState('');
       const [error, setError] = React.useState('');
+      const [nodeMenu, setNodeMenu] = React.useState(null);
       const active = question ?? null;
       React.useEffect(() => { setDraft(''); setError(''); }, [active?.id ?? 'new']);
       const messages = asArray(active?.messages);
@@ -15028,17 +15179,27 @@ window.__ModuleLoader__.load({
         (() => {
           // The anchors are the question's identity: show the nodes themselves, not a
           // count, so reopening a historical question answers "what was this about?".
-          const anchorIds = asArray(active === null ? targets : asObject(active.anchors).nodes);
+          const anchorIds = asArray(active === null ? targets : asObject(active.anchors).nodes)
+            .map((value) => firstString(value))
+            .filter((value) => value !== '');
+          const evidenceIds = [];
+          for (const message of messages) {
+            for (const evidence of asArray(message.evidence)) {
+              const ref = firstString(asObject(evidence).ref);
+              if (asObject(evidence).kind === 'node' && ref !== '' && !anchorIds.includes(ref)) evidenceIds.push(ref);
+            }
+          }
+          const nodeIds = [...new Set([...anchorIds, ...evidenceIds])];
           const byId = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
           return h('div', { className: 'rl-thread-anchors', 'data-testid': 'thread-anchors' },
             h('div', { className: 'rl-thread-anchors-head' },
-              h('span', null, t('ws.thread.anchors', { count: anchorIds.length })),
-              anchorIds.length === 0 ? null : h('span', { className: 'rl-thread-anchors-actions' },
+              h('span', null, t('ws.thread.nodes', { count: anchorIds.length, evidence: evidenceIds.length })),
+              nodeIds.length === 0 ? null : h('span', { className: 'rl-thread-anchors-actions' },
                 h(LabButton, { label: t('ws.thread.selectAnchors'), variant: 'ghost', onClick: () => onSelectAnchors(anchorIds) }))),
-            anchorIds.length === 0
+            nodeIds.length === 0
               ? h('p', { className: 'rl-hint' }, t('ws.thread.noAnchors'))
               : h('div', { className: 'rl-thread-anchors-list' },
-                  anchorIds.map((id) => {
+                  nodeIds.map((id) => {
                     const node = byId.get(id) ?? { id, title: id, status: 'planned' };
                     return h('div', { key: 'anchor-' + id, className: 'rl-selection-row' },
                       h(StatusDot, { status: nodeStatusOf(node) }),
@@ -15046,10 +15207,32 @@ window.__ModuleLoader__.load({
                         type: 'button',
                         className: 'rl-selection-title',
                         title: nodeTitleOf(node, t),
-                        onClick: () => onFocusNode(id),
+                        onClick: () => onOpenNodeDetail(id),
+                        onContextMenu: (event) => {
+                          event?.preventDefault?.();
+                          event?.stopPropagation?.();
+                          setNodeMenu({ nodeId: id, x: event.clientX ?? 0, y: event.clientY ?? 0 });
+                        },
                       }, nodeTitleOf(node, t)),
                       h('span', { className: 'rl-selection-id' }, id));
-                  })));
+                  })),
+            nodeMenu === null
+              ? null
+              : h(FloatingNodeMenu, {
+                  items: nodeMenuItemsOf({
+                    node: byId.get(nodeMenu.nodeId) ?? null,
+                    nodeId: nodeMenu.nodeId,
+                    favoriteIds,
+                    selection: new Set(asArray(targets)),
+                    selectionCount,
+                    t,
+                    actions: menuActions,
+                  }),
+                  x: nodeMenu.x,
+                  y: nodeMenu.y,
+                  t,
+                  onClose: () => setNodeMenu(null),
+                }));
         })(),
         h('div', { className: 'rl-thread-messages' },
               messages.map((message, index) => h('div', {

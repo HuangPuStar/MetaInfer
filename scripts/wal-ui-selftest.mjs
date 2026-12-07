@@ -659,6 +659,8 @@ host.remove();
   const created = [];
   const focusedAnchors = [];
   const selectedAnchors = [];
+  const openedDetail = [];
+  const menuCalls = [];
   await React.act(async () => {
     tRoot.render(React.createElement(QuestionThreadWindow, {
       open: true, geometry: { x: 100, y: 80, w: 460, h: 520 }, zIndex: 30, t,
@@ -672,8 +674,24 @@ host.remove();
       },
       onMessage: (id, text) => { sent.push([id, text]); },
       onCreate: (text) => { created.push(text); },
-      nodes: [{ id: 'n-1', title: 'one', status: 'completed' }, { id: 'n-2', title: 'two', status: 'failed' }],
+      nodes: [
+        { id: 'n-1', title: 'one', status: 'completed', childCount: 1 },
+        { id: 'n-2', title: 'two', status: 'failed', childCount: 0 },
+      ],
+      favoriteIds: new Set(),
+      selectionCount: 2,
+      menuActions: {
+        detail: (id) => menuCalls.push(['detail', id]),
+        successor: (id) => menuCalls.push(['successor', id]),
+        favorite: (id) => menuCalls.push(['favorite', id]),
+        askSelection: () => menuCalls.push(['askSelection']),
+        only: (id) => menuCalls.push(['only', id]),
+        add: (id) => menuCalls.push(['add', id]),
+        remove: (id) => menuCalls.push(['remove', id]),
+        nodeAction: (type, id) => menuCalls.push([type, id]),
+      },
       onFocusNode: (id) => focusedAnchors.push(id),
+      onOpenNodeDetail: (id) => openedDetail.push(id),
       onSelectAnchors: (ids) => selectedAnchors.push(ids),
       onClose: () => {}, onGeometry: () => {},
     }));
@@ -689,7 +707,19 @@ host.remove();
   const anchorRows = [...tHost.querySelectorAll('.rl-thread-anchors .rl-selection-row')];
   check('the anchor list has one row per node', anchorRows.length === 2, String(anchorRows.length));
   await React.act(async () => { anchorRows[0].querySelector('.rl-selection-title').click(); await wait(20); });
-  check('clicking an anchor focuses it', focusedAnchors.length === 1 && focusedAnchors[0] === 'n-1', JSON.stringify(focusedAnchors));
+  check('clicking a conversation node opens its detail', openedDetail.length === 1 && openedDetail[0] === 'n-1', JSON.stringify(openedDetail));
+  // Right-click opens the same node menu as the canvas.
+  await React.act(async () => {
+    anchorRows[0].querySelector('.rl-selection-title').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 80, button: 2 }));
+    await wait(30);
+  });
+  const floating = tHost.querySelector('[data-testid="floating-node-menu"]');
+  check('right-clicking a conversation node opens the node menu', floating !== null);
+  const detailItem = [...(floating?.querySelectorAll('[role="menuitem"]') ?? [])].find((item) => (item.textContent ?? '') === 'ws.menu.detail');
+  check('the floating menu carries the node actions', detailItem !== undefined);
+  await React.act(async () => { detailItem.click(); await wait(30); });
+  check('a menu action runs for that node', menuCalls.some(([action, id]) => action === 'detail' && id === 'n-1'), JSON.stringify(menuCalls));
+  check('the menu closes after an action', tHost.querySelector('[data-testid="floating-node-menu"]') === null);
   const selectAnchors = [...tHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.thread.selectAnchors');
   await React.act(async () => { selectAnchors.click(); await wait(20); });
   check('the anchors can be selected together', selectedAnchors.length === 1 && selectedAnchors[0].length === 2, JSON.stringify(selectedAnchors));

@@ -1987,6 +1987,7 @@
     "ws.thread.failed": "answer failed",
     "ws.thread.anchors": "Anchored nodes ({count})",
     "ws.thread.selectAnchors": "Select these nodes",
-    "ws.thread.noAnchors": "This question has no anchored nodes"
+    "ws.thread.noAnchors": "This question has no anchored nodes",
+    "ws.thread.nodes": "Conversation nodes ({count} anchored · {evidence} evidence)"
   }
 }

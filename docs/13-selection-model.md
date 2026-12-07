@@ -105,3 +105,11 @@ The bottom bar is a pill (`已选 N`, click opens the window). The window
 
 The same window is reachable from the toolbar (☑ N) and stays in sync with the
 canvas because it renders the live selection set.
+
+## Conversation nodes (question thread)
+
+The thread window lists the nodes the conversation is about: the question's anchors
+plus any `node` refs cited as evidence in answers. Clicking a row opens that node's
+detail window (another entry point, next to the canvas). Right-clicking a row opens
+the **same node menu as the DAG** — `nodeMenuItemsOf` builds the items for both, and
+`FloatingNodeMenu` renders them at the cursor with the canvas CSS.

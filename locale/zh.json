@@ -1987,6 +1987,7 @@
     "ws.thread.failed": "回答失败",
     "ws.thread.anchors": "锚定节点（{count}）",
     "ws.thread.selectAnchors": "选中这些节点",
-    "ws.thread.noAnchors": "这个问题没有锚定节点"
+    "ws.thread.noAnchors": "这个问题没有锚定节点",
+    "ws.thread.nodes": "对话节点（锚定 {count} · 证据 {evidence}）"
   }
 }
