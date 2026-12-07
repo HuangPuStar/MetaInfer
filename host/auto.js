@@ -7,7 +7,7 @@ import { LabError } from './git-engine.js';
 import { isDeferredNode, isNonBlockingSuccessor, runnableQueue, runnableSummary } from './kernel/runnable.js';
 import { createLowWaterPlanner, planningConfigOf } from './dispatch/low-water.js';
 import { roleTimeoutMs } from './orchestrator.js';
-import { anyFits, capacityOf } from './kernel/capacity.js';
+import { anyFits, capacityOf, nodeFits } from './kernel/capacity.js';
 
 export const LEAD_RETRY_BACKOFF_BASE_MS = 60_000;
 export const LEAD_RETRY_BACKOFF_MAX_MS = 300_000;
@@ -311,6 +311,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       pauseCounts: { ...state.pauseCounts },
       blockedBy: Array.isArray(state.blockedBy) ? state.blockedBy : [],
       lastDispatch: state.lastDispatch ?? null,
+      lastCapacity: state.lastCapacity ?? null,
       dispatchStarted: state.dispatchStarted ?? 0,
       leadFailureStreak: state.leadFailureStreak ?? 0,
       leadBackoffUntil: state.leadBackoffUntil ?? 0,
@@ -664,7 +665,26 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
 
     if (!shouldPlan) {
       if (proposed.length > 0) return waiting(projectId, 'awaitingConfirmation');
-      if (runnable.length > 0 && !anyFits(runnable, capacity)) return waiting(projectId, 'capacityFull');
+      if (runnable.length > 0 && !anyFits(runnable, capacity)) {
+        // wave30 k2: the driver parked in `waiting/capacityFull` while the pool
+        // reported a free slot and no node was running. Without the inputs of
+        // the decision there is no way to tell a real saturation from a
+        // bookkeeping bug, so record them on the state and in the event.
+        state.lastCapacity = {
+          at: Date.now(),
+          runnable: runnable.length,
+          running: running.length,
+          occupied: capacity.occupiedCount ?? null,
+          maxRunningNodes: project.config?.maxRunningNodes ?? null,
+          free: { ...(capacity.free ?? {}) },
+          canStart: capacity.canStart ?? null,
+          unfitting: runnable
+            .filter((node) => !nodeFits(node, capacity))
+            .slice(0, 5)
+            .map((node) => ({ nodeId: node.id, kind: node.kind ?? null, needs: { ...(node.needs ?? {}) } })),
+        };
+        return waiting(projectId, 'capacityFull');
+      }
       return undefined; // queue is healthy: let dispatchOnce keep the slots full
     }
     if (state.leadBackoffUntil > Date.now()) {
