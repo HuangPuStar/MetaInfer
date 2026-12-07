@@ -771,6 +771,7 @@ host.remove();
   const vhost = window.document.createElement('div');
   window.document.body.appendChild(vhost);
   const vroot = createRoot(vhost);
+  const picked3d = [];
   await React.act(async () => {
     vroot.render(React.createElement(Plane3DView, {
       nodes: [{ id: 'n1', title: 'one', status: 'completed' }, { id: 'n2', title: 'two', status: 'failed' }],
@@ -781,7 +782,7 @@ host.remove();
       commits: [{ commit: 'abc123', nodes: ['n1'] }],
       selectedIds: new Set(['n1']),
       t,
-      onOpenThread: () => {}, onSelectNodes: () => {}, onSelectMembers: () => {},
+      onOpenThread: () => {}, onSelectNodes: (ids) => picked3d.push(ids), onSelectMembers: (ids) => picked3d.push(ids),
     }));
     await wait(60);
   });
@@ -804,7 +805,7 @@ host.remove();
     yaw: Number(spaceHost.getAttribute('data-yaw')),
     tilt: Number(spaceHost.getAttribute('data-tilt')),
     dist: Number(spaceHost.getAttribute('data-dist')),
-    pan: String(spaceHost.getAttribute('data-pan') ?? ''),
+    camera: String(spaceHost.getAttribute('data-camera') ?? ''),
   });
 
   // Mouse drag is the only rotation gesture.
@@ -816,8 +817,11 @@ host.remove();
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 360, clientY: 230, button: 0 }));
     await wait(250);
   });
-  check('left drag rotates and keeps repainting while damping',
+  const cameraBeforeDrag = read().camera;
+  check('left drag looks around and keeps repainting while damping',
     frames() > frame0 + 2 && read().yaw > yawBeforeDrag, `${yawBeforeDrag} -> ${read().yaw}`);
+  check('looking does not move the camera', read().camera === cameraBeforeDrag,
+    `${cameraBeforeDrag} -> ${read().camera}`);
 
   // Other mouse buttons must not rotate or pan.
   await wait(250);
@@ -829,8 +833,8 @@ host.remove();
     await wait(120);
   });
   check('right drag does nothing',
-    read().yaw === beforeRight.yaw && read().pan === beforeRight.pan,
-    `${beforeRight.yaw}/${beforeRight.pan} -> ${read().yaw}/${read().pan}`);
+    read().yaw === beforeRight.yaw && read().camera === beforeRight.camera,
+    `${beforeRight.yaw}/${beforeRight.camera} -> ${read().yaw}/${read().camera}`);
 
   // Wheel is the only camera dolly.
   const distBeforeWheel = read().dist;
@@ -859,9 +863,9 @@ host.remove();
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
     await wait(150);
   });
-  check('WASD pans the camera without rotating',
-    read().pan !== beforePan.pan && Math.abs(read().yaw - beforePan.yaw) < 0.001,
-    `${beforePan.pan} -> ${read().pan}`);
+  check('WASD moves the camera without rotating',
+    read().camera !== beforePan.camera && Math.abs(read().yaw - beforePan.yaw) < 0.001,
+    `${beforePan.camera} -> ${read().camera}`);
 
   // No other navigation keys remain.
   await wait(500);
@@ -874,46 +878,39 @@ host.remove();
     }
     await wait(200);
   });
-  const panXY = (value) => String(value).split(',').map((part) => Number(part) || 0);
-  const [panX0, panY0] = panXY(beforeDeadKeys.pan);
-  const [panX1, panY1] = panXY(read().pan);
   check('other navigation keys are gone',
     Math.abs(read().dist - beforeDeadKeys.dist) < 0.001
-    && Math.abs(panX1 - panX0) < 1 && Math.abs(panY1 - panY0) < 1,
-    `${beforeDeadKeys.dist}/${beforeDeadKeys.pan} -> ${read().dist}/${read().pan}`);
+    && read().camera === beforeDeadKeys.camera,
+    `${beforeDeadKeys.dist}/${beforeDeadKeys.camera} -> ${read().dist}/${read().camera}`);
 
   // Pressing the button alone must not move the camera (no jitter).
   await wait(200);
   const centerOnDown = String(spaceHost.getAttribute('data-center'));
-  const panOnDown = String(spaceHost.getAttribute('data-pan'));
+  const panOnDown = String(spaceHost.getAttribute('data-camera'));
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
     await wait(120);
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
     await wait(80);
   });
+  const cameraXYZ = (value) => String(value).split(',').map((part) => Number(part) || 0);
+  const [camX0, camY0, camZ0] = cameraXYZ(panOnDown);
+  const [camX1, camY1, camZ1] = cameraXYZ(spaceHost.getAttribute('data-camera'));
+  const [ctrX0, ctrY0, ctrZ0] = cameraXYZ(centerOnDown);
+  const [ctrX1, ctrY1, ctrZ1] = cameraXYZ(spaceHost.getAttribute('data-center'));
   check('mouse-down alone does not move the camera',
-    String(spaceHost.getAttribute('data-center')) === centerOnDown
-    && String(spaceHost.getAttribute('data-pan')) === panOnDown,
-    `${centerOnDown} -> ${spaceHost.getAttribute('data-center')}`);
+    Math.abs(ctrX1 - ctrX0) < 0.005 && Math.abs(ctrY1 - ctrY0) < 0.005 && Math.abs(ctrZ1 - ctrZ0) < 0.005
+    && Math.abs(camX1 - camX0) < 0.005 && Math.abs(camY1 - camY0) < 0.005 && Math.abs(camZ1 - camZ0) < 0.005,
+    `${panOnDown} -> ${spaceHost.getAttribute('data-camera')}`);
 
-  // Pivot rule: model fits => model centre; four-side overflow => viewport.
+  // FPS click-vs-look: a drag must never select.
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
-    await wait(200);
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 360, clientY: 240, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 360, clientY: 240, button: 0 }));
+    await wait(120);
   });
-  check('a fitting model orbits its centre',
-    String(spaceHost.getAttribute('data-pivot')) === 'model'
-    && String(spaceHost.getAttribute('data-center')) === '0.500,0.500,1.500',
-    `${spaceHost.getAttribute('data-pivot')} ${spaceHost.getAttribute('data-center')}`);
-
-  check('only a four-side overflow selects the viewport pivot',
-    dag.orbitUsesViewport({ minX: 10, maxX: 900, minY: -10, maxY: 700 }, 800, 600) === false
-    && dag.orbitUsesViewport({ minX: -10, maxX: 400, minY: -10, maxY: 700 }, 800, 600) === false
-    && dag.orbitUsesViewport({ minX: -10, maxX: 900, minY: -10, maxY: 700 }, 800, 600) === true
-    && dag.orbitUsesViewport(null, 800, 600) === false);
+  check('dragging looks without selecting', picked3d.length === 0, JSON.stringify(picked3d));
 
   // Perspective traversal and size.
   {

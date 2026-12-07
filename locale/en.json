@@ -2027,6 +2027,6 @@
     "ws.menu.selection": "Selection",
     "ws.planes.focusLayer": "Focus",
     "ws.planes.allLayers": "All",
-    "ws.planes.controls3d": "WASD translate the camera · mouse drag rotates · wheel moves the camera forward/back"
+    "ws.planes.controls3d": "WASD move the camera (FPS style) · hold left button and drag to look · click to select · wheel moves forward/back"
   }
 }
