@@ -157,14 +157,40 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   host.querySelectorAll('.rl-selection-row').length === 2,
   String(host.querySelectorAll('.rl-selection-row').length));
 
+// Asking from the selection window must anchor every selected node.
+{
+  const openSel = host.querySelector('[data-testid="open-selection"]');
+  if (openSel !== null) { await React.act(async () => { openSel.click(); await wait(80); }); }
+  const askButton = [...host.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.select.ask');
+  check('the selection window offers ask', askButton !== undefined);
+  if (askButton !== undefined) {
+    await React.act(async () => { askButton.click(); await wait(80); });
+    const threadBody = host.querySelector('.rl-thread-body');
+    const input = host.querySelector('.rl-thread-input');
+    check('asking opens the thread composer', input !== null);
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+    await React.act(async () => {
+      setter.call(input, 'why these two?');
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await wait(20);
+    });
+    const send = [...host.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.thread.send');
+    await React.act(async () => { send.click(); await wait(120); });
+    const ask = commands.find((body) => body.type === 'question.ask');
+    check('the question anchors the whole selection',
+      ask !== undefined && Array.isArray(ask.nodeIds) && ask.nodeIds.length === 2,
+      JSON.stringify(ask?.nodeIds));
+  }
+}
+
 // The row asks inline; cancel keeps the slice, confirm deletes it.
 await React.act(async () => { host.querySelector('.rl-slice-row .rl-node-window-btn').click(); await wait(60); });
 check('the slice row asks before deleting', host.querySelector('.rl-row-confirm') !== null);
-check('no command is sent before confirmation', commands.length === 0, JSON.stringify(commands));
+check('no delete is sent before confirmation', commands.every((body) => body.type !== 'slice.delete'), JSON.stringify(commands));
 const cancel = host.querySelector('.rl-row-confirm-cancel');
 await React.act(async () => { cancel.click(); await wait(60); });
 check('cancel restores the row', host.querySelector('.rl-row-confirm') === null && host.querySelectorAll('.rl-slice-row').length === 2);
-check('cancel sends no command', commands.length === 0, JSON.stringify(commands));
+check('cancel sends no delete', commands.every((body) => body.type !== 'slice.delete'), JSON.stringify(commands));
 
 await React.act(async () => { host.querySelector('.rl-slice-row .rl-node-window-btn').click(); await wait(60); });
 const confirm = host.querySelector('.rl-row-confirm-danger');

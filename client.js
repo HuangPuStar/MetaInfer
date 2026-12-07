@@ -12697,7 +12697,9 @@ window.__ModuleLoader__.load({
         setThreadQuestion(question ?? null);
         // The anchors are fixed when the window opens: the selection may change while
         // the operator is typing, and the question must still be about what they saw.
-        setThreadTargets(Array.isArray(targets) ? targets : [...selectedIds]);
+        // Reopening an existing question keeps the anchors it was asked with.
+        const ownAnchors = question === null || question === undefined ? null : asArray(asObject(asObject(question).anchors).nodes);
+        setThreadTargets(Array.isArray(targets) ? targets : (ownAnchors ?? [...selectedIds]));
         setThreadOpen(true);
         setThreadBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
       }, [selectedIds]);
@@ -12712,7 +12714,7 @@ window.__ModuleLoader__.load({
         } finally {
           setThreadBusy(false);
         }
-      }, [projectId, selectedIds, t]);
+      }, [projectId, threadTargets, t]);
       // While the last message is the operator's, the answer pass is running out of
       // band: poll that question so the reply appears without a page refresh.
       React.useEffect(() => {
@@ -17354,11 +17356,14 @@ window.__ModuleLoader__.load({
         }).filter(Boolean);
         // Node menu: membership is explicit, so a plain click can stay sticky.
         const inSelection = (selection instanceof Set ? selection : new Set(selection ?? [])).has(nodeId);
-        menuItems.unshift({
-          key: 'ask',
-          label: inSelection ? t('ws.menu.ask', { count: selectionCount }) : t('ws.menu.askNode'),
-          run: () => selectionAction('ask', nodeId),
-        });
+        if (inSelection) {
+          menuItems.unshift({ key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => selectionAction('ask', nodeId) });
+        } else {
+          menuItems.unshift({ key: 'ask', label: t('ws.menu.askNode'), run: () => selectionAction('ask', nodeId) });
+          if (selectionCount > 0) {
+            menuItems.unshift({ key: 'ask-selection', label: t('ws.menu.ask', { count: selectionCount }), run: () => selectionAction('ask', null) });
+          }
+        }
         menuItems.unshift(inSelection
           ? { key: 'only', label: t('ws.menu.onlyThis'), run: () => selectionAction('only', nodeId) }
           : { key: 'add', label: t('ws.menu.addToSelection'), run: () => selectionAction('add', nodeId) });
