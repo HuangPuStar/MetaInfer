@@ -109,6 +109,38 @@ check('agents can list collections', asToolOk(viaTool) && viaTool.collections.le
 const createdByTool = await service.agentTool({ action: 'collection_create', projectId, name: 'agent made', nodeIds: ['n-1'] }, { kind: 'human', id: 'operator' });
 check('agents can create a collection', asToolOk(createdByTool) && createdByTool.name === 'agent made', JSON.stringify(createdByTool).slice(0, 120));
 
+// Nested integrity: depth, dynamic rejection, and detaching on delete.
+{
+  const deep = [];
+  let parent = null;
+  for (let index = 0; index < 8; index += 1) {
+    const row = await service.createCollection(projectId, { name: `depth-${index}` });
+    if (parent !== null) await service.addCollectionMembers(projectId, parent, { collectionIds: [row.id] });
+    deep.push(row.id);
+    parent = row.id;
+  }
+  let tooDeep = null;
+  try {
+    const leaf = await service.createCollection(projectId, { name: 'depth-9' });
+    await service.addCollectionMembers(projectId, deep[7], { collectionIds: [leaf.id] });
+  } catch (error) { tooDeep = error; }
+  check('nesting deeper than 8 is rejected', tooDeep !== null && /too deep/.test(tooDeep.message ?? ''), String(tooDeep?.message));
+
+  const dyn = await service.createCollection(projectId, { name: 'dynamic parent', kind: 'dynamic', query: { status: 'completed' } });
+  let dynamicRejected = null;
+  try { await service.addCollectionMembers(projectId, dyn.id, { collectionIds: [deep[0]] }); } catch (error) { dynamicRejected = error; }
+  check('dynamic collections cannot take membership', dynamicRejected !== null, String(dynamicRejected?.message));
+
+  const parentRow = await service.createCollection(projectId, { name: 'parent of child' });
+  const childRow = await service.createCollection(projectId, { name: 'child to delete' });
+  await service.addCollectionMembers(projectId, parentRow.id, { collectionIds: [childRow.id] });
+  await service.deleteCollection(projectId, childRow.id);
+  const parentAfter = await service.getCollection(projectId, parentRow.id);
+  check('deleting a child detaches it from its parent',
+    parentAfter.members.every((member) => !(member.type === 'collection' && member.id === childRow.id)),
+    JSON.stringify(parentAfter.members));
+}
+
 await store.close();
 console.log(failed === 0 ? '\ncollection-selftest: all checks passed' : `\ncollection-selftest: ${failed} check(s) failed`);
 process.exit(failed === 0 ? 0 : 1);

@@ -994,6 +994,24 @@ export async function openStore(ctx, config = {}) {
     return out;
   }
 
+  /** Depth of a collection in the nesting DAG (roots are 1). */
+  function collectionDepth(projectId, id, seen = new Set()) {
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    let depth = 1;
+    for (const [key, value] of tables.collection_members.entries()) {
+      if (!key.startsWith(projectId + '__')) continue;
+      if (value.memberType !== 'collection' || value.memberId !== id) continue;
+      depth = Math.max(depth, 1 + collectionDepth(projectId, value.collectionId, seen));
+    }
+    return depth;
+  }
+
+  function collectionHasDynamic(projectId, id) {
+    const row = getCollection(projectId, id);
+    return row !== undefined && row.kind === 'dynamic';
+  }
+
   /** True when `candidateId` is `ancestorId` or nested below it (cycle guard). */
   function collectionReaches(projectId, candidateId, ancestorId) {
     if (candidateId === ancestorId) return true;
@@ -1024,12 +1042,20 @@ export async function openStore(ctx, config = {}) {
   async function deleteCollection(projectId, id) {
     guardWrite('deleteCollection');
     await tables.collections.delete(collectionKeyOf(projectId, id));
-    const prefix = `${projectId}__${id}__`;
+    // Remove the collection's own members AND the rows where it is a member of a
+    // parent; leaving the latter behind made a deleted child appear in its parent.
+    const ownPrefix = `${projectId}__${id}__`;
     for (const key of [...tables.collection_members.keys()]) {
-      if (key.startsWith(prefix)) await tables.collection_members.delete(key);
+      if (key.startsWith(ownPrefix)) await tables.collection_members.delete(key);
+    }
+    for (const [key, value] of [...tables.collection_members.entries()]) {
+      if (!key.startsWith(projectId + '__')) continue;
+      if (value.memberType === 'collection' && String(value.memberId) === String(id)) {
+        await tables.collection_members.delete(key);
+      }
     }
     try {
-      wal.append({ projectId, kind: 'collection.deleted', payload: { id } });
+      wal.append({ projectId, kind: 'collection.dissolved', payload: { id } });
     } catch { /* ignore */ }
     return { deleted: true };
   }
@@ -1044,6 +1070,13 @@ export async function openStore(ctx, config = {}) {
         throw new Error('collection cycle: a collection cannot contain itself');
       }
       if (!getCollection(projectId, memberId)) throw new Error(`collection not found: ${memberId}`);
+      // Dynamic collections have no membership rows, so they cannot take part in a
+      // nesting tree; depth is capped so a view can always render the hierarchy.
+      if (collectionHasDynamic(projectId, collectionId) || collectionHasDynamic(projectId, memberId)) {
+        throw new Error('dynamic collections cannot be nested');
+      }
+      const depth = collectionDepth(projectId, collectionId) + collectionDepth(projectId, memberId);
+      if (depth > 8) throw new Error(`collection nesting too deep (${depth} > 8)`);
     }
     const record = {
       projectId,

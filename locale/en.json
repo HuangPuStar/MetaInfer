@@ -2012,6 +2012,9 @@
     "ws.planes.codeHint": "Code plane: commits and the records that used them.",
     "ws.planes.codeEmpty": "No commit recorded yet.",
     "ws.planes.commitNodes": "{count} nodes",
-    "ws.planes.selectNodes": "Select nodes"
+    "ws.planes.selectNodes": "Select nodes",
+    "ws.planes.expand": "Expand",
+    "ws.planes.collapse": "Collapse",
+    "ws.planes.gotoRecords": "Select these records in the records plane"
   }
 }

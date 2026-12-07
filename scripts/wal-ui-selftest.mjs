@@ -706,11 +706,14 @@ host.remove();
   String(planeHost.querySelectorAll('button[data-testid^="plane-"]').length));
   const familyRows = [...planeHost.querySelectorAll('[data-testid="family-plane"] .rl-plane-row')];
   check('the family plane nests a child cluster under its parent', familyRows.length === 2, String(familyRows.length));
-  const familyActions = familyRows[0].querySelectorAll('button');
-  await React.act(async () => { familyActions[0].click(); await wait(20); });
+  const familyButton = (label) => [...familyRows[0].querySelectorAll('button')].find((button) => (button.textContent ?? '') === label);
+  await React.act(async () => { familyButton('ws.planes.selectMembers').click(); await wait(20); });
   check('selecting cluster members reports them', selectedMembers.length === 1 && selectedMembers[0].length === 3, JSON.stringify(selectedMembers));
-  await React.act(async () => { familyRows[0].querySelectorAll('button')[2].click(); await wait(20); });
+  await React.act(async () => { familyButton('ws.planes.child').click(); await wait(20); });
   check('creating a child cluster reports the parent', children[0] === 'c1', JSON.stringify(children));
+  check('a cluster container can be collapsed',
+    familyRows[0].querySelector('.rl-plane-chevron') !== null,
+    familyRows[0].className);
 
   const inquiryRows = [...planeHost.querySelectorAll('[data-testid="inquiry-plane"] .rl-plane-row')];
   check('the inquiry plane nests a follow-up under its question', inquiryRows.length === 2, String(inquiryRows.length));

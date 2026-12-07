@@ -30,6 +30,26 @@ export const WAL_KINDS = Object.freeze([
   'node.title',
   'node.removed',
   'node.snapshot',
+  // Browsing layer: clusters, questions, tags, views and favorites are part of the
+  // process history too, so replay can reconstruct how the operator explored.
+  'collection.created',
+  'collection.updated',
+  'collection.deleted',
+  'collection.dissolved',
+  'collection.member.added',
+  'collection.member.removed',
+  'question.created',
+  'question.updated',
+  'question.answered',
+  'question.deleted',
+  'attribute.set',
+  'attribute.removed',
+  'namespace.registered',
+  'slice.created',
+  'slice.updated',
+  'slice.deleted',
+  'favorite.added',
+  'favorite.removed',
 ]);
 
 const SCHEMA = `

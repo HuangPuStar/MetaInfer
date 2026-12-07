@@ -1610,13 +1610,16 @@ window.__ModuleLoader__.load({
       "ws.planes.code": "代码",
       "ws.planes.codeEmpty": "还没有提交记录。",
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
+      "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
       "ws.planes.createMeta": "针对所选提问新建对话",
+      "ws.planes.expand": "展开",
       "ws.planes.family": "族",
       "ws.planes.familyChildCreate": "建子簇",
       "ws.planes.familyChildTitle": "用当前选择建子簇",
       "ws.planes.familyEmpty": "还没有簇。选中节点后可以建簇。",
       "ws.planes.familyHint": "簇可以嵌套：一个簇本身可以作为上层簇的成员。",
+      "ws.planes.gotoRecords": "在记录平面选中这些节点",
       "ws.planes.inquiry": "问询",
       "ws.planes.inquiryEmpty": "还没有问题。选中节点后提问。",
       "ws.planes.inquiryHint": "问题可以引用问题（已选 {count} 个）。",
@@ -3622,13 +3625,16 @@ window.__ModuleLoader__.load({
       "ws.planes.code": "Code",
       "ws.planes.codeEmpty": "No commit recorded yet.",
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
+      "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
       "ws.planes.createMeta": "Ask about the selected questions",
+      "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
       "ws.planes.familyChildCreate": "Create",
       "ws.planes.familyChildTitle": "Create a child cluster from the selection",
       "ws.planes.familyEmpty": "No cluster yet. Select nodes to create one.",
       "ws.planes.familyHint": "Clusters nest: a cluster can be a member of a higher-level cluster.",
+      "ws.planes.gotoRecords": "Select these records in the records plane",
       "ws.planes.inquiry": "Inquiry",
       "ws.planes.inquiryEmpty": "No question yet. Select nodes and ask.",
       "ws.planes.inquiryHint": "Questions can reference questions ({count} selected).",
@@ -4664,6 +4670,7 @@ window.__ModuleLoader__.load({
       '.rl-plane-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; min-height: 28px; }',
       '.rl-plane-row:hover { background: var(--dsw-alias-bg-layer-2); }',
       '.rl-plane-row-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-plane-chevron { width: 16px; height: 20px; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 11px; cursor: pointer; padding: 0; }',
       '.rl-plane-row-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; }',
       '.rl-plane-row-actions { margin-left: auto; display: flex; gap: 4px; }',
       '.rl-mono { font-family: var(--dsw-alias-font-mono, monospace); }',
@@ -14293,6 +14300,11 @@ window.__ModuleLoader__.load({
                     questions, t, selectedQuestionIds, onToggleQuestion: toggleQuestionSelection,
                     onOpenThread: (row) => openThread(row),
                     onCreateMeta: () => { void createMetaQuestion(); },
+                    onGotoRecords: (ids) => {
+                      const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                      if (list.length > 0) applySelection(list, list[0]);
+                      setDagPlane('records');
+                    },
                   })
                 : h(CodePlane, {
                     commits: codeCommits, t,
@@ -15095,6 +15107,7 @@ window.__ModuleLoader__.load({
 
     /** Family plane: nested collections as a tree (cluster of clusters). */
     function FamilyPlane({ collections, nodes, t, selectedCount, onSelectMembers, onAddSelection, onCreateChild, onOpenList }) {
+      const [collapsed, setCollapsed] = React.useState(() => new Set());
       const rows = asArray(collections);
       const byId = new Map(rows.map((row) => [firstString(row.id), row]));
       const childrenOf = new Map();
@@ -15113,15 +15126,27 @@ window.__ModuleLoader__.load({
       const roots = rows.filter((row) => !isChild.has(firstString(row.id)));
       const renderRow = (row, depth) => {
         const id = firstString(row.id);
+        const kids = asArray(childrenOf.get(id));
+        const isCollapsed = collapsed.has(id);
         return [
           h('div', { key: 'fam-' + id, className: 'rl-plane-row', style: { paddingLeft: String(8 + depth * 16) + 'px' } },
+            h('button', {
+              type: 'button',
+              className: 'rl-plane-chevron',
+              'aria-label': isCollapsed ? t('ws.planes.expand') : t('ws.planes.collapse'),
+              onClick: () => setCollapsed((previous) => {
+                const next = new Set(previous);
+                if (next.has(id)) next.delete(id); else next.add(id);
+                return next;
+              }),
+            }, kids.length === 0 ? '' : (isCollapsed ? '▸' : '▾')),
             h('span', { className: 'rl-plane-row-name' }, row.name),
             h('span', { className: 'rl-plane-row-meta' }, t('ws.planes.members', { nodes: row.nodeCount ?? 0, clusters: row.collectionCount ?? 0 })),
             h('span', { className: 'rl-plane-row-actions' },
               h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => onSelectMembers(asArray(row.members).filter((member) => member.type === 'node').map((member) => ({ id: member.id }))) }),
               h(LabButton, { label: t('ws.planes.addSelection'), variant: 'ghost', disabled: selectedCount === 0, onClick: () => onAddSelection(id) }),
               h(LabButton, { label: t('ws.planes.child'), variant: 'ghost', disabled: selectedCount === 0, onClick: () => onCreateChild(id) }))),
-          ...asArray(childrenOf.get(id)).map((childId) => renderRow(byId.get(childId), depth + 1)),
+          ...(isCollapsed ? [] : kids.map((childId) => renderRow(byId.get(childId), depth + 1))),
         ];
       };
       return h('div', { className: 'rl-plane', 'data-testid': 'family-plane' },
@@ -15134,7 +15159,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Inquiry plane: questions as a DAG (roots + refs), with multi-select for meta-questions. */
-    function InquiryPlane({ questions, t, selectedQuestionIds, onToggleQuestion, onOpenThread, onCreateMeta }) {
+    function InquiryPlane({ questions, t, selectedQuestionIds, onToggleQuestion, onOpenThread, onCreateMeta, onGotoRecords }) {
       const rows = asArray(questions);
       const byId = new Map(rows.map((row) => [firstString(row.id), row]));
       // A question that references another is its *child*: q2 = "about q1" means
@@ -15163,7 +15188,12 @@ window.__ModuleLoader__.load({
             h('input', { type: 'checkbox', checked: selected, 'aria-label': t('ws.planes.pickQuestion'), onChange: () => onToggleQuestion(id) }),
             h('span', { className: 'rl-chip rl-chip-mono' }, t('ws.questions.status.' + (row.status ?? 'open'))),
             h('button', { type: 'button', className: 'rl-plane-row-name', title: row.text, onClick: () => onOpenThread(row) }, row.text),
-            h('span', { className: 'rl-plane-row-meta' }, t('ws.planes.anchors', { count: anchors.length })),
+            h('button', {
+              type: 'button',
+              className: 'rl-link-btn',
+              title: t('ws.planes.gotoRecords'),
+              onClick: () => onGotoRecords(anchors),
+            }, t('ws.planes.anchors', { count: anchors.length })),
             h('span', { className: 'rl-plane-row-meta' }, id)),
           ...asArray(childrenOf.get(id)).map((childId) => renderRow(byId.get(childId), depth + 1)),
         ];

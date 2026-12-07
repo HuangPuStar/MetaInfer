@@ -85,7 +85,9 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (parsed.pathname.endsWith('/slices')) return { ok: true, status: 200, json: async () => ({ ok: true, data: { projectId: 'p1', slices } }) };
   if (parsed.pathname.endsWith('/favorites')) return { ok: true, status: 200, json: async () => ({ ok: true, data: { projectId: 'p1', favorites: [] } }) };
-  if (parsed.pathname.endsWith('/questions')) return { ok: true, status: 200, json: async () => ({ ok: true, data: { projectId: 'p1', questions: [] } }) };
+  if (parsed.pathname.endsWith('/questions')) {
+    return { ok: true, status: 200, json: async () => ({ ok: true, data: { projectId: 'p1', questions: [{ id: 'q1', text: 'why', status: 'answered', anchors: { nodes: ['n1', 'n2'], refs: [] }, messages: [], agentId: 'qagent-1' }] } }) };
+  }
   if (parsed.pathname.endsWith('/collections')) return { ok: true, status: 200, json: async () => ({ ok: true, data: { projectId: 'p1', collections: [] } }) };
   if (parsed.pathname.endsWith('/attributes')) return { ok: true, status: 200, json: async () => ({ ok: true, data: { attributes: [] } }) };
   if (parsed.pathname.endsWith('/wal')) return { ok: true, status: 200, json: async () => ({ ok: true, data: { entries: [], latestSeq: 0 } }) };
@@ -168,6 +170,11 @@ check('clicking a node in the list keeps the whole selection (sticky)',
     check(`switching to ${plane} keeps the selection`, host.querySelectorAll('.rl-selection-row').length === rowsBefore,
       `${host.querySelectorAll('.rl-selection-row').length} vs ${rowsBefore}`);
   }
+  // A question's anchor count jumps back to the records plane with those nodes selected.
+  await React.act(async () => { host.querySelector('[data-testid="plane-inquiry"]').click(); await wait(80); });
+  const anchorJump = [...host.querySelectorAll('[data-testid="inquiry-plane"] button')].find((button) => (button.textContent ?? '') === 'ws.planes.anchors');
+  check('the inquiry plane links back to the records', anchorJump !== undefined);
+  await React.act(async () => { host.querySelector('[data-testid="plane-records"]').click(); await wait(80); });
   await React.act(async () => { host.querySelector('[data-testid="plane-records"]').click(); await wait(80); });
   check('the records plane brings the canvas back', host.querySelector('[data-testid="dag-canvas"]') !== null);
   check('returning to records keeps the selection', host.querySelectorAll('.rl-selection-row').length === rowsBefore);

@@ -2012,6 +2012,9 @@
     "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
     "ws.planes.codeEmpty": "还没有提交记录。",
     "ws.planes.commitNodes": "{count} 个节点",
-    "ws.planes.selectNodes": "选中节点"
+    "ws.planes.selectNodes": "选中节点",
+    "ws.planes.expand": "展开",
+    "ws.planes.collapse": "折叠",
+    "ws.planes.gotoRecords": "在记录平面选中这些节点"
   }
 }
