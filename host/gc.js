@@ -97,7 +97,14 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
         cycleId: null,
         role: 'gc',
         sessionId,
-        model: selection.model ?? null,
+        // Same shape as worker/lead runs (beginAttempt): provider+model (+ effort),
+        // so a gc run is indistinguishable in form from the run it postmortems.
+        model: {
+          provider: selection.provider,
+          model: selection.model,
+          ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+          source: selection.source ?? 'default',
+        },
         status: 'running',
         inputSnapshot: { nodeId, termination },
         startedAt: Date.now(),

@@ -31,7 +31,8 @@ test('the gc subagent is spawned with an explicit provider/model (bug #27)', asy
   assert.deepEqual(req.agentOptions, { provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'low' });
   assert.deepEqual(req.outputSchema, GC_SCHEMA);
   const run = f.runs.find((m) => m.op === 'run.put');
-  assert.equal(run.run.model, 'deepseek-v4.1-flash', 'the run record must name the model it actually used');
+  assert.deepEqual(run.run.model, { provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'low', source: 'project-default' },
+    'the run record must name the model it actually used, in the same shape as worker runs');
   assert.equal(run.run.role, 'gc');
 });
 
@@ -39,5 +40,5 @@ test('a failed gc run still records the model it attempted', async () => {
   const f = fixture({ result: { stopReason: 'error' } });
   await f.runner.run('p', 'n-0001', { cause: 'timeout' });
   const put = f.runs.find((m) => m.op === 'run.put');
-  assert.equal(put.run.model, 'deepseek-v4.1-flash');
+  assert.equal(put.run.model.model, 'deepseek-v4.1-flash');
 });
