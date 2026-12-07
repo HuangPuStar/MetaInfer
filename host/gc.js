@@ -145,7 +145,10 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
         result = await Promise.race([
           activation.result,
           new Promise((_, reject) => {
-            const timer = setTimeout(() => reject(new Error('gc run timed out')), 120_000);
+            // Postmortem GC runs go through the reasoning model and routinely
+            // exceed two minutes; the old 120s cap failed 5/5 attempts in a
+            // 30-minute window (#43). Give the run a real chance to finish.
+            const timer = setTimeout(() => reject(new Error('gc run timed out')), 300_000);
             timer.unref?.();
           }),
         ]);
