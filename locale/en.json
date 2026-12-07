@@ -2015,6 +2015,11 @@
     "ws.planes.selectNodes": "Select nodes",
     "ws.planes.expand": "Expand",
     "ws.planes.collapse": "Collapse",
-    "ws.planes.gotoRecords": "Select these records in the records plane"
+    "ws.planes.gotoRecords": "Select these records in the records plane",
+    "ws.planes.modeTabs": "Tabs",
+    "ws.planes.modeStacked": "Stacked",
+    "ws.planes.mode3d": "3D",
+    "ws.planes.front": "Front",
+    "ws.planes.reset": "Reset"
   }
 }

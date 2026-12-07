@@ -159,6 +159,20 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   host.querySelectorAll('.rl-selection-row').length === 2,
   String(host.querySelectorAll('.rl-selection-row').length));
 
+// The three plane views are switchable in the browser.
+{
+  const stacked = host.querySelector('[data-testid="view-stacked"]');
+  check('the view switch offers stacked', stacked !== null);
+  await React.act(async () => { stacked.click(); await wait(160); });
+  check('stacked view renders four bands', host.querySelectorAll('[data-testid="stacked-planes"] .rl-stack-band').length === 4);
+  const space = host.querySelector('[data-testid="view-space"]');
+  check('the view switch offers 3D', space !== null);
+  await React.act(async () => { space.click(); await wait(160); });
+  check('3D view renders', host.querySelector('[data-testid="space-planes"]') !== null);
+  await React.act(async () => { host.querySelector('[data-testid="view-tabs"]').click(); await wait(120); });
+  check('tabs view comes back', host.querySelector('[data-testid="plane-bar"]') !== null);
+}
+
 // Plane tabs switch the content without touching the selection.
 {
   const rowsBefore = host.querySelectorAll('.rl-selection-row').length;

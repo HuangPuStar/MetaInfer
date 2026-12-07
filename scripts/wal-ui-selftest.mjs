@@ -648,6 +648,79 @@ host.remove();
   pHost.remove();
 }
 
+// --- stacked planes ---------------------------------------------------------
+{
+  const { StackedPlanes, Plane3DView } = mod.__components;
+  assert.equal(typeof StackedPlanes, 'function', 'StackedPlanes is exported');
+  assert.equal(typeof Plane3DView, 'function', 'Plane3DView is exported');
+  const shost = window.document.createElement('div');
+  window.document.body.appendChild(shost);
+  const sroot = createRoot(shost);
+  const opened = [];
+  const selected = [];
+  const layout = { positions: new Map([['n1', { x: 100, y: 50 }], ['n2', { x: 300, y: 80 }]]) };
+  await React.act(async () => {
+    sroot.render(React.createElement(StackedPlanes, {
+      records: React.createElement('div', { 'data-testid': 'fake-records' }),
+      canvasView: { zoom: 1, pan: { x: 0, y: 0 }, width: 800, height: 400 },
+      layout,
+      questions: [{ id: 'q1', text: 'why', status: 'answered', anchors: { nodes: ['n1', 'n2'], refs: [] } }],
+      collections: [{ id: 'c1', name: 'TN', members: [{ type: 'node', id: 'n1' }] }],
+      commits: [{ commit: 'abc123', nodes: ['n1', 'n2'] }],
+      t,
+      onOpenThread: (row) => opened.push(row.id),
+      onSelectNodes: (ids) => selected.push(ids),
+      onSelectMembers: (ids) => selected.push(ids),
+    }));
+    await wait(40);
+  });
+  check('stacked view renders the four bands', shost.querySelectorAll('.rl-stack-band').length === 4);
+  const questionCard = shost.querySelector('.rl-stack-question');
+  check('a question card is aligned to its anchors x', questionCard !== null && questionCard.style.left === '200px', questionCard?.style.left);
+  await React.act(async () => {
+    questionCard.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+    await wait(20);
+  });
+  check('hovering a question drops anchor ticks', shost.querySelectorAll('.rl-stack-tick').length === 2,
+    String(shost.querySelectorAll('.rl-stack-tick').length));
+  await React.act(async () => { questionCard.click(); await wait(20); });
+  check('clicking a stacked question opens its thread', opened[0] === 'q1');
+  const familyCard = shost.querySelector('.rl-stack-family');
+  await React.act(async () => { familyCard.click(); await wait(20); });
+  check('clicking a family card selects its members', selected.length >= 1 && selected[selected.length - 1][0] === 'n1', JSON.stringify(selected));
+  check('the records band hosts the real canvas', shost.querySelector('[data-testid="fake-records"]') !== null);
+  await React.act(async () => { sroot.unmount(); });
+  shost.remove();
+
+  // 3D prototype mounts and reacts to the front/reset controls.
+  const vhost = window.document.createElement('div');
+  window.document.body.appendChild(vhost);
+  const vroot = createRoot(vhost);
+  await React.act(async () => {
+    vroot.render(React.createElement(Plane3DView, {
+      nodes: [{ id: 'n1', title: 'one', status: 'completed' }, { id: 'n2', title: 'two', status: 'failed' }],
+      layout,
+      questions: [{ id: 'q1', text: 'why', anchors: { nodes: ['n1'] } }],
+      collections: [{ id: 'c1', name: 'TN', members: [{ type: 'node', id: 'n1' }] }],
+      commits: [{ commit: 'abc123', nodes: ['n1'] }],
+      selectedIds: new Set(['n1']),
+      t,
+      onOpenThread: () => {}, onSelectNodes: () => {}, onSelectMembers: () => {},
+    }));
+    await wait(60);
+  });
+  check('the 3D view mounts its canvas', vhost.querySelector('.rl-space3d-canvas') !== null);
+  check('the 3D view has front/reset controls', [...vhost.querySelectorAll('button')].some((button) => (button.textContent ?? '') === 'ws.planes.front'));
+  await React.act(async () => {
+    [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.front').click();
+    [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.reset').click();
+    await wait(30);
+  });
+  check('the 3D controls are clickable', true);
+  await React.act(async () => { vroot.unmount(); });
+  vhost.remove();
+}
+
 // --- planes -----------------------------------------------------------------
 {
   const { PlaneBar, FamilyPlane, InquiryPlane, CodePlane } = mod.__components;

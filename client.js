@@ -1619,15 +1619,20 @@ window.__ModuleLoader__.load({
       "ws.planes.familyChildTitle": "用当前选择建子簇",
       "ws.planes.familyEmpty": "还没有簇。选中节点后可以建簇。",
       "ws.planes.familyHint": "簇可以嵌套：一个簇本身可以作为上层簇的成员。",
+      "ws.planes.front": "正面",
       "ws.planes.gotoRecords": "在记录平面选中这些节点",
       "ws.planes.inquiry": "问询",
       "ws.planes.inquiryEmpty": "还没有问题。选中节点后提问。",
       "ws.planes.inquiryHint": "问题可以引用问题（已选 {count} 个）。",
       "ws.planes.inquiryMetaTitle": "针对所选提问",
       "ws.planes.members": "节点 {nodes} · 子簇 {clusters}",
+      "ws.planes.mode3d": "3D",
+      "ws.planes.modeStacked": "分层",
+      "ws.planes.modeTabs": "平面",
       "ws.planes.openList": "簇列表",
       "ws.planes.pickQuestion": "选择该问题",
       "ws.planes.records": "记录",
+      "ws.planes.reset": "复位",
       "ws.planes.selectMembers": "选中成员",
       "ws.planes.selectNodes": "选中节点",
       "ws.planes.title": "平面",
@@ -3634,15 +3639,20 @@ window.__ModuleLoader__.load({
       "ws.planes.familyChildTitle": "Create a child cluster from the selection",
       "ws.planes.familyEmpty": "No cluster yet. Select nodes to create one.",
       "ws.planes.familyHint": "Clusters nest: a cluster can be a member of a higher-level cluster.",
+      "ws.planes.front": "Front",
       "ws.planes.gotoRecords": "Select these records in the records plane",
       "ws.planes.inquiry": "Inquiry",
       "ws.planes.inquiryEmpty": "No question yet. Select nodes and ask.",
       "ws.planes.inquiryHint": "Questions can reference questions ({count} selected).",
       "ws.planes.inquiryMetaTitle": "About the selected questions",
       "ws.planes.members": "{nodes} nodes · {clusters} clusters",
+      "ws.planes.mode3d": "3D",
+      "ws.planes.modeStacked": "Stacked",
+      "ws.planes.modeTabs": "Tabs",
       "ws.planes.openList": "Cluster list",
       "ws.planes.pickQuestion": "Select this question",
       "ws.planes.records": "Records",
+      "ws.planes.reset": "Reset",
       "ws.planes.selectMembers": "Select members",
       "ws.planes.selectNodes": "Select nodes",
       "ws.planes.title": "Planes",
@@ -4660,6 +4670,26 @@ window.__ModuleLoader__.load({
       '.rl-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
       '.rl-mode-switch .rl-btn { padding: 1px 7px; font-size: 12px; line-height: 18px; min-width: 24px; }',
       '.rl-view-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-plane-view-switch { margin-left: auto; display: flex; gap: 2px; padding-left: 10px; border-left: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-stack-shell { position: relative; display: flex; flex-direction: column; min-height: 0; height: 100%; }',
+      '.rl-stack-band { position: relative; display: flex; flex-direction: column; min-height: 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); overflow: hidden; }',
+      '.rl-stack-band-title { position: absolute; left: 10px; top: 4px; z-index: 2; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; letter-spacing: 0.04em; }',
+      '.rl-stack-band-body { position: relative; flex: 1 1 auto; min-height: 0; }',
+      '.rl-stack-card { position: absolute; display: inline-flex; align-items: center; gap: 5px; max-width: 220px; padding: 2px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 10.5px; cursor: pointer; }',
+      '.rl-stack-question { border-color: color-mix(in srgb, #10b981 55%, var(--dsw-alias-border-l2)); }',
+      '.rl-stack-family { border-color: color-mix(in srgb, #8b5cf6 55%, var(--dsw-alias-border-l2)); }',
+      '.rl-stack-code { border-color: color-mix(in srgb, #f59e0b 55%, var(--dsw-alias-border-l2)); }',
+      '.rl-stack-card-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-stack-badge { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 9.5px; }',
+      '.rl-stack-empty { position: absolute; left: 10px; top: 22px; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-stack-records-band { border-bottom: 0; }',
+      '.rl-stack-records { position: absolute; inset: 0; }',
+      '.rl-stack-records .rl-workspace-grid { height: 100%; flex: none; }',
+      '.rl-stack-records .rl-canvas { height: 100%; }',
+      '.rl-stack-tick { position: absolute; width: 1px; background: color-mix(in srgb, #10b981 55%, transparent); pointer-events: none; }',
+      '.rl-space3d { position: relative; flex: 1 1 auto; min-height: 0; }',
+      '.rl-space3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; }',
+      '.rl-space3d-tools { position: absolute; right: 10px; top: 8px; z-index: 2; display: flex; gap: 4px; }',
       '.rl-planes-shell { display: flex; flex-direction: column; min-height: 0; height: 100%; }',
       '.rl-planes-shell > .rl-workspace-grid { flex: 1 1 auto; min-height: 0; }',
       '.rl-plane-bar { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
@@ -12899,6 +12929,18 @@ window.__ModuleLoader__.load({
       const [threadBusy, setThreadBusy] = React.useState(false);
       const [threadTargets, setThreadTargets] = React.useState([]);
       const [selectedQuestionIds, setSelectedQuestionIds] = React.useState(() => new Set());
+      const [canvasView, setCanvasView] = React.useState(null);
+      const [planeView, setPlaneView] = React.useState(() => {
+        try {
+          const stored = typeof localStorage !== 'undefined' ? localStorage?.getItem('dsw.metainfer.planeView') : null;
+          return ['tabs', 'stacked', 'space'].includes(stored) ? stored : 'tabs';
+        } catch { return 'tabs'; }
+      });
+      const changePlaneView = React.useCallback((next) => {
+        const mode = next === 'stacked' || next === 'space' ? next : 'tabs';
+        setPlaneView(mode);
+        try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.planeView', mode); } catch { /* best effort */ }
+      }, []);
       const [dagPlane, setDagPlane] = React.useState(() => {
         try {
           const stored = typeof localStorage !== 'undefined' ? localStorage?.getItem('dsw.metainfer.dagPlane') : null;
@@ -14186,10 +14228,7 @@ window.__ModuleLoader__.load({
         const displayNodes = replayView !== null ? replayView.nodes : nodes;
         const displayEdges = replayView !== null ? replayView.edges : edges;
         const displayNow = replayView !== null ? replayAt : now;
-        const canvasBody = h(
-          'div',
-          { className: 'rl-workspace-grid' },
-          h(DagCanvas, {
+        const canvasNode = h(DagCanvas, {
             railOpen,
             onToggleRail: () => {
               setRailOpen((value) => value !== true);
@@ -14266,23 +14305,55 @@ window.__ModuleLoader__.load({
             onSuccessor: openSuccessor,
             onOpenMergeCreate: openMergeCreate,
             onOpenDetail: openNodeWindow,
-
+            onViewChange: (next) => setCanvasView(next),
             t,
-          }),
-        );
+        });
+        const canvasBody = h('div', { className: 'rl-workspace-grid' }, canvasNode);
         body = h(
           'div',
           { className: 'rl-planes-shell' },
           h(PlaneBar, {
             plane: dagPlane,
+            view: planeView,
             counts: { records: nodes.length, family: collections.length, inquiry: questions.length, code: codeCommits.length },
             t,
+            onViewChange: changePlaneView,
             onChange: (next) => {
               setDagPlane(next);
               try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.dagPlane', next); } catch { /* best effort */ }
             },
           }),
-          dagPlane === 'records'
+          planeView === 'stacked'
+            ? h(StackedPlanes, {
+                records: canvasNode,
+                canvasView,
+                layout: pinnedLayout,
+                questions, collections, commits: codeCommits, t,
+                onOpenThread: (row) => openThread(row),
+                onSelectNodes: (ids) => {
+                  const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                  if (list.length > 0) applySelection(list, list[0]);
+                },
+                onSelectMembers: (ids) => {
+                  const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                  if (list.length > 0) applySelection(list, list[0]);
+                },
+              })
+            : planeView === 'space'
+              ? h(Plane3DView, {
+                  nodes, layout: pinnedLayout, questions, collections, commits: codeCommits,
+                  selectedIds, t,
+                  onOpenThread: (row) => openThread(row),
+                  onSelectNodes: (ids) => {
+                    const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                    if (list.length > 0) applySelection(list, list[0]);
+                  },
+                  onSelectMembers: (ids) => {
+                    const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                    if (list.length > 0) applySelection(list, list[0]);
+                  },
+                })
+            : dagPlane === 'records'
             ? canvasBody
             : dagPlane === 'family'
               ? h(FamilyPlane, {
@@ -15087,7 +15158,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Plane switcher: records / family / inquiry / code in one tab strip. */
-    function PlaneBar({ plane, counts, t, onChange }) {
+    function PlaneBar({ plane, counts, view, t, onChange, onViewChange }) {
       const items = [
         ['records', 'ws.planes.records', counts?.records ?? 0],
         ['family', 'ws.planes.family', counts?.family ?? 0],
@@ -15102,7 +15173,366 @@ window.__ModuleLoader__.load({
           variant: plane === id ? 'primary' : 'ghost',
           testId: 'plane-' + id,
           onClick: () => onChange(id),
-        })));
+        })),
+        h('span', { className: 'rl-plane-view-switch', 'data-testid': 'plane-view-switch' },
+          [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h(LabButton, {
+            key: 'view-' + id,
+            label: t(label),
+            variant: view === id ? 'primary' : 'ghost',
+            testId: 'view-' + id,
+            onClick: () => onViewChange(id),
+          }))));
+    }
+
+    /** Small ResizeObserver hook for the stacked bands. */
+    function useElementSize(ref) {
+      const [size, setSize] = React.useState({ width: 0, height: 0 });
+      React.useEffect(() => {
+        const element = ref.current;
+        if (element === null) return undefined;
+        const measure = () => {
+          const rect = element.getBoundingClientRect?.();
+          if (rect !== undefined) setSize({ width: rect.width || 0, height: rect.height || 0 });
+        };
+        measure();
+        if (typeof ResizeObserver === 'function') {
+          const observer = new ResizeObserver(measure);
+          observer.observe(element);
+          return () => observer.disconnect();
+        }
+        return undefined;
+      }, [ref]);
+      return size;
+    }
+
+    /**
+     * 方案 B：同屏四带（共享 x）。
+     *
+     * The records band hosts the real DAG canvas; the upper bands align their cards to
+     * the same world x by reading the canvas view (pan/zoom). References are vertical:
+     * hovering a question drops a thin line to each anchored record's x.
+     */
+    function StackedPlanes({ records, canvasView, layout, questions, collections, commits, t, onOpenThread, onSelectNodes, onSelectMembers, onOpenNode }) {
+      const shellRef = React.useRef(null);
+      const size = useElementSize(shellRef);
+      const [hoverQuestion, setHoverQuestion] = React.useState(null);
+      const worldX = (nodeId) => {
+        const point = layout?.positions instanceof Map ? layout.positions.get(String(nodeId)) : undefined;
+        return point === undefined ? null : point.x;
+      };
+      const screenX = (x) => {
+        if (canvasView === null || x === null || !(canvasView.width > 0)) return null;
+        return canvasView.pan.x + x * canvasView.zoom;
+      };
+      const place = (x) => {
+        const width = canvasView?.width ?? size.width;
+        if (x === null || width <= 0) return null;
+        return Math.max(6, Math.min(width - 36, x));
+      };
+      const questionRows = asArray(questions).slice(0, 60).map((row) => {
+        const anchors = asArray(asObject(row.anchors).nodes);
+        const xs = anchors.map(worldX).filter((x) => x !== null);
+        const mean = xs.length > 0 ? xs.reduce((sum, x) => sum + x, 0) / xs.length : null;
+        return { row, anchors, mean, left: place(screenX(mean)) };
+      });
+      const familyRows = asArray(collections).slice(0, 40).map((row) => {
+        const nodeIds = asArray(row.members).filter((member) => member.type === 'node').map((member) => member.id);
+        const xs = nodeIds.map(worldX).filter((x) => x !== null);
+        const mean = xs.length > 0 ? xs.reduce((sum, x) => sum + x, 0) / xs.length : null;
+        return { row, nodeIds, left: place(screenX(mean)) };
+      });
+      const codeRows = asArray(commits).slice(0, 40).map((entry) => {
+        const xs = asArray(entry.nodes).map(worldX).filter((x) => x !== null);
+        const mean = xs.length > 0 ? xs.reduce((sum, x) => sum + x, 0) / xs.length : null;
+        return { entry, left: place(screenX(mean)) };
+      });
+      const hovered = questionRows.find((item) => firstString(item.row.id) === hoverQuestion) ?? null;
+      const bands = [
+        { key: 'inquiry', title: t('ws.planes.inquiry'), flex: 0.22 },
+        { key: 'family', title: t('ws.planes.family'), flex: 0.16 },
+        { key: 'code', title: t('ws.planes.code'), flex: 0.12 },
+      ];
+      const renderBandBody = (key) => {
+        if (key === 'inquiry') {
+          return questionRows.length === 0
+            ? h('span', { className: 'rl-stack-empty' }, t('ws.planes.inquiryEmpty'))
+            : questionRows.map((item, index) => (item.left === null ? null : h('button', {
+                key: 'stack-q-' + item.row.id,
+                type: 'button',
+                className: 'rl-stack-card rl-stack-question',
+                style: { left: String(item.left) + 'px', top: String(6 + (index % 3) * 26) + 'px' },
+                title: String(item.row.text ?? ''),
+                onMouseEnter: () => setHoverQuestion(firstString(item.row.id)),
+                onMouseLeave: () => setHoverQuestion(null),
+                onClick: () => onOpenThread(item.row),
+              },
+              h(StatusDot, { status: item.row.status === 'answered' ? 'completed' : (item.row.status === 'resolved' ? 'completed' : 'planned') }),
+              h('span', { className: 'rl-stack-card-text' }, String(item.row.text ?? '').slice(0, 22)),
+              h('span', { className: 'rl-stack-badge' }, String(item.anchors.length)))));
+        }
+        if (key === 'family') {
+          return familyRows.length === 0
+            ? h('span', { className: 'rl-stack-empty' }, t('ws.planes.familyEmpty'))
+            : familyRows.map((item, index) => (item.left === null ? null : h('button', {
+                key: 'stack-f-' + item.row.id,
+                type: 'button',
+                className: 'rl-stack-card rl-stack-family',
+                style: { left: String(item.left) + 'px', top: String(6 + (index % 2) * 24) + 'px' },
+                title: item.row.name,
+                onClick: () => onSelectMembers(item.nodeIds),
+              },
+              h('span', { className: 'rl-stack-card-text' }, String(item.row.name ?? '').slice(0, 20)),
+              h('span', { className: 'rl-stack-badge' }, String(item.nodeIds.length)))));
+        }
+        return codeRows.length === 0
+          ? h('span', { className: 'rl-stack-empty' }, t('ws.planes.codeEmpty'))
+          : codeRows.map((item) => (item.left === null ? null : h('button', {
+              key: 'stack-c-' + item.entry.commit,
+              type: 'button',
+              className: 'rl-stack-card rl-stack-code',
+              style: { left: String(item.left) + 'px', top: '8px' },
+              title: item.entry.commit,
+              onClick: () => onSelectNodes(item.entry.nodes),
+            },
+            h('span', { className: 'rl-stack-card-text rl-mono' }, String(item.entry.commit).slice(0, 8)),
+            h('span', { className: 'rl-stack-badge' }, String(item.entry.nodes.length)))));
+      };
+      return h('div', { className: 'rl-stack-shell', ref: shellRef, 'data-testid': 'stacked-planes' },
+        bands.map((band) => h('div', {
+          key: 'band-' + band.key,
+          className: 'rl-stack-band',
+          'data-testid': 'stack-band-' + band.key,
+          style: { flex: String(band.flex) + ' 1 0' },
+        },
+        h('span', { className: 'rl-stack-band-title' }, band.title),
+        h('div', { className: 'rl-stack-band-body' }, renderBandBody(band.key)))),
+        h('div', { className: 'rl-stack-band rl-stack-records-band', style: { flex: '0.5 1 0' }, 'data-testid': 'stack-band-records' },
+          h('span', { className: 'rl-stack-band-title' }, t('ws.planes.records')),
+          h('div', { className: 'rl-stack-records' }, records)),
+        hovered === null ? null : hovered.anchors.map((anchorId) => {
+          const x = place(screenX(worldX(anchorId)));
+          if (x === null) return null;
+          return h('span', {
+            key: 'tick-' + anchorId,
+            className: 'rl-stack-tick',
+            style: { left: String(x) + 'px', top: '22%', bottom: '0' },
+          });
+        }),
+      );
+    }
+
+    /**
+     * 方案 C：正交 3D 平面空间（原型）。
+     *
+     * Each plane keeps its own 2D layout; z is the plane identity only. Rendering is a
+     * 2D canvas projection (no WebGL), so the plugin stays a single file: the camera is
+     * pure math and every object is drawn as a billboarded rect.
+     */
+    function Plane3DView({ nodes, layout, questions, collections, commits, t, selectedIds, onOpenThread, onSelectNodes, onSelectMembers }) {
+      const hostRef = React.useRef(null);
+      const canvasRef = React.useRef(null);
+      const size = useElementSize(hostRef);
+      const cameraRef = React.useRef({ yaw: -0.38, tilt: 0.42, zoom: 0.9 });
+      const dragRef = React.useRef(null);
+      const [, force] = React.useReducer((value) => value + 1, 0);
+      const pointsRef = React.useRef([]);
+      const projectedRef = React.useRef([]);
+      const [focusPlane, setFocusPlane] = React.useState(null);
+
+      const bounds = React.useMemo(() => {
+        let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+        for (const point of layout?.positions instanceof Map ? layout.positions.values() : []) {
+          minX = Math.min(minX, point.x); minY = Math.min(minY, point.y);
+          maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y);
+        }
+        return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+      }, [layout]);
+
+      // Build plane points once per data change.
+      React.useEffect(() => {
+        const points = [];
+        const norm = (point) => (bounds === null ? { x: 0.5, y: 0.5 } : {
+          x: (point.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+          y: (point.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+        });
+        const nodeById = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
+        const sample = asArray(nodes).filter((_, index) => index % Math.max(1, Math.ceil(asArray(nodes).length / 400)) === 0);
+        for (const node of sample) {
+          const point = layout?.positions instanceof Map ? layout.positions.get(nodeIdOf(node)) : undefined;
+          if (point === undefined) continue;
+          const normalized = norm(point);
+          points.push({ id: 'node:' + nodeIdOf(node), nodeId: nodeIdOf(node), x: normalized.x, y: normalized.y, z: 0, kind: 'node', label: nodeTitleOf(node, t), status: nodeStatusOf(node) });
+        }
+        for (const entry of asArray(commits)) {
+          const ids = asArray(entry.nodes);
+          const xs = ids.map((id) => layout?.positions.get(id)).filter((point) => point !== undefined);
+          if (xs.length === 0) continue;
+          const mean = xs.reduce((acc, point) => ({ x: acc.x + point.x / xs.length, y: acc.y + point.y / xs.length }), { x: 0, y: 0 });
+          const normalized = norm(mean);
+          points.push({ id: 'commit:' + entry.commit, commit: entry.commit, ids, x: normalized.x, y: normalized.y, z: 1, kind: 'commit', label: String(entry.commit).slice(0, 7) });
+        }
+        for (const row of asArray(collections)) {
+          const ids = asArray(row.members).filter((member) => member.type === 'node').map((member) => member.id);
+          const xs = ids.map((id) => layout?.positions.get(id)).filter((point) => point !== undefined);
+          if (xs.length === 0) continue;
+          const mean = xs.reduce((acc, point) => ({ x: acc.x + point.x / xs.length, y: acc.y + point.y / xs.length }), { x: 0, y: 0 });
+          const normalized = norm(mean);
+          points.push({ id: 'family:' + row.id, collectionId: row.id, ids, x: normalized.x, y: normalized.y, z: 2, kind: 'family', label: String(row.name ?? '') });
+        }
+        for (const row of asArray(questions)) {
+          const anchors = asArray(asObject(row.anchors).nodes);
+          const xs = anchors.map((id) => layout?.positions.get(id)).filter((point) => point !== undefined);
+          const mean = xs.length === 0 ? { x: bounds?.minX ?? 0, y: bounds?.minY ?? 0 }
+            : xs.reduce((acc, point) => ({ x: acc.x + point.x / xs.length, y: acc.y + point.y / xs.length }), { x: 0, y: 0 });
+          const normalized = norm(mean);
+          points.push({ id: 'question:' + row.id, question: row, anchors, x: normalized.x, y: normalized.y, z: 3, kind: 'question', label: String(row.text ?? '') });
+        }
+        pointsRef.current = points;
+        // nodeById keeps the node reference for title/status; not needed after build.
+        void nodeById;
+      }, [nodes, layout, questions, collections, commits, bounds, t]);
+
+      React.useEffect(() => {
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        const width = Math.max(1, size.width);
+        const height = Math.max(1, size.height);
+        canvas.width = Math.max(1, Math.round(width * (window.devicePixelRatio || 1)));
+        canvas.height = Math.max(1, Math.round(height * (window.devicePixelRatio || 1)));
+        const ctx = canvas.getContext?.('2d');
+        if (!ctx) return;
+        ctx.setTransform?.(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+        const camera = cameraRef.current;
+        const cy = Math.cos(camera.yaw); const sy = Math.sin(camera.yaw);
+        const cx = Math.cos(camera.tilt); const sx = Math.sin(camera.tilt);
+        const scale = Math.min(width, height) * 0.62 * camera.zoom;
+        const project = (point) => {
+          const px = (point.x - 0.5) * 1.6;
+          const py = (point.y - 0.5) * 1.2;
+          const pz = (point.z - 1.5) * 0.6;
+          const rx = px * cy + pz * sy;
+          const rz = -px * sy + pz * cy;
+          const ry = py * cx - rz * sx;
+          const depth = py * sx + rz * cx;
+          return { x: width / 2 + rx * scale, y: height / 2 + ry * scale, depth };
+        };
+        const planeColors = ['#3b82f6', '#f59e0b', '#8b5cf6', '#10b981'];
+        const planeNames = [t('ws.planes.records'), t('ws.planes.code'), t('ws.planes.family'), t('ws.planes.inquiry')];
+        ctx.clearRect?.(0, 0, width, height);
+        // Planes first, far to near.
+        for (let plane = 0; plane < 4; plane += 1) {
+          const corners = [
+            { x: 0, y: 0, z: plane }, { x: 1, y: 0, z: plane },
+            { x: 1, y: 1, z: plane }, { x: 0, y: 1, z: plane },
+          ].map((point) => project({ ...point, x: point.x * 1, y: point.y }));
+          ctx.beginPath?.();
+          corners.forEach((corner, index) => (index === 0 ? ctx.moveTo?.(corner.x, corner.y) : ctx.lineTo?.(corner.x, corner.y)));
+          ctx.closePath?.();
+          const active = focusPlane === null || focusPlane === plane;
+          ctx.fillStyle = planeColors[plane] + (active ? '18' : '08');
+          ctx.fill?.();
+          ctx.strokeStyle = planeColors[plane] + (active ? '70' : '30');
+          ctx.lineWidth = 1;
+          ctx.stroke?.();
+          const label = corners[0];
+          ctx.fillStyle = planeColors[plane];
+          ctx.font = '11px sans-serif';
+          ctx.fillText?.(planeNames[plane], label.x + 6, label.y - 6);
+        }
+        // Objects, near last.
+        const projected = [];
+        const sorted = [...pointsRef.current].sort((left, right) => project(right).depth - project(left).depth);
+        for (const point of sorted) {
+          const at = project(point);
+          projected.push({ ...point, sx: at.x, sy: at.y });
+          const active = focusPlane === null || focusPlane === point.z;
+          ctx.globalAlpha = active ? 1 : 0.22;
+          if (point.kind === 'node') {
+            const selected = selectedIds instanceof Set && selectedIds.has(point.nodeId);
+            ctx.fillStyle = selected ? '#4aa3ff' : '#94a3b8';
+            ctx.beginPath?.();
+            ctx.arc?.(at.x, at.y, selected ? 3.4 : 1.8, 0, Math.PI * 2);
+            ctx.fill?.();
+          } else {
+            const color = point.kind === 'question' ? '#10b981' : point.kind === 'family' ? '#8b5cf6' : '#f59e0b';
+            ctx.fillStyle = color;
+            ctx.fillRect?.(at.x - 4, at.y - 4, 8, 8);
+            if (focusPlane === point.z || point.kind === 'question') {
+              ctx.fillStyle = '#e2ecf5';
+              ctx.font = '10px sans-serif';
+              ctx.fillText?.(String(point.label).slice(0, 16), at.x + 8, at.y + 3);
+            }
+          }
+          ctx.globalAlpha = 1;
+        }
+        projectedRef.current = projected;
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '10px sans-serif';
+        ctx.fillText?.('拖动旋转 · 滚轮缩放 · 点击选中 · 1-4 聚焦平面', 10, height - 10);
+      }, [size, t, focusPlane, selectedIds]);
+
+      const onPointerDown = (event) => {
+        dragRef.current = { x: event.clientX ?? 0, y: event.clientY ?? 0, yaw: cameraRef.current.yaw, tilt: cameraRef.current.tilt, moved: 0 };
+        try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+      };
+      const onPointerMove = (event) => {
+        const drag = dragRef.current;
+        if (drag === null) return;
+        const dx = (event.clientX ?? 0) - drag.x;
+        const dy = (event.clientY ?? 0) - drag.y;
+        drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+        cameraRef.current = {
+          ...cameraRef.current,
+          yaw: Math.max(-0.9, Math.min(0.9, drag.yaw + dx * 0.006)),
+          tilt: Math.max(0.06, Math.min(0.9, drag.tilt - dy * 0.004)),
+        };
+        force();
+      };
+      const onPointerUp = (event) => {
+        const drag = dragRef.current;
+        dragRef.current = null;
+        if (drag === null || drag.moved > 4) return;
+        const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        const x = (event.clientX ?? 0) - rect.left;
+        const y = (event.clientY ?? 0) - rect.top;
+        let best = null;
+        let bestDistance = 14;
+        for (const point of projectedRef.current) {
+          const distance = Math.hypot(point.sx - x, point.sy - y);
+          if (distance < bestDistance) { best = point; bestDistance = distance; }
+        }
+        if (best === null) return;
+        if (best.kind === 'node') onSelectNodes([best.nodeId]);
+        else if (best.kind === 'question') onOpenThread(best.question);
+        else if (best.kind === 'family') onSelectMembers(best.ids);
+        else if (best.kind === 'commit') onSelectNodes(best.ids);
+      };
+      const onWheel = (event) => {
+        event.preventDefault?.();
+        cameraRef.current = { ...cameraRef.current, zoom: Math.max(0.3, Math.min(2.4, cameraRef.current.zoom * Math.exp(-(event.deltaY ?? 0) * 0.001))) };
+        force();
+      };
+      React.useEffect(() => {
+        const onKey = (event) => {
+          if (['1', '2', '3', '4'].includes(event.key)) setFocusPlane(Number(event.key) - 1);
+          if (event.key === 'Escape') setFocusPlane(null);
+          if (String(event.key).toLowerCase() === 'f') cameraRef.current = { yaw: 0, tilt: 0.02, zoom: 0.9 };
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, []);
+      return h('div', { className: 'rl-space3d', ref: hostRef, 'data-testid': 'space-planes' },
+        h('div', { className: 'rl-space3d-tools' },
+          h(LabButton, { label: t('ws.planes.front'), variant: 'ghost', onClick: () => { cameraRef.current = { yaw: 0, tilt: 0.02, zoom: 0.9 }; force(); } }),
+          h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => { cameraRef.current = { yaw: -0.38, tilt: 0.42, zoom: 0.9 }; setFocusPlane(null); force(); } })),
+        h('canvas', {
+          ref: canvasRef,
+          className: 'rl-space3d-canvas',
+          onPointerDown,
+          onPointerMove,
+          onPointerUp,
+          onWheel,
+        }));
     }
 
     /** Family plane: nested collections as a tree (cluster of clusters). */
@@ -17153,7 +17583,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, canvasTool, onCanvasToolChange, onSelectionAction, onOpenQuery, onOpenSelection, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, canvasTool, onCanvasToolChange, onSelectionAction, onOpenQuery, onOpenSelection, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, onViewChange, rail, railOpen, onToggleRail, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -17234,6 +17664,11 @@ window.__ModuleLoader__.load({
         const size = sizeRef.current;
         const view = viewRef.current;
         if (size.width <= 0 || size.height <= 0) return;
+        const nowEmit = Date.now();
+        if (nowEmit - viewEmitRef.current > 100 && typeof onViewChange === 'function') {
+          viewEmitRef.current = nowEmit;
+          onViewChange({ zoom: view.zoom, pan: { x: view.pan.x, y: view.pan.y }, width: size.width, height: size.height });
+        }
         const dpr = view.dpr;
         const wantW = Math.max(1, Math.round(size.width * dpr));
         const wantH = Math.max(1, Math.round(size.height * dpr));
@@ -17494,6 +17929,7 @@ window.__ModuleLoader__.load({
       const minimapRef = React.useRef(null);
       const minimapCacheRef = React.useRef({ scene: null, canvas: null, bounds: null });
       const spaceRef = React.useRef(false);
+      const viewEmitRef = React.useRef(0);
       const tool = canvasTool === 'normal' || canvasTool === 'select' || canvasTool === 'pan'
         ? canvasTool
         : (panMode === true ? 'pan' : 'select');
@@ -26357,6 +26793,8 @@ window.__ModuleLoader__.load({
         SelectionPill,
         SelectionWindow,
         PlaneBar,
+        StackedPlanes,
+        Plane3DView,
         FamilyPlane,
         InquiryPlane,
         CodePlane,

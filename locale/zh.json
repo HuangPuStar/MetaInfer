@@ -2015,6 +2015,11 @@
     "ws.planes.selectNodes": "选中节点",
     "ws.planes.expand": "展开",
     "ws.planes.collapse": "折叠",
-    "ws.planes.gotoRecords": "在记录平面选中这些节点"
+    "ws.planes.gotoRecords": "在记录平面选中这些节点",
+    "ws.planes.modeTabs": "平面",
+    "ws.planes.modeStacked": "分层",
+    "ws.planes.mode3d": "3D",
+    "ws.planes.front": "正面",
+    "ws.planes.reset": "复位"
   }
 }
