@@ -1455,6 +1455,7 @@ window.__ModuleLoader__.load({
       "ws.menu.removeFromSelection": "从选择中移除",
       "ws.menu.retry": "重试",
       "ws.menu.saveView": "保存视图…",
+      "ws.menu.selection": "选择",
       "ws.menu.start": "▶ 启动节点",
       "ws.menu.trace": "查看 Profile 追踪",
       "ws.menu.unfavorite": "取消收藏",
@@ -1627,9 +1628,12 @@ window.__ModuleLoader__.load({
       "ws.planes.inquiryMetaTitle": "针对所选提问",
       "ws.planes.members": "节点 {nodes} · 子簇 {clusters}",
       "ws.planes.mode3d": "3D",
+      "ws.planes.modeOverlay": "叠加",
       "ws.planes.modeStacked": "分层",
       "ws.planes.modeTabs": "平面",
+      "ws.planes.opacity": "透明度",
       "ws.planes.openList": "簇列表",
+      "ws.planes.overlayHint": "层透明度",
       "ws.planes.pickQuestion": "选择该问题",
       "ws.planes.records": "记录",
       "ws.planes.reset": "复位",
@@ -3475,6 +3479,7 @@ window.__ModuleLoader__.load({
       "ws.menu.removeFromSelection": "Remove from selection",
       "ws.menu.retry": "Retry",
       "ws.menu.saveView": "Save view…",
+      "ws.menu.selection": "Selection",
       "ws.menu.start": "▶ Start node",
       "ws.menu.trace": "View profile trace",
       "ws.menu.unfavorite": "Remove from favorites",
@@ -3647,9 +3652,12 @@ window.__ModuleLoader__.load({
       "ws.planes.inquiryMetaTitle": "About the selected questions",
       "ws.planes.members": "{nodes} nodes · {clusters} clusters",
       "ws.planes.mode3d": "3D",
+      "ws.planes.modeOverlay": "Overlay",
       "ws.planes.modeStacked": "Stacked",
       "ws.planes.modeTabs": "Tabs",
+      "ws.planes.opacity": "opacity",
       "ws.planes.openList": "Cluster list",
+      "ws.planes.overlayHint": "Layer opacity",
       "ws.planes.pickQuestion": "Select this question",
       "ws.planes.records": "Records",
       "ws.planes.reset": "Reset",
@@ -4687,6 +4695,16 @@ window.__ModuleLoader__.load({
       '.rl-stack-records .rl-workspace-grid { height: 100%; flex: none; }',
       '.rl-stack-records .rl-canvas { height: 100%; }',
       '.rl-stack-tick { position: absolute; width: 1px; background: color-mix(in srgb, #10b981 55%, transparent); pointer-events: none; }',
+      '.rl-overlay-shell { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }',
+      '.rl-overlay-records { position: absolute; inset: 0; }',
+      '.rl-overlay-records .rl-workspace-grid { height: 100%; }',
+      '.rl-overlay-lines { position: absolute; inset: 0; pointer-events: none; }',
+      '.rl-overlay-marker { position: absolute; transform: translate(-50%, -50%); padding: 1px 5px; border: 1px solid; border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 80%, transparent); color: var(--dsw-alias-label-primary); font: inherit; font-size: 9.5px; cursor: pointer; z-index: 3; backdrop-filter: blur(2px); }',
+      '.rl-overlay-marker:hover { opacity: 1; z-index: 4; }',
+      '.rl-overlay-controls { position: absolute; right: 10px; top: 10px; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 5px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 90%, transparent); }',
+      '.rl-overlay-title { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-overlay-slider { display: inline-flex; align-items: center; gap: 4px; color: var(--dsw-alias-label-secondary); font-size: 10.5px; }',
+      '.rl-overlay-slider input { width: 64px; }',
       '.rl-space3d { position: relative; flex: 1 1 auto; min-height: 0; }',
       '.rl-space3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; }',
       '.rl-space3d-tools { position: absolute; right: 10px; top: 8px; z-index: 2; display: flex; gap: 4px; }',
@@ -6270,6 +6288,14 @@ window.__ModuleLoader__.load({
      * @param {{status: string, childCount?: number, sealed?: boolean, isMerge?: boolean}} input
      * @returns {string[]} action ids in menu order
      */
+    /** Keep a menu fully on screen: flip/clamp instead of spilling over the edge. */
+    function clampMenuPosition(x, y, menuWidth, menuHeight, viewWidth, viewHeight) {
+      const margin = 8;
+      const left = Math.max(margin, Math.min(Number(x) || 0, Math.max(margin, viewWidth - menuWidth - margin)));
+      const top = Math.max(margin, Math.min(Number(y) || 0, Math.max(margin, viewHeight - menuHeight - margin)));
+      return { x: left, y: top };
+    }
+
     /**
      * Items of a node's context menu, shared by the canvas and the question thread.
      *
@@ -6325,6 +6351,21 @@ window.__ModuleLoader__.load({
         return { key: id, ...build() };
       }).filter(Boolean);
       const inSelection = (selection instanceof Set ? selection : new Set(selection ?? [])).has(nodeId);
+      if (selectionCount > 0) {
+        items.push({
+          key: 'selection-actions',
+          label: t('ws.menu.selection'),
+          children: [
+            { key: 'sel-cluster', label: t('ws.menu.cluster'), run: () => call('cluster') },
+            { key: 'sel-save-view', label: t('ws.menu.saveView'), run: () => call('saveView') },
+            { key: 'sel-tag', label: t('ws.menu.batchTag'), run: () => call('batchTag') },
+            { key: 'sel-idea', label: t('ws.menu.idea'), run: () => call('idea') },
+            { key: 'sel-copy', label: t('ws.menu.copySelection'), run: () => call('copySelection') },
+            { key: 'sel-sep', kind: 'separator' },
+            { key: 'sel-clear', label: t('ws.menu.clearSelection'), run: () => call('clearSelection') },
+          ],
+        });
+      }
       if (inSelection) {
         items.unshift({ key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => call('askSelection') });
       } else {
@@ -11714,10 +11755,13 @@ window.__ModuleLoader__.load({
             open ? level(children, depth + 1, { top: 0, left: '100%' }) : null);
         }),
       );
+      const viewWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
+      const viewHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+      const position = clampMenuPosition(x, y, 220, Math.min(480, 16 + asArray(items).length * 29), viewWidth, viewHeight);
       return h('div', {
         className: 'rl-floating-menu-layer',
         'data-testid': 'floating-node-menu',
-        style: { position: 'fixed', left: Math.max(0, x), top: Math.max(0, y), zIndex: 100001 },
+        style: { position: 'fixed', left: position.x, top: position.y, zIndex: 100001 },
       }, level(items, 0, { position: 'static' }));
     }
 
@@ -12933,11 +12977,11 @@ window.__ModuleLoader__.load({
       const [planeView, setPlaneView] = React.useState(() => {
         try {
           const stored = typeof localStorage !== 'undefined' ? localStorage?.getItem('dsw.metainfer.planeView') : null;
-          return ['tabs', 'stacked', 'space'].includes(stored) ? stored : 'tabs';
+          return ['tabs', 'stacked', 'overlay', 'space'].includes(stored) ? stored : 'tabs';
         } catch { return 'tabs'; }
       });
       const changePlaneView = React.useCallback((next) => {
-        const mode = next === 'stacked' || next === 'space' ? next : 'tabs';
+        const mode = next === 'stacked' || next === 'overlay' || next === 'space' ? next : 'tabs';
         setPlaneView(mode);
         try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.planeView', mode); } catch { /* best effort */ }
       }, []);
@@ -14339,6 +14383,22 @@ window.__ModuleLoader__.load({
                   if (list.length > 0) applySelection(list, list[0]);
                 },
               })
+            : planeView === 'overlay'
+              ? h(OverlayPlanes, {
+                  records: canvasNode,
+                  canvasView,
+                  layout: pinnedLayout,
+                  questions, collections, commits: codeCommits, t,
+                  onOpenThread: (row) => openThread(row),
+                  onSelectNodes: (ids) => {
+                    const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                    if (list.length > 0) applySelection(list, list[0]);
+                  },
+                  onSelectMembers: (ids) => {
+                    const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                    if (list.length > 0) applySelection(list, list[0]);
+                  },
+                })
             : planeView === 'space'
               ? h(Plane3DView, {
                   nodes, layout: pinnedLayout, questions, collections, commits: codeCommits,
@@ -15175,7 +15235,7 @@ window.__ModuleLoader__.load({
           onClick: () => onChange(id),
         })),
         h('span', { className: 'rl-plane-view-switch', 'data-testid': 'plane-view-switch' },
-          [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h(LabButton, {
+          [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['overlay', 'ws.planes.modeOverlay'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h(LabButton, {
             key: 'view-' + id,
             label: t(label),
             variant: view === id ? 'primary' : 'ghost',
@@ -15318,6 +15378,92 @@ window.__ModuleLoader__.load({
             style: { left: String(x) + 'px', top: '22%', bottom: '0' },
           });
         }),
+      );
+    }
+
+    /**
+     * 透明度叠加：记录画布之上叠三层的标记，透明度可调。
+     *
+     * 这是"用不透明度区分层级"的试验：所有平面共享记录画布的坐标系（pan/zoom），
+     * 问询/族/代码以半透明标记落在对应记录的位置上；悬停问题时画出到锚点的引线。
+     */
+    function OverlayPlanes({ records, canvasView, layout, questions, collections, commits, t, onOpenThread, onSelectNodes, onSelectMembers }) {
+      const hostRef = React.useRef(null);
+      const size = useElementSize(hostRef);
+      const [opacity, setOpacity] = React.useState({ inquiry: 0.85, family: 0.6, code: 0.55 });
+      const [hover, setHover] = React.useState(null);
+      const worldPoint = (nodeId) => (layout?.positions instanceof Map ? layout.positions.get(String(nodeId)) : undefined);
+      const toScreen = (point) => {
+        if (point === undefined || canvasView === null) return null;
+        return { x: canvasView.pan.x + point.x * canvasView.zoom, y: canvasView.pan.y + point.y * canvasView.zoom };
+      };
+      const meanOf = (ids) => {
+        const points = asArray(ids).map(worldPoint).filter((point) => point !== undefined);
+        if (points.length === 0) return undefined;
+        return points.reduce((acc, point) => ({ x: acc.x + point.x / points.length, y: acc.y + point.y / points.length }), { x: 0, y: 0 });
+      };
+      const markers = [];
+      for (const row of asArray(questions)) {
+        const anchors = asArray(asObject(row.anchors).nodes);
+        const at = toScreen(meanOf(anchors));
+        if (at !== null) markers.push({ id: 'q:' + row.id, kind: 'question', row, anchors, at });
+      }
+      for (const row of asArray(collections)) {
+        const ids = asArray(row.members).filter((member) => member.type === 'node').map((member) => member.id);
+        const at = toScreen(meanOf(ids));
+        if (at !== null) markers.push({ id: 'f:' + row.id, kind: 'family', row, ids, at });
+      }
+      for (const entry of asArray(commits)) {
+        const at = toScreen(meanOf(entry.nodes));
+        if (at !== null) markers.push({ id: 'c:' + entry.commit, kind: 'commit', entry, at });
+      }
+      const hovered = markers.find((marker) => marker.id === hover) ?? null;
+      const lines = hovered === null || hovered.kind !== 'question'
+        ? []
+        : asArray(hovered.anchors).map((anchorId) => {
+            const at = toScreen(worldPoint(anchorId));
+            return at === null ? null : { x1: hovered.at.x, y1: hovered.at.y, x2: at.x, y2: at.y };
+          }).filter(Boolean);
+      const colorOf = (kind) => (kind === 'question' ? '#10b981' : kind === 'family' ? '#8b5cf6' : '#f59e0b');
+      const alphaOf = (kind) => (kind === 'question' ? opacity.inquiry : kind === 'family' ? opacity.family : opacity.code);
+      return h('div', { className: 'rl-overlay-shell', ref: hostRef, 'data-testid': 'overlay-planes' },
+        h('div', { className: 'rl-overlay-records' }, records),
+        h('svg', { className: 'rl-overlay-lines', width: '100%', height: '100%' },
+          lines.map((line, index) => h('line', {
+            key: 'line-' + index,
+            x1: line.x1, y1: line.y1, x2: line.x2, y2: line.y2,
+            stroke: '#10b981', strokeWidth: 1, strokeDasharray: '3 3', opacity: 0.8,
+          }))),
+        markers.map((marker) => h('button', {
+          key: marker.id,
+          type: 'button',
+          className: 'rl-overlay-marker rl-overlay-' + marker.kind,
+          title: marker.kind === 'question' ? String(marker.row.text ?? '') : marker.kind === 'family' ? String(marker.row.name ?? '') : String(marker.entry.commit),
+          'data-on-marker': 'true',
+          style: {
+            left: String(marker.at.x) + 'px',
+            top: String(marker.at.y) + 'px',
+            borderColor: colorOf(marker.kind),
+            opacity: String(alphaOf(marker.kind)),
+          },
+          onMouseEnter: () => setHover(marker.id),
+          onMouseLeave: () => setHover(null),
+          onClick: () => {
+            if (marker.kind === 'question') onOpenThread(marker.row);
+            else if (marker.kind === 'family') onSelectMembers(marker.ids);
+            else onSelectNodes(marker.entry.nodes);
+          },
+        }, marker.kind === 'question' ? String(marker.row.id ?? '') : marker.kind === 'family' ? String(marker.row.name ?? '').slice(0, 10) : String(marker.entry.commit).slice(0, 6))),
+        h('div', { className: 'rl-overlay-controls' },
+          h('span', { className: 'rl-overlay-title' }, t('ws.planes.overlayHint')),
+          [['inquiry', 'ws.planes.inquiry'], ['family', 'ws.planes.family'], ['code', 'ws.planes.code']].map(([key, label]) => h('label', { key: 'op-' + key, className: 'rl-overlay-slider' },
+            h('span', null, t(label)),
+            h('input', {
+              type: 'range', min: '0', max: '1', step: '0.05',
+              value: String(opacity[key]),
+              'aria-label': t(label) + ' ' + t('ws.planes.opacity'),
+              onChange: (event) => setOpacity((previous) => ({ ...previous, [key]: Number(event.target.value) })),
+            })))),
       );
     }
 
@@ -18275,11 +18421,18 @@ window.__ModuleLoader__.load({
         const id = hit === null ? null : hit.id;
       if (id !== null) onSelect(id);
       const rect = hostRef.current ? hostRef.current.getBoundingClientRect() : { left: 0, top: 0 };
-      setMenu({
-        nodeId: id,
-        x: Math.max(0, Math.round((event.clientX ?? 0) - rect.left)),
-        y: Math.max(0, Math.round((event.clientY ?? 0) - rect.top)),
-      });
+      const itemCount = menuItemsFor(id).length;
+      const viewWidth = rect.width || hostRef.current?.clientWidth || 0;
+      const viewHeight = rect.height || hostRef.current?.clientHeight || 0;
+      const position = clampMenuPosition(
+        (event.clientX ?? 0) - rect.left,
+        (event.clientY ?? 0) - rect.top,
+        220,
+        Math.min(480, 16 + itemCount * 29),
+        viewWidth,
+        viewHeight,
+      );
+      setMenu({ nodeId: id, x: Math.round(position.x), y: Math.round(position.y) });
       };
 
       const selectionCount = (selection instanceof Set ? selection : new Set(selection ?? [])).size;
@@ -18305,76 +18458,42 @@ window.__ModuleLoader__.load({
           ].filter(Boolean);
         }
         const node = sceneRef.current?.byId?.get(nodeId)?.node ?? null;
-        const status = node === null ? 'planned' : nodeStatusOf(node);
-        const childCount = sceneRef.current?.childCount?.get(nodeId) ?? 0;
-        const sealed = node === null ? false : nodeSealedFlagOf(node);
-        const isMerge = node === null ? false : nodeIsMergeOf(node);
-        const currentPriority = node === null ? '' : nodePriorityClassOf(node);
-        const actions = nodeActionsOf({ status, childCount, sealed, isMerge });
-
-        const builders = {
-          child: () => ({ label: t('ws.menu.createChild'), run: () => onSuccessor(nodeId) }),
-          files: () => ({ label: t('ws.menu.files'), run: () => onOpenFiles(nodeId) }),
-          detail: () => ({ label: t('ws.menu.detail'), run: () => { if (typeof onOpenDetail === 'function') onOpenDetail(nodeId); } }),
-          trace: () => ({ label: t('ws.menu.trace'), run: () => onOpenTrace(nodeId) }),
-          native: () => ({ label: t('ws.menu.native'), run: () => onOpenNative(nodeId, 'trajectory') }),
-          start: () => ({ label: t('ws.menu.start'), run: () => onNodeAction('node.start', nodeId) }),
-          cancel: () => ({ label: t('ws.menu.cancel'), run: () => onNodeAction('node.cancel', nodeId) }),
-          continue: () => ({ label: t('ws.menu.continue'), run: () => onContinue(nodeId) }),
-          merge: () => ({ label: t('ws.menu.createMerge'), run: () => { if (typeof onOpenMergeCreate === 'function') onOpenMergeCreate(nodeId); } }),
-          approve: () => ({ label: t('ws.menu.approve'), run: () => onProposalAction('approve', nodeId) }),
-          reject: () => ({ label: t('ws.menu.reject'), run: () => onProposalAction('reject', nodeId) }),
-          retry: () => ({ label: t('ws.menu.retry'), run: () => onRetryRequest(nodeId) }),
-          escalate: () => ({ label: t('ws.menu.escalate'), run: () => onEscalate(nodeId) }),
-          favorite: () => ({
-            label: (favoriteIds instanceof Set && favoriteIds.has(nodeId)) ? t('ws.menu.unfavorite') : t('ws.menu.favorite'),
-            run: () => { if (typeof onToggleFavorite === 'function') onToggleFavorite(nodeId); },
-          }),
-          copy: () => ({ label: t('ws.menu.copyId'), run: () => { void copyTextToClipboard(nodeId); } }),
-          priority: () => ({
-            label: t('ws.menu.priority'),
-            children: [
-              {
-                key: 'raise',
-                label: t('ws.menu.priorityRaise'),
-                run: () => onNodeAction('node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'raise') } }),
-              },
-              {
-                key: 'lower',
-                label: t('ws.menu.priorityLower'),
-                run: () => onNodeAction('node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'lower') } }),
-              },
-              { key: 'sep', kind: 'separator' },
-              ...PRIORITY_ORDER.map((cls) => ({
-                key: 'set-' + cls,
-                label: (cls === currentPriority ? '✓ ' : '') + t('ws.menu.prioritySet', { class: t('priority.' + cls) }),
-                run: () => onNodeAction('node.priority', nodeId, { priority: { class: cls } }),
-              })),
-            ],
-          }),
-        };
-        const menuItems = actions.map((id) => {
-          const build = builders[id];
-          if (typeof build !== 'function') return null;
-          return { key: id, ...build() };
-        }).filter(Boolean);
-        // Node menu: membership is explicit, so a plain click can stay sticky.
-        const inSelection = (selection instanceof Set ? selection : new Set(selection ?? [])).has(nodeId);
-        if (inSelection) {
-          menuItems.unshift({ key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => selectionAction('ask', nodeId) });
-        } else {
-          menuItems.unshift({ key: 'ask', label: t('ws.menu.askNode'), run: () => selectionAction('ask', nodeId) });
-          if (selectionCount > 0) {
-            menuItems.unshift({ key: 'ask-selection', label: t('ws.menu.ask', { count: selectionCount }), run: () => selectionAction('ask', null) });
-          }
-        }
-        menuItems.unshift(inSelection
-          ? { key: 'only', label: t('ws.menu.onlyThis'), run: () => selectionAction('only', nodeId) }
-          : { key: 'add', label: t('ws.menu.addToSelection'), run: () => selectionAction('add', nodeId) });
-        if (inSelection) {
-          menuItems.unshift({ key: 'remove', label: t('ws.menu.removeFromSelection'), run: () => selectionAction('remove', nodeId) });
-        }
-        return menuItems;
+        // The canvas and the conversation lists share one item builder, so both
+        // right-click menus offer exactly the same actions (including 建簇).
+        const augmented = node === null ? null : { ...node, childCount: sceneRef.current?.childCount?.get(nodeId) ?? 0 };
+        return nodeMenuItemsOf({
+          node: augmented,
+          nodeId,
+          favoriteIds,
+          selection: selectionOf(),
+          selectionCount,
+          t,
+          actions: {
+            successor: onSuccessor,
+            files: onOpenFiles,
+            detail: onOpenDetail,
+            trace: onOpenTrace,
+            native: (id) => onOpenNative(id, 'trajectory'),
+            nodeAction: onNodeAction,
+            continue: onContinue,
+            merge: onOpenMergeCreate,
+            proposalAction: onProposalAction,
+            retry: onRetryRequest,
+            escalate: onEscalate,
+            favorite: onToggleFavorite,
+            askNode: (id) => selectionAction('ask', id),
+            askSelection: () => selectionAction('ask'),
+            only: (id) => selectionAction('only', id),
+            add: (id) => selectionAction('add', id),
+            remove: (id) => selectionAction('remove', id),
+            cluster: () => selectionAction('cluster'),
+            saveView: () => selectionAction('slice'),
+            batchTag: () => selectionAction('tag'),
+            idea: () => selectionAction('idea'),
+            copySelection: () => selectionAction('copy'),
+            clearSelection: () => selectionAction('clear'),
+          },
+        });
       };
 
       // Flip nested levels to the left when the root menu sits in the right half.
@@ -26774,7 +26893,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
@@ -26794,6 +26913,7 @@ window.__ModuleLoader__.load({
         SelectionWindow,
         PlaneBar,
         StackedPlanes,
+        OverlayPlanes,
         Plane3DView,
         FamilyPlane,
         InquiryPlane,

@@ -2020,6 +2020,10 @@
     "ws.planes.modeStacked": "Stacked",
     "ws.planes.mode3d": "3D",
     "ws.planes.front": "Front",
-    "ws.planes.reset": "Reset"
+    "ws.planes.reset": "Reset",
+    "ws.planes.modeOverlay": "Overlay",
+    "ws.planes.overlayHint": "Layer opacity",
+    "ws.planes.opacity": "opacity",
+    "ws.menu.selection": "Selection"
   }
 }

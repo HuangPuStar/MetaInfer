@@ -75,3 +75,10 @@
 1. `deleteCollection` 只删自身成员行，**遗留父簇指向它的行** → 删除时同时移除 `memberType:'collection', memberId:id`，并写 `collection.dissolved`。
 2. WAL `WAL_KINDS` 只有节点类事件，族/问询的 kind 不会出现在筛选里；补充 `collection.nested/moved/status/dissolved`、`question.meta.created/member.added/removed/ref.added/removed`，并给 payload 加 `txId`，使一次多成员操作可整体回放。
 3. `listCollections` 现在物化每个簇的全部成员 → 树形读取按展开层级懒加载。
+
+## 已实现（v1.1）
+
+- 视图切换：平面 / 分层 / 叠加 / 3D；
+- **叠加**：记录画布之上叠加问询/族/代码标记，三个透明度滑杆独立控制，问询标记悬停画出到锚点的引线；标记点击分别打开线程 / 选中成员 / 选中提交节点；
+- 菜单修复：节点右键菜单包含「选择」子菜单（建簇、保存视图、批量打标签、记灵感、复制、清空）；菜单在画布/视口边缘自动钳制，不再溢出；
+- 分层模式下画布 view 通过 `onViewChange` 暴露，上方卡片随平移缩放对齐。

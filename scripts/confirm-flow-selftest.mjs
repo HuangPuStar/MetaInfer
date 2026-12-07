@@ -165,6 +165,10 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   check('the view switch offers stacked', stacked !== null);
   await React.act(async () => { stacked.click(); await wait(160); });
   check('stacked view renders four bands', host.querySelectorAll('[data-testid="stacked-planes"] .rl-stack-band').length === 4);
+  const overlay = host.querySelector('[data-testid="view-overlay"]');
+  check('the view switch offers overlay', overlay !== null);
+  await React.act(async () => { overlay.click(); await wait(160); });
+  check('overlay view renders over the records', host.querySelector('[data-testid="overlay-planes"]') !== null);
   const space = host.querySelector('[data-testid="view-space"]');
   check('the view switch offers 3D', space !== null);
   await React.act(async () => { space.click(); await wait(160); });

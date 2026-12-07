@@ -648,6 +648,57 @@ host.remove();
   pHost.remove();
 }
 
+// --- overlay planes ---------------------------------------------------------
+{
+  const { OverlayPlanes } = mod.__components;
+  assert.equal(typeof OverlayPlanes, 'function', 'OverlayPlanes is exported');
+  const oHost = window.document.createElement('div');
+  window.document.body.appendChild(oHost);
+  const oRoot = createRoot(oHost);
+  const opened = [];
+  const selected = [];
+  const layout = { positions: new Map([['n1', { x: 100, y: 50 }], ['n2', { x: 300, y: 80 }]]) };
+  await React.act(async () => {
+    oRoot.render(React.createElement(OverlayPlanes, {
+      records: React.createElement('div', { 'data-testid': 'overlay-records' }),
+      canvasView: { zoom: 1, pan: { x: 0, y: 0 }, width: 800, height: 400 },
+      layout,
+      questions: [{ id: 'q1', text: 'why', status: 'answered', anchors: { nodes: ['n1', 'n2'], refs: [] } }],
+      collections: [{ id: 'c1', name: 'TN', members: [{ type: 'node', id: 'n1' }] }],
+      commits: [{ commit: 'abc123', nodes: ['n1'] }],
+      t,
+      onOpenThread: (row) => opened.push(row.id),
+      onSelectNodes: (ids) => selected.push(ids),
+      onSelectMembers: (ids) => selected.push(ids),
+    }));
+    await wait(40);
+  });
+  const markers = [...oHost.querySelectorAll('.rl-overlay-marker')];
+  check('overlay draws a marker per plane object', markers.length === 3, String(markers.length));
+  const questionMarker = markers.find((marker) => marker.classList.contains('rl-overlay-question'));
+  check('the question marker sits at the mean anchor position',
+    questionMarker !== null && questionMarker.style.left === '200px' && questionMarker.style.top === '65px',
+    `${questionMarker?.style.left}/${questionMarker?.style.top}`);
+  check('layer opacity is adjustable', oHost.querySelectorAll('input[type="range"]').length === 3);
+  const slider = oHost.querySelectorAll('input[type="range"]')[0];
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+  await React.act(async () => {
+    setter.call(slider, '0.2');
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    slider.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(30);
+  });
+  check('moving the slider changes marker opacity',
+    Number(questionMarker.style.opacity) < 0.85, questionMarker.style.opacity);
+  await React.act(async () => { questionMarker.click(); await wait(20); });
+  check('clicking an overlay marker opens its thread', opened[0] === 'q1');
+  const familyMarker = markers.find((marker) => marker.classList.contains('rl-overlay-family'));
+  await React.act(async () => { familyMarker.click(); await wait(20); });
+  check('a family marker selects its members', selected.length >= 1 && selected[selected.length - 1][0] === 'n1', JSON.stringify(selected));
+  await React.act(async () => { oRoot.unmount(); });
+  oHost.remove();
+}
+
 // --- stacked planes ---------------------------------------------------------
 {
   const { StackedPlanes, Plane3DView } = mod.__components;

@@ -2020,6 +2020,10 @@
     "ws.planes.modeStacked": "分层",
     "ws.planes.mode3d": "3D",
     "ws.planes.front": "正面",
-    "ws.planes.reset": "复位"
+    "ws.planes.reset": "复位",
+    "ws.planes.modeOverlay": "叠加",
+    "ws.planes.overlayHint": "层透明度",
+    "ws.planes.opacity": "透明度",
+    "ws.menu.selection": "选择"
   }
 }

@@ -786,6 +786,16 @@ const favEvent = new window.MouseEvent('contextmenu', {
   check('clearing the anchor keeps the selection', nullKeeps.size === 1 && nullKeeps.has('n-1'));
 }
 
+// Menus are clamped into the visible area (stacked bands are small).
+{
+  const inside = dag.clampMenuPosition(790, 590, 220, 300, 800, 600);
+  check('a menu near the corner is clamped inside', inside.x === 572 && inside.y === 292, JSON.stringify(inside));
+  const negative = dag.clampMenuPosition(-20, -20, 220, 300, 800, 600);
+  check('a menu above/left is clamped to the margin', negative.x === 8 && negative.y === 8, JSON.stringify(negative));
+  const roomy = dag.clampMenuPosition(100, 100, 220, 300, 800, 600);
+  check('a menu with room keeps its position', roomy.x === 100 && roomy.y === 100);
+}
+
 // Right-click must not change membership; the node menu acts on the clicked node.
 {
   const nodeMenuHost = window.document.createElement('div');
@@ -821,6 +831,14 @@ const favEvent = new window.MouseEvent('contextmenu', {
   check('right-click does not change the selection', selectionWrites.length === 0, JSON.stringify(selectionWrites));
   const askLabel = items.map((item) => item.textContent ?? '').find((label) => label.startsWith('ws.menu.ask'));
   check('the ask label carries the selection count', typeof askLabel === 'string' && askLabel.startsWith('ws.menu.ask#'), String(askLabel));
+  const selectionGroup = items.find((item) => (item.textContent ?? '').startsWith('ws.menu.selection'));
+  check('the node menu groups selection actions', selectionGroup !== undefined, JSON.stringify(items.map((item) => item.textContent)));
+  if (selectionGroup !== undefined) {
+    await React.act(async () => { selectionGroup.click(); await wait(30); });
+    const submenuItems = [...nodeMenuHost.querySelectorAll('[data-testid="dag-context-submenu"] [role="menuitem"]')];
+    check('the selection submenu offers 建簇', submenuItems.some((item) => (item.textContent ?? '') === 'ws.menu.cluster'),
+      JSON.stringify(submenuItems.map((item) => item.textContent)));
+  }
   const membershipItem = items.find((item) => ['ws.menu.onlyThis', 'ws.menu.addToSelection'].includes((item.textContent ?? '').trim()));
   check('the node menu offers an explicit membership action', membershipItem !== undefined, JSON.stringify(items.map((item) => item.textContent)));
   if (membershipItem !== undefined) {
