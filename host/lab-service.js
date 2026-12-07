@@ -619,6 +619,18 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     1,
     365,
   );
+  // wave32: a multi-parent join may either be handed to a worker session
+  // ('worker', the historical behaviour) or be written by the Host itself
+  // ('synthesize'), which removes the 20-minute wall clock and the extra slot
+  // from the join path entirely. 08 measured 1.7% join completion over 225
+  // attempts, almost all of it join sessions timing out.
+  if (input.scheduling?.joinMode !== undefined) {
+    const mode = String(input.scheduling.joinMode);
+    if (mode !== 'worker' && mode !== 'synthesize') {
+      throw new LabError('bad_request', "config.scheduling.joinMode must be 'worker' or 'synthesize'");
+    }
+    scheduling.joinMode = mode;
+  }
   config.scheduling = scheduling;
 
   // 5.4.2: retention is an explicit policy, not an implicit log rotation. The

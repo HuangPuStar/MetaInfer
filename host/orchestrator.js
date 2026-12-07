@@ -1150,6 +1150,63 @@ export function unreachableNodeReferences(proposal, nodes, parentIds) {
   return referenced.filter((id) => byId.has(id) && !reachable.has(id));
 }
 
+/**
+ * joinMode='synthesize' (wave32): the Host writes the merged record itself
+ * instead of handing the join to a worker session. Keeping the node shape in a
+ * pure function lets the shape be tested without a live store or git.
+ */
+export function buildSynthesizedMerge({
+  projectId, nodeId, title, prompt, successCriteria = '', parents, ids, taskType,
+  timeboxMinutes, worktreeRoot, now = Date.now(),
+}) {
+  const primary = parents[0];
+  const heads = parents.map((parent) => ({ nodeId: parent.id, headCommit: parent.git?.headCommit ?? null }));
+  const reportText = [
+    `Synthesized merge of ${ids.join(', ')} (Host-side, no worker session).`,
+    ...heads.map((row) => `- ${row.nodeId} at ${row.headCommit ?? 'unknown'}`),
+    'No file conflicts were resolved here: each parent branch already stands on its own commit.',
+    'Anything that needs a real three-way merge is left to the planner as a normal node.',
+  ].join('\n');
+  return {
+    id: nodeId,
+    projectId,
+    title,
+    prompt,
+    successCriteria,
+    status: 'completed',
+    kind: 'merge',
+    parentId: primary.id,
+    parentIds: ids,
+    createdBy: 'user',
+    createdByRunId: null,
+    execution: { profile: 'dsh', driver: 'dsh' },
+    taskType,
+    needs: {},
+    timeboxMs: timeboxMinutes * 60_000,
+    anchorSessionId: newSessionId(),
+    sessionId: newSessionId(),
+    deadlineAt: null,
+    attempts: [],
+    reportText,
+    report: null,
+    merge: {
+      primaryParentId: primary.id,
+      parentIds: ids,
+      state: 'synthesized',
+      conflictFiles: [],
+      prepared: heads,
+      synthesizedAt: now,
+    },
+    git: {
+      branch: `dshex/${projectId}/${nodeId}`,
+      worktreePath: path.join(worktreeRoot, nodeId),
+      baseCommit: primary.git.headCommit,
+      headCommit: primary.git.headCommit,
+    },
+    timestamps: { createdAt: now, lastActivityAt: now, plannedAt: now, runnableAt: now, startedAt: now, finishedAt: now, updatedAt: now },
+  };
+}
+
 export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }) {
   /**
    * Review claims (QA Q9): one expert at a time may propose a successor for one
@@ -3187,47 +3244,44 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       }
       const primary = parents[0];
       const nodeId = `n-${String(project.counters.nextNodeSeq).padStart(4, '0')}`;
-      const prompt = typeof input?.prompt === 'string' && input.prompt.trim().length >= 10
-        ? input.prompt.trim()
-        : [
-            `Merge the evidence of these parent experiments into one node: ${ids.join(', ')}.`,
-            'Resolve any conflicts, keep the strongest evidence from each branch, and produce a short',
-            'merged report plus any reusable notes or artifacts. Do not modify unrelated code.',
-          ].join('\n');
-      const node = {
-        id: nodeId,
-        projectId,
-        title,
-        prompt,
-        successCriteria: typeof input?.successCriteria === 'string' ? input.successCriteria.trim() : '',
-        status: 'planned',
-        kind: 'merge',
-        parentId: primary.id,
-        parentIds: ids,
-        createdBy: 'user',
-        createdByRunId: null,
-        ...(validatedModel ? { model: { ...cleanModelRef(validatedModel), source: 'user' } } : {}),
-        execution: { profile: 'dsh', driver: 'dsh' },
-        taskType: execution.taskType,
-        needs: {},
-        timeboxMs: timeboxMinutes * 60_000,
-        anchorSessionId: newSessionId(),
-        sessionId: newSessionId(),
-        deadlineAt: null,
-        merge: {
-          primaryParentId: primary.id,
-          parentIds: ids,
-          state: 'pending',
-          conflictFiles: [],
-        },
-        git: {
-          branch: `dshex/${projectId}/${nodeId}`,
-          worktreePath: path.join(project.repo.worktreeRoot, nodeId),
-          baseCommit: primary.git.headCommit,
-          headCommit: null,
-        },
-        timestamps: { createdAt: Date.now(), lastActivityAt: null },
-      };
+      // joinMode='synthesize' (wave31/32): a merge is bookkeeping, not a worker
+      // session. Multi-parent joins were being handed to a fresh DSH run with a
+      // 20-minute wall clock while six siblings competed for the same slot, so
+      // they timed out far more often than they merged (08: 1.7% completion over
+      // 225 joins). In this mode the Host writes the merged record itself and
+      // leaves real conflicts to the planner as ordinary nodes.
+      if (project.config?.scheduling?.joinMode === 'synthesize') {
+        const now = Date.now();
+        const node = buildSynthesizedMerge({
+          projectId,
+          nodeId,
+          title,
+          prompt,
+          successCriteria: typeof input?.successCriteria === 'string' ? input.successCriteria.trim() : '',
+          parents,
+          ids,
+          taskType: execution.taskType,
+          timeboxMinutes,
+          worktreeRoot: project.repo.worktreeRoot,
+          now,
+        });
+        const counters = {
+          ...project.counters,
+          nextNodeSeq: (project.counters.nextNodeSeq ?? 2) + 1,
+          nodes: (project.counters.nodes ?? 0) + 1,
+        };
+        const result = await commitMutations(projectId, [{
+          op: 'node.create',
+          node,
+          counters,
+          eventType: 'node/synthesized',
+          eventData: { title: node.title, parentId: primary.id, parentIds: ids, kind: 'merge', state: 'synthesized' },
+        }], { causeId: `merge:${nodeId}` });
+        for (const parent of parents) {
+          await sealParent(project, parent, parent.git.headCommit);
+        }
+        return { node: store.getNode(projectId, nodeId), revision: result.revision, synthesized: true };
+      }
       const counters = {
         ...project.counters,
         nextNodeSeq: (project.counters.nextNodeSeq ?? 2) + 1,
