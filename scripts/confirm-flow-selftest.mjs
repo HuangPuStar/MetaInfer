@@ -157,6 +157,22 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   host.querySelectorAll('.rl-selection-row').length === 2,
   String(host.querySelectorAll('.rl-selection-row').length));
 
+// Plane tabs switch the content without touching the selection.
+{
+  const rowsBefore = host.querySelectorAll('.rl-selection-row').length;
+  for (const [plane, testId] of [['family', 'family-plane'], ['inquiry', 'inquiry-plane'], ['code', 'code-plane']]) {
+    const tab = host.querySelector(`[data-testid="plane-${plane}"]`);
+    check(`the ${plane} plane tab exists`, tab !== null);
+    await React.act(async () => { tab.click(); await wait(80); });
+    check(`the ${plane} plane renders`, host.querySelector(`[data-testid="${testId}"]`) !== null);
+    check(`switching to ${plane} keeps the selection`, host.querySelectorAll('.rl-selection-row').length === rowsBefore,
+      `${host.querySelectorAll('.rl-selection-row').length} vs ${rowsBefore}`);
+  }
+  await React.act(async () => { host.querySelector('[data-testid="plane-records"]').click(); await wait(80); });
+  check('the records plane brings the canvas back', host.querySelector('[data-testid="dag-canvas"]') !== null);
+  check('returning to records keeps the selection', host.querySelectorAll('.rl-selection-row').length === rowsBefore);
+}
+
 // Asking from the selection window must anchor every selected node.
 {
   const openSel = host.querySelector('[data-testid="open-selection"]');

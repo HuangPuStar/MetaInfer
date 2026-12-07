@@ -1604,6 +1604,30 @@ window.__ModuleLoader__.load({
       "ws.operator.missing": "暂时无法获取写权限凭据。只读页面仍可使用。",
       "ws.operator.nextStep": "请重试获取当前凭据，再明确重做本次操作；此前的操作不会自动重放。",
       "ws.operator.reload": "刷新",
+      "ws.planes.addSelection": "加入当前选择",
+      "ws.planes.anchors": "锚定 {count}",
+      "ws.planes.child": "建子簇",
+      "ws.planes.code": "代码",
+      "ws.planes.codeEmpty": "还没有提交记录。",
+      "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
+      "ws.planes.commitNodes": "{count} 个节点",
+      "ws.planes.createMeta": "针对所选提问新建对话",
+      "ws.planes.family": "族",
+      "ws.planes.familyChildCreate": "建子簇",
+      "ws.planes.familyChildTitle": "用当前选择建子簇",
+      "ws.planes.familyEmpty": "还没有簇。选中节点后可以建簇。",
+      "ws.planes.familyHint": "簇可以嵌套：一个簇本身可以作为上层簇的成员。",
+      "ws.planes.inquiry": "问询",
+      "ws.planes.inquiryEmpty": "还没有问题。选中节点后提问。",
+      "ws.planes.inquiryHint": "问题可以引用问题（已选 {count} 个）。",
+      "ws.planes.inquiryMetaTitle": "针对所选提问",
+      "ws.planes.members": "节点 {nodes} · 子簇 {clusters}",
+      "ws.planes.openList": "簇列表",
+      "ws.planes.pickQuestion": "选择该问题",
+      "ws.planes.records": "记录",
+      "ws.planes.selectMembers": "选中成员",
+      "ws.planes.selectNodes": "选中节点",
+      "ws.planes.title": "平面",
       "ws.poll.nextRetry": "下一次重试约 {seconds}s 后",
       "ws.poll.offline": "连接中断，正在重试…",
       "ws.poll.retry": "立即重试",
@@ -3592,6 +3616,30 @@ window.__ModuleLoader__.load({
       "ws.operator.missing": "The write credential is unavailable. Read-only views remain available.",
       "ws.operator.nextStep": "Retry to obtain the current credential, then repeat your action explicitly. The previous action will not be replayed.",
       "ws.operator.reload": "Reload",
+      "ws.planes.addSelection": "Add selection",
+      "ws.planes.anchors": "{count} anchored",
+      "ws.planes.child": "New child",
+      "ws.planes.code": "Code",
+      "ws.planes.codeEmpty": "No commit recorded yet.",
+      "ws.planes.codeHint": "Code plane: commits and the records that used them.",
+      "ws.planes.commitNodes": "{count} nodes",
+      "ws.planes.createMeta": "Ask about the selected questions",
+      "ws.planes.family": "Family",
+      "ws.planes.familyChildCreate": "Create",
+      "ws.planes.familyChildTitle": "Create a child cluster from the selection",
+      "ws.planes.familyEmpty": "No cluster yet. Select nodes to create one.",
+      "ws.planes.familyHint": "Clusters nest: a cluster can be a member of a higher-level cluster.",
+      "ws.planes.inquiry": "Inquiry",
+      "ws.planes.inquiryEmpty": "No question yet. Select nodes and ask.",
+      "ws.planes.inquiryHint": "Questions can reference questions ({count} selected).",
+      "ws.planes.inquiryMetaTitle": "About the selected questions",
+      "ws.planes.members": "{nodes} nodes · {clusters} clusters",
+      "ws.planes.openList": "Cluster list",
+      "ws.planes.pickQuestion": "Select this question",
+      "ws.planes.records": "Records",
+      "ws.planes.selectMembers": "Select members",
+      "ws.planes.selectNodes": "Select nodes",
+      "ws.planes.title": "Planes",
       "ws.poll.nextRetry": "next retry in ~{seconds}s",
       "ws.poll.offline": "Connection lost — retrying…",
       "ws.poll.retry": "Retry now",
@@ -4606,6 +4654,19 @@ window.__ModuleLoader__.load({
       '.rl-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
       '.rl-mode-switch .rl-btn { padding: 1px 7px; font-size: 12px; line-height: 18px; min-width: 24px; }',
       '.rl-view-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-planes-shell { display: flex; flex-direction: column; min-height: 0; height: 100%; }',
+      '.rl-planes-shell > .rl-workspace-grid { flex: 1 1 auto; min-height: 0; }',
+      '.rl-plane-bar { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-plane-bar-title { color: var(--dsw-alias-label-tertiary); font-size: 11px; margin-right: 6px; }',
+      '.rl-plane { display: flex; flex-direction: column; gap: 2px; padding: 10px; overflow: auto; min-height: 0; flex: 1 1 auto; }',
+      '.rl-plane-head { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; }',
+      '.rl-plane-head > span { flex: 1 1 auto; }',
+      '.rl-plane-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; min-height: 28px; }',
+      '.rl-plane-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-plane-row-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-plane-row-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; }',
+      '.rl-plane-row-actions { margin-left: auto; display: flex; gap: 4px; }',
+      '.rl-mono { font-family: var(--dsw-alias-font-mono, monospace); }',
       '.rl-query-body { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }',
       '.rl-query-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--dsw-alias-label-secondary); font-size: 12px; }',
       '.rl-query-row select.rl-input { height: 28px; padding: 2px 6px; }',
@@ -12830,6 +12891,28 @@ window.__ModuleLoader__.load({
       const [threadQuestion, setThreadQuestion] = React.useState(null);
       const [threadBusy, setThreadBusy] = React.useState(false);
       const [threadTargets, setThreadTargets] = React.useState([]);
+      const [selectedQuestionIds, setSelectedQuestionIds] = React.useState(() => new Set());
+      const [dagPlane, setDagPlane] = React.useState(() => {
+        try {
+          const stored = typeof localStorage !== 'undefined' ? localStorage?.getItem('dsw.metainfer.dagPlane') : null;
+          return ['records', 'family', 'inquiry', 'code'].includes(stored) ? stored : 'records';
+        } catch { return 'records'; }
+      });
+      const codeCommits = React.useMemo(() => {
+        const groups = new Map();
+        for (const node of asArray(snapshot?.nodes)) {
+          const commit = firstString(asObject(asObject(node).git).headCommit);
+          if (commit === '') continue;
+          const entry = groups.get(commit) ?? { commit, nodes: [], statuses: new Map() };
+          entry.nodes.push(nodeIdOf(node));
+          const status = nodeStatusOf(node);
+          entry.statuses.set(status, (entry.statuses.get(status) ?? 0) + 1);
+          groups.set(commit, entry);
+        }
+        return [...groups.values()]
+          .sort((left, right) => right.nodes.length - left.nodes.length)
+          .map((entry) => ({ ...entry, statuses: [...entry.statuses.entries()] }));
+      }, [snapshot?.nodes]);
       const [threadBox, setThreadBox] = React.useState({ x: 380, y: 140, w: 460, h: 520, min: false, z: 110 });
       const openThread = React.useCallback((question, targets) => {
         setThreadQuestion(question ?? null);
@@ -13097,6 +13180,80 @@ window.__ModuleLoader__.load({
           },
         });
       }, [askPrompt, closePrompt, projectId, selectedIds, t]);
+
+      const addSelectionToCollection = React.useCallback(async (collectionId) => {
+        const ids = [...selectedIds];
+        if (ids.length === 0) return;
+        try {
+          await api.command({ type: 'collection.add', projectId, collectionId, nodeIds: ids }, undefined, t);
+          void reloadCollections();
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, reloadCollections, selectedIds, t]);
+      const createChildCollection = React.useCallback((parentId) => {
+        const ids = [...selectedIds];
+        if (ids.length === 0) return;
+        askPrompt({
+          title: t('ws.planes.familyChildTitle'),
+          placeholder: t('ws.collections.namePlaceholder'),
+          confirmLabel: t('ws.planes.familyChildCreate'),
+          onConfirm: (name) => {
+            const clean = firstString(name).trim();
+            if (clean === '') return;
+            closePrompt();
+            void (async () => {
+              try {
+                const created = await api.command({ type: 'collection.create', projectId, name: clean, nodeIds: ids }, undefined, t);
+                const row = asObject(asObject(created).collection ?? created);
+                if (firstString(row.id) !== '') {
+                  await api.command({ type: 'collection.add', projectId, collectionId: parentId, collectionIds: [row.id] }, undefined, t);
+                }
+                void reloadCollections();
+              } catch (error) {
+                setActionError(describeError(error, t));
+              }
+            })();
+          },
+        });
+      }, [askPrompt, closePrompt, projectId, reloadCollections, selectedIds, t]);
+      const toggleQuestionSelection = React.useCallback((questionId) => {
+        const id = firstString(questionId);
+        if (id === '') return;
+        setSelectedQuestionIds((previous) => {
+          const next = new Set(previous);
+          if (next.has(id)) next.delete(id); else next.add(id);
+          return next;
+        });
+      }, []);
+      const createMetaQuestion = React.useCallback(() => {
+        const refs = [...selectedQuestionIds];
+        if (refs.length === 0) return;
+        askPrompt({
+          title: t('ws.planes.inquiryMetaTitle'),
+          placeholder: t('ws.thread.placeholder'),
+          confirmLabel: t('ws.thread.send'),
+          onConfirm: (text) => {
+            const clean = firstString(text).trim();
+            if (clean === '') return;
+            closePrompt();
+            void (async () => {
+              try {
+                const created = await api.command({
+                  type: 'question.ask', projectId, text: clean,
+                  nodeIds: [...selectedIds], refs,
+                }, undefined, t);
+                const row = asObject(asObject(created).question ?? created);
+                setQuestions((previous) => [row, ...previous]);
+                setSelectedQuestionIds(new Set());
+                openThread(row);
+              } catch (error) {
+                setActionError(describeError(error, t));
+              }
+            })();
+          },
+        });
+      }, [askPrompt, closePrompt, openThread, projectId, selectedIds, selectedQuestionIds, t]);
 
       const handleSelectionAction = React.useCallback((action, nodeId = null) => {
         const clicked = firstString(nodeId);
@@ -14022,7 +14179,7 @@ window.__ModuleLoader__.load({
         const displayNodes = replayView !== null ? replayView.nodes : nodes;
         const displayEdges = replayView !== null ? replayView.edges : edges;
         const displayNow = replayView !== null ? replayAt : now;
-        body = h(
+        const canvasBody = h(
           'div',
           { className: 'rl-workspace-grid' },
           h(DagCanvas, {
@@ -14105,6 +14262,46 @@ window.__ModuleLoader__.load({
 
             t,
           }),
+        );
+        body = h(
+          'div',
+          { className: 'rl-planes-shell' },
+          h(PlaneBar, {
+            plane: dagPlane,
+            counts: { records: nodes.length, family: collections.length, inquiry: questions.length, code: codeCommits.length },
+            t,
+            onChange: (next) => {
+              setDagPlane(next);
+              try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.dagPlane', next); } catch { /* best effort */ }
+            },
+          }),
+          dagPlane === 'records'
+            ? canvasBody
+            : dagPlane === 'family'
+              ? h(FamilyPlane, {
+                  collections, nodes, t, selectedCount: selectedIds.size,
+                  onSelectMembers: (members) => {
+                    const ids = asArray(members).map((member) => firstString(asObject(member).id)).filter((id) => id !== '');
+                    if (ids.length > 0) applySelection(ids, ids[0]);
+                  },
+                  onAddSelection: (collectionId) => { void addSelectionToCollection(collectionId); },
+                  onCreateChild: (collectionId) => { void createChildCollection(collectionId); },
+                  onOpenList: () => { setCollectionsOpen(true); },
+                })
+              : dagPlane === 'inquiry'
+                ? h(InquiryPlane, {
+                    questions, t, selectedQuestionIds, onToggleQuestion: toggleQuestionSelection,
+                    onOpenThread: (row) => openThread(row),
+                    onCreateMeta: () => { void createMetaQuestion(); },
+                  })
+                : h(CodePlane, {
+                    commits: codeCommits, t,
+                    onSelectNodes: (ids) => {
+                      const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                      if (list.length > 0) applySelection(list, list[0]);
+                      setDagPlane('records');
+                    },
+                  }),
         );
       } else if (snapshot?.phase === 'error') {
         body = h(
@@ -14875,6 +15072,124 @@ window.__ModuleLoader__.load({
           t('ws.select.count', { count }) + (locked === true ? ' · ' + t('ws.select.lock') : '')),
         h('button', { type: 'button', className: 'rl-selection-pill-clear', title: t('ws.menu.clearSelection'), onClick: onClear }, '×'),
       );
+    }
+
+    /** Plane switcher: records / family / inquiry / code in one tab strip. */
+    function PlaneBar({ plane, counts, t, onChange }) {
+      const items = [
+        ['records', 'ws.planes.records', counts?.records ?? 0],
+        ['family', 'ws.planes.family', counts?.family ?? 0],
+        ['inquiry', 'ws.planes.inquiry', counts?.inquiry ?? 0],
+        ['code', 'ws.planes.code', counts?.code ?? 0],
+      ];
+      return h('div', { className: 'rl-plane-bar', 'data-testid': 'plane-bar' },
+        h('span', { className: 'rl-plane-bar-title' }, t('ws.planes.title')),
+        items.map(([id, label, count]) => h(LabButton, {
+          key: 'plane-' + id,
+          label: t(label) + ' ' + String(count),
+          variant: plane === id ? 'primary' : 'ghost',
+          testId: 'plane-' + id,
+          onClick: () => onChange(id),
+        })));
+    }
+
+    /** Family plane: nested collections as a tree (cluster of clusters). */
+    function FamilyPlane({ collections, nodes, t, selectedCount, onSelectMembers, onAddSelection, onCreateChild, onOpenList }) {
+      const rows = asArray(collections);
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      const childrenOf = new Map();
+      const isChild = new Set();
+      for (const row of rows) {
+        for (const member of asArray(row.members)) {
+          if (firstString(member.type) !== 'collection') continue;
+          const parentId = firstString(member.id);
+          if (!byId.has(parentId)) continue;
+          isChild.add(parentId);
+          const list = childrenOf.get(firstString(row.id)) ?? [];
+          list.push(parentId);
+          childrenOf.set(firstString(row.id), list);
+        }
+      }
+      const roots = rows.filter((row) => !isChild.has(firstString(row.id)));
+      const renderRow = (row, depth) => {
+        const id = firstString(row.id);
+        return [
+          h('div', { key: 'fam-' + id, className: 'rl-plane-row', style: { paddingLeft: String(8 + depth * 16) + 'px' } },
+            h('span', { className: 'rl-plane-row-name' }, row.name),
+            h('span', { className: 'rl-plane-row-meta' }, t('ws.planes.members', { nodes: row.nodeCount ?? 0, clusters: row.collectionCount ?? 0 })),
+            h('span', { className: 'rl-plane-row-actions' },
+              h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => onSelectMembers(asArray(row.members).filter((member) => member.type === 'node').map((member) => ({ id: member.id }))) }),
+              h(LabButton, { label: t('ws.planes.addSelection'), variant: 'ghost', disabled: selectedCount === 0, onClick: () => onAddSelection(id) }),
+              h(LabButton, { label: t('ws.planes.child'), variant: 'ghost', disabled: selectedCount === 0, onClick: () => onCreateChild(id) }))),
+          ...asArray(childrenOf.get(id)).map((childId) => renderRow(byId.get(childId), depth + 1)),
+        ];
+      };
+      return h('div', { className: 'rl-plane', 'data-testid': 'family-plane' },
+        h('div', { className: 'rl-plane-head' },
+          h('span', null, t('ws.planes.familyHint')),
+          h(LabButton, { label: t('ws.planes.openList'), variant: 'ghost', onClick: onOpenList })),
+        roots.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.planes.familyEmpty'))
+          : roots.map((row) => h('div', { key: 'root-' + row.id }, renderRow(row, 0))));
+    }
+
+    /** Inquiry plane: questions as a DAG (roots + refs), with multi-select for meta-questions. */
+    function InquiryPlane({ questions, t, selectedQuestionIds, onToggleQuestion, onOpenThread, onCreateMeta }) {
+      const rows = asArray(questions);
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      // A question that references another is its *child*: q2 = "about q1" means
+      // q1 -> q2. Build the tree that way round, otherwise the follow-up becomes the
+      // root and the original question hangs under it.
+      const referenced = new Set();
+      const childrenOf = new Map();
+      for (const row of rows) {
+        const childId = firstString(row.id);
+        for (const ref of asArray(asObject(row.anchors).refs)) {
+          const parentId = firstString(ref);
+          if (!byId.has(parentId)) continue;
+          referenced.add(childId);
+          const list = childrenOf.get(parentId) ?? [];
+          list.push(childId);
+          childrenOf.set(parentId, list);
+        }
+      }
+      const roots = rows.filter((row) => !referenced.has(firstString(row.id)));
+      const renderRow = (row, depth) => {
+        const id = firstString(row.id);
+        const anchors = asArray(asObject(row.anchors).nodes);
+        const selected = selectedQuestionIds instanceof Set && selectedQuestionIds.has(id);
+        return [
+          h('div', { key: 'inq-' + id, className: 'rl-plane-row', style: { paddingLeft: String(8 + depth * 16) + 'px' } },
+            h('input', { type: 'checkbox', checked: selected, 'aria-label': t('ws.planes.pickQuestion'), onChange: () => onToggleQuestion(id) }),
+            h('span', { className: 'rl-chip rl-chip-mono' }, t('ws.questions.status.' + (row.status ?? 'open'))),
+            h('button', { type: 'button', className: 'rl-plane-row-name', title: row.text, onClick: () => onOpenThread(row) }, row.text),
+            h('span', { className: 'rl-plane-row-meta' }, t('ws.planes.anchors', { count: anchors.length })),
+            h('span', { className: 'rl-plane-row-meta' }, id)),
+          ...asArray(childrenOf.get(id)).map((childId) => renderRow(byId.get(childId), depth + 1)),
+        ];
+      };
+      return h('div', { className: 'rl-plane', 'data-testid': 'inquiry-plane' },
+        h('div', { className: 'rl-plane-head' },
+          h('span', null, t('ws.planes.inquiryHint', { count: selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0 })),
+          h(LabButton, { label: t('ws.planes.createMeta'), variant: 'primary', disabled: (selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0) === 0, onClick: onCreateMeta })),
+        roots.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.planes.inquiryEmpty'))
+          : roots.map((row) => h('div', { key: 'root-' + row.id }, renderRow(row, 0))));
+    }
+
+    /** Code plane: commits, with the records that used them. */
+    function CodePlane({ commits, t, onSelectNodes }) {
+      const rows = asArray(commits);
+      return h('div', { className: 'rl-plane', 'data-testid': 'code-plane' },
+        h('div', { className: 'rl-plane-head' }, h('span', null, t('ws.planes.codeHint'))),
+        rows.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.planes.codeEmpty'))
+          : rows.map((entry) => h('div', { key: 'commit-' + entry.commit, className: 'rl-plane-row' },
+              h('span', { className: 'rl-plane-row-name rl-mono' }, String(entry.commit).slice(0, 12)),
+              h('span', { className: 'rl-plane-row-meta' }, t('ws.planes.commitNodes', { count: entry.nodes.length })),
+              h('span', { className: 'rl-plane-row-meta' }, asArray(entry.statuses).map(([status, count]) => t('status.' + status) + ' ' + count).join(' · ')),
+              h('span', { className: 'rl-plane-row-actions' },
+                h(LabButton, { label: t('ws.planes.selectNodes'), variant: 'ghost', onClick: () => onSelectNodes(entry.nodes) })))));
     }
 
     /**
@@ -26011,6 +26326,10 @@ window.__ModuleLoader__.load({
         SelectionBar,
         SelectionPill,
         SelectionWindow,
+        PlaneBar,
+        FamilyPlane,
+        InquiryPlane,
+        CodePlane,
         NodeTags,
         QuestionsWindow,
         QuestionThreadWindow,

@@ -648,6 +648,85 @@ host.remove();
   pHost.remove();
 }
 
+// --- planes -----------------------------------------------------------------
+{
+  const { PlaneBar, FamilyPlane, InquiryPlane, CodePlane } = mod.__components;
+  assert.equal(typeof PlaneBar, 'function', 'PlaneBar is exported');
+  assert.equal(typeof FamilyPlane, 'function', 'FamilyPlane is exported');
+
+  const planeHost = window.document.createElement('div');
+  window.document.body.appendChild(planeHost);
+  const planeRoot = createRoot(planeHost);
+  let plane = 'records';
+  const renderPlanes = async () => {
+    await React.act(async () => {
+      planeRoot.render(React.createElement(React.Fragment, null,
+        React.createElement(PlaneBar, {
+          plane, counts: { records: 936, family: 2, inquiry: 3, code: 2 }, t,
+          onChange: (next) => { plane = next; void renderPlanes(); },
+        }),
+        React.createElement(FamilyPlane, {
+          collections: [
+            { id: 'c1', name: 'TN 优化', nodeCount: 3, collectionCount: 1, members: [{ type: 'node', id: 'n1' }, { type: 'node', id: 'n2' }, { type: 'node', id: 'n3' }, { type: 'collection', id: 'c2' }] },
+            { id: 'c2', name: '子簇', nodeCount: 1, collectionCount: 0, members: [{ type: 'node', id: 'n4' }] },
+          ],
+          nodes: [], t, selectedCount: 2,
+          onSelectMembers: (members) => selectedMembers.push(members),
+          onAddSelection: (id) => added.push(id),
+          onCreateChild: (id) => children.push(id),
+          onOpenList: () => {},
+        }),
+        React.createElement(InquiryPlane, {
+          questions: [
+            { id: 'q1', text: 'root question', status: 'answered', anchors: { nodes: ['n1'], refs: [] } },
+            { id: 'q2', text: 'follow-up', status: 'open', anchors: { nodes: ['n2'], refs: ['q1'] } },
+          ],
+          t, selectedQuestionIds: new Set(['q2']),
+          onToggleQuestion: (id) => toggled.push(id),
+          onOpenThread: (row) => opened.push(row.id),
+          onCreateMeta: () => { meta += 1; },
+        }),
+        React.createElement(CodePlane, {
+          commits: [{ commit: 'abc123def456', nodes: ['n1', 'n2'], statuses: [['completed', 2]] }],
+          t, onSelectNodes: (ids) => commitNodes.push(ids),
+        })));
+      await wait(40);
+    });
+  };
+  const selectedMembers = [];
+  const added = [];
+  const children = [];
+  const toggled = [];
+  const opened = [];
+  const commitNodes = [];
+  let meta = 0;
+  await renderPlanes();
+
+  check('the plane bar offers four planes', planeHost.querySelectorAll('button[data-testid^="plane-"]').length === 4,
+  String(planeHost.querySelectorAll('button[data-testid^="plane-"]').length));
+  const familyRows = [...planeHost.querySelectorAll('[data-testid="family-plane"] .rl-plane-row')];
+  check('the family plane nests a child cluster under its parent', familyRows.length === 2, String(familyRows.length));
+  const familyActions = familyRows[0].querySelectorAll('button');
+  await React.act(async () => { familyActions[0].click(); await wait(20); });
+  check('selecting cluster members reports them', selectedMembers.length === 1 && selectedMembers[0].length === 3, JSON.stringify(selectedMembers));
+  await React.act(async () => { familyRows[0].querySelectorAll('button')[2].click(); await wait(20); });
+  check('creating a child cluster reports the parent', children[0] === 'c1', JSON.stringify(children));
+
+  const inquiryRows = [...planeHost.querySelectorAll('[data-testid="inquiry-plane"] .rl-plane-row')];
+  check('the inquiry plane nests a follow-up under its question', inquiryRows.length === 2, String(inquiryRows.length));
+  await React.act(async () => { inquiryRows[0].querySelector('input').click(); await wait(20); });
+  check('a question can be selected for a meta-question', toggled[0] === 'q1', JSON.stringify(toggled));
+  await React.act(async () => { inquiryRows[1].querySelector('.rl-plane-row-name').click(); await wait(20); });
+  check('clicking a question opens its thread', opened[0] === 'q2', JSON.stringify(opened));
+
+  const commitAction = [...planeHost.querySelectorAll('[data-testid="code-plane"] button')].find((button) => (button.textContent ?? '') === 'ws.planes.selectNodes');
+  await React.act(async () => { commitAction.click(); await wait(20); });
+  check('a commit selects the records that used it', commitNodes[0].length === 2, JSON.stringify(commitNodes));
+
+  await React.act(async () => { planeRoot.unmount(); });
+  planeHost.remove();
+}
+
 // --- question thread window --------------------------------------------------
 {
   const QuestionThreadWindow = mod.__components.QuestionThreadWindow;
