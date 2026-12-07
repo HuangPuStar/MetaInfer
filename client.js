@@ -15524,8 +15524,7 @@ window.__ModuleLoader__.load({
           y: (point.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
         });
         const nodeById = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
-        const sample = asArray(nodes).filter((_, index) => index % Math.max(1, Math.ceil(asArray(nodes).length / 400)) === 0);
-        for (const node of sample) {
+        for (const node of asArray(nodes)) {
           const point = layout?.positions instanceof Map ? layout.positions.get(nodeIdOf(node)) : undefined;
           if (point === undefined) continue;
           const normalized = norm(point);
@@ -15583,6 +15582,11 @@ window.__ModuleLoader__.load({
           const ry = py * cx - rz * sx;
           const depth = py * sx + rz * cx;
           return { x: width / 2 + rx * scale, y: height / 2 + ry * scale, depth };
+        };
+        const palette = dagTheme();
+        const cardSize = bounds === null ? { width: 0.02, height: 0.008 } : {
+          width: NODE_W / Math.max(1, bounds.maxX - bounds.minX),
+          height: NODE_H / Math.max(1, bounds.maxY - bounds.minY),
         };
         const planeColors = ['#3b82f6', '#f59e0b', '#8b5cf6', '#10b981'];
         const planeNames = [t('ws.planes.records'), t('ws.planes.code'), t('ws.planes.family'), t('ws.planes.inquiry')];
@@ -15642,10 +15646,34 @@ window.__ModuleLoader__.load({
           ctx.globalAlpha = active ? 1 : 0.22;
           if (point.kind === 'node') {
             const selected = selectedIds instanceof Set && selectedIds.has(point.nodeId);
-            ctx.fillStyle = selected ? '#4aa3ff' : '#94a3b8';
-            ctx.beginPath?.();
-            ctx.arc?.(at.x, at.y, selected ? 3.4 : 1.8, 0, Math.PI * 2);
-            ctx.fill?.();
+            const cardWidth = Math.max(2, cardSize.width * 1.6 * scale);
+            const cardHeight = Math.max(2, cardSize.height * 1.2 * scale);
+            if (at.x + cardWidth < 0 || at.x - cardWidth > width || at.y + cardHeight < 0 || at.y - cardHeight > height) {
+              ctx.globalAlpha = 1;
+              continue;
+            }
+            // Same language as the 2D canvas: card background, status stripe on the
+            // left edge, accent ring when selected, title only when it fits.
+            const left = at.x - cardWidth / 2;
+            const top = at.y - cardHeight / 2;
+            ctx.fillStyle = palette.card;
+            ctx.fillRect?.(left, top, cardWidth, cardHeight);
+            ctx.fillStyle = DAG_STATUS_COLOR[point.status] ?? '#8a93a6';
+            ctx.fillRect?.(left, top, Math.max(1.2, cardWidth * 0.09), cardHeight);
+            if (selected) {
+              ctx.strokeStyle = palette.accent ?? '#4aa3ff';
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect?.(left - 1, top - 1, cardWidth + 2, cardHeight + 2);
+            } else {
+              ctx.strokeStyle = palette.border;
+              ctx.lineWidth = 0.5;
+              ctx.strokeRect?.(left, top, cardWidth, cardHeight);
+            }
+            if (cardWidth > 42 && cardHeight >= 10) {
+              ctx.fillStyle = palette.text ?? '#dbe4ee';
+              ctx.font = '10px sans-serif';
+              ctx.fillText?.(String(point.label ?? '').slice(0, Math.max(4, Math.floor(cardWidth / 6))), left + Math.max(3, cardWidth * 0.09) + 3, at.y + 3);
+            }
           } else {
             const color = point.kind === 'question' ? '#10b981' : point.kind === 'family' ? '#8b5cf6' : '#f59e0b';
             ctx.fillStyle = color;

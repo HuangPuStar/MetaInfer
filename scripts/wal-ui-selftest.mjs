@@ -752,6 +752,22 @@ host.remove();
   shost.remove();
 
   // 3D prototype mounts and reacts to the front/reset controls.
+  const drawCalls = { fillRect: 0, arc: 0, moveTo: 0, lineTo: 0 };
+  const originalGetContext = window.HTMLCanvasElement.prototype.getContext;
+  window.HTMLCanvasElement.prototype.getContext = function getContext(kind) {
+    if (kind !== '2d') return null;
+    return {
+      canvas: this, save() {}, restore() {}, setTransform() {}, clearRect() {},
+      beginPath() {}, closePath() {}, moveTo() { drawCalls.moveTo += 1; }, lineTo() { drawCalls.lineTo += 1; },
+      arc() { drawCalls.arc += 1; }, fill() {}, stroke() {}, fillRect() { drawCalls.fillRect += 1; },
+      strokeRect() {}, fillText() {}, measureText() { return { width: 10 }; },
+      set fillStyle(value) {}, get fillStyle() { return '#000'; },
+      set strokeStyle(value) {}, get strokeStyle() { return '#000'; },
+      set lineWidth(value) {}, get lineWidth() { return 1; },
+      set globalAlpha(value) {}, get globalAlpha() { return 1; },
+      set font(value) {}, get font() { return '10px'; },
+    };
+  };
   const vhost = window.document.createElement('div');
   window.document.body.appendChild(vhost);
   const vroot = createRoot(vhost);
@@ -770,6 +786,10 @@ host.remove();
     await wait(60);
   });
   check('the 3D view mounts its canvas', vhost.querySelector('.rl-space3d-canvas') !== null);
+  check('the 3D view draws node cards, not dots',
+    drawCalls.fillRect > 0 && drawCalls.arc === 0,
+    JSON.stringify(drawCalls));
+  check('the 3D view draws DAG edges', drawCalls.lineTo > 0, JSON.stringify(drawCalls));
   check('the 3D view has front/reset controls', [...vhost.querySelectorAll('button')].some((button) => (button.textContent ?? '') === 'ws.planes.front'));
   await React.act(async () => {
     [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.front').click();
@@ -800,6 +820,7 @@ host.remove();
   check('the 3D controls are clickable', true);
   await React.act(async () => { vroot.unmount(); });
   vhost.remove();
+  window.HTMLCanvasElement.prototype.getContext = originalGetContext;
 }
 
 // --- planes -----------------------------------------------------------------
