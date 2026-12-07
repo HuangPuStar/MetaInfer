@@ -47,6 +47,18 @@ test('orphan sweep never removes a pre-claim grant, but settles an exact complet
  const f=fixture(),b=f.wrap(f.raw('local-pool'));const {lease}=await b.acquire(f.req('a'));await b.releaseOrphans();assert.equal(f.slots.size,1);f.nodes.get('a').status='completed';await b.releaseOrphans();assert.equal(f.slots.size,0);assert.equal(f.logs.filter(x=>x==='release-raw:'+lease.leaseId).length,1);
 });
 
+test('a force-cleared local-pool lease without a durable owner is swept after the TTL',async()=>{
+ const f=fixture();let now=1_000_000;
+ const b=createBudgetBroker({raw:f.raw('local-pool'),budget:f.budget,readNode:(_p,n)=>clone(f.nodes.get(n)),clock:()=>now});
+ const {lease}=await b.acquire(f.req('a'));
+ delete f.nodes.get('a').hostBudgetReservation;
+ await b.releaseOrphans();
+ assert.equal(f.logs.some(x=>x==='release-raw:'+lease.leaseId),false);
+ now+=61_000;
+ await b.releaseOrphans();
+ assert.equal(f.logs.some(x=>x==='release-raw:'+lease.leaseId),true);
+});
+
 test('finalize cannot free a token before raw release acknowledgement',async()=>{
  const f=fixture(),b=f.wrap(f.raw('local-pool'));const {lease}=await b.acquire(f.req('a'));
  assert.equal((await b.finalizeRelease(lease.leaseId)).released,false);assert.equal(f.slots.size,1);

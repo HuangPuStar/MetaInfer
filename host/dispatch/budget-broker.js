@@ -3,8 +3,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { holdsResources, sandboxAdmissionBlock } from '../sandbox-state.js';
 const clone=structuredClone;
 const held=reason=>({status:'contested',reason,retryable:false});
+const ORPHAN_LEASE_TTL_MS=60_000;
 
-export function createBudgetBroker({raw,budget,readNode}) {
+export function createBudgetBroker({raw,budget,readNode,clock=Date.now,orphanLeaseTtlMs=ORPHAN_LEASE_TTL_MS}) {
   if (!raw?.id || !budget?.reserve || typeof readNode!=='function') throw Error('Budget broker requires raw broker, common budget and fresh node reader.');
   const links=new Map(),finished=new Map();
   const fresh=link=>readNode(link.lease.projectId,link.lease.nodeId);
@@ -52,7 +53,7 @@ export function createBudgetBroker({raw,budget,readNode}) {
     let answer;
     try{answer=await raw.acquire(clone(req));}catch{return held('Raw acquisition outcome unknown; Host reservation retained');}
     if(answer?.status==='granted' && answer.lease?.broker===raw.id && answer.lease.projectId===req.projectId && answer.lease.nodeId===req.nodeId && typeof answer.lease.leaseId==='string'){
-      const lease=clone(answer.lease),link={token,lease,rawReleased:false};links.set(lease.leaseId,link);
+      const lease=clone(answer.lease),link={token,lease,rawReleased:false,acquiredAt:clock()};links.set(lease.leaseId,link);
       const bound=await budget.bind(token,{brokerId:raw.id,leaseId:lease.leaseId,...(lease.launchGeneration?{launchGeneration:lease.launchGeneration}:{})});
       if(bound?.ok!==true)return held(bound?.code??'Raw lease exists but Host binding is unconfirmed');
       return {...answer,lease:clone(lease),basis:readNode(req.projectId,req.nodeId)?.rev??0};
@@ -84,6 +85,20 @@ export function createBudgetBroker({raw,budget,readNode}) {
       const out=[];
       for(const [id,link]of links){
         const node=fresh(link);
+        // A force-cleared dispatch can leave a raw local-pool lease whose node
+        // never started and whose durable Host record is already gone: no lane
+        // ever calls raw.release for it, so the local-pool broker keeps
+        // counting the ghost lease and queues every candidate forever (#44).
+        // Only settle it once the node is clearly not starting any more and the
+        // link has had a full TTL to reach the start phase.
+        const orphan=raw.id==='local-pool' && node && node.status!=='running'
+          && !node.hostBudgetReservation && !node.claim && !node.admission
+          && !holdsResources(node) && !sandboxAdmissionBlock(node)
+          && clock()-(link.acquiredAt??clock())>orphanLeaseTtlMs;
+        if(orphan){
+          try{await raw.release(id);}catch{continue;}
+          link.rawReleased=true;out.push(id);continue;
+        }
         if(!safeToSettle(node)||(!link.rawReleased&&!['completed','failed','cancelled'].includes(node.status)))continue;
         const r=await release(id);if(r.released===true && (await finalizeRelease(id)).released===true)out.push(id);
       }
