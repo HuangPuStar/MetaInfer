@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_GC_PROMPT } from './prompts.js';
 import { assertModelSchema } from './schema-check.js';
 import { startActivation } from './subagent-compat.js';
+import { resolveModelSelection } from './models.js';
 
 /**
  * GC (after-care) runner: after a deterministic termination, spawn one cheap
@@ -70,7 +71,7 @@ function gcPrompt(project, node, termination) {
 /**
  * @param {{ctx: object, store: object, orchestrator: object}} deps
  */
-export function createGcRunner({ ctx, store, orchestrator, kernel }) {
+export function createGcRunner({ ctx, store, orchestrator, kernel, start = startActivation }) {
   const inFlight = new Set();
   const lifetime = new AbortController();
 
@@ -83,6 +84,11 @@ export function createGcRunner({ ctx, store, orchestrator, kernel }) {
       const node = store.getNode(projectId, nodeId);
       if (!project || !node) return null;
       const controller = await orchestrator.ensureController(project);
+      // The DSH subagent API now requires an explicit provider/model. Every other
+      // spawn (worker, merge, dashboard) passes them; gc did not, so every
+      // postmortem died in 1-8s with "gc stopped: error" and was never noticed
+      // because the breaker only counts planning roles (bug #27, reported by 08).
+      const selection = resolveModelSelection(ctx, project, null, 'gc');
       const id = `run-${Math.random().toString(36).slice(2, 10)}`;
       const sessionId = `session-${randomUUID()}`;
       const record = {
@@ -91,7 +97,7 @@ export function createGcRunner({ ctx, store, orchestrator, kernel }) {
         cycleId: null,
         role: 'gc',
         sessionId,
-        model: null,
+        model: selection.model ?? null,
         status: 'running',
         inputSnapshot: { nodeId, termination },
         startedAt: Date.now(),
@@ -110,7 +116,7 @@ export function createGcRunner({ ctx, store, orchestrator, kernel }) {
       let activation;
       try {
         assertModelSchema(GC_SCHEMA, 'gc');
-        activation = await startActivation(ctx, {
+        activation = await start(ctx, {
           provider: 'spawn',
           label: `mirl-gc/${projectId}/${nodeId}`,
           delivery: 'caller',
@@ -122,6 +128,11 @@ export function createGcRunner({ ctx, store, orchestrator, kernel }) {
             prompt: [{ type: 'text', text: gcPrompt(project, node, termination) }],
             agentPreset: 'lab-gc',
             outputSchema: GC_SCHEMA,
+            agentOptions: {
+              provider: selection.provider,
+              model: selection.model,
+              ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+            },
           },
         });
         result = await Promise.race([
