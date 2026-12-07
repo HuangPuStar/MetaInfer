@@ -878,6 +878,49 @@ host.remove();
     await wait(160);
   });
   check('orbit angles are clamped', read().yaw <= 1.21 && read().yaw >= -1.21 && read().yaw !== beforeClamp.yaw, JSON.stringify(read()));
+
+  // Zoom range is wide (0.02..80), not the old 0.2..3.
+  const readZoom = () => Number(spaceHost.getAttribute('data-zoom'));
+  await React.act(async () => {
+    for (let index = 0; index < 12; index += 1) {
+      canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -900, clientX: 300, clientY: 200 }));
+    }
+    await wait(300);
+  });
+  check('zooming in goes far past 3x', readZoom() > 5, String(readZoom()));
+  await React.act(async () => {
+    for (let index = 0; index < 20; index += 1) {
+      canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 900, clientX: 300, clientY: 200 }));
+    }
+    await wait(900);
+  });
+  check('zooming out goes below 0.2x', readZoom() < 0.2, String(readZoom()));
+
+  // Orbit uses the point under the screen centre after a pan, so the pivot moves.
+  const centerBefore = String(spaceHost.getAttribute('data-center'));
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 380, clientY: 260, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 380, clientY: 260, button: 2 }));
+    await wait(120);
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
+    await wait(200);
+  });
+  check('orbit pivots on the current view centre', String(spaceHost.getAttribute('data-center')) !== centerBefore,
+    `${centerBefore} -> ${spaceHost.getAttribute('data-center')}`);
+
+  // Held keys accelerate: pure math, independent of timer jitter.
+  check('travel speed is 2x the old base and accelerates',
+    dag.cameraTravelSpeed(760, 0, false) === 760
+    && dag.cameraTravelSpeed(760, 0, true) === 1520
+    && dag.cameraTravelSpeed(760, 50, false) === 1520
+    && dag.cameraTravelSpeed(760, 500, false) === 3800,
+    [dag.cameraTravelSpeed(760, 0, false), dag.cameraTravelSpeed(760, 50, false), dag.cameraTravelSpeed(760, 500, false)].join(','));
+  check('zoom rate accelerates with the hold',
+    dag.cameraZoomRate(3.4, 0) === 3.4 && dag.cameraZoomRate(3.4, 100) > 3.4 * 2,
+    `${dag.cameraZoomRate(3.4, 0)} -> ${dag.cameraZoomRate(3.4, 100)}`);
   check('the 3D controls are clickable', true);
   await React.act(async () => { vroot.unmount(); });
   vhost.remove();

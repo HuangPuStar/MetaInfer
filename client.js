@@ -6297,6 +6297,16 @@ window.__ModuleLoader__.load({
      * @param {{status: string, childCount?: number, sealed?: boolean, isMerge?: boolean}} input
      * @returns {string[]} action ids in menu order
      */
+    /** WASD travel speed: 2x the old base, accelerating while the key is held. */
+    function cameraTravelSpeed(base, heldFrames, fast) {
+      return base * (fast === true ? 2 : 1) * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
+    }
+
+    /** Q/E zoom rate, accelerating the same way. */
+    function cameraZoomRate(base, heldFrames) {
+      return base * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
+    }
+
     /** Keep a menu fully on screen: flip/clamp instead of spilling over the edge. */
     function clampMenuPosition(x, y, menuWidth, menuHeight, viewWidth, viewHeight) {
       const margin = 8;
@@ -15502,47 +15512,66 @@ window.__ModuleLoader__.load({
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const size = useElementSize(hostRef);
-      const cameraRef = React.useRef({ yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0 });
-      const targetRef = React.useRef({ yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0 });
+      const HOME_CAMERA = { yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0, cx: 0.5, cy: 0.5, cz: 1.5 };
+      const MIN_ZOOM = 0.02;
+      const MAX_ZOOM = 80;
+      const cameraRef = React.useRef({ ...HOME_CAMERA });
+      const targetRef = React.useRef({ ...HOME_CAMERA });
       const keysRef = React.useRef(new Set());
-      const rafRef = React.useRef(0);
+      const keyTimesRef = React.useRef({});
+      const holdFramesRef = React.useRef({});
+      const speedRef = React.useRef(0);
+      const timerRef = React.useRef(0);
+      const lastStepRef = React.useRef(0);
       const dragRef = React.useRef(null);
       // Damped orbit/fly camera: pointer and keys move a target, the rAF loop eases
       // the rendered camera toward it, so every gesture is smooth and interruptible.
-      const ensureLoop = React.useCallback(() => {
-        if (rafRef.current !== 0) return;
-        const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-        let last = clock();
-        const step = (now) => {
-          const stamp = typeof now === 'number' && Number.isFinite(now) ? now : clock();
+      // One always-on ticker keeps the camera smooth and sidesteps rAF/interval
+      // lifecycle bugs: idle ticks are free, only a moving camera repaints.
+      const ensureLoop = React.useCallback(() => {}, []);
+      React.useEffect(() => {
+        let last = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const step = () => {
+          const stamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
           const dt = Math.min(0.05, Math.max(0.001, (stamp - last) / 1000));
           last = stamp;
+          lastStepRef.current = Date.now();
           const cam = cameraRef.current;
           const target = targetRef.current;
           const keys = keysRef.current;
-          const speed = 320 * (keys.has('shift') ? 2.2 : 1);
-          const dx = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
-          const dy = (keys.has('s') ? 1 : 0) - (keys.has('w') ? 1 : 0);
+          const hold = holdFramesRef.current;
+          let moveHold = 0;
+          for (const name of ['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown']) {
+            if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; moveHold = Math.max(moveHold, hold[name]); }
+            else hold[name] = 0;
+          }
+          let zoomHold = 0;
+          for (const name of ['q', 'e']) {
+            if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; zoomHold = Math.max(zoomHold, hold[name]); }
+            else hold[name] = 0;
+          }
+          const speed = cameraTravelSpeed(760, moveHold, keys.has('shift'));
+          const zoomRate = cameraZoomRate(3.4, zoomHold);
+          const dx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+          const dy = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
           if (dx !== 0 || dy !== 0) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
-          if (keys.has('e')) target.zoom = Math.min(3, target.zoom * (1 + 1.8 * dt));
-          if (keys.has('q')) target.zoom = Math.max(0.2, target.zoom * (1 - 1.8 * dt));
+          if (keys.has('e')) target.zoom = Math.min(MAX_ZOOM, target.zoom * (1 + zoomRate * dt));
+          if (keys.has('q')) target.zoom = Math.max(MIN_ZOOM, target.zoom * (1 - zoomRate * dt));
+          speedRef.current = speed;
           let moving = false;
           const ease = 1 - Math.exp(-dt * 14);
-          for (const key of ['yaw', 'tilt', 'zoom', 'panX', 'panY']) {
+          for (const key of ['yaw', 'tilt', 'zoom', 'panX', 'panY', 'cx', 'cy', 'cz']) {
             const diff = target[key] - cam[key];
             const epsilon = key === 'zoom' ? 0.0002 : 0.0005;
             if (Math.abs(diff) > epsilon) { cam[key] += diff * ease; moving = true; }
             else cam[key] = target[key];
           }
-          // Keep painting while keys are held even if this frame's delta is tiny.
           if (keys.size > 0) moving = true;
           if (moving) force();
-          if (!moving && keys.size === 0) { rafRef.current = 0; return; }
-          rafRef.current = requestAnimationFrame(step);
         };
-        rafRef.current = requestAnimationFrame(step);
+        const timer = setInterval(step, 16);
+        return () => clearInterval(timer);
       }, []);
-      React.useEffect(() => () => { if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current); rafRef.current = 0; }, []);
       const [frame, force] = React.useReducer((value) => value + 1, 0);
       const pointsRef = React.useRef([]);
       const projectedRef = React.useRef([]);
@@ -15615,9 +15644,9 @@ window.__ModuleLoader__.load({
         const cx = Math.cos(camera.tilt); const sx = Math.sin(camera.tilt);
         const scale = Math.min(width, height) * 0.62 * camera.zoom;
         const project = (point) => {
-          const px = (point.x - 0.5) * 1.6;
-          const py = (point.y - 0.5) * 1.2;
-          const pz = (point.z - 1.5) * 0.6;
+          const px = (point.x - camera.cx) * 1.6;
+          const py = (point.y - camera.cy) * 1.2;
+          const pz = (point.z - camera.cz) * 0.6;
           const rx = px * cy + pz * sy;
           const rz = -px * sy + pz * cy;
           const ry = py * cx - rz * sx;
@@ -15742,6 +15771,25 @@ window.__ModuleLoader__.load({
           : (button === 2 || modifier || keysRef.current.has('space')) ? 'pan'
             : 'orbit';
         const cam = targetRef.current;
+        if (mode === 'orbit') {
+          // Orbit around the point currently under the screen centre, not the centre of
+          // the whole model: invert the pan offset through the current rotation.
+          const rect = hostRef.current?.getBoundingClientRect?.() ?? { width: 0, height: 0 };
+          const scale = Math.min(Math.max(1, rect.width), Math.max(1, rect.height)) * 0.62 * cam.zoom;
+          const cy = Math.cos(cam.yaw); const sy = Math.sin(cam.yaw);
+          const cx = Math.cos(cam.tilt); const sx = Math.sin(cam.tilt);
+          const qx = -cam.panX / Math.max(1e-6, scale);
+          const qy = -cam.panY / Math.max(1e-6, scale);
+          const py = qy * cx;
+          const rz = -qy * sx;
+          const px = qx * cy - rz * sy;
+          const pz = qx * sy + rz * cy;
+          cam.cx += px / 1.6;
+          cam.cy += py / 1.2;
+          cam.cz += pz / 0.6;
+          cam.panX = 0;
+          cam.panY = 0;
+        }
         dragRef.current = {
           mode,
           x: event.clientX ?? 0,
@@ -15766,7 +15814,7 @@ window.__ModuleLoader__.load({
           targetRef.current.panX = drag.panX + dx;
           targetRef.current.panY = drag.panY + dy;
         } else if (drag.mode === 'dolly') {
-          targetRef.current.zoom = Math.max(0.2, Math.min(3, drag.zoom * Math.exp(-dy * 0.004)));
+          targetRef.current.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, drag.zoom * Math.exp(-dy * 0.004)));
         } else {
           targetRef.current.yaw = Math.max(-1.2, Math.min(1.2, drag.yaw + dx * 0.006));
           targetRef.current.tilt = Math.max(0.02, Math.min(1.25, drag.tilt - dy * 0.004));
@@ -15798,7 +15846,7 @@ window.__ModuleLoader__.load({
         const mx = (event.clientX ?? 0) - rect.left;
         const my = (event.clientY ?? 0) - rect.top;
         const cam = targetRef.current;
-        const next = Math.max(0.2, Math.min(3, cam.zoom * Math.exp(-(event.deltaY ?? 0) * 0.0012)));
+        const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.zoom * Math.exp(-(event.deltaY ?? 0) * 0.0012)));
         const ratio = next / cam.zoom;
         // Zoom toward the cursor: the point under the pointer stays put.
         cam.panX = mx - (mx - cam.panX) * ratio;
@@ -15810,23 +15858,22 @@ window.__ModuleLoader__.load({
         const isTyping = (target) => target && typeof target.closest === 'function'
           && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
         const onKeyDown = (event) => {
+
           if (isTyping(event.target)) return;
           const key = String(event.key).toLowerCase();
           if (key === ' ') { keysRef.current.add('space'); event.preventDefault?.(); return; }
           if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) {
-            const step = 48;
-            const target = targetRef.current;
-            if (key === 'arrowleft') target.panX += step;
-            if (key === 'arrowright') target.panX -= step;
-            if (key === 'arrowup') target.panY += step;
-            if (key === 'arrowdown') target.panY -= step;
+            keysRef.current.add(key);
+            if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
             event.preventDefault?.();
             ensureLoop();
             return;
           }
           if (['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) {
             keysRef.current.add(key);
+            if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
             if (key !== 'shift') event.preventDefault?.();
+            force();
             ensureLoop();
             return;
           }
@@ -15838,15 +15885,14 @@ window.__ModuleLoader__.load({
         const onKeyUp = (event) => {
           const key = String(event.key).toLowerCase();
           keysRef.current.delete(key === ' ' ? 'space' : key);
+          delete keyTimesRef.current[key];
+          holdFramesRef.current[key] = 0;
         };
-        const onBlur = () => keysRef.current.clear();
         window.addEventListener('keydown', onKeyDown);
         window.addEventListener('keyup', onKeyUp);
-        window.addEventListener('blur', onBlur);
         return () => {
           window.removeEventListener('keydown', onKeyDown);
           window.removeEventListener('keyup', onKeyUp);
-          window.removeEventListener('blur', onBlur);
         };
       }, [ensureLoop]);
       return h('div', {
@@ -15858,10 +15904,12 @@ window.__ModuleLoader__.load({
         'data-tilt': cameraRef.current.tilt.toFixed(4),
         'data-zoom': cameraRef.current.zoom.toFixed(4),
         'data-pan': cameraRef.current.panX.toFixed(1) + ',' + cameraRef.current.panY.toFixed(1),
+        'data-center': [cameraRef.current.cx, cameraRef.current.cy, cameraRef.current.cz].map((value) => value.toFixed(3)).join(','),
+        'data-speed': speedRef.current.toFixed(0),
       },
         h('div', { className: 'rl-space3d-tools' },
           h(LabButton, { label: t('ws.planes.front'), variant: 'ghost', onClick: () => { targetRef.current = { ...targetRef.current, yaw: 0, tilt: 0.02 }; ensureLoop(); } }),
-          h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => { targetRef.current = { yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0 }; setFocusPlane(null); ensureLoop(); } })),
+          h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => { targetRef.current = { ...HOME_CAMERA }; setFocusPlane(null); ensureLoop(); } })),
         h('canvas', {
           ref: canvasRef,
           className: 'rl-space3d-canvas',
@@ -27085,7 +27133,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, cameraZoomRate };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
