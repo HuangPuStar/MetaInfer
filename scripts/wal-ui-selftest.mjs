@@ -940,31 +940,54 @@ host.remove();
     `${centerBefore} -> ${spaceHost.getAttribute('data-center')}`);
 
   // Held keys accelerate: pure math, independent of timer jitter.
-  // Left-hand rotation keys: Z/C yaw, R/F pitch, matching the drag convention.
-  const beforeYawKey = read();
+  // Z/C zoom and Shift+WASD rotation.
+  const readZoomKey = () => Number(spaceHost.getAttribute('data-zoom'));
+  const zoomBefore = readZoomKey();
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
+    await wait(220);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'c', bubbles: true }));
+    await wait(120);
+  });
+  check('C zooms in', readZoomKey() > zoomBefore, `${zoomBefore} -> ${readZoomKey()}`);
+  const zoomAfterC = readZoomKey();
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', bubbles: true }));
-    await wait(180);
+    await wait(220);
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'z', bubbles: true }));
     await wait(120);
   });
-  check('Z looks left (yaw increases)', read().yaw > beforeYawKey.yaw, `${beforeYawKey.yaw} -> ${read().yaw}`);
-  const tiltOf = () => Number(spaceHost.getAttribute('data-tilt'));
-  const beforePitchKey = { tilt: tiltOf() };
+  check('Z zooms out', readZoomKey() < zoomAfterC, `${zoomAfterC} -> ${readZoomKey()}`);
+
+  const yawBeforeShift = read().yaw;
   await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
-    await wait(180);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'r', bubbles: true }));
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+    await wait(220);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
     await wait(120);
   });
-  check('R looks up (tilt decreases)', tiltOf() < beforePitchKey.tilt, `${beforePitchKey.tilt} -> ${tiltOf()}`);
+  check('shift+D looks right (yaw decreases)', read().yaw < yawBeforeShift, `${yawBeforeShift} -> ${read().yaw}`);
 
-  check('travel speed is 2x the old base and accelerates',
-    dag.cameraTravelSpeed(760, 0, false) === 760
-    && dag.cameraTravelSpeed(760, 0, true) === 1520
-    && dag.cameraTravelSpeed(760, 50, false) === 1520
-    && dag.cameraTravelSpeed(760, 500, false) === 3800,
-    [dag.cameraTravelSpeed(760, 0, false), dag.cameraTravelSpeed(760, 50, false), dag.cameraTravelSpeed(760, 500, false)].join(','));
+  await wait(500); // let the previous rotation settle before sampling
+  const panBeforePlain = read().pan;
+  const yawBeforePlain = read().yaw;
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    await wait(180);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
+    await wait(80);
+  });
+  check('plain W pans instead of rotating',
+    read().pan !== panBeforePlain && Math.abs(read().yaw - yawBeforePlain) < 0.001,
+    `${panBeforePlain} -> ${read().pan}`);
+
+  check('travel speed accelerates while held',
+    dag.cameraTravelSpeed(760, 0) === 760
+    && dag.cameraTravelSpeed(760, 50) === 1520
+    && dag.cameraTravelSpeed(760, 500) === 3800,
+    [dag.cameraTravelSpeed(760, 0), dag.cameraTravelSpeed(760, 50), dag.cameraTravelSpeed(760, 500)].join(','));
   check('zoom rate accelerates with the hold',
     dag.cameraZoomRate(3.4, 0) === 3.4 && dag.cameraZoomRate(3.4, 100) > 3.4 * 2,
     `${dag.cameraZoomRate(3.4, 0)} -> ${dag.cameraZoomRate(3.4, 100)}`);

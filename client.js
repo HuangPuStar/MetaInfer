@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "WASD 平移视口 · Q/E 缩放 · Z/C 左右转 · R/F 上下转 · Shift 加速 · 滚轮朝光标缩放 · 左键拖动旋转 · 右键/Shift+左键平移 · 1-4 聚焦平面 · Home 正面 · Backspace 复位",
+      "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转（A/D 左右，W/S 上下）· Z/C 缩小/放大 · 按住加速 · 滚轮朝光标缩放 · 左键拖动旋转 · 右键/Shift+左键平移 · 1-4 聚焦平面 · Home 正面 · Backspace 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "WASD pan · Q/E zoom · Z/C yaw · R/F pitch · Shift faster · wheel zoom-to-cursor · left-drag orbit · right/shift-drag pan · 1-4 focus · Home front · Backspace reset",
+      "ws.planes.controls3d": "WASD pan · Shift+WASD rotate (A/D yaw, W/S pitch) · Z/C zoom out/in · hold to accelerate · wheel zoom-to-cursor · left-drag orbit · right/shift-drag pan · 1-4 focus · Home front · Backspace reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -6298,8 +6298,8 @@ window.__ModuleLoader__.load({
      * @returns {string[]} action ids in menu order
      */
     /** WASD travel speed: 2x the old base, accelerating while the key is held. */
-    function cameraTravelSpeed(base, heldFrames, fast) {
-      return base * (fast === true ? 2 : 1) * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
+    function cameraTravelSpeed(base, heldFrames) {
+      return base * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
     }
 
     /** Q/E zoom rate, accelerating the same way. */
@@ -15546,37 +15546,41 @@ window.__ModuleLoader__.load({
             else hold[name] = 0;
           }
           let zoomHold = 0;
-          for (const name of ['q', 'e']) {
+          for (const name of ['z', 'c']) {
             if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; zoomHold = Math.max(zoomHold, hold[name]); }
             else hold[name] = 0;
           }
+          // Shift turns the same WASD cluster into rotation; without it WASD pans.
+          const rotating = keys.has('shift');
           let yawHold = 0;
-          for (const name of ['z', 'c']) {
-            if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; yawHold = Math.max(yawHold, hold[name]); }
-            else hold[name] = 0;
-          }
           let pitchHold = 0;
-          for (const name of ['r', 'f']) {
-            if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; pitchHold = Math.max(pitchHold, hold[name]); }
-            else hold[name] = 0;
+          for (const name of ['a', 'd', 'w', 's']) {
+            if (!rotating) { hold['rot-' + name] = 0; continue; }
+            if (keys.has(name)) {
+              hold['rot-' + name] = (hold['rot-' + name] ?? 0) + 1;
+              if (name === 'a' || name === 'd') yawHold = Math.max(yawHold, hold['rot-' + name]);
+              else pitchHold = Math.max(pitchHold, hold['rot-' + name]);
+            } else {
+              hold['rot-' + name] = 0;
+            }
           }
-          const speed = cameraTravelSpeed(760, moveHold, keys.has('shift'));
+          const speed = cameraTravelSpeed(760, moveHold);
           const zoomRate = cameraZoomRate(3.4, zoomHold);
           // Arrow/WASD keys move the *viewport*, not the model: pressing Right looks
           // right (the content slides left), pressing Up looks up (content slides down).
           const dx = (keys.has('a') || keys.has('arrowleft') ? 1 : 0) - (keys.has('d') || keys.has('arrowright') ? 1 : 0);
           const dy = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-          if (dx !== 0 || dy !== 0) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
-          if (keys.has('e')) target.zoom = Math.min(MAX_ZOOM, target.zoom * (1 + zoomRate * dt));
-          if (keys.has('q')) target.zoom = Math.max(MIN_ZOOM, target.zoom * (1 - zoomRate * dt));
-          // Rotation on the same left-hand cluster: Z/C yaw (look left/right), R/F pitch
-          // (look up/down), matching the drag convention.
+          if (!rotating && (dx !== 0 || dy !== 0)) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
+          // Z/C zoom (Unreal order: Z out, C in).
+          if (keys.has('c')) target.zoom = Math.min(MAX_ZOOM, target.zoom * (1 + zoomRate * dt));
+          if (keys.has('z')) target.zoom = Math.max(MIN_ZOOM, target.zoom * (1 - zoomRate * dt));
+          // Shift + WASD rotates: A/D yaw, W/S pitch, same sign as dragging.
           const yawRate = 1.8 * (1 + Math.min(4, yawHold * 0.02));
           const pitchRate = 1.2 * (1 + Math.min(4, pitchHold * 0.02));
-          if (keys.has('z')) target.yaw += yawRate * dt;
-          if (keys.has('c')) target.yaw -= yawRate * dt;
-          if (keys.has('r')) target.tilt -= pitchRate * dt;
-          if (keys.has('f')) target.tilt += pitchRate * dt;
+          if (rotating && keys.has('a')) target.yaw += yawRate * dt;
+          if (rotating && keys.has('d')) target.yaw -= yawRate * dt;
+          if (rotating && keys.has('w')) target.tilt -= pitchRate * dt;
+          if (rotating && keys.has('s')) target.tilt += pitchRate * dt;
           speedRef.current = speed;
           let moving = false;
           const ease = 1 - Math.exp(-dt * 14);
@@ -15892,7 +15896,7 @@ window.__ModuleLoader__.load({
             ensureLoop();
             return;
           }
-          if (['w', 'a', 's', 'd', 'q', 'e', 'z', 'c', 'r', 'f', 'shift'].includes(key)) {
+          if (['w', 'a', 's', 'd', 'z', 'c', 'shift'].includes(key)) {
             keysRef.current.add(key);
             if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
             if (key !== 'shift') event.preventDefault?.();
