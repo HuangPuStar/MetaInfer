@@ -59,6 +59,16 @@ export async function dispatchRound({
     }
     lastOutcome?.set(node.id, { status: result.status, reason: result.reason ?? null, startAt: result.startAt ?? null });
     if (result.status !== 'granted') {
+      // A running-slot cap is a global statement: if it is reached, no other
+      // candidate can start right now. Continuing the round only lets a
+      // lower-ranked node consume a slot that frees *between* two attempts,
+      // which is exactly how a p0 join starves behind p2 experiments (wave31).
+      // Stop here; the next round sees the free slot and starts the head.
+      if (result.status === 'queued' && /maxRunningNodes=\d+ reached/.test(String(result.reason ?? ''))) {
+        skipped.push({ nodeId: node.id, status: result.status, reason: result.reason ?? null, position: result.position ?? null });
+        capacityHeld = capacityHeld ?? node;
+        break;
+      }
       if (!capacityHeld && result.status === 'queued') capacityHeld = node;
       skipped.push({ nodeId: node.id, status: result.status, reason: result.reason ?? null, position: result.position ?? null });
       continue;
