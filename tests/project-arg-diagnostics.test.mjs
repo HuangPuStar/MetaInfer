@@ -51,3 +51,15 @@ test('an unknown id with no candidates stays 404 and lists recent ids', () => {
   assert.equal(looksLikeProjectLabel('prj-0140a8b2'), false);
   assert.deepEqual(rankProjectCandidates('zzz', PROJECTS), []);
 });
+
+test('a display label never gets a token-matched candidate', () => {
+  const projects = [
+    { id: 'prj-84b6c677', name: 'abl-E0-gqa' },
+    { id: 'prj-0140a8b2', name: '08 实验 3 专家组数据采集' },
+  ];
+  const diagnostic = projectArgumentDiagnostics('E0', projects);
+  assert.match(diagnostic.message, /unknown project: E0/);
+  assert.match(diagnostic.message, /display label/);
+  assert.doesNotMatch(diagnostic.message, /did you mean/);
+  assert.match(diagnostic.message, /recent ids: prj-/);
+});

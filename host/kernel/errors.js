@@ -108,7 +108,11 @@ export function projectArgumentDiagnostics(projectId, projects) {
         'pass projectId, e.g. {"projectId":"prj-0140a8b2"}; call projects to list ids',
     };
   }
-  const candidates = rankProjectCandidates(projectId, projects);
+  // A display label ("E0") never ranks candidates: token matching can hit an
+  // unrelated project name ("abl-E0-gqa") and a confident wrong suggestion is
+  // worse than none. Labels get the explicit hint and the recent-id shortcut.
+  const labelLike = looksLikeProjectLabel(projectId);
+  const candidates = labelLike ? [] : rankProjectCandidates(projectId, projects);
   let hint = '';
   if (candidates.length > 0) {
     hint = '; did you mean ' + candidates.slice(0, 3)
@@ -122,7 +126,7 @@ export function projectArgumentDiagnostics(projectId, projects) {
       .map((project) => project.id);
     if (recent.length > 0) hint = '; recent ids: ' + recent.join(', ');
   }
-  const label = looksLikeProjectLabel(projectId)
+  const label = labelLike
     ? '; that looks like a display label, not a lab project id (ids look like prj-0140a8b2) — call projects and use the id'
     : '';
   return { code: 'project_not_found', status: 404, message: `unknown project: ${projectId}${hint}${label}` };
