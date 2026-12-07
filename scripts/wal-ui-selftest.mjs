@@ -862,13 +862,26 @@ host.remove();
     `${beforeShiftPan.pan} -> ${read().pan}`);
 
   const beforeArrow = read();
+  const panXOf = (value) => Number(String(value).split(',')[0]) || 0;
   await React.act(async () => {
     window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    await wait(120);
+    await wait(150);
     window.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }));
-    await wait(60);
+    await wait(80);
   });
-  check('arrow keys pan the 3D camera', read().pan !== beforeArrow.pan, `${beforeArrow.pan} -> ${read().pan}`);
+  check('arrow keys move the viewport (right looks right)',
+    panXOf(read().pan) < panXOf(beforeArrow.pan),
+    `${beforeArrow.pan} -> ${read().pan}`);
+  const beforeUp = read();
+  await React.act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    await wait(150);
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'ArrowUp', bubbles: true }));
+    await wait(80);
+  });
+  check('arrow up looks up (content slides down)',
+    Number(String(read().pan).split(',')[1]) > Number(String(beforeUp.pan).split(',')[1]),
+    `${beforeUp.pan} -> ${read().pan}`);
 
   const beforeClamp = read();
   await React.act(async () => {

@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "左键拖动旋转 · 右键/Shift/Ctrl+左键平移 · 中键拖动缩放 · 滚轮朝光标缩放 · WASD/方向键平移 · Q/E 缩放 · 1-4 聚焦平面 · R 复位",
+      "ws.planes.controls3d": "左键拖动旋转 · 右键/Shift/Ctrl+左键平移 · 中键拖动缩放 · 滚轮朝光标缩放 · WASD/方向键移动视口 · Q/E 缩放 · 1-4 聚焦平面 · R 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "left drag: orbit · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: pan · Q/E: zoom · 1-4: focus · R: reset",
+      "ws.planes.controls3d": "left drag: orbit · right/shift/ctrl drag: pan · middle drag: dolly · wheel: zoom to cursor · WASD/arrows: move the viewport · Q/E: zoom · 1-4: focus · R: reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -15552,8 +15552,10 @@ window.__ModuleLoader__.load({
           }
           const speed = cameraTravelSpeed(760, moveHold, keys.has('shift'));
           const zoomRate = cameraZoomRate(3.4, zoomHold);
-          const dx = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
-          const dy = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
+          // Arrow/WASD keys move the *viewport*, not the model: pressing Right looks
+          // right (the content slides left), pressing Up looks up (content slides down).
+          const dx = (keys.has('a') || keys.has('arrowleft') ? 1 : 0) - (keys.has('d') || keys.has('arrowright') ? 1 : 0);
+          const dy = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
           if (dx !== 0 || dy !== 0) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
           if (keys.has('e')) target.zoom = Math.min(MAX_ZOOM, target.zoom * (1 + zoomRate * dt));
           if (keys.has('q')) target.zoom = Math.max(MIN_ZOOM, target.zoom * (1 - zoomRate * dt));
