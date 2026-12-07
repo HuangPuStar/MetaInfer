@@ -924,8 +924,7 @@ host.remove();
   });
   check('moving back goes far away', readZoom() > 5, String(readZoom()));
 
-  // Orbit uses the point under the screen centre after a pan, so the pivot moves.
-  const centerBefore = String(spaceHost.getAttribute('data-center'));
+  // Pivot rule: model fits => model centre; model overflows all four sides => viewport.
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 2 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 380, clientY: 260, button: 2 }));
@@ -936,8 +935,47 @@ host.remove();
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
     await wait(200);
   });
-  check('orbit pivots on the current view centre', String(spaceHost.getAttribute('data-center')) !== centerBefore,
-    `${centerBefore} -> ${spaceHost.getAttribute('data-center')}`);
+  check('a fitting model orbits its centre',
+    String(spaceHost.getAttribute('data-pivot')) === 'model'
+    && String(spaceHost.getAttribute('data-center')) === '0.500,0.500,1.500',
+    `${spaceHost.getAttribute('data-pivot')} ${spaceHost.getAttribute('data-center')}`);
+
+  // The same rule applies when rotating with Shift+WASD: the pivot is chosen on press.
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 360, clientY: 240, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 360, clientY: 240, button: 2 }));
+    await wait(150);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+    await wait(200);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+    await wait(150);
+  });
+  check('key rotation with a fitting model uses the model centre',
+    String(spaceHost.getAttribute('data-pivot')) === 'model'
+    && String(spaceHost.getAttribute('data-center')) === '0.500,0.500,1.500',
+    `${spaceHost.getAttribute('data-pivot')} ${spaceHost.getAttribute('data-center')}`);
+
+  // Pivot math: the viewport pivot needs overflow on all four sides.
+  check('only a four-side overflow selects the viewport pivot',
+    dag.orbitUsesViewport({ minX: 10, maxX: 900, minY: -10, maxY: 700 }, 800, 600) === false
+    && dag.orbitUsesViewport({ minX: -10, maxX: 400, minY: -10, maxY: 700 }, 800, 600) === false
+    && dag.orbitUsesViewport({ minX: -10, maxX: 900, minY: -10, maxY: 700 }, 800, 600) === true
+    && dag.orbitUsesViewport(null, 800, 600) === false);
+
+  // Infinite dolly: hold C long enough to pass every plane.
+  await React.act(async () => {
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
+    await wait(1500);
+    await wait(1500);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'c', bubbles: true }));
+    await wait(250);
+  });
+  check('the camera keeps dollying past the centre without a floor',
+    Number(spaceHost.getAttribute('data-dist')) < 0,
+    String(spaceHost.getAttribute('data-dist')));
 
   // Held keys accelerate: pure math, independent of timer jitter.
   // Z/C zoom and Shift+WASD rotation.
@@ -989,7 +1027,7 @@ host.remove();
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
     await wait(120);
   });
-  check('shift+D looks right (yaw decreases)', read().yaw < yawBeforeShift, `${yawBeforeShift} -> ${read().yaw}`);
+  check('shift+D rotates (yaw increases)', read().yaw > yawBeforeShift, `${yawBeforeShift} -> ${read().yaw}`);
 
   await wait(500); // let the previous rotation settle before sampling
   const panBeforePlain = read().pan;

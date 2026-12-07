@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转（A/D 左右，W/S 上下）· C/Z 摄像机前进/后退（穿越平面）· 按住加速 · 滚轮前后移动 · 左键拖动旋转 · 右键/Shift+左键平移 · 1-4 聚焦平面 · Home 正面 · Backspace 复位",
+      "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转（方向与视角一致）· C/Z 摄像机无限前进/后退 · 滚轮前后移动 · 按住加速 · 模型未出界时绕模型中心旋转，四边都出界时绕视口中心 · 1-4 聚焦 · Home 正面 · Backspace 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "WASD pan · Shift+WASD rotate (A/D yaw, W/S pitch) · C/Z move the camera forward/back through the planes · hold to accelerate · wheel dolly · left-drag orbit · right/shift-drag pan · 1-4 focus · Home front · Backspace reset",
+      "ws.planes.controls3d": "WASD pan · Shift+WASD rotate · C/Z dolly forward/back with no limit · wheel dolly · hold to accelerate · orbit the model centre until it overflows all four sides, then the viewport centre · 1-4 focus · Home front · Backspace reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -6305,6 +6305,12 @@ window.__ModuleLoader__.load({
     /** Q/E zoom rate, accelerating the same way. */
     function cameraZoomRate(base, heldFrames) {
       return base * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
+    }
+
+    /** True only when the model overflows the viewport on all four sides. */
+    function orbitUsesViewport(bounds, width, height) {
+      if (bounds === null) return false;
+      return bounds.minX < 0 && bounds.maxX > width && bounds.minY < 0 && bounds.maxY > height;
     }
 
     /**
@@ -15543,8 +15549,6 @@ window.__ModuleLoader__.load({
       // dist is the camera's distance from the orbit centre: C/Z (and the wheel) move
       // the camera through the planes instead of scaling the model.
       const HOME_CAMERA = { yaw: -0.38, tilt: 0.42, dist: 3, panX: 0, panY: 0, cx: 0.5, cy: 0.5, cz: 1.5 };
-      const MIN_DIST = -1.5;
-      const MAX_DIST = 200;
       const cameraRef = React.useRef({ ...HOME_CAMERA });
       const targetRef = React.useRef({ ...HOME_CAMERA });
       const keysRef = React.useRef(new Set());
@@ -15552,6 +15556,8 @@ window.__ModuleLoader__.load({
       const holdFramesRef = React.useRef({});
       const speedRef = React.useRef(0);
       const timerRef = React.useRef(0);
+      const rotationActiveRef = React.useRef(false);
+      const pivotModeRef = React.useRef('model');
       const lastStepRef = React.useRef(0);
       const dragRef = React.useRef(null);
       // Damped orbit/fly camera: pointer and keys move a target, the rAF loop eases
@@ -15601,18 +15607,18 @@ window.__ModuleLoader__.load({
           const dx = (keys.has('a') || keys.has('arrowleft') ? 1 : 0) - (keys.has('d') || keys.has('arrowright') ? 1 : 0);
           const dy = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
           if (!rotating && (dx !== 0 || dy !== 0)) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
-          // Z/C dolly: the camera physically moves forward/back, so near planes grow
-          // and, once passed, disappear behind it.
-          const dollyStep = dollyRate * dt * target.dist;
-          if (keys.has('c')) target.dist = Math.max(MIN_DIST, target.dist - dollyStep);
-          if (keys.has('z')) target.dist = Math.min(MAX_DIST, target.dist + dollyStep);
+          // Z/C dolly: the camera physically moves forward/back, without limits, so it
+          // can pass every plane and keep going.
+          const dollyStep = (1.4 + dollyRate) * dt * (1 + Math.min(4, zoomHold * 0.02));
+          if (keys.has('c')) target.dist -= dollyStep;
+          if (keys.has('z')) target.dist += dollyStep;
           // Shift + WASD rotates: A/D yaw, W/S pitch, same sign as dragging.
           const yawRate = 1.8 * (1 + Math.min(4, yawHold * 0.02));
           const pitchRate = 1.2 * (1 + Math.min(4, pitchHold * 0.02));
-          if (rotating && keys.has('a')) target.yaw += yawRate * dt;
-          if (rotating && keys.has('d')) target.yaw -= yawRate * dt;
-          if (rotating && keys.has('w')) target.tilt -= pitchRate * dt;
-          if (rotating && keys.has('s')) target.tilt += pitchRate * dt;
+          if (rotating && keys.has('a')) target.yaw -= yawRate * dt;
+          if (rotating && keys.has('d')) target.yaw += yawRate * dt;
+          if (rotating && keys.has('w')) target.tilt += pitchRate * dt;
+          if (rotating && keys.has('s')) target.tilt -= pitchRate * dt;
           speedRef.current = speed;
           let moving = false;
           const ease = 1 - Math.exp(-dt * 14);
@@ -15628,6 +15634,60 @@ window.__ModuleLoader__.load({
         const timer = setInterval(step, 16);
         return () => clearInterval(timer);
       }, []);
+      /**
+       * Decide the rotation pivot once, when a rotation starts.
+       *
+       * If the model overflows the viewport on all four sides, orbit the point under the
+       * screen centre (viewport); otherwise the model still fits some side, so orbit the
+       * model centre. The decision is frozen for the whole gesture.
+       */
+      const beginOrbit = () => {
+        const cam = cameraRef.current;
+        const width = Math.max(1, size.width);
+        const height = Math.max(1, size.height);
+        let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+        let visibleCount = 0;
+        for (const point of pointsRef.current) {
+          const at = projectPlanePoint(cam, point, width, height);
+          if (!at.visible) continue;
+          visibleCount += 1;
+          minX = Math.min(minX, at.x); maxX = Math.max(maxX, at.x);
+          minY = Math.min(minY, at.y); maxY = Math.max(maxY, at.y);
+        }
+        const covers = visibleCount > 0 && orbitUsesViewport({ minX, maxX, minY, maxY }, width, height);
+        if (covers) {
+          // Viewport pivot: invert the pan through the current rotation.
+          const focal = Math.min(width, height) * 0.62 * 3;
+          const factor = focal / Math.max(0.02, cam.dist);
+          const cy = Math.cos(cam.yaw); const sy = Math.sin(cam.yaw);
+          const cx = Math.cos(cam.tilt); const sx = Math.sin(cam.tilt);
+          const qx = -cam.panX / Math.max(1e-6, factor);
+          const qy = -cam.panY / Math.max(1e-6, factor);
+          const py = qy * cx;
+          const rz = -qy * sx;
+          const px = qx * cy - rz * sy;
+          const pz = qx * sy + rz * cy;
+          cam.cx += px / 1.6;
+          cam.cy += py / 1.2;
+          cam.cz += pz / 0.6;
+          cam.panX = 0;
+          cam.panY = 0;
+          pivotModeRef.current = 'viewport';
+        } else {
+          // Model pivot: keep the model centre where it currently is on screen.
+          const model = { x: 0.5, y: 0.5, z: 1.5 };
+          const before = projectPlanePoint(cam, model, width, height);
+          cam.cx = model.x; cam.cy = model.y; cam.cz = model.z;
+          cam.panX = 0; cam.panY = 0;
+          const after = projectPlanePoint(cam, model, width, height);
+          if (before.visible && after.visible) {
+            cam.panX = before.x - after.x;
+            cam.panY = before.y - after.y;
+          }
+          pivotModeRef.current = 'model';
+        }
+      };
+
       const [frame, force] = React.useReducer((value) => value + 1, 0);
       const pointsRef = React.useRef([]);
       const projectedRef = React.useRef([]);
@@ -15825,26 +15885,7 @@ window.__ModuleLoader__.load({
           : (button === 2 || modifier || keysRef.current.has('space')) ? 'pan'
             : 'orbit';
         const cam = targetRef.current;
-        if (mode === 'orbit') {
-          // Orbit around the point currently under the screen centre, not the centre of
-          // the whole model: invert the pan offset through the current rotation.
-          const rect = hostRef.current?.getBoundingClientRect?.() ?? { width: 0, height: 0 };
-          const focal = Math.min(Math.max(1, rect.width), Math.max(1, rect.height)) * 0.62 * 3;
-          const factor = focal / Math.max(0.02, cam.dist);
-          const cy = Math.cos(cam.yaw); const sy = Math.sin(cam.yaw);
-          const cx = Math.cos(cam.tilt); const sx = Math.sin(cam.tilt);
-          const qx = -cam.panX / Math.max(1e-6, factor);
-          const qy = -cam.panY / Math.max(1e-6, factor);
-          const py = qy * cx;
-          const rz = -qy * sx;
-          const px = qx * cy - rz * sy;
-          const pz = qx * sy + rz * cy;
-          cam.cx += px / 1.6;
-          cam.cy += py / 1.2;
-          cam.cz += pz / 0.6;
-          cam.panX = 0;
-          cam.panY = 0;
-        }
+        if (mode === 'orbit') beginOrbit();
         dragRef.current = {
           mode,
           x: event.clientX ?? 0,
@@ -15870,7 +15911,7 @@ window.__ModuleLoader__.load({
           targetRef.current.panX = drag.panX - dx;
           targetRef.current.panY = drag.panY - dy;
         } else if (drag.mode === 'dolly') {
-          targetRef.current.dist = Math.max(MIN_DIST, Math.min(MAX_DIST, drag.dist * Math.exp(dy * 0.004)));
+          targetRef.current.dist = drag.dist * Math.exp(dy * 0.004);
         } else {
           // Same convention for orbiting, and no angle limits: the camera can spin
           // endlessly in both axes (values are kept in a sane numeric range).
@@ -15905,7 +15946,7 @@ window.__ModuleLoader__.load({
         const my = (event.clientY ?? 0) - rect.top;
         const cam = targetRef.current;
         // Wheel moves the camera forward/back; the perspective divide does the zoom.
-        cam.dist = Math.max(MIN_DIST, Math.min(MAX_DIST, cam.dist * Math.exp((event.deltaY ?? 0) * 0.0012)));
+        cam.dist += (event.deltaY ?? 0) * 0.004;
         void mx; void my;
         ensureLoop();
       };
@@ -15925,6 +15966,14 @@ window.__ModuleLoader__.load({
             return;
           }
           if (['w', 'a', 's', 'd', 'z', 'c', 'shift'].includes(key)) {
+            const wasRotating = rotationActiveRef.current;
+            const willRotate = key === 'shift'
+              ? ['w', 'a', 's', 'd'].some((name) => keysRef.current.has(name))
+              : (keysRef.current.has('shift') || event.shiftKey === true);
+            if (!wasRotating && willRotate && (['w', 'a', 's', 'd'].includes(key) || key === 'shift')) {
+              rotationActiveRef.current = true;
+              beginOrbit();
+            }
             keysRef.current.add(key);
             if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
             if (key !== 'shift') event.preventDefault?.();
@@ -15940,6 +15989,11 @@ window.__ModuleLoader__.load({
         const onKeyUp = (event) => {
           const key = String(event.key).toLowerCase();
           keysRef.current.delete(key === ' ' ? 'space' : key);
+          if (key === 'shift' || ['w', 'a', 's', 'd'].includes(key)) {
+            const stillRotating = keysRef.current.has('shift')
+              && ['w', 'a', 's', 'd'].some((name) => keysRef.current.has(name));
+            if (!stillRotating) rotationActiveRef.current = false;
+          }
           delete keyTimesRef.current[key];
           holdFramesRef.current[key] = 0;
         };
@@ -15960,6 +16014,7 @@ window.__ModuleLoader__.load({
         'data-dist': cameraRef.current.dist.toFixed(4),
         'data-pan': cameraRef.current.panX.toFixed(1) + ',' + cameraRef.current.panY.toFixed(1),
         'data-center': [cameraRef.current.cx, cameraRef.current.cy, cameraRef.current.cz].map((value) => value.toFixed(3)).join(','),
+        'data-pivot': pivotModeRef.current,
         'data-speed': speedRef.current.toFixed(0),
       },
         h('div', { className: 'rl-space3d-tools' },
@@ -27188,7 +27243,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, cameraZoomRate, projectPlanePoint };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, cameraZoomRate, projectPlanePoint, orbitUsesViewport };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

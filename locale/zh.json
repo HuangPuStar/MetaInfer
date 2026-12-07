@@ -2027,6 +2027,6 @@
     "ws.menu.selection": "选择",
     "ws.planes.focusLayer": "聚焦层",
     "ws.planes.allLayers": "全部",
-    "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转（A/D 左右，W/S 上下）· C/Z 摄像机前进/后退（穿越平面）· 按住加速 · 滚轮前后移动 · 左键拖动旋转 · 右键/Shift+左键平移 · 1-4 聚焦平面 · Home 正面 · Backspace 复位"
+    "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转（方向与视角一致）· C/Z 摄像机无限前进/后退 · 滚轮前后移动 · 按住加速 · 模型未出界时绕模型中心旋转，四边都出界时绕视口中心 · 1-4 聚焦 · Home 正面 · Backspace 复位"
   }
 }
