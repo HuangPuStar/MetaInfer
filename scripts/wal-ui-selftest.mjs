@@ -800,161 +800,105 @@ host.remove();
   const canvas3d = vhost.querySelector('.rl-space3d-canvas');
   canvas3d.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 400, right: 600, bottom: 400, x: 0, y: 0 });
   const frames = () => Number(spaceHost.getAttribute('data-frame')) || 0;
+  const read = () => ({
+    yaw: Number(spaceHost.getAttribute('data-yaw')),
+    tilt: Number(spaceHost.getAttribute('data-tilt')),
+    dist: Number(spaceHost.getAttribute('data-dist')),
+    pan: String(spaceHost.getAttribute('data-pan') ?? ''),
+  });
+
+  // Mouse drag is the only rotation gesture.
   const frame0 = frames();
+  const yawBeforeDrag = read().yaw;
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 360, clientY: 230, button: 0 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 360, clientY: 230, button: 0 }));
-    await wait(120);
+    await wait(250);
   });
-  check('left drag orbits and keeps repainting while damping',
-    frames() > frame0 + 2, `${frame0} -> ${frames()}`);
+  check('left drag rotates and keeps repainting while damping',
+    frames() > frame0 + 2 && read().yaw > yawBeforeDrag, `${yawBeforeDrag} -> ${read().yaw}`);
 
-  const orbitFrame = frames();
+  // Other mouse buttons must not rotate or pan.
+  await wait(250);
+  const beforeRight = read();
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, button: 2 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 260, clientY: 240, button: 2 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 260, clientY: 240, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 320, clientY: 280, button: 2 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 320, clientY: 280, button: 2 }));
     await wait(120);
   });
-  check('right drag pans the 3D camera', frames() > orbitFrame + 2, `${orbitFrame} -> ${frames()}`);
+  check('right drag does nothing',
+    read().yaw === beforeRight.yaw && read().pan === beforeRight.pan,
+    `${beforeRight.yaw}/${beforeRight.pan} -> ${read().yaw}/${read().pan}`);
 
-  const wheelFrame = frames();
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, clientX: 300, clientY: 200 }));
-    await wait(120);
-  });
-  check('the wheel zooms toward the cursor', frames() > wheelFrame + 2, `${wheelFrame} -> ${frames()}`);
-
-  const keyFrame = frames();
-  await React.act(async () => {
-    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
-    await wait(150);
-    window.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
-    await wait(80);
-  });
-  check('WASD pans the 3D camera', frames() > keyFrame + 2, `${keyFrame} -> ${frames()}`);
-
-  // OrbitControls conventions: middle drag dollies, shift+left pans, arrows pan.
-  const read = () => ({
-    yaw: Number(spaceHost.getAttribute('data-yaw')),
-    dist: Number(spaceHost.getAttribute('data-dist')),
-    pan: String(spaceHost.getAttribute('data-pan') ?? ''),
-  });
-  const beforeDolly = read();
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 300, button: 1 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 300, clientY: 220, button: 1 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 300, clientY: 220, button: 1 }));
-    await wait(160);
-  });
-  check('middle drag dollies the camera forward', read().dist < beforeDolly.dist, `${beforeDolly.dist} -> ${read().dist}`);
-
-  const beforeShiftPan = read();
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, button: 0, shiftKey: true }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 260, clientY: 240, button: 0, shiftKey: true }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 260, clientY: 240, button: 0, shiftKey: true }));
-    await wait(160);
-  });
-  check('shift+left pans without rotating',
-    read().pan !== beforeShiftPan.pan && Math.abs(read().yaw - beforeShiftPan.yaw) < 0.01,
-    `${beforeShiftPan.pan} -> ${read().pan}`);
-
-  const beforeArrow = read();
-  const panXOf = (value) => Number(String(value).split(',')[0]) || 0;
-  await React.act(async () => {
-    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    await wait(150);
-    window.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }));
-    await wait(80);
-  });
-  check('arrow keys move the viewport (right looks right)',
-    panXOf(read().pan) < panXOf(beforeArrow.pan),
-    `${beforeArrow.pan} -> ${read().pan}`);
-  const beforeUp = read();
-  await React.act(async () => {
-    window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
-    await wait(150);
-    window.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'ArrowUp', bubbles: true }));
-    await wait(80);
-  });
-  check('arrow up looks up (content slides down)',
-    Number(String(read().pan).split(',')[1]) > Number(String(beforeUp.pan).split(',')[1]),
-    `${beforeUp.pan} -> ${read().pan}`);
-
-  const beforeSpin = read();
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 100, clientY: 200, button: 0 }));
-    for (let step = 1; step <= 20; step += 1) {
-      canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 100 + step * 200, clientY: 200, button: 0 }));
-    }
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 4100, clientY: 200, button: 0 }));
-    await wait(400);
-  });
-  check('orbit can spin freely (no angle limit)', Math.abs(read().yaw) > Math.PI * 2 && Math.abs(read().yaw - beforeSpin.yaw) > Math.PI,
-    `${beforeSpin.yaw} -> ${read().yaw}`);
-
-  // Drag direction is viewport-relative: right-drag looks right (content left).
-  const beforeDragPan = read();
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, button: 2 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 320, clientY: 200, button: 2 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 320, clientY: 200, button: 2 }));
-    await wait(200);
-  });
-  check('right-drag pans the viewport right (content moves left)',
-    Number(String(read().pan).split(',')[0]) < Number(String(beforeDragPan.pan).split(',')[0]),
-    `${beforeDragPan.pan} -> ${read().pan}`);
-
-  // The camera can travel far forward/back (planes are passed, not scaled).
-  const readZoom = () => Number(spaceHost.getAttribute('data-dist'));
+  // Wheel is the only camera dolly.
+  const distBeforeWheel = read().dist;
   await React.act(async () => {
     for (let index = 0; index < 12; index += 1) {
-      canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -900, clientX: 300, clientY: 200 }));
+      canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }));
+    }
+    await wait(500);
+  });
+  check('wheel pushes the camera forward without a floor',
+    read().dist < distBeforeWheel && read().dist < 0, `${distBeforeWheel} -> ${read().dist}`);
+  await React.act(async () => {
+    for (let index = 0; index < 10; index += 1) {
+      canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 600 }));
     }
     await wait(300);
   });
-  check('moving forward gets very close to the centre', readZoom() < 0.5, String(readZoom()));
+  check('wheel pulls the camera back', read().dist > 5, String(read().dist));
+
+  // WASD pans; it never rotates or dollies.
+  await wait(300);
+  const beforePan = read();
   await React.act(async () => {
-    for (let index = 0; index < 20; index += 1) {
-      canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 900, clientX: 300, clientY: 200 }));
-    }
-    await wait(900);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    await wait(400);
+    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
+    await wait(150);
   });
-  check('moving back goes far away', readZoom() > 5, String(readZoom()));
+  check('WASD pans the camera without rotating',
+    read().pan !== beforePan.pan && Math.abs(read().yaw - beforePan.yaw) < 0.001,
+    `${beforePan.pan} -> ${read().pan}`);
+
+  // No other navigation keys remain.
+  await wait(500);
+  const beforeDeadKeys = read();
+  await React.act(async () => {
+    for (const key of ['z', 'c', 'ArrowRight', 'ArrowUp', 'Home', 'Backspace', '1']) {
+      canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true }));
+      await wait(30);
+      canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key, bubbles: true }));
+    }
+    await wait(200);
+  });
+  const panXY = (value) => String(value).split(',').map((part) => Number(part) || 0);
+  const [panX0, panY0] = panXY(beforeDeadKeys.pan);
+  const [panX1, panY1] = panXY(read().pan);
+  check('other navigation keys are gone',
+    Math.abs(read().dist - beforeDeadKeys.dist) < 0.001
+    && Math.abs(panX1 - panX0) < 1 && Math.abs(panY1 - panY0) < 1,
+    `${beforeDeadKeys.dist}/${beforeDeadKeys.pan} -> ${read().dist}/${read().pan}`);
 
   // Pressing the button alone must not move the camera (no jitter).
+  await wait(200);
   const centerOnDown = String(spaceHost.getAttribute('data-center'));
   const panOnDown = String(spaceHost.getAttribute('data-pan'));
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
     await wait(120);
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
-    await wait(60);
+    await wait(80);
   });
   check('mouse-down alone does not move the camera',
     String(spaceHost.getAttribute('data-center')) === centerOnDown
     && String(spaceHost.getAttribute('data-pan')) === panOnDown,
     `${centerOnDown} -> ${spaceHost.getAttribute('data-center')}`);
 
-  // Drag rotates the same way as the keys: right-drag looks right (yaw up).
-  const yawBeforeDrag = read().yaw;
+  // Pivot rule: model fits => model centre; four-side overflow => viewport.
   await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 200, clientY: 200, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
-    await wait(250);
-  });
-  check('right-drag rotates the same way as Shift+D (yaw up)',
-    read().yaw > yawBeforeDrag, `${yawBeforeDrag} -> ${read().yaw}`);
-
-  // Pivot rule: model fits => model centre; model overflows all four sides => viewport.
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 2 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 380, clientY: 260, button: 2 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 380, clientY: 260, button: 2 }));
-    await wait(120);
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
@@ -965,176 +909,35 @@ host.remove();
     && String(spaceHost.getAttribute('data-center')) === '0.500,0.500,1.500',
     `${spaceHost.getAttribute('data-pivot')} ${spaceHost.getAttribute('data-center')}`);
 
-  // The same rule applies when rotating with Shift+WASD: the pivot is chosen on press.
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 2 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 360, clientY: 240, button: 2 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 360, clientY: 240, button: 2 }));
-    await wait(150);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
-    await wait(50);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-    await wait(220);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
-    await wait(150);
-  });
-  check('key rotation with a fitting model uses the model centre',
-    String(spaceHost.getAttribute('data-pivot')) === 'model'
-    && String(spaceHost.getAttribute('data-center')) === '0.500,0.500,1.500',
-    `${spaceHost.getAttribute('data-pivot')} ${spaceHost.getAttribute('data-center')}`);
-
-  // Pivot math: the viewport pivot needs overflow on all four sides.
   check('only a four-side overflow selects the viewport pivot',
     dag.orbitUsesViewport({ minX: 10, maxX: 900, minY: -10, maxY: 700 }, 800, 600) === false
     && dag.orbitUsesViewport({ minX: -10, maxX: 400, minY: -10, maxY: 700 }, 800, 600) === false
     && dag.orbitUsesViewport({ minX: -10, maxX: 900, minY: -10, maxY: 700 }, 800, 600) === true
     && dag.orbitUsesViewport(null, 800, 600) === false);
 
-  // Left button held: W/S dolly along the camera-to-cursor ray.
-  const distBeforeRay = Number(spaceHost.getAttribute('data-dist'));
-  const centerBeforeRay = String(spaceHost.getAttribute('data-center'));
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
-    await wait(500);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
-    await wait(300);
-  });
-  check('left-held W pushes the camera toward the cursor',
-    Number(spaceHost.getAttribute('data-dist')) < distBeforeRay,
-    `${distBeforeRay} -> ${spaceHost.getAttribute('data-dist')}`);
-  const centerAfterRay = String(spaceHost.getAttribute('data-center'));
-  check('an off-centre cursor also shifts the camera laterally',
-    centerAfterRay !== centerBeforeRay, `${centerBeforeRay} -> ${centerAfterRay}`);
-  const distAfterRay = Number(spaceHost.getAttribute('data-dist'));
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 's', bubbles: true }));
-    await wait(500);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 's', bubbles: true }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 420, clientY: 260, button: 0 }));
-    await wait(300);
-  });
-  check('left-held S pulls the camera away',
-    Number(spaceHost.getAttribute('data-dist')) > distAfterRay,
-    `${distAfterRay} -> ${spaceHost.getAttribute('data-dist')}`);
-
-  // Infinite dolly: hold C long enough to pass every plane.
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
-    await wait(1500);
-    await wait(1500);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'c', bubbles: true }));
-    await wait(250);
-  });
-  check('the camera keeps dollying past the centre without a floor',
-    Number(spaceHost.getAttribute('data-dist')) < 0,
-    String(spaceHost.getAttribute('data-dist')));
-
-  // Held keys accelerate: pure math, independent of timer jitter.
-  // Z/C zoom and Shift+WASD rotation.
-  const readZoomKey = () => Number(spaceHost.getAttribute('data-dist'));
-  const zoomBefore = readZoomKey();
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
-    await wait(220);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'c', bubbles: true }));
-    await wait(120);
-  });
-  // Camera traversal: planes in front disappear once the camera passes them.
+  // Perspective traversal and size.
   {
     const base = { yaw: 0, tilt: 0, dist: 3, panX: 0, panY: 0, cx: 0.5, cy: 0.5, cz: 1.5 };
     const inquiry = dag.projectPlanePoint(base, { x: 0.5, y: 0.5, z: 3 }, 800, 600);
     const records = dag.projectPlanePoint(base, { x: 0.5, y: 0.5, z: 0 }, 800, 600);
     check('both planes are visible from the home distance', inquiry.visible && records.visible);
     const past = dag.projectPlanePoint({ ...base, dist: 0.4 }, { x: 0.5, y: 0.5, z: 3 }, 800, 600);
-    const behindRecords = dag.projectPlanePoint({ ...base, dist: 0.4 }, { x: 0.5, y: 0.5, z: 0 }, 800, 600);
-    check('passing the first plane hides it, the next one stays',
-      past.visible === false && behindRecords.visible === true,
-      JSON.stringify({ past, behindRecords }));
+    const next = dag.projectPlanePoint({ ...base, dist: 0.4 }, { x: 0.5, y: 0.5, z: 0 }, 800, 600);
+    check('passing the first plane hides it, the next one stays', past.visible === false && next.visible === true);
     const through = dag.projectPlanePoint({ ...base, dist: -1.2 }, { x: 0.5, y: 0.5, z: 0 }, 800, 600);
-    check('the camera can pass the whole stack', through.visible === false, JSON.stringify(through));
+    check('the camera can pass the whole stack', through.visible === false);
     const offset = { x: 0.7, y: 0.5, z: 0 };
     const near = dag.projectPlanePoint({ ...base, dist: 1 }, offset, 800, 600);
     const far = dag.projectPlanePoint({ ...base, dist: 6 }, offset, 800, 600);
-    check('near objects project larger than far ones',
-      Math.abs(near.x - 400) > Math.abs(far.x - 400),
-      `${Math.abs(near.x - 400).toFixed(1)} vs ${Math.abs(far.x - 400).toFixed(1)}`);
+    check('near objects project larger than far ones', Math.abs(near.x - 400) > Math.abs(far.x - 400));
   }
-
-  check('C moves the camera forward', readZoomKey() < zoomBefore, `${zoomBefore} -> ${readZoomKey()}`);
-  const zoomAfterC = readZoomKey();
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', bubbles: true }));
-    await wait(220);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'z', bubbles: true }));
-    await wait(120);
-  });
-  check('Z moves the camera back', readZoomKey() > zoomAfterC, `${zoomAfterC} -> ${readZoomKey()}`);
-
-  const panBeforeTap = read().pan;
-  const yawBeforeTap = read().yaw;
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
-    await wait(60);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
-    await wait(80);
-  });
-  check('a quick single tap does not pan or rotate',
-    read().pan === panBeforeTap && Math.abs(read().yaw - yawBeforeTap) < 0.001,
-    `${panBeforeTap} -> ${read().pan}`);
-
-  const panBeforeFirstTap = read().pan;
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-    await wait(80);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
-    await wait(100);
-  });
-  check('the first click of a double does not pan',
-    read().pan === panBeforeFirstTap, `${panBeforeFirstTap} -> ${read().pan}`);
-
-  await wait(400); // let the previous tap fall outside the double-tap window
-  const yawBeforeDouble = read().yaw;
-  const panBeforeDouble = read().pan;
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
-    await wait(40);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'd', bubbles: true }));
-    await wait(120);
-    await wait(130);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'd', bubbles: true }));
-    await wait(150);
-  });
-  check('double-tap + hold D rotates instead of panning',
-    read().yaw > yawBeforeDouble && read().pan === panBeforeDouble,
-    `${yawBeforeDouble}/${panBeforeDouble} -> ${read().yaw}/${read().pan}`);
-
-  await wait(500); // let the previous rotation settle before sampling
-  const panBeforePlain = read().pan;
-  const yawBeforePlain = read().yaw;
-  await React.act(async () => {
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
-    await wait(500);
-    canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
-    await wait(80);
-  });
-  check('plain W pans instead of rotating',
-    read().pan !== panBeforePlain && Math.abs(read().yaw - yawBeforePlain) < 0.001,
-    `${panBeforePlain} -> ${read().pan}`);
 
   check('travel speed accelerates while held',
     dag.cameraTravelSpeed(760, 0) === 760
     && dag.cameraTravelSpeed(760, 50) === 1520
     && dag.cameraTravelSpeed(760, 500) === 3800,
     [dag.cameraTravelSpeed(760, 0), dag.cameraTravelSpeed(760, 50), dag.cameraTravelSpeed(760, 500)].join(','));
-  check('zoom rate accelerates with the hold',
-    dag.cameraZoomRate(3.4, 0) === 3.4 && dag.cameraZoomRate(3.4, 100) > 3.4 * 2,
-    `${dag.cameraZoomRate(3.4, 0)} -> ${dag.cameraZoomRate(3.4, 100)}`);
+
   check('the 3D controls are clickable', true);
   await React.act(async () => { vroot.unmount(); });
   vhost.remove();

@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "WASD 长按平移 · 双击 WASD 后长按旋转（A/D 左右，W/S 上下）· 滚轮前后移动摄像机（近大远小）· 左键拖动旋转 · 左键按住时 W/S 朝光标推进/远离 · C/Z 无限前进/后退 · 1-4 聚焦 · Home 正面 · Backspace 复位",
+      "ws.planes.controls3d": "WASD 平移摄像机 · 鼠标拖拽旋转 · 滚轮前后推进（透视，可穿过平面）",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "hold WASD to pan · double-tap WASD then hold to rotate (A/D yaw, W/S pitch) · wheel dollies the camera (perspective zoom) · left-drag orbit · left held: W/S dolly along the cursor ray · C/Z unlimited dolly · 1-4 focus · Home front · Backspace reset",
+      "ws.planes.controls3d": "WASD translate the camera · mouse drag rotates · wheel moves the camera forward/back",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -15578,15 +15578,7 @@ window.__ModuleLoader__.load({
       const holdFramesRef = React.useRef({});
       const speedRef = React.useRef(0);
       const timerRef = React.useRef(0);
-      const rotationActiveRef = React.useRef(false);
       const orbitSessionRef = React.useRef(null);
-      const rotateLatchRef = React.useRef(false);
-      const lastTapRef = React.useRef({ key: '', time: 0 });
-      const physicalKeysRef = React.useRef(new Set());
-      const pendingKeyRef = React.useRef(null);
-      const pendingTimerRef = React.useRef(0);
-      const leftDownRef = React.useRef(false);
-      const pointerPosRef = React.useRef(null);
       const pivotModeRef = React.useRef('model');
       const lastStepRef = React.useRef(0);
       const dragRef = React.useRef(null);
@@ -15607,89 +15599,18 @@ window.__ModuleLoader__.load({
           const keys = keysRef.current;
           const hold = holdFramesRef.current;
           let moveHold = 0;
-          for (const name of ['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown']) {
+          for (const name of ['w', 'a', 's', 'd']) {
             if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; moveHold = Math.max(moveHold, hold[name]); }
             else hold[name] = 0;
           }
-          let zoomHold = 0;
-          for (const name of ['z', 'c']) {
-            if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; zoomHold = Math.max(zoomHold, hold[name]); }
-            else hold[name] = 0;
-          }
-          // A double-tap on a WASD key latches rotation for that hold; a single hold pans.
-          const rotating = rotateLatchRef.current;
-          let yawHold = 0;
-          let pitchHold = 0;
-          for (const name of ['a', 'd', 'w', 's']) {
-            if (!rotating) { hold['rot-' + name] = 0; continue; }
-            if (keys.has(name)) {
-              hold['rot-' + name] = (hold['rot-' + name] ?? 0) + 1;
-              if (name === 'a' || name === 'd') yawHold = Math.max(yawHold, hold['rot-' + name]);
-              else pitchHold = Math.max(pitchHold, hold['rot-' + name]);
-            } else {
-              hold['rot-' + name] = 0;
-            }
-          }
           const speed = cameraTravelSpeed(760, moveHold);
-          const dollyRate = cameraZoomRate(1.6, zoomHold);
-          // Arrow/WASD keys move the *viewport*, not the model: pressing Right looks
-          // right (the content slides left), pressing Up looks up (content slides down).
-          const dx = (keys.has('a') || keys.has('arrowleft') ? 1 : 0) - (keys.has('d') || keys.has('arrowright') ? 1 : 0);
-          const dy = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-          const rayDolly = leftDownRef.current && !rotating && (keys.has('w') || keys.has('s'));
-          if (!rotating && (dx !== 0 || dy !== 0) && !rayDolly) {
+          // WASD translates the camera; rotation and dolly live on the mouse only.
+          const dx = (keys.has('a') ? 1 : 0) - (keys.has('d') ? 1 : 0);
+          const dy = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0);
+          if (dx !== 0 || dy !== 0) {
             target.panX += dx * speed * dt;
             target.panY += dy * speed * dt;
           }
-          if (rayDolly) {
-            // W/S while the left button is down move the camera along the ray from the
-            // camera to the point under the cursor (S pulls away). This is not an orbit,
-            // so drop any frozen pivot first.
-            orbitSessionRef.current = null;
-            rotationActiveRef.current = false;
-            const rect = hostRef.current?.getBoundingClientRect?.() ?? { width: 800, height: 600, left: 0, top: 0 };
-            const width = Math.max(1, rect.width || 800);
-            const height = Math.max(1, rect.height || 600);
-            const pointer = pointerPosRef.current ?? { x: width / 2, y: height / 2 };
-            const focal = Math.min(width, height) * 0.62 * 3;
-            const mx = pointer.x - width / 2 - target.panX;
-            const my = pointer.y - height / 2 - target.panY;
-            const ccy = Math.cos(target.yaw); const ssy = Math.sin(target.yaw);
-            const ccx = Math.cos(target.tilt); const ssx = Math.sin(target.tilt);
-            // Inverse-rotate the camera ray (qx, qy, -1) into the world.
-            const worldFromRay = (qx, qy, qz) => {
-              const py = qy * ccx + qz * ssx;
-              const rz = -qy * ssx + qz * ccx;
-              const px = qx * ccy - rz * ssy;
-              const pz = qx * ssy + rz * ccy;
-              return { x: px / 1.6, y: py / 1.2, z: pz / 0.6 };
-            };
-            const rawDir = worldFromRay(mx / focal, my / focal, -1);
-            const dirLength = Math.hypot(rawDir.x, rawDir.y, rawDir.z) || 1;
-            const dir = { x: rawDir.x / dirLength, y: rawDir.y / dirLength, z: rawDir.z / dirLength };
-            const rawUp = worldFromRay(0, 0, 1);
-            const upLength = Math.hypot(rawUp.x, rawUp.y, rawUp.z) || 1;
-            const u = { x: rawUp.x / upLength, y: rawUp.y / upLength, z: rawUp.z / upLength };
-            const direction = keys.has('w') ? 1 : -1;
-            // Convert the pixel speed into world units at the current distance.
-            const t = direction * (speed * dt) * (Math.max(0.05, Math.abs(target.dist)) / focal) * 0.8;
-            target.cx += t * (dir.x + u.x);
-            target.cy += t * (dir.y + u.y);
-            target.cz += t * (dir.z + u.z);
-            target.dist -= t;
-          }
-          // Z/C dolly: the camera physically moves forward/back, without limits, so it
-          // can pass every plane and keep going.
-          const dollyStep = (1.4 + dollyRate) * dt * (1 + Math.min(4, zoomHold * 0.02));
-          if (keys.has('c')) target.dist -= dollyStep;
-          if (keys.has('z')) target.dist += dollyStep;
-          // Shift + WASD rotates: A/D yaw, W/S pitch, same sign as dragging.
-          const yawRate = 1.8 * (1 + Math.min(4, yawHold * 0.02));
-          const pitchRate = 1.2 * (1 + Math.min(4, pitchHold * 0.02));
-          if (rotating && keys.has('a')) target.yaw -= yawRate * dt;
-          if (rotating && keys.has('d')) target.yaw += yawRate * dt;
-          if (rotating && keys.has('w')) target.tilt += pitchRate * dt;
-          if (rotating && keys.has('s')) target.tilt -= pitchRate * dt;
           speedRef.current = speed;
           let moving = false;
           const ease = 1 - Math.exp(-dt * 14);
@@ -15955,53 +15876,32 @@ window.__ModuleLoader__.load({
 
       const onPointerDown = (event) => {
         const button = event.button ?? 0;
-        const modifier = event.shiftKey === true || event.ctrlKey === true || event.metaKey === true;
-        // OrbitControls mapping (the web standard): left = orbit, right or left+modifier
-        // = pan, middle drag = dolly. Space+drag also pans, for trackpads.
-        if (button === 0) leftDownRef.current = true;
-        const mode = button === 1 ? 'dolly'
-          : (button === 2 || modifier || keysRef.current.has('space')) ? 'pan'
-            : 'orbit';
+        if (button !== 0) return;
+        // Left drag is the only rotation gesture.
         const cam = targetRef.current;
-        if (mode === 'orbit') beginOrbit();
+        beginOrbit();
         dragRef.current = {
-          mode,
+          mode: 'orbit',
           x: event.clientX ?? 0,
           y: event.clientY ?? 0,
           yaw: cam.yaw,
           tilt: cam.tilt,
-          panX: cam.panX,
-          panY: cam.panY,
-          dist: cam.dist,
           moved: 0,
         };
         ensureLoop();
         try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
       };
       const onPointerMove = (event) => {
-        const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
-        pointerPosRef.current = { x: (event.clientX ?? 0) - rect.left, y: (event.clientY ?? 0) - rect.top };
         const drag = dragRef.current;
         if (drag === null) return;
         const dx = (event.clientX ?? 0) - drag.x;
         const dy = (event.clientY ?? 0) - drag.y;
         drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
-        if (drag.mode === 'pan') {
-          // Viewport-relative, like the arrow keys: drag right => look right.
-          targetRef.current.panX = drag.panX - dx;
-          targetRef.current.panY = drag.panY - dy;
-        } else if (drag.mode === 'dolly') {
-          targetRef.current.dist = drag.dist * Math.exp(dy * 0.004);
-        } else {
-          // Drag rotates in the same direction as Shift+WASD (right-drag looks right),
-          // with no angle limits: the camera can spin endlessly in both axes.
-          targetRef.current.yaw = drag.yaw + dx * 0.006;
-          targetRef.current.tilt = drag.tilt - dy * 0.004;
-        }
+        targetRef.current.yaw = drag.yaw + dx * 0.006;
+        targetRef.current.tilt = drag.tilt - dy * 0.004;
         ensureLoop();
       };
       const onPointerUp = (event) => {
-        if ((event.button ?? 0) === 0) leftDownRef.current = false;
         const drag = dragRef.current;
         dragRef.current = null;
         if (drag !== null && drag.mode === 'orbit') orbitSessionRef.current = null;
@@ -16036,96 +15936,18 @@ window.__ModuleLoader__.load({
         const isTyping = (target) => target && typeof target.closest === 'function'
           && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
         const onKeyDown = (event) => {
-
           if (isTyping(event.target)) return;
           const key = String(event.key).toLowerCase();
-          if (key === ' ') { keysRef.current.add('space'); event.preventDefault?.(); return; }
-          if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) {
-            keysRef.current.add(key);
-            if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
-            event.preventDefault?.();
-            ensureLoop();
-            return;
-          }
-          if (['w', 'a', 's', 'd', 'z', 'c'].includes(key)) {
-            event.preventDefault?.();
-            if (key === 'z' || key === 'c') {
-              physicalKeysRef.current.add(key);
-              keysRef.current.add(key);
-              if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
-              force();
-              ensureLoop();
-              return;
-            }
-            physicalKeysRef.current.add(key);
-            const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-            const last = lastTapRef.current;
-            const pendingKey = pendingKeyRef.current;
-            // A second press inside the window is a double-tap: the pending single-tap
-            // action is cancelled before it can fire, so no pan happens first.
-            if (last.key === key && now - last.time < 320 && pendingKey === null) {
-              if (pendingTimerRef.current !== 0) { clearTimeout(pendingTimerRef.current); pendingTimerRef.current = 0; }
-              pendingKeyRef.current = null;
-              lastTapRef.current = { key: '', time: 0 };
-              rotateLatchRef.current = true;
-              if (!rotationActiveRef.current) {
-                rotationActiveRef.current = true;
-                beginOrbit();
-              }
-              keysRef.current.add(key);
-              force();
-              ensureLoop();
-              return;
-            }
-            lastTapRef.current = { key, time: now };
-            if (pendingKey !== null && pendingKey !== key) {
-              if (pendingTimerRef.current !== 0) { clearTimeout(pendingTimerRef.current); pendingTimerRef.current = 0; }
-              pendingKeyRef.current = null;
-              if (physicalKeysRef.current.has(pendingKey)) keysRef.current.add(pendingKey);
-            }
-            if (leftDownRef.current) {
-              keysRef.current.add(key);
-              force();
-              ensureLoop();
-              return;
-            }
-            // Defer the single-tap action until the double-tap window expires: holding
-            // starts panning 260ms after the first press instead of jumping the gun.
-            pendingKeyRef.current = key;
-            pendingTimerRef.current = setTimeout(() => {
-              pendingTimerRef.current = 0;
-              const pending = pendingKeyRef.current;
-              pendingKeyRef.current = null;
-              if (pending !== null && physicalKeysRef.current.has(pending)) {
-                keysRef.current.add(pending);
-                lastTapRef.current = { key: '', time: 0 };
-                force();
-                ensureLoop();
-              }
-            }, 260);
-            return;
-          }
-          if (['1', '2', '3', '4'].includes(key)) setFocusPlane(Number(key) - 1);
-          if (key === 'escape') setFocusPlane(null);
-          if (key === 'home') { targetRef.current = { ...targetRef.current, yaw: 0, tilt: 0.02 }; ensureLoop(); }
-          if (key === 'backspace' || key === 'delete') { targetRef.current = { ...HOME_CAMERA }; setFocusPlane(null); ensureLoop(); }
+          if (!['w', 'a', 's', 'd'].includes(key)) return;
+          event.preventDefault?.();
+          keysRef.current.add(key);
+          if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          force();
+          ensureLoop();
         };
         const onKeyUp = (event) => {
           const key = String(event.key).toLowerCase();
-          physicalKeysRef.current.delete(key);
-          if (pendingKeyRef.current === key) {
-            if (pendingTimerRef.current !== 0) { clearTimeout(pendingTimerRef.current); pendingTimerRef.current = 0; }
-            pendingKeyRef.current = null;
-          }
-          keysRef.current.delete(key === ' ' ? 'space' : key);
-          if (['w', 'a', 's', 'd'].includes(key)) {
-            const anyHeld = ['w', 'a', 's', 'd'].some((name) => keysRef.current.has(name));
-            if (!anyHeld) {
-              rotateLatchRef.current = false;
-              rotationActiveRef.current = false;
-              orbitSessionRef.current = null;
-            }
-          }
+          keysRef.current.delete(key);
           delete keyTimesRef.current[key];
           holdFramesRef.current[key] = 0;
         };

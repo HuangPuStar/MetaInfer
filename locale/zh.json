@@ -2027,6 +2027,6 @@
     "ws.menu.selection": "选择",
     "ws.planes.focusLayer": "聚焦层",
     "ws.planes.allLayers": "全部",
-    "ws.planes.controls3d": "WASD 长按平移 · 双击 WASD 后长按旋转（A/D 左右，W/S 上下）· 滚轮前后移动摄像机（近大远小）· 左键拖动旋转 · 左键按住时 W/S 朝光标推进/远离 · C/Z 无限前进/后退 · 1-4 聚焦 · Home 正面 · Backspace 复位"
+    "ws.planes.controls3d": "WASD 平移摄像机 · 鼠标拖拽旋转 · 滚轮前后推进（透视，可穿过平面）"
   }
 }
