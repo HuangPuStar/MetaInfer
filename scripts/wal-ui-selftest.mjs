@@ -838,7 +838,7 @@ host.remove();
   // OrbitControls conventions: middle drag dollies, shift+left pans, arrows pan.
   const read = () => ({
     yaw: Number(spaceHost.getAttribute('data-yaw')),
-    zoom: Number(spaceHost.getAttribute('data-zoom')),
+    dist: Number(spaceHost.getAttribute('data-dist')),
     pan: String(spaceHost.getAttribute('data-pan') ?? ''),
   });
   const beforeDolly = read();
@@ -848,7 +848,7 @@ host.remove();
     canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 300, clientY: 220, button: 1 }));
     await wait(160);
   });
-  check('middle drag dollies (zoom)', read().zoom > beforeDolly.zoom, `${beforeDolly.zoom} -> ${read().zoom}`);
+  check('middle drag dollies the camera forward', read().dist < beforeDolly.dist, `${beforeDolly.dist} -> ${read().dist}`);
 
   const beforeShiftPan = read();
   await React.act(async () => {
@@ -907,22 +907,22 @@ host.remove();
     Number(String(read().pan).split(',')[0]) < Number(String(beforeDragPan.pan).split(',')[0]),
     `${beforeDragPan.pan} -> ${read().pan}`);
 
-  // Zoom range is wide (0.02..80), not the old 0.2..3.
-  const readZoom = () => Number(spaceHost.getAttribute('data-zoom'));
+  // The camera can travel far forward/back (planes are passed, not scaled).
+  const readZoom = () => Number(spaceHost.getAttribute('data-dist'));
   await React.act(async () => {
     for (let index = 0; index < 12; index += 1) {
       canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -900, clientX: 300, clientY: 200 }));
     }
     await wait(300);
   });
-  check('zooming in goes far past 3x', readZoom() > 5, String(readZoom()));
+  check('moving forward gets very close to the centre', readZoom() < 0.5, String(readZoom()));
   await React.act(async () => {
     for (let index = 0; index < 20; index += 1) {
       canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 900, clientX: 300, clientY: 200 }));
     }
     await wait(900);
   });
-  check('zooming out goes below 0.2x', readZoom() < 0.2, String(readZoom()));
+  check('moving back goes far away', readZoom() > 5, String(readZoom()));
 
   // Orbit uses the point under the screen centre after a pan, so the pivot moves.
   const centerBefore = String(spaceHost.getAttribute('data-center'));
@@ -941,7 +941,7 @@ host.remove();
 
   // Held keys accelerate: pure math, independent of timer jitter.
   // Z/C zoom and Shift+WASD rotation.
-  const readZoomKey = () => Number(spaceHost.getAttribute('data-zoom'));
+  const readZoomKey = () => Number(spaceHost.getAttribute('data-dist'));
   const zoomBefore = readZoomKey();
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
@@ -949,7 +949,28 @@ host.remove();
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'c', bubbles: true }));
     await wait(120);
   });
-  check('C zooms in', readZoomKey() > zoomBefore, `${zoomBefore} -> ${readZoomKey()}`);
+  // Camera traversal: planes in front disappear once the camera passes them.
+  {
+    const base = { yaw: 0, tilt: 0, dist: 3, panX: 0, panY: 0, cx: 0.5, cy: 0.5, cz: 1.5 };
+    const inquiry = dag.projectPlanePoint(base, { x: 0.5, y: 0.5, z: 3 }, 800, 600);
+    const records = dag.projectPlanePoint(base, { x: 0.5, y: 0.5, z: 0 }, 800, 600);
+    check('both planes are visible from the home distance', inquiry.visible && records.visible);
+    const past = dag.projectPlanePoint({ ...base, dist: 0.4 }, { x: 0.5, y: 0.5, z: 3 }, 800, 600);
+    const behindRecords = dag.projectPlanePoint({ ...base, dist: 0.4 }, { x: 0.5, y: 0.5, z: 0 }, 800, 600);
+    check('passing the first plane hides it, the next one stays',
+      past.visible === false && behindRecords.visible === true,
+      JSON.stringify({ past, behindRecords }));
+    const through = dag.projectPlanePoint({ ...base, dist: -1.2 }, { x: 0.5, y: 0.5, z: 0 }, 800, 600);
+    check('the camera can pass the whole stack', through.visible === false, JSON.stringify(through));
+    const offset = { x: 0.7, y: 0.5, z: 0 };
+    const near = dag.projectPlanePoint({ ...base, dist: 1 }, offset, 800, 600);
+    const far = dag.projectPlanePoint({ ...base, dist: 6 }, offset, 800, 600);
+    check('near objects project larger than far ones',
+      Math.abs(near.x - 400) > Math.abs(far.x - 400),
+      `${Math.abs(near.x - 400).toFixed(1)} vs ${Math.abs(far.x - 400).toFixed(1)}`);
+  }
+
+  check('C moves the camera forward', readZoomKey() < zoomBefore, `${zoomBefore} -> ${readZoomKey()}`);
   const zoomAfterC = readZoomKey();
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', bubbles: true }));
@@ -957,7 +978,7 @@ host.remove();
     canvas3d.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'z', bubbles: true }));
     await wait(120);
   });
-  check('Z zooms out', readZoomKey() < zoomAfterC, `${zoomAfterC} -> ${readZoomKey()}`);
+  check('Z moves the camera back', readZoomKey() > zoomAfterC, `${zoomAfterC} -> ${readZoomKey()}`);
 
   const yawBeforeShift = read().yaw;
   await React.act(async () => {

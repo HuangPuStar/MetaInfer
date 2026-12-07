@@ -1614,7 +1614,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
-      "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转（A/D 左右，W/S 上下）· Z/C 缩小/放大 · 按住加速 · 滚轮朝光标缩放 · 左键拖动旋转 · 右键/Shift+左键平移 · 1-4 聚焦平面 · Home 正面 · Backspace 复位",
+      "ws.planes.controls3d": "WASD 平移视口 · Shift+WASD 旋转（A/D 左右，W/S 上下）· C/Z 摄像机前进/后退（穿越平面）· 按住加速 · 滚轮前后移动 · 左键拖动旋转 · 右键/Shift+左键平移 · 1-4 聚焦平面 · Home 正面 · Backspace 复位",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -3641,7 +3641,7 @@ window.__ModuleLoader__.load({
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
-      "ws.planes.controls3d": "WASD pan · Shift+WASD rotate (A/D yaw, W/S pitch) · Z/C zoom out/in · hold to accelerate · wheel zoom-to-cursor · left-drag orbit · right/shift-drag pan · 1-4 focus · Home front · Backspace reset",
+      "ws.planes.controls3d": "WASD pan · Shift+WASD rotate (A/D yaw, W/S pitch) · C/Z move the camera forward/back through the planes · hold to accelerate · wheel dolly · left-drag orbit · right/shift-drag pan · 1-4 focus · Home front · Backspace reset",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -6305,6 +6305,34 @@ window.__ModuleLoader__.load({
     /** Q/E zoom rate, accelerating the same way. */
     function cameraZoomRate(base, heldFrames) {
       return base * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
+    }
+
+    /**
+     * Perspective projection of a plane point.
+     *
+     * Returns camera-space depth and visibility; anything with depth <= near is behind
+     * the camera, which is what makes a passed plane disappear instead of scaling.
+     */
+    function projectPlanePoint(camera, point, width, height) {
+      const cy = Math.cos(camera.yaw); const sy = Math.sin(camera.yaw);
+      const cx = Math.cos(camera.tilt); const sx = Math.sin(camera.tilt);
+      const px = (point.x - camera.cx) * 1.6;
+      const py = (point.y - camera.cy) * 1.2;
+      const pz = (point.z - camera.cz) * 0.6;
+      const rx = px * cy + pz * sy;
+      const rz = -px * sy + pz * cy;
+      const ry = py * cx - rz * sx;
+      const depth = py * sx + rz * cx;
+      const cameraDepth = camera.dist - depth;
+      const near = 0.02;
+      const focal = Math.min(width, height) * 0.62 * 3;
+      const factor = focal / Math.max(near, cameraDepth);
+      return {
+        x: width / 2 + rx * factor + (camera.panX || 0),
+        y: height / 2 + ry * factor + (camera.panY || 0),
+        depth: cameraDepth,
+        visible: cameraDepth > near,
+      };
     }
 
     /** Keep a menu fully on screen: flip/clamp instead of spilling over the edge. */
@@ -15512,9 +15540,11 @@ window.__ModuleLoader__.load({
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const size = useElementSize(hostRef);
-      const HOME_CAMERA = { yaw: -0.38, tilt: 0.42, zoom: 0.9, panX: 0, panY: 0, cx: 0.5, cy: 0.5, cz: 1.5 };
-      const MIN_ZOOM = 0.02;
-      const MAX_ZOOM = 80;
+      // dist is the camera's distance from the orbit centre: C/Z (and the wheel) move
+      // the camera through the planes instead of scaling the model.
+      const HOME_CAMERA = { yaw: -0.38, tilt: 0.42, dist: 3, panX: 0, panY: 0, cx: 0.5, cy: 0.5, cz: 1.5 };
+      const MIN_DIST = -1.5;
+      const MAX_DIST = 200;
       const cameraRef = React.useRef({ ...HOME_CAMERA });
       const targetRef = React.useRef({ ...HOME_CAMERA });
       const keysRef = React.useRef(new Set());
@@ -15565,15 +15595,17 @@ window.__ModuleLoader__.load({
             }
           }
           const speed = cameraTravelSpeed(760, moveHold);
-          const zoomRate = cameraZoomRate(3.4, zoomHold);
+          const dollyRate = cameraZoomRate(1.6, zoomHold);
           // Arrow/WASD keys move the *viewport*, not the model: pressing Right looks
           // right (the content slides left), pressing Up looks up (content slides down).
           const dx = (keys.has('a') || keys.has('arrowleft') ? 1 : 0) - (keys.has('d') || keys.has('arrowright') ? 1 : 0);
           const dy = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
           if (!rotating && (dx !== 0 || dy !== 0)) { target.panX += dx * speed * dt; target.panY += dy * speed * dt; }
-          // Z/C zoom (Unreal order: Z out, C in).
-          if (keys.has('c')) target.zoom = Math.min(MAX_ZOOM, target.zoom * (1 + zoomRate * dt));
-          if (keys.has('z')) target.zoom = Math.max(MIN_ZOOM, target.zoom * (1 - zoomRate * dt));
+          // Z/C dolly: the camera physically moves forward/back, so near planes grow
+          // and, once passed, disappear behind it.
+          const dollyStep = dollyRate * dt * target.dist;
+          if (keys.has('c')) target.dist = Math.max(MIN_DIST, target.dist - dollyStep);
+          if (keys.has('z')) target.dist = Math.min(MAX_DIST, target.dist + dollyStep);
           // Shift + WASD rotates: A/D yaw, W/S pitch, same sign as dragging.
           const yawRate = 1.8 * (1 + Math.min(4, yawHold * 0.02));
           const pitchRate = 1.2 * (1 + Math.min(4, pitchHold * 0.02));
@@ -15584,9 +15616,9 @@ window.__ModuleLoader__.load({
           speedRef.current = speed;
           let moving = false;
           const ease = 1 - Math.exp(-dt * 14);
-          for (const key of ['yaw', 'tilt', 'zoom', 'panX', 'panY', 'cx', 'cy', 'cz']) {
+          for (const key of ['yaw', 'tilt', 'dist', 'panX', 'panY', 'cx', 'cy', 'cz']) {
             const diff = target[key] - cam[key];
-            const epsilon = key === 'zoom' ? 0.0002 : 0.0005;
+            const epsilon = key === 'dist' ? 0.0005 : 0.0005;
             if (Math.abs(diff) > epsilon) { cam[key] += diff * ease; moving = true; }
             else cam[key] = target[key];
           }
@@ -15666,17 +15698,11 @@ window.__ModuleLoader__.load({
         const camera = cameraRef.current;
         const cy = Math.cos(camera.yaw); const sy = Math.sin(camera.yaw);
         const cx = Math.cos(camera.tilt); const sx = Math.sin(camera.tilt);
-        const scale = Math.min(width, height) * 0.62 * camera.zoom;
-        const project = (point) => {
-          const px = (point.x - camera.cx) * 1.6;
-          const py = (point.y - camera.cy) * 1.2;
-          const pz = (point.z - camera.cz) * 0.6;
-          const rx = px * cy + pz * sy;
-          const rz = -px * sy + pz * cy;
-          const ry = py * cx - rz * sx;
-          const depth = py * sx + rz * cx;
-          return { x: width / 2 + rx * scale + camera.panX, y: height / 2 + ry * scale + camera.panY, depth };
-        };
+        // Perspective camera: `dist` is how far the camera sits from the orbit centre
+        // along the view axis; projectPlanePoint clips whatever it has passed.
+        const project = (point) => projectPlanePoint(camera, point, width, height);
+        const NEAR = 0.02;
+        const focal = Math.min(width, height) * 0.62 * 3;
         const palette = dagTheme();
         const cardSize = bounds === null ? { width: 0.02, height: 0.008 } : {
           width: NODE_W / Math.max(1, bounds.maxX - bounds.minX),
@@ -15691,6 +15717,7 @@ window.__ModuleLoader__.load({
             { x: 0, y: 0, z: plane }, { x: 1, y: 0, z: plane },
             { x: 1, y: 1, z: plane }, { x: 0, y: 1, z: plane },
           ].map((point) => project({ ...point, x: point.x * 1, y: point.y }));
+          if (corners.some((corner) => !corner.visible)) continue;
           ctx.beginPath?.();
           corners.forEach((corner, index) => (index === 0 ? ctx.moveTo?.(corner.x, corner.y) : ctx.lineTo?.(corner.x, corner.y)));
           ctx.closePath?.();
@@ -15722,6 +15749,7 @@ window.__ModuleLoader__.load({
           const a = worldToNormalized(from); const b = worldToNormalized(to);
           if (a === null || b === null) continue;
           const pa = project({ ...a, z: 0 }); const pb = project({ ...b, z: 0 });
+          if (!pa.visible || !pb.visible) continue;
           const selectedEdge = selectedIds instanceof Set && (selectedIds.has(firstString(edge.from)) || selectedIds.has(firstString(edge.to)));
           ctx.strokeStyle = selectedEdge ? 'rgba(74,163,255,0.9)' : 'rgba(148,163,184,0.22)';
           ctx.beginPath?.();
@@ -15735,13 +15763,15 @@ window.__ModuleLoader__.load({
         const sorted = [...pointsRef.current].sort((left, right) => project(right).depth - project(left).depth);
         for (const point of sorted) {
           const at = project(point);
+          if (!at.visible) continue;
           projected.push({ ...point, sx: at.x, sy: at.y });
           const active = focusPlane === null || focusPlane === point.z;
           ctx.globalAlpha = active ? 1 : 0.22;
           if (point.kind === 'node') {
             const selected = selectedIds instanceof Set && selectedIds.has(point.nodeId);
-            const cardWidth = Math.max(2, cardSize.width * 1.6 * scale);
-            const cardHeight = Math.max(2, cardSize.height * 1.2 * scale);
+            const perspective = Math.min(width, height) * 0.62 * 3 / Math.max(NEAR, at.depth);
+            const cardWidth = Math.max(2, cardSize.width * 1.6 * perspective);
+            const cardHeight = Math.max(2, cardSize.height * 1.2 * perspective);
             if (at.x + cardWidth < 0 || at.x - cardWidth > width || at.y + cardHeight < 0 || at.y - cardHeight > height) {
               ctx.globalAlpha = 1;
               continue;
@@ -15799,11 +15829,12 @@ window.__ModuleLoader__.load({
           // Orbit around the point currently under the screen centre, not the centre of
           // the whole model: invert the pan offset through the current rotation.
           const rect = hostRef.current?.getBoundingClientRect?.() ?? { width: 0, height: 0 };
-          const scale = Math.min(Math.max(1, rect.width), Math.max(1, rect.height)) * 0.62 * cam.zoom;
+          const focal = Math.min(Math.max(1, rect.width), Math.max(1, rect.height)) * 0.62 * 3;
+          const factor = focal / Math.max(0.02, cam.dist);
           const cy = Math.cos(cam.yaw); const sy = Math.sin(cam.yaw);
           const cx = Math.cos(cam.tilt); const sx = Math.sin(cam.tilt);
-          const qx = -cam.panX / Math.max(1e-6, scale);
-          const qy = -cam.panY / Math.max(1e-6, scale);
+          const qx = -cam.panX / Math.max(1e-6, factor);
+          const qy = -cam.panY / Math.max(1e-6, factor);
           const py = qy * cx;
           const rz = -qy * sx;
           const px = qx * cy - rz * sy;
@@ -15822,7 +15853,7 @@ window.__ModuleLoader__.load({
           tilt: cam.tilt,
           panX: cam.panX,
           panY: cam.panY,
-          zoom: cam.zoom,
+          dist: cam.dist,
           moved: 0,
         };
         ensureLoop();
@@ -15839,7 +15870,7 @@ window.__ModuleLoader__.load({
           targetRef.current.panX = drag.panX - dx;
           targetRef.current.panY = drag.panY - dy;
         } else if (drag.mode === 'dolly') {
-          targetRef.current.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, drag.zoom * Math.exp(-dy * 0.004)));
+          targetRef.current.dist = Math.max(MIN_DIST, Math.min(MAX_DIST, drag.dist * Math.exp(dy * 0.004)));
         } else {
           // Same convention for orbiting, and no angle limits: the camera can spin
           // endlessly in both axes (values are kept in a sane numeric range).
@@ -15873,12 +15904,9 @@ window.__ModuleLoader__.load({
         const mx = (event.clientX ?? 0) - rect.left;
         const my = (event.clientY ?? 0) - rect.top;
         const cam = targetRef.current;
-        const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, cam.zoom * Math.exp(-(event.deltaY ?? 0) * 0.0012)));
-        const ratio = next / cam.zoom;
-        // Zoom toward the cursor: the point under the pointer stays put.
-        cam.panX = mx - (mx - cam.panX) * ratio;
-        cam.panY = my - (my - cam.panY) * ratio;
-        cam.zoom = next;
+        // Wheel moves the camera forward/back; the perspective divide does the zoom.
+        cam.dist = Math.max(MIN_DIST, Math.min(MAX_DIST, cam.dist * Math.exp((event.deltaY ?? 0) * 0.0012)));
+        void mx; void my;
         ensureLoop();
       };
       React.useEffect(() => {
@@ -15929,7 +15957,7 @@ window.__ModuleLoader__.load({
         'data-frame': String(frame),
         'data-yaw': cameraRef.current.yaw.toFixed(4),
         'data-tilt': cameraRef.current.tilt.toFixed(4),
-        'data-zoom': cameraRef.current.zoom.toFixed(4),
+        'data-dist': cameraRef.current.dist.toFixed(4),
         'data-pan': cameraRef.current.panX.toFixed(1) + ',' + cameraRef.current.panY.toFixed(1),
         'data-center': [cameraRef.current.cx, cameraRef.current.cy, cameraRef.current.cz].map((value) => value.toFixed(3)).join(','),
         'data-speed': speedRef.current.toFixed(0),
@@ -27160,7 +27188,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, cameraZoomRate };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, cameraZoomRate, projectPlanePoint };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
