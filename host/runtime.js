@@ -1267,6 +1267,49 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     return /(request timed out|stream disconnected|disconnected before completion|econnreset|etimedout|socket hang up)/i.test(message);
   }
 
+  // wave33 (08 + j20r1n18, shared TODO): an upstream 429 kills the worker
+  // session after pi-ai's internal retries exhaust; hostRetry then restarts the
+  // node IMMEDIATELY, re-spamming the same provider and amplifying the storm
+  // (two hosts x N arms share one quota). Rate-limit retries are therefore
+  // deferred with an exponential backoff instead of running inline. The node
+  // stays `failed` (occupies no dispatch slot) until the timer fires; a Host
+  // restart drops the timer, and lead/manual retry remain as the fallback.
+  const rateRetryTimers = new Map();
+  function clearRateRetryTimer(key) {
+    const timer = rateRetryTimers.get(key);
+    if (timer) { clearTimeout(timer); rateRetryTimers.delete(key); }
+  }
+  lifetime.signal?.addEventListener?.('abort', () => { for (const key of [...rateRetryTimers.keys()]) clearRateRetryTimer(key); });
+  function rateLimitedFailure(node) {
+    const code = node?.error?.code ?? node?.attempts?.[node.attempts.length - 1]?.errorCode ?? null;
+    if (code === 'provider_rate_limited') return true;
+    const message = String(node?.error?.message ?? '');
+    return /\b429\b|rate limit|too many requests/i.test(message);
+  }
+  function rateRetryDelayMs(project, node) {
+    const configured = Number(project?.config?.routing?.rateRetryBaseMs);
+    const baseMs = Number.isFinite(configured) && configured > 0 ? configured : 30_000;
+    const attemptIndex = Array.isArray(node.attempts) && node.attempts.length > 0 ? node.attempts.length : 1;
+    const base = baseMs * Math.pow(2, Math.max(0, attemptIndex - 1));
+    const bump = /\b429\b/.test(String(node?.error?.message ?? '')) ? 2 : 1;
+    const jitter = 0.8 + Math.random() * 0.4;
+    return Math.min(300_000, Math.round(base * bump * jitter));
+  }
+  function scheduleRateLimitedRetry(project, node) {
+    const key = keyOf(project.id, node.id);
+    clearRateRetryTimer(key);
+    const delayMs = rateRetryDelayMs(project, node);
+    const timer = setTimeout(() => {
+      rateRetryTimers.delete(key);
+      if (lifetime.signal.aborted) return;
+      hostRetry(project.id, node.id, {}).catch(() => { /* node changed meanwhile; lead/manual retry remains */ });
+    }, delayMs);
+    timer.unref?.();
+    rateRetryTimers.set(key, timer);
+    try { ctx.logger?.warn?.(`[lab] ${project.id} ${node.id} rate-limited: auto-retry deferred ${Math.round(delayMs / 1000)}s (attempt ${Array.isArray(node.attempts) ? node.attempts.length : 1})`); } catch { }
+    return true; // handled: caller must not also retry inline or upgrade
+  }
+
   async function maybeAutoRetry(project, node, stage) {
     if (needsSandbox(node)) return false;
     if (project.config.routing?.autoRetry === false) return false;
@@ -1295,6 +1338,9 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       if (stage !== 'timeout' || attempts >= mergeCap) return false;
     }
     if (node.status !== 'failed' || hostUnresolved(node)) return false;
+    // wave33: rate-limit failures never retry inline -- schedule a deferred
+    // hostRetry instead (attempt caps above still bound the loop).
+    if (rateLimitedFailure(node)) return scheduleRateLimitedRetry(project, node);
     if (stage === 'timeout') {
       // A timeout that left a WIP checkpoint commit is not "no progress": the
       // worktree advanced, so retrying resumes from real work instead of
@@ -1344,6 +1390,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   async function maybeAutoUpgrade(project, node, stage) {
     if (needsSandbox(node)) return false; // Unknown/cleanup holds must never enter legacy replay.
     if (stage !== 'run' && stage !== 'timeout') return false;
+    if (rateLimitedFailure(node)) return false; // wave33: never escalate a rate-limited provider (same upstream quota).
     if (project.config.routing?.autoUpgrade !== true) return false;
     const maxAttempts = project.config.routing?.maxAttempts ?? 2;
     const attempts = Array.isArray(node.attempts) ? node.attempts.length : 0;

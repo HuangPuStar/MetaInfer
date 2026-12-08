@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRuntime } from '../host/runtime.js';
 import { applyMutation, createWorkingSet, DEFAULT_TRANSITIONS } from '../host/kernel/mutations.js';
 const clone = structuredClone;
-const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+const deferred = () => { let resolve, reject; const promise = new Promise((r, j) => { resolve = r; reject = j; }); return { promise, resolve, reject }; };
 function freeze(v) { if (v && typeof v === 'object') { for (const x of Object.values(v)) freeze(x); Object.freeze(v); } return v; }
 function fixture(opts = {}) {
   let n = freeze({ id: 'n', projectId: 'p', rev: 1, status: 'planned', currentAttempt: 0, sessionId: 'child-0', anchorSessionId: 'anchor-0', title: 'inert', prompt: 'inert', execution: { driver: 'dsh' }, git: { worktreePath: '/inert/host-budget-n', branch: 'b', baseCommit: 'base' }, needs: { gpu: 1 }, timeboxMs: 60000, ...opts.node });
@@ -495,5 +495,52 @@ test('retry succeeds after a terminal reservation is swept', async () => {
   const retried = await f.runtime.retry('p', 'n');
   assert.equal(f.node.status, 'planned');
   assert.equal(retried.routed, true);
+  await f.runtime.dispose();
+});
+
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const requestCount = (f) => f.calls.filter((x) => x === 'request').length;
+async function waitUntil(fn, timeoutMs = 2000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) { if (fn()) return true; await sleepMs(10); }
+  return false;
+}
+
+test('wave33: rate-limited run failure defers autoRetry (no inline re-request, retry after backoff)', async () => {
+  const f = fixture({ routing: { rateRetryBaseMs: 25 }, async finalize(f) { await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] }); return { released: true }; } });
+  await f.grant();
+  const afterStart = requestCount(f);
+  f.result.reject(Error('upstream 429: Rate limit reached for requests'));
+  await f.wait('finalize');
+  assert.equal(f.node.status, 'failed');
+  assert.ok(/rate limit/i.test(String(f.node.error?.message ?? '')));
+  // the immediate path must NOT re-request: the retry waits out the backoff
+  await sleepMs(5);
+  assert.equal(requestCount(f), afterStart, 'rate-limited retry must not fire inline');
+  // backoff (25ms base, 429 bump x2, jitter 0.8-1.2) then the deferred hostRetry fires
+  assert.ok(await waitUntil(() => requestCount(f) > afterStart), 'deferred retry must fire after backoff');
+  assert.equal(f.node.status, 'planned');
+  await f.runtime.dispose();
+});
+
+test('wave33: non-rate transient failure still retries immediately', async () => {
+  const f = fixture({ routing: { rateRetryBaseMs: 25 }, async finalize(f) { await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] }); return { released: true }; } });
+  await f.grant();
+  const afterStart = requestCount(f);
+  f.result.reject(Error('stream disconnected before completion'));
+  await f.wait('finalize');
+  assert.ok(await waitUntil(() => requestCount(f) > afterStart, 300), 'transient retry stays inline (no backoff)');
+  assert.equal(f.node.status, 'planned');
+  await f.runtime.dispose();
+});
+
+test('wave33: rate-limited failure never escalates via autoUpgrade', async () => {
+  const f = fixture({ routing: { autoUpgrade: true, maxAttempts: 2, rateRetryBaseMs: 25 }, async finalize(f) { await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] }); return { released: true }; } });
+  await f.grant();
+  const modelCalls = f.calls.filter((x) => x === 'model').length;
+  f.result.reject(Error('upstream 429: Rate limit reached for requests'));
+  await f.wait('finalize');
+  await sleepMs(5);
+  assert.equal(f.calls.filter((x) => x === 'model').length, modelCalls, 'no escalation while rate-limited');
   await f.runtime.dispose();
 });
