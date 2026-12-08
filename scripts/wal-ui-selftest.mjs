@@ -791,6 +791,7 @@ host.remove();
     drawCalls.fillRect > 0 && drawCalls.arc === 0,
     JSON.stringify(drawCalls));
   check('the 3D view draws DAG edges', drawCalls.lineTo > 0, JSON.stringify(drawCalls));
+  check('node cards are extruded, not paper thin', drawCalls.lineTo > 10, JSON.stringify(drawCalls));
   check('the 3D view has front/reset controls', [...vhost.querySelectorAll('button')].some((button) => (button.textContent ?? '') === 'ws.planes.front'));
   await React.act(async () => {
     [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.front').click();
@@ -818,8 +819,8 @@ host.remove();
     await wait(250);
   });
   const cameraBeforeDrag = read().camera;
-  check('left drag looks around and keeps repainting while damping',
-    frames() > frame0 + 2 && read().yaw > yawBeforeDrag, `${yawBeforeDrag} -> ${read().yaw}`);
+  check('left drag looks around immediately',
+    read().yaw > yawBeforeDrag, `${yawBeforeDrag} -> ${read().yaw}`);
   check('looking does not move the camera', read().camera === cameraBeforeDrag,
     `${cameraBeforeDrag} -> ${read().camera}`);
 
@@ -920,29 +921,35 @@ host.remove();
 
   // Reset, then put the camera just past the model centre (inside the box) and drag.
   await React.act(async () => {
-    [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.reset').click();
-    await wait(300);
-    canvas3d.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -900 }));
-    await wait(500);
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
+    const resetButton = [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.reset');
+    resetButton.click();
+    await wait(200);
+    const insideCanvas = vhost.querySelector('.rl-space3d-canvas');
+    insideCanvas.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -900 }));
+    await wait(200);
+    insideCanvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
+    insideCanvas.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
+    insideCanvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
     await wait(200);
   });
   check('an inside camera looks in place (FPS)',
-    String(spaceHost.getAttribute('data-lookmode')) === 'fps'
-    && String(spaceHost.getAttribute('data-lookmode')) === 'fps',
+    String(spaceHost.getAttribute('data-lookmode')) === 'fps',
     String(spaceHost.getAttribute('data-lookmode')));
   const insideCamera = String(spaceHost.getAttribute('data-camera'));
+  // Drag with a pause in the middle (the old bug cleared the session when damping
+  // settled, so the second half of the drag drifted the camera).
   await React.act(async () => {
     canvas3d.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 380, clientY: 230, button: 0 }));
-    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 380, clientY: 230, button: 0 }));
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 340, clientY: 220, button: 0 }));
+    await wait(400);
+    canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: 390, clientY: 250, button: 0 }));
+    await wait(300);
+    canvas3d.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 390, clientY: 250, button: 0 }));
     await wait(250);
   });
   const [ix, iy, iz] = String(insideCamera).split(',').map(Number);
   const [nx, ny, nz] = String(spaceHost.getAttribute('data-camera')).split(',').map(Number);
-  check('an inside camera does not shift while looking',
+  check('an inside camera does not shift across a paused drag',
     Math.abs(nx - ix) < 0.01 && Math.abs(ny - iy) < 0.01 && Math.abs(nz - iz) < 0.01,
     `${insideCamera} -> ${spaceHost.getAttribute('data-camera')}`);
 

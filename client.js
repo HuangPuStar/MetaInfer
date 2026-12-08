@@ -15586,6 +15586,7 @@ window.__ModuleLoader__.load({
       const timerRef = React.useRef(0);
       const orbitSessionRef = React.useRef(null);
       const lookModeRef = React.useRef('orbit');
+      const lookActiveRef = React.useRef(false);
       const lastStepRef = React.useRef(0);
       const dragRef = React.useRef(null);
       // Damped orbit/fly camera: pointer and keys move a target, the rAF loop eases
@@ -15612,7 +15613,7 @@ window.__ModuleLoader__.load({
           const speed = cameraTravelSpeed(760, moveHold);
           // FPS movement: W/S along the view direction, A/D strafe; the camera and its
           // target translate together in world space.
-          const stride = speed * dt * 0.0016;
+          const stride = speed * dt * 0.008;
           if (keys.has('w') || keys.has('s') || keys.has('a') || keys.has('d')) {
             const basis = viewBasis(target);
             const forward = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0);
@@ -15629,31 +15630,6 @@ window.__ModuleLoader__.load({
             const epsilon = key === 'dist' ? 0.0005 : 0.0005;
             if (Math.abs(diff) > epsilon) { cam[key] += diff * ease; moving = true; }
             else cam[key] = target[key];
-          }
-          // Orbit around the frozen pivot by rotating the camera centre with the
-          // orientation change. At the press instant the transform is identity, so the
-          // view cannot jump.
-          const session = orbitSessionRef.current;
-          if (session !== null) {
-            // Rotate in projection space (the axes are scaled 1.6/1.2/0.6), so the
-            // pivot stays exactly where it is on screen.
-            const SX = 1.6; const SY = 1.2; const SZ = 0.6;
-            const v = {
-              x: (session.pivot.x - session.center.x) * SX,
-              y: (session.pivot.y - session.center.y) * SY,
-              z: (session.pivot.z - session.center.z) * SZ,
-            };
-            const w = cameraRotate(session.yaw, session.tilt, v);
-            const vNew = cameraUnrotate(cam.yaw, cam.tilt, w);
-            cam.cx = session.pivot.x - vNew.x / SX;
-            cam.cy = session.pivot.y - vNew.y / SY;
-            cam.cz = session.pivot.z - vNew.z / SZ;
-            target.cx = cam.cx; target.cy = cam.cy; target.cz = cam.cz;
-            moving = true;
-            if (Math.abs(target.yaw - cam.yaw) < 0.0002 && Math.abs(target.tilt - cam.tilt) < 0.0002) {
-              cam.yaw = target.yaw; cam.tilt = target.tilt;
-              orbitSessionRef.current = null;
-            }
           }
           if (keys.size > 0) moving = true;
           if (moving) force();
@@ -15694,6 +15670,7 @@ window.__ModuleLoader__.load({
 
       // FPS look: the camera position stays put; the orientation rotates around it.
       const beginLook = () => {
+        lookActiveRef.current = true;
         const cam = cameraRef.current;
         const point = cameraPosition(cam);
         const box = { min: { x: 0, y: 0, z: -0.9 }, max: { x: 1, y: 1, z: 0.9 } };
@@ -15705,6 +15682,31 @@ window.__ModuleLoader__.load({
           tilt: cam.tilt,
           center: { x: cam.cx, y: cam.cy, z: cam.cz },
         };
+      };
+
+      /** Apply a look immediately (no damping) and keep the session pivot pinned. */
+      const applyLook = (yaw, tilt) => {
+        const cam = cameraRef.current;
+        const session = orbitSessionRef.current;
+        if (session !== null) {
+          const SX = 1.6; const SY = 1.2; const SZ = 0.6;
+          const v = {
+            x: (session.pivot.x - session.center.x) * SX,
+            y: (session.pivot.y - session.center.y) * SY,
+            z: (session.pivot.z - session.center.z) * SZ,
+          };
+          const w = cameraRotate(session.yaw, session.tilt, v);
+          const vNew = cameraUnrotate(yaw, tilt, w);
+          cam.cx = session.pivot.x - vNew.x / SX;
+          cam.cy = session.pivot.y - vNew.y / SY;
+          cam.cz = session.pivot.z - vNew.z / SZ;
+          targetRef.current.cx = cam.cx;
+          targetRef.current.cy = cam.cy;
+          targetRef.current.cz = cam.cz;
+        }
+        cam.yaw = yaw; cam.tilt = tilt;
+        targetRef.current.yaw = yaw; targetRef.current.tilt = tilt;
+        force();
       };
 
       const [frame, force] = React.useReducer((value) => value + 1, 0);
@@ -15783,6 +15785,31 @@ window.__ModuleLoader__.load({
         const NEAR = 0.02;
         const focal = Math.min(width, height) * 0.62 * 3;
         const palette = dagTheme();
+        const projectFast = (wx, wy, wz) => {
+          const px = (wx - camera.cx) * 1.6;
+          const py = (wy - camera.cy) * 1.2;
+          const pz = (wz - camera.cz) * 0.6;
+          const rx = px * cy + pz * sy;
+          const rz = -px * sy + pz * cy;
+          const ry = py * cx - rz * sx;
+          const depth = py * sx + rz * cx;
+          const cameraDepth = camera.dist - depth;
+          const factor = focal / Math.max(0.02, cameraDepth);
+          return {
+            x: width / 2 + rx * factor + camera.panX,
+            y: height / 2 + ry * factor + camera.panY,
+            depth: cameraDepth,
+            visible: cameraDepth > 0.02,
+          };
+        };
+        const poly = (points, fill, stroke) => {
+          if (points.some((point) => !point.visible)) return;
+          ctx.beginPath?.();
+          points.forEach((point, index) => (index === 0 ? ctx.moveTo?.(point.x, point.y) : ctx.lineTo?.(point.x, point.y)));
+          ctx.closePath?.();
+          if (fill) { ctx.fillStyle = fill; ctx.fill?.(); }
+          if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.5; ctx.stroke?.(); }
+        };
         const cardSize = bounds === null ? { width: 0.02, height: 0.008 } : {
           width: NODE_W / Math.max(1, bounds.maxX - bounds.minX),
           height: NODE_H / Math.max(1, bounds.maxY - bounds.minY),
@@ -15855,6 +15882,26 @@ window.__ModuleLoader__.load({
               ctx.globalAlpha = 1;
               continue;
             }
+            // Give the card real thickness: a darker back face plus two side faces,
+            // projected from the plane it belongs to instead of a paper-thin sheet.
+            if (cardWidth * cardHeight > 14) {
+              const wx = point.x; const wy = point.y; const wz = point.z;
+              const hw = cardSize.width / 2; const hh = cardSize.height / 2;
+              const depthSize = Math.max(0.003, cardSize.height * 0.35);
+              const zBack = wz - depthSize;
+              const front = [
+                projectFast(wx - hw, wy + hh, wz), projectFast(wx + hw, wy + hh, wz),
+                projectFast(wx + hw, wy - hh, wz), projectFast(wx - hw, wy - hh, wz),
+              ];
+              const back = [
+                projectFast(wx - hw, wy + hh, zBack), projectFast(wx + hw, wy + hh, zBack),
+                projectFast(wx + hw, wy - hh, zBack), projectFast(wx - hw, wy - hh, zBack),
+              ];
+              poly(back, palette.cardAlt, palette.border);
+              poly([front[0], front[1], back[1], back[0]], palette.cardAlt, palette.border);
+              poly([front[3], front[2], back[2], back[3]], palette.cardAlt, palette.border);
+              poly([front[1], front[2], back[2], back[1]], palette.cardAlt, palette.border);
+            }
             // Same language as the 2D canvas: card background, status stripe on the
             // left edge, accent ring when selected, title only when it fits.
             const left = at.x - cardWidth / 2;
@@ -15918,13 +15965,13 @@ window.__ModuleLoader__.load({
         const dx = (event.clientX ?? 0) - drag.x;
         const dy = (event.clientY ?? 0) - drag.y;
         drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
-        targetRef.current.yaw = drag.yaw + dx * 0.006;
-        targetRef.current.tilt = drag.tilt - dy * 0.004;
-        ensureLoop();
+        applyLook(drag.yaw + dx * 0.006, drag.tilt - dy * 0.004);
       };
       const onPointerUp = (event) => {
         const drag = dragRef.current;
         dragRef.current = null;
+        lookActiveRef.current = false;
+        orbitSessionRef.current = null;
         // Keep the look session alive until the damped orientation settles, otherwise the
         // camera would drift while the last frames play out after the button is released.
         if (drag === null || drag.moved > 4 || drag.mode !== 'orbit') return;
@@ -15948,11 +15995,12 @@ window.__ModuleLoader__.load({
         const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
         const mx = (event.clientX ?? 0) - rect.left;
         const my = (event.clientY ?? 0) - rect.top;
-        const cam = targetRef.current;
+        const cam = cameraRef.current;
         // Wheel moves the camera forward/back; the perspective divide does the zoom.
         cam.dist += (event.deltaY ?? 0) * 0.004;
+        targetRef.current.dist = cam.dist;
         void mx; void my;
-        ensureLoop();
+        force();
       };
       React.useEffect(() => {
         const isTyping = (target) => target && typeof target.closest === 'function'
@@ -15994,8 +16042,14 @@ window.__ModuleLoader__.load({
         'data-speed': speedRef.current.toFixed(0),
       },
         h('div', { className: 'rl-space3d-tools' },
-          h(LabButton, { label: t('ws.planes.front'), variant: 'ghost', onClick: () => { targetRef.current = { ...targetRef.current, yaw: 0, tilt: 0.02 }; ensureLoop(); } }),
-          h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => { targetRef.current = { ...HOME_CAMERA }; setFocusPlane(null); ensureLoop(); } })),
+          h(LabButton, { label: t('ws.planes.front'), variant: 'ghost', onClick: () => { applyLook(0, 0.02); } }),
+          h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => {
+            cameraRef.current = { ...HOME_CAMERA };
+            targetRef.current = { ...HOME_CAMERA };
+            orbitSessionRef.current = null;
+            setFocusPlane(null);
+            force();
+          } })),
         h('canvas', {
           ref: canvasRef,
           className: 'rl-space3d-canvas',
