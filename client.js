@@ -15554,6 +15554,27 @@ window.__ModuleLoader__.load({
      * pure math and every object is drawn as a billboarded rect.
      */
     /**
+     * Pick the object under a screen point: test the painted rectangles, then take the
+     * nearest in camera depth (smaller is closer); centre distance only breaks ties.
+     */
+    function pick3DTarget(records, x, y) {
+      let best = null;
+      let bestDepth = Infinity;
+      let bestCenter = Infinity;
+      for (const point of Array.isArray(records) ? records : []) {
+        const halfW = Math.max(4, (point.pickWidth ?? 10) / 2) + 2;
+        const halfH = Math.max(4, (point.pickHeight ?? 10) / 2) + 2;
+        if (x < point.sx - halfW || x > point.sx + halfW || y < point.sy - halfH || y > point.sy + halfH) continue;
+        const center = Math.hypot(point.sx - x, point.sy - y);
+        const depth = Number.isFinite(point.depth) ? point.depth : 0;
+        if (best === null || depth < bestDepth - 0.0001 || (Math.abs(depth - bestDepth) <= 0.0001 && center < bestCenter)) {
+          best = point; bestDepth = depth; bestCenter = center;
+        }
+      }
+      return best;
+    }
+
+    /**
      * The rotation pivot depends on where the camera is: outside the model it orbits
      * the model centre (the model turns), inside or hugging it the camera rotates in
      * place (FPS look).
@@ -15877,7 +15898,8 @@ window.__ModuleLoader__.load({
         for (const point of sorted) {
           const at = project(point);
           if (!at.visible) continue;
-          projected.push({ ...point, sx: at.x, sy: at.y });
+          const record = { ...point, sx: at.x, sy: at.y, depth: at.depth, pickWidth: 16, pickHeight: 14 };
+          projected.push(record);
           const active = focusPlane === null || focusPlane === point.z;
           ctx.globalAlpha = active ? 1 : 0.22;
           if (point.kind === 'node') {
@@ -15891,6 +15913,8 @@ window.__ModuleLoader__.load({
             }
             // Brick thickness: offset the back face by a screen-space amount along the
             // projected depth axis, so the slab reads clearly at any zoom level.
+            record.pickWidth = Math.max(6, cardWidth);
+            record.pickHeight = Math.max(6, cardHeight);
             const left = at.x - cardWidth / 2;
             const top = at.y - cardHeight / 2;
             const brick = Math.max(5, Math.min(20, cardHeight * 0.6));
@@ -15994,16 +16018,16 @@ window.__ModuleLoader__.load({
         orbitSessionRef.current = null;
         // Keep the look session alive until the damped orientation settles, otherwise the
         // camera would drift while the last frames play out after the button is released.
-        if (drag === null || drag.moved > 4 || drag.mode !== 'orbit') return;
-        const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
-        const x = (event.clientX ?? 0) - rect.left;
-        const y = (event.clientY ?? 0) - rect.top;
-        let best = null;
-        let bestDistance = 14;
-        for (const point of projectedRef.current) {
-          const distance = Math.hypot(point.sx - x, point.sy - y);
-          if (distance < bestDistance) { best = point; bestDistance = distance; }
-        }
+        if (drag === null || drag.moved > 6 || drag.mode !== 'orbit') return;
+        const rect = canvasRef.current?.getBoundingClientRect?.() ?? hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        // Map CSS pixels back into the painting coordinate space if the canvas is scaled.
+        const cssWidth = Math.max(1, rect.width || size.width || 1);
+        const cssHeight = Math.max(1, rect.height || size.height || 1);
+        const scaleX = size.width > 0 ? size.width / cssWidth : 1;
+        const scaleY = size.height > 0 ? size.height / cssHeight : 1;
+        const x = ((event.clientX ?? 0) - rect.left) * scaleX;
+        const y = ((event.clientY ?? 0) - rect.top) * scaleY;
+        const best = pick3DTarget(projectedRef.current, x, y);
         if (best === null) return;
         if (best.kind === 'node') onSelectNodes([best.nodeId]);
         else if (best.kind === 'question') onOpenThread(best.question);
@@ -27293,7 +27317,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

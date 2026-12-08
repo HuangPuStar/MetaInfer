@@ -954,6 +954,20 @@ host.remove();
     Math.abs(nx - ix) < 0.01 && Math.abs(ny - iy) < 0.01 && Math.abs(nz - iz) < 0.01,
     `${insideCamera} -> ${spaceHost.getAttribute('data-camera')}`);
 
+  // Rect picking: click anywhere inside a card, nearest depth wins.
+  {
+    const near = { id: 'near', sx: 300, sy: 200, pickWidth: 80, pickHeight: 30, depth: 1.5 };
+    const far = { id: 'far', sx: 300, sy: 200, pickWidth: 80, pickHeight: 30, depth: 4 };
+    check('clicking 24px off centre still hits the card',
+      dag.pick3DTarget([near], 324, 210)?.id === 'near');
+    check('an overlapping card with the nearer depth wins',
+      dag.pick3DTarget([far, near], 300, 200)?.id === 'near');
+    check('clicking outside every card picks nothing',
+      dag.pick3DTarget([near], 500, 350) === null);
+    check('a tiny card keeps a minimum hit area',
+      dag.pick3DTarget([{ id: 'tiny', sx: 100, sy: 100, pickWidth: 2, pickHeight: 2, depth: 1 }], 104, 104)?.id === 'tiny');
+  }
+
   // Perspective traversal and size.
   {
     const base = { yaw: 0, tilt: 0, dist: 3, panX: 0, panY: 0, cx: 0.5, cy: 0.5, cz: 1.5 };
