@@ -15613,7 +15613,7 @@ window.__ModuleLoader__.load({
           const speed = cameraTravelSpeed(760, moveHold);
           // FPS movement: W/S along the view direction, A/D strafe; the camera and its
           // target translate together in world space.
-          const stride = speed * dt * 0.008;
+          const stride = speed * dt * 0.0032;
           if (keys.has('w') || keys.has('s') || keys.has('a') || keys.has('d')) {
             const basis = viewBasis(target);
             const forward = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0);
@@ -15810,6 +15810,12 @@ window.__ModuleLoader__.load({
           if (fill) { ctx.fillStyle = fill; ctx.fill?.(); }
           if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.5; ctx.stroke?.(); }
         };
+        const depthA = projectFast(0.5, 0.5, 0.5);
+        const depthB = projectFast(0.5, 0.5, 1.5);
+        const depthRaw = { x: depthB.x - depthA.x, y: depthB.y - depthA.y };
+        const depthLen = Math.hypot(depthRaw.x, depthRaw.y) || 1;
+        // Off-screen (or degenerate) projection: fall back to straight up.
+        const depthDir = depthB.visible && depthA.visible ? { x: depthRaw.x / depthLen, y: depthRaw.y / depthLen } : { x: 0, y: -1 };
         const cardSize = bounds === null ? { width: 0.02, height: 0.008 } : {
           width: NODE_W / Math.max(1, bounds.maxX - bounds.minX),
           height: NODE_H / Math.max(1, bounds.maxY - bounds.minY),
@@ -15882,30 +15888,43 @@ window.__ModuleLoader__.load({
               ctx.globalAlpha = 1;
               continue;
             }
-            // Give the card real thickness: a darker back face plus two side faces,
-            // projected from the plane it belongs to instead of a paper-thin sheet.
-            if (cardWidth * cardHeight > 14) {
-              const wx = point.x; const wy = point.y; const wz = point.z;
-              const hw = cardSize.width / 2; const hh = cardSize.height / 2;
-              const depthSize = Math.max(0.003, cardSize.height * 0.35);
-              const zBack = wz - depthSize;
-              const front = [
-                projectFast(wx - hw, wy + hh, wz), projectFast(wx + hw, wy + hh, wz),
-                projectFast(wx + hw, wy - hh, wz), projectFast(wx - hw, wy - hh, wz),
-              ];
-              const back = [
-                projectFast(wx - hw, wy + hh, zBack), projectFast(wx + hw, wy + hh, zBack),
-                projectFast(wx + hw, wy - hh, zBack), projectFast(wx - hw, wy - hh, zBack),
-              ];
-              poly(back, palette.cardAlt, palette.border);
-              poly([front[0], front[1], back[1], back[0]], palette.cardAlt, palette.border);
-              poly([front[3], front[2], back[2], back[3]], palette.cardAlt, palette.border);
-              poly([front[1], front[2], back[2], back[1]], palette.cardAlt, palette.border);
-            }
-            // Same language as the 2D canvas: card background, status stripe on the
-            // left edge, accent ring when selected, title only when it fits.
+            // Brick thickness: offset the back face by a screen-space amount along the
+            // projected depth axis, so the slab reads clearly at any zoom level.
             const left = at.x - cardWidth / 2;
             const top = at.y - cardHeight / 2;
+            const brick = Math.max(5, Math.min(20, cardHeight * 0.6));
+            // depthDir points toward the camera; the back face goes the other way.
+            const backLeft = left - depthDir.x * brick;
+            const backTop = top - depthDir.y * brick;
+            const backRight = backLeft + cardWidth;
+            const backBottom = backTop + cardHeight;
+            const back = [
+              { x: backLeft, y: backTop }, { x: backRight, y: backTop },
+              { x: backRight, y: backBottom }, { x: backLeft, y: backBottom },
+            ];
+            const front = [
+              { x: left, y: top }, { x: left + cardWidth, y: top },
+              { x: left + cardWidth, y: top + cardHeight }, { x: left, y: top + cardHeight },
+            ];
+            const shade = palette.cardAlt;
+            ctx.fillStyle = shade;
+            ctx.fillRect?.(backLeft, backTop, cardWidth, cardHeight);
+            const side = (a, b, c, d) => {
+              ctx.beginPath?.();
+              ctx.moveTo?.(a.x, a.y); ctx.lineTo?.(b.x, b.y); ctx.lineTo?.(c.x, c.y); ctx.lineTo?.(d.x, d.y);
+              ctx.closePath?.();
+              ctx.fillStyle = shade;
+              ctx.fill?.();
+              ctx.strokeStyle = palette.border;
+              ctx.lineWidth = 0.5;
+              ctx.stroke?.();
+            };
+            side(front[0], front[1], back[1], back[0]);
+            side(front[1], front[2], back[2], back[1]);
+            side(front[2], front[3], back[3], back[2]);
+            side(front[3], front[0], back[0], back[3]);
+            // Same language as the 2D canvas: card background, status stripe on the
+            // left edge, accent ring when selected, title only when it fits.
             ctx.fillStyle = palette.card;
             ctx.fillRect?.(left, top, cardWidth, cardHeight);
             ctx.fillStyle = DAG_STATUS_COLOR[point.status] ?? '#8a93a6';
