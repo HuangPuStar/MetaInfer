@@ -1005,8 +1005,16 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       // the only caller.)
       const throttledWait = state.status === 'waiting'
         && (state.pauseReason === 'capacityFull' || state.pauseReason === 'awaitingGpu');
+      // `noProgress` pauses for the same reason the caps do: creation stops,
+      // but a planned node may still be waiting for a free slot (wave34 r2:
+      // the lead consumed every candidate, paused, and the queued node sat
+      // behind zero running nodes until an external watcher resumed).
+      const runnablePlanned = (store.listNodes?.(project.id) ?? []).some(
+        (node) => node.status === 'planned' && !node.archivedAt,
+      );
       const cappedPause = state.status === 'paused'
-        && (state.pauseReason === 'maxNodes' || state.pauseReason === 'maxDeferred');
+        && (state.pauseReason === 'maxNodes' || state.pauseReason === 'maxDeferred'
+          || (state.pauseReason === 'noProgress' && runnablePlanned));
       if (state.status === 'running' || throttledWait) await tickOne(project.id);
       else if (cappedPause) await drainWhileCapped(project.id);
     }

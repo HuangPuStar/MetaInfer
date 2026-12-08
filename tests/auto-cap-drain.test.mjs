@@ -11,7 +11,7 @@ import { createKernel } from '../host/kernel/instance.js';
 import { createAutoController } from '../host/auto.js';
 import { memoryDomain, storeContext } from '../scripts/lib/memory-domain.mjs';
 
-async function fixture({ maxNodes = 2, nodes = [], started = 0 } = {}) {
+async function fixture({ maxNodes = 2, nodes = [], started = 0, idleCycleLimit = 99 } = {}) {
   const store = await openStore(storeContext(memoryDomain()));
   const projectId = 'auto-cap-p';
   await store.saveProject({
@@ -21,7 +21,7 @@ async function fixture({ maxNodes = 2, nodes = [], started = 0 } = {}) {
     repo: {},
     revision: 0,
     counters: { eventSeq: 0 },
-    config: { maxRunningNodes: 1, maxNodes, resourcePools: {}, auto: { idleCycleLimit: 99, maxCycles: 99 } },
+    config: { maxRunningNodes: 1, maxNodes, resourcePools: {}, auto: { idleCycleLimit, maxCycles: 99 } },
     createdAt: 0,
     updatedAt: 0,
   });
@@ -136,6 +136,36 @@ test('a project already paused by maxNodes keeps draining the queue', async () =
     const status = auto.statusOf(projectId);
     assert.equal(status.status, 'paused', 'draining behind a cap must not resume planning');
     assert.equal(status.pauseReason, 'maxNodes');
+  } finally {
+    auto.dispose();
+  }
+});
+
+test('a noProgress pause still drains a runnable planned node (wave34 r2)', async () => {
+  const { store, auto, projectId, calls } = await fixture({ nodes: [], started: 0, idleCycleLimit: 1 });
+  try {
+    auto.start(projectId);
+    await auto.tick(); // empty queue -> the cycle runs and pauses with noProgress
+    assert.equal(auto.statusOf(projectId).pauseReason, 'noProgress', 'fixture must reach the noProgress pause');
+    await store.saveNode(projectId, { projectId, ...planned('n-0001') });
+    const before = calls.length;
+    await auto.tick(); // tick 2: paused + runnable planned -> drain
+    assert.ok(calls.length > before, 'drain must dispatch the planned node behind a noProgress pause');
+    assert.equal(auto.statusOf(projectId).pauseReason, 'noProgress', 'drain must keep the pause state');
+  } finally {
+    auto.dispose();
+  }
+});
+
+test('a noProgress pause with an empty queue must not spin dispatch', async () => {
+  const { auto, projectId, calls } = await fixture({ nodes: [], started: 0, idleCycleLimit: 1 });
+  try {
+    auto.start(projectId);
+    await auto.tick();
+    assert.equal(auto.statusOf(projectId).pauseReason, 'noProgress', 'fixture must reach the noProgress pause');
+    const before = calls.length;
+    await auto.tick();
+    assert.equal(calls.length, before, 'no runnable planned node -> no drain');
   } finally {
     auto.dispose();
   }
