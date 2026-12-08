@@ -175,7 +175,7 @@ check('startNode retries a retryable held outcome once', /Caller-side double saf
 
 check('append-only conflicts resolve via the union driver in info/attributes', /ensureUnionMergeAttributes/.test(runtime) && /NOTES\.md merge=union/.test(runtime) && /results\/\* merge=union/.test(runtime));
 
-check('proposals referencing unreachable nodes are rejected at materialization', /unreachable_node_reference/.test(read('host/orchestrator.js')) && /export function unreachableNodeReferences/.test(read('host/orchestrator.js')));
+check("proposals referencing unreachable nodes are accepted with a warning (bug 47: prose citations must not starve the driver)", /referenceWarning/.test(read("host/orchestrator.js")) && /export function unreachableNodeReferences/.test(read("host/orchestrator.js")) && !/unreachable_node_reference/.test(read("host/orchestrator.js")));
 
 check('lead escalations dedup by fingerprint within an epoch', /escalationFingerprint/.test(read('host/orchestrator.js')) && /deduped: true/.test(read('host/orchestrator.js')) && /kind: 'lead_escalation'/.test(read('host/orchestrator.js')));
 

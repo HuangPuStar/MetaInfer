@@ -1568,13 +1568,15 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     {
       const parentIds = Array.isArray(proposal?.parentIds) && proposal.parentIds.length > 0 ? proposal.parentIds : [parentId];
       const unreachable = unreachableNodeReferences(proposal, nodes, parentIds);
-      if (unreachable.length > 0) {
-        return {
-          ok: false,
-          code: 'unreachable_node_reference',
-          reason: `prompt references ${unreachable.join(', ')} but no proposed parent chain reaches it (parentId=${parentId}); re-wire the parent(s) so the referenced node is an ancestor`,
-        };
-      }
+      // Bug #47 (08 report, wave34 live): rejecting the whole proposal for a
+      // prose reference starved the auto driver — the lead cited a completed
+      // sibling in prose, every proposal bounced, and the arm parked in
+      // noProgress. The structured wiring (parentId/parentIds) is still hard
+      // validation; a prose mention is now a recorded warning on the node so
+      // reviewers can see the citation the wiring does not guarantee.
+      var referenceWarning = unreachable.length > 0
+        ? `prompt references ${unreachable.join(', ')} but no proposed parent chain reaches it (parentId=${parentId}); treat the citation as context, not a data dependency`
+        : null;
     }
     const parentsOf = (node) => (Array.isArray(node.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node.parentId ? [node.parentId] : []));
     const sourceNodeId = typeof candidate?.sourceNodeId === 'string' ? candidate.sourceNodeId : '';
@@ -1683,6 +1685,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       parent,
       replacesNodeId: replacingFailedSource ? replacementTarget : null,
       branchFromHistoricalState,
+      referenceWarning: referenceWarning ?? null,
       executionNote: execution.profileFallback
         ? { requestedProfile: execution.requestedProfile, usedProfile: execution.profile }
         : null,
@@ -1863,6 +1866,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       createdBy: meta.createdBy,
       createdByRunId: meta.runId ?? null,
       ...(meta.candidateId ? { candidateId: meta.candidateId } : {}),
+      ...(meta.referenceWarning ? { proposalWarnings: [meta.referenceWarning] } : {}),
       ...(meta.branchFromHistoricalState ? { branchFromHistoricalState: true } : {}),
       ...(spec.replacesNodeId ? { replacesNodeId: spec.replacesNodeId } : {}),
       ...(meta.reviewLevel ? { reviewLevel: meta.reviewLevel, ratifiedBy: null } : {}),
@@ -2162,6 +2166,9 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         }
         try {
           if (advisorModel?.model) check.spec.model = advisorModel.model;
+          const reviewMetaWithWarning = check.referenceWarning
+            ? { ...reviewMeta, referenceWarning: check.referenceWarning }
+            : reviewMeta;
           const acceptMode = project.config.advisor?.acceptMode ?? 'auto';
           const hierarchy = cycle.hierarchy?.enabled ? cycle.hierarchy : null;
           const parentBranchId = hierarchy ? branchIdOf(check.parent.id, new Map(nodes.map((node) => [node.id, node]))) : null;
@@ -2209,8 +2216,8 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
           // `confirm` accept mode would hold it as proposed and never start the
           // ten-minute chief window.
           const node = !hierarchy && acceptMode === 'confirm'
-            ? await createProposed(project, check.parent, check.spec, { ...reviewMeta, expectedInfoGain: proposal.expectedInfoGain })
-            : await createChild(project, check.parent, check.spec, reviewMeta);
+            ? await createProposed(project, check.parent, check.spec, { ...reviewMetaWithWarning, expectedInfoGain: proposal.expectedInfoGain })
+            : await createChild(project, check.parent, check.spec, reviewMetaWithWarning);
           applied.createdNodeIds.push(node.id);
           applied.createdCandidates.push({ candidateId: selectedCandidate?.candidateId ?? null, nodeId: node.id, parentId: check.parent.id, replacesNodeId: check.replacesNodeId ?? null });
           result.status = 'created';

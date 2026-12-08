@@ -6,6 +6,7 @@
  * proposal is rejected at materialization.
  */
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { unreachableNodeReferences } from '../host/orchestrator.js';
 
@@ -59,4 +60,17 @@ test('multiple unreachable references are all reported', () => {
     ['n-0104'],
   );
   assert.deepEqual(bad.sort(), ['n-0103', 'n-0105']);
+});
+
+test('bug #47: prose citations must not reject proposals — the runtime records a warning instead', () => {
+  // Behavior contract (see fixes-20261125-selftest for the source gate and
+  // wave34/r2 for the live proof): checkProposal no longer returns
+  // { ok:false, code:'unreachable_node_reference' }. It carries
+  // `referenceWarning` on acceptance and createChild stores it as
+  // `proposalWarnings` on the node, so the lead citing a completed sibling
+  // produces a running child instead of starving the auto driver.
+  const src = fs.readFileSync(new URL('../host/orchestrator.js', import.meta.url), 'utf8');
+  assert.ok(!src.includes('unreachable_node_reference'), 'the hard rejection code must be gone');
+  assert.ok(src.includes('referenceWarning'), 'acceptance must carry referenceWarning');
+  assert.ok(src.includes('proposalWarnings'), 'created nodes must record proposalWarnings');
 });
