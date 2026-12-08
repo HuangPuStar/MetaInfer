@@ -113,7 +113,7 @@ check('a settings save without pool edits does not demand pools', /config\.resou
 check('the running count opens a node dropdown', /rl-compact-running-toggle/.test(client) && /rl-running-menu/.test(client) && /onLocateNode/.test(client));
 
 check('a legacy project config write passes the migration gate', /legacyDefault/.test(read('host/kernel/mutations.js')) && /nextMigration\.phase === 2/.test(read('host/kernel/mutations.js')));
-check('the expert role timeout is configurable', /CONFIGURABLE_ROLE_TIMEOUTS = new Set\(\['branch', 'lead', 'advisor', 'expert'\]\)/.test(read('host/orchestrator.js')));
+check('the expert role timeout is configurable', /CONFIGURABLE_ROLE_TIMEOUTS = new Set\(\[[^\]]*'expert'[\s\S]*?\]\)/.test(read('host/orchestrator.js')));
 
 check('copilot sessions record their creation model', /controllerModel: resolveModelSelection\(ctx, project, null, 'controller'\)/.test(service) && /model: \{ provider: model\.provider, model: model\.model/.test(service));
 check('copilot_retune re-applies the controller model to live sessions', /copilot_retune/.test(service) && /retuneCopilotSessions/.test(service) && /copilot_retune/.test(read('host/agent-tool.js')) && /copilot_retune: 'write'/.test(read('host/kernel/policy.js')));
