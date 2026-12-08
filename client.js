@@ -15733,6 +15733,7 @@ window.__ModuleLoader__.load({
       const [frame, force] = React.useReducer((value) => value + 1, 0);
       const pointsRef = React.useRef([]);
       const projectedRef = React.useRef([]);
+      const planesRef = React.useRef([]);
       const [focusPlane, setFocusPlane] = React.useState(null);
 
       const bounds = React.useMemo(() => {
@@ -15744,47 +15745,60 @@ window.__ModuleLoader__.load({
         return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
       }, [layout]);
 
-      // Build plane points once per data change.
+      // Build the 3D scene: code plane at the bottom, the DAG above it, then one plane
+      // per cluster and one per question, in that order.
       React.useEffect(() => {
+        const Z_CODE = 0;
+        const Z_RECORDS = 1;
+        const FAMILY_BASE = 2;
+        const FAMILY_STEP = 0.42;
+        const MAX_PLANES = 10;
         const points = [];
+        const planes = [];
         const norm = (point) => (bounds === null ? { x: 0.5, y: 0.5 } : {
           x: (point.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
           y: (point.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
         });
-        const nodeById = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
+        const meanOf = (ids) => {
+          const xs = ids.map((id) => layout?.positions.get(id)).filter((point) => point !== undefined);
+          if (xs.length === 0) return null;
+          const mean = xs.reduce((acc, point) => ({ x: acc.x + point.x / xs.length, y: acc.y + point.y / xs.length }), { x: 0, y: 0 });
+          return norm(mean);
+        };
         for (const node of asArray(nodes)) {
           const point = layout?.positions instanceof Map ? layout.positions.get(nodeIdOf(node)) : undefined;
           if (point === undefined) continue;
           const normalized = norm(point);
-          points.push({ id: 'node:' + nodeIdOf(node), nodeId: nodeIdOf(node), x: normalized.x, y: normalized.y, z: 0, kind: 'node', label: nodeTitleOf(node, t), status: nodeStatusOf(node) });
+          points.push({ id: 'node:' + nodeIdOf(node), nodeId: nodeIdOf(node), x: normalized.x, y: normalized.y, z: Z_RECORDS, kind: 'node', label: nodeTitleOf(node, t), status: nodeStatusOf(node) });
         }
         for (const entry of asArray(commits)) {
           const ids = asArray(entry.nodes);
-          const xs = ids.map((id) => layout?.positions.get(id)).filter((point) => point !== undefined);
-          if (xs.length === 0) continue;
-          const mean = xs.reduce((acc, point) => ({ x: acc.x + point.x / xs.length, y: acc.y + point.y / xs.length }), { x: 0, y: 0 });
-          const normalized = norm(mean);
-          points.push({ id: 'commit:' + entry.commit, commit: entry.commit, ids, x: normalized.x, y: normalized.y, z: 1, kind: 'commit', label: String(entry.commit).slice(0, 7) });
+          const at = meanOf(ids);
+          if (at === null) continue;
+          points.push({ id: 'commit:' + entry.commit, commit: entry.commit, ids, x: at.x, y: at.y, z: Z_CODE, kind: 'commit', label: String(entry.commit).slice(0, 7) });
         }
-        for (const row of asArray(collections)) {
+        planes.push({ kind: 'code', z: Z_CODE });
+        planes.push({ kind: 'records', z: Z_RECORDS });
+        const families = asArray(collections).slice(0, MAX_PLANES);
+        families.forEach((row, index) => {
           const ids = asArray(row.members).filter((member) => member.type === 'node').map((member) => member.id);
-          const xs = ids.map((id) => layout?.positions.get(id)).filter((point) => point !== undefined);
-          if (xs.length === 0) continue;
-          const mean = xs.reduce((acc, point) => ({ x: acc.x + point.x / xs.length, y: acc.y + point.y / xs.length }), { x: 0, y: 0 });
-          const normalized = norm(mean);
-          points.push({ id: 'family:' + row.id, collectionId: row.id, ids, x: normalized.x, y: normalized.y, z: 2, kind: 'family', label: String(row.name ?? '') });
-        }
-        for (const row of asArray(questions)) {
+          const at = meanOf(ids);
+          if (at === null) return;
+          const z = FAMILY_BASE + index * FAMILY_STEP;
+          points.push({ id: 'family:' + row.id, collectionId: row.id, ids, x: at.x, y: at.y, z, kind: 'family', label: String(row.name ?? '') });
+          planes.push({ kind: 'family', z, at, label: String(row.name ?? '') });
+        });
+        const questionBase = FAMILY_BASE + families.length * FAMILY_STEP;
+        const questionsShown = asArray(questions).slice(0, MAX_PLANES);
+        questionsShown.forEach((row, index) => {
           const anchors = asArray(asObject(row.anchors).nodes);
-          const xs = anchors.map((id) => layout?.positions.get(id)).filter((point) => point !== undefined);
-          const mean = xs.length === 0 ? { x: bounds?.minX ?? 0, y: bounds?.minY ?? 0 }
-            : xs.reduce((acc, point) => ({ x: acc.x + point.x / xs.length, y: acc.y + point.y / xs.length }), { x: 0, y: 0 });
-          const normalized = norm(mean);
-          points.push({ id: 'question:' + row.id, question: row, anchors, x: normalized.x, y: normalized.y, z: 3, kind: 'question', label: String(row.text ?? '') });
-        }
+          const at = meanOf(anchors) ?? (bounds === null ? { x: 0.5, y: 0.5 } : norm({ x: bounds.minX, y: bounds.minY }));
+          const z = questionBase + index * FAMILY_STEP;
+          points.push({ id: 'question:' + row.id, question: row, anchors, x: at.x, y: at.y, z, kind: 'question', label: String(row.text ?? '') });
+          planes.push({ kind: 'question', z, at, label: String(row.text ?? '') });
+        });
         pointsRef.current = points;
-        // nodeById keeps the node reference for title/status; not needed after build.
-        void nodeById;
+        planesRef.current = planes;
       }, [nodes, layout, questions, collections, commits, bounds, t]);
 
       React.useEffect(() => {
@@ -15841,30 +15855,92 @@ window.__ModuleLoader__.load({
           width: NODE_W / Math.max(1, bounds.maxX - bounds.minX),
           height: NODE_H / Math.max(1, bounds.maxY - bounds.minY),
         };
-        const planeColors = ['#3b82f6', '#f59e0b', '#8b5cf6', '#10b981'];
-        const planeNames = [t('ws.planes.records'), t('ws.planes.code'), t('ws.planes.family'), t('ws.planes.inquiry')];
         ctx.clearRect?.(0, 0, width, height);
-        // Planes first, far to near.
-        for (let plane = 0; plane < 4; plane += 1) {
+        // Planes: full sheets for code and records, a tile for each cluster and
+        // question plane (they stack above the DAG).
+        const colorOfPlane = { code: '#f59e0b', records: '#3b82f6', family: '#8b5cf6', question: '#10b981' };
+        const nameOfPlane = { code: t('ws.planes.code'), records: t('ws.planes.records'), family: t('ws.planes.family'), question: t('ws.planes.inquiry') };
+        const planeList = planesRef.current;
+        for (const plane of planeList) {
+          const isSheet = plane.kind === 'code' || plane.kind === 'records';
+          const half = isSheet ? 0.5 : 0.16;
+          const cx0 = isSheet ? 0.5 : plane.at.x;
+          const cy0 = isSheet ? 0.5 : plane.at.y;
           const corners = [
-            { x: 0, y: 0, z: plane }, { x: 1, y: 0, z: plane },
-            { x: 1, y: 1, z: plane }, { x: 0, y: 1, z: plane },
-          ].map((point) => project({ ...point, x: point.x * 1, y: point.y }));
+            { x: cx0 - half, y: cy0 - half, z: plane.z }, { x: cx0 + half, y: cy0 - half, z: plane.z },
+            { x: cx0 + half, y: cy0 + half, z: plane.z }, { x: cx0 - half, y: cy0 + half, z: plane.z },
+          ].map((point) => project(point));
           if (corners.some((corner) => !corner.visible)) continue;
           ctx.beginPath?.();
           corners.forEach((corner, index) => (index === 0 ? ctx.moveTo?.(corner.x, corner.y) : ctx.lineTo?.(corner.x, corner.y)));
           ctx.closePath?.();
-          const active = focusPlane === null || focusPlane === plane;
-          ctx.fillStyle = planeColors[plane] + (active ? '18' : '08');
+          ctx.fillStyle = colorOfPlane[plane.kind] + (isSheet ? '14' : '22');
           ctx.fill?.();
-          ctx.strokeStyle = planeColors[plane] + (active ? '70' : '30');
-          ctx.lineWidth = 1;
+          ctx.strokeStyle = colorOfPlane[plane.kind] + (isSheet ? '60' : '90');
+          ctx.lineWidth = isSheet ? 1 : 1.2;
           ctx.stroke?.();
           const label = corners[0];
-          ctx.fillStyle = planeColors[plane];
-          ctx.font = '11px sans-serif';
-          ctx.fillText?.(planeNames[plane], label.x + 6, label.y - 6);
+          ctx.fillStyle = colorOfPlane[plane.kind];
+          ctx.font = isSheet ? '11px sans-serif' : '10px sans-serif';
+          const suffix = isSheet ? '' : ' · ' + String(plane.label ?? '').slice(0, 14);
+          ctx.fillText?.(nameOfPlane[plane.kind] + suffix, label.x + 4, label.y - 4);
         }
+
+        // References between planes: code to records, cluster to records, question to
+        // records and to the cluster planes that contain its anchors.
+        ctx.lineWidth = 1;
+        const familyPoints = pointsRef.current.filter((point) => point.kind === 'family');
+        let referenceCount = 0;
+        const reference = (from, to, color) => {
+          const a = project(from); const b = project(to);
+          if (!a.visible || !b.visible) return;
+          referenceCount += 1;
+          ctx.strokeStyle = color;
+          ctx.beginPath?.();
+          ctx.moveTo?.(a.x, a.y);
+          ctx.lineTo?.(b.x, b.y);
+          ctx.stroke?.();
+        };
+        for (const point of pointsRef.current) {
+          if (point.kind === 'commit') {
+            for (const id of asArray(point.ids).slice(0, 24)) {
+              const at = layout?.positions instanceof Map ? layout.positions.get(firstString(id)) : undefined;
+              if (at === undefined) continue;
+              const normalized = bounds === null ? null : {
+                x: (at.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+                y: (at.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+              };
+              if (normalized !== null) reference({ x: point.x, y: point.y, z: point.z }, { ...normalized, z: 1 }, 'rgba(245,158,11,0.28)');
+            }
+          } else if (point.kind === 'family') {
+            for (const id of asArray(point.ids).slice(0, 24)) {
+              const at = layout?.positions instanceof Map ? layout.positions.get(firstString(id)) : undefined;
+              if (at === undefined) continue;
+              const normalized = bounds === null ? null : {
+                x: (at.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+                y: (at.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+              };
+              if (normalized !== null) reference({ x: point.x, y: point.y, z: point.z }, { ...normalized, z: 1 }, 'rgba(139,92,246,0.32)');
+            }
+          } else if (point.kind === 'question') {
+            for (const id of asArray(point.anchors).slice(0, 16)) {
+              const at = layout?.positions instanceof Map ? layout.positions.get(firstString(id)) : undefined;
+              if (at === undefined) continue;
+              const normalized = bounds === null ? null : {
+                x: (at.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+                y: (at.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+              };
+              if (normalized !== null) reference({ x: point.x, y: point.y, z: point.z }, { ...normalized, z: 1 }, 'rgba(16,185,129,0.4)');
+            }
+            // Question -> the cluster planes that contain any of its anchors.
+            const anchorSet = new Set(asArray(point.anchors).map((id) => firstString(id)));
+            for (const familyPoint of familyPoints) {
+              if (!asArray(familyPoint.ids).some((id) => anchorSet.has(firstString(id)))) continue;
+              reference({ x: point.x, y: point.y, z: point.z }, { x: familyPoint.x, y: familyPoint.y, z: familyPoint.z }, 'rgba(16,185,129,0.22)');
+            }
+          }
+        }
+
         // Records-plane edges: a sampled subset keeps the shape readable and the
         // frame cheap; edges touching the selection are always drawn.
         const edgeList = asArray(edges);
@@ -15881,7 +15957,7 @@ window.__ModuleLoader__.load({
           if (from === undefined || to === undefined) continue;
           const a = worldToNormalized(from); const b = worldToNormalized(to);
           if (a === null || b === null) continue;
-          const pa = project({ ...a, z: 0 }); const pb = project({ ...b, z: 0 });
+          const pa = project({ ...a, z: 1 }); const pb = project({ ...b, z: 1 });
           if (!pa.visible || !pb.visible) continue;
           const selectedEdge = selectedIds instanceof Set && (selectedIds.has(firstString(edge.from)) || selectedIds.has(firstString(edge.to)));
           ctx.strokeStyle = selectedEdge ? 'rgba(74,163,255,0.95)' : 'rgba(148,163,184,0.4)';
@@ -15981,6 +16057,8 @@ window.__ModuleLoader__.load({
           ctx.globalAlpha = 1;
         }
         projectedRef.current = projected;
+        canvas.dataset.refLines = String(referenceCount);
+        canvas.dataset.planes = planesRef.current.map((plane) => plane.kind + ':' + plane.z.toFixed(2)).join('|');
         ctx.fillStyle = '#94a3b8';
         ctx.font = '10px sans-serif';
         ctx.fillText?.(t('ws.planes.controls3d'), 10, height - 10);
@@ -16003,9 +16081,27 @@ window.__ModuleLoader__.load({
         ensureLoop();
         try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
       };
+      const paintPointOf = (event) => {
+        const rect = canvasRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0, width: 0, height: 0 };
+        const cssWidth = Math.max(1, rect.width || size.width || 1);
+        const cssHeight = Math.max(1, rect.height || size.height || 1);
+        return {
+          x: ((event.clientX ?? 0) - rect.left) * (size.width > 0 ? size.width / cssWidth : 1),
+          y: ((event.clientY ?? 0) - rect.top) * (size.height > 0 ? size.height / cssHeight : 1),
+        };
+      };
+      const updateHoverCursor = (event) => {
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        const at = paintPointOf(event);
+        const hit = pick3DTarget(projectedRef.current, at.x, at.y);
+        canvas.style.cursor = hit === null ? 'grab' : 'pointer';
+      };
       const onPointerMove = (event) => {
         const drag = dragRef.current;
-        if (drag === null) return;
+        if (drag === null) { updateHoverCursor(event); return; }
+        const canvas = canvasRef.current;
+        if (canvas !== null) canvas.style.cursor = 'grabbing';
         const dx = (event.clientX ?? 0) - drag.x;
         const dy = (event.clientY ?? 0) - drag.y;
         drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
@@ -16016,6 +16112,7 @@ window.__ModuleLoader__.load({
         dragRef.current = null;
         lookActiveRef.current = false;
         orbitSessionRef.current = null;
+        if (canvasRef.current !== null) canvasRef.current.style.cursor = 'grab';
         // Keep the look session alive until the damped orientation settles, otherwise the
         // camera would drift while the last frames play out after the button is released.
         if (drag === null || drag.moved > 6 || drag.mode !== 'orbit') return;
@@ -16081,6 +16178,7 @@ window.__ModuleLoader__.load({
         'data-tilt': cameraRef.current.tilt.toFixed(4),
         'data-dist': cameraRef.current.dist.toFixed(4),
         'data-lookmode': lookModeRef.current,
+        'data-viewport': size.width.toFixed(0) + ',' + size.height.toFixed(0),
         'data-camera': (() => { const p = cameraPosition(cameraRef.current); return [p.x, p.y, p.z].map((v) => v.toFixed(3)).join(','); })(),
         'data-center': [cameraRef.current.cx, cameraRef.current.cy, cameraRef.current.cz].map((value) => value.toFixed(3)).join(','),
         'data-speed': speedRef.current.toFixed(0),
@@ -16101,6 +16199,7 @@ window.__ModuleLoader__.load({
           onPointerMove,
           onPointerUp,
           onWheel,
+          onPointerLeave: () => { if (canvasRef.current !== null) canvasRef.current.style.cursor = 'grab'; },
           onContextMenu: (event) => event?.preventDefault?.(),
         }));
     }

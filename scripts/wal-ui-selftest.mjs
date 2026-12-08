@@ -954,6 +954,43 @@ host.remove();
     Math.abs(nx - ix) < 0.01 && Math.abs(ny - iy) < 0.01 && Math.abs(nz - iz) < 0.01,
     `${insideCamera} -> ${spaceHost.getAttribute('data-camera')}`);
 
+  // Plane order: code -> records -> cluster planes -> question planes.
+  {
+    await React.act(async () => {
+      [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.reset').click();
+      await wait(300);
+    });
+    const order = String(canvas3d.dataset.planes ?? '').split('|').filter(Boolean);
+    const kinds = order.map((entry) => entry.split(':')[0]);
+    const zOf = (kind) => Number(order.find((entry) => entry.startsWith(kind + ':'))?.split(':')[1] ?? NaN);
+    check('the planes are ordered code, records, cluster, question',
+      kinds[0] === 'code' && kinds[1] === 'records' && kinds.includes('family') && kinds.includes('question')
+      && zOf('code') < zOf('records') && zOf('records') < zOf('family') && zOf('family') < zOf('question'),
+      JSON.stringify(order));
+    check('planes reference the DAG and each other',
+      Number(canvas3d.dataset.refLines ?? 0) > 0, String(canvas3d.dataset.refLines));
+  }
+
+  // Hovering a card shows the hand cursor.
+  {
+    const [vw, vh] = String(spaceHost.getAttribute('data-viewport') ?? '1,1').split(',').map(Number);
+    const cam = {
+      yaw: Number(spaceHost.getAttribute('data-yaw')),
+      tilt: Number(spaceHost.getAttribute('data-tilt')),
+      dist: Number(spaceHost.getAttribute('data-dist')),
+      panX: 0, panY: 0,
+      cx: Number(String(spaceHost.getAttribute('data-center')).split(',')[0]),
+      cy: Number(String(spaceHost.getAttribute('data-center')).split(',')[1]),
+      cz: Number(String(spaceHost.getAttribute('data-center')).split(',')[2]),
+    };
+    const at = dag.projectPlanePoint(cam, { x: 0, y: 0, z: 1 }, Math.max(1, vw), Math.max(1, vh));
+    await React.act(async () => {
+      canvas3d.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y }));
+      await wait(40);
+    });
+    check('hovering a card shows a pointer cursor', canvas3d.style.cursor === 'pointer', canvas3d.style.cursor);
+  }
+
   // Rect picking: click anywhere inside a card, nearest depth wins.
   {
     const near = { id: 'near', sx: 300, sy: 200, pickWidth: 80, pickHeight: 30, depth: 1.5 };
