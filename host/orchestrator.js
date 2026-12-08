@@ -2172,9 +2172,6 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         }
         try {
           if (advisorModel?.model) check.spec.model = advisorModel.model;
-          const reviewMetaWithWarning = check.referenceWarning
-            ? { ...reviewMeta, referenceWarning: check.referenceWarning }
-            : reviewMeta;
           const acceptMode = project.config.advisor?.acceptMode ?? 'auto';
           const hierarchy = cycle.hierarchy?.enabled ? cycle.hierarchy : null;
           const parentBranchId = hierarchy ? branchIdOf(check.parent.id, new Map(nodes.map((node) => [node.id, node]))) : null;
@@ -2221,9 +2218,12 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
           // B14: the L1 proposal is materialized immediately as p2. The old
           // `confirm` accept mode would hold it as proposed and never start the
           // ten-minute chief window.
+          const metaWithWarning = check.referenceWarning
+            ? { ...reviewMeta, referenceWarning: check.referenceWarning }
+            : reviewMeta;
           const node = !hierarchy && acceptMode === 'confirm'
-            ? await createProposed(project, check.parent, check.spec, { ...reviewMetaWithWarning, expectedInfoGain: proposal.expectedInfoGain })
-            : await createChild(project, check.parent, check.spec, reviewMetaWithWarning);
+            ? await createProposed(project, check.parent, check.spec, { ...metaWithWarning, expectedInfoGain: proposal.expectedInfoGain })
+            : await createChild(project, check.parent, check.spec, metaWithWarning);
           applied.createdNodeIds.push(node.id);
           applied.createdCandidates.push({ candidateId: selectedCandidate?.candidateId ?? null, nodeId: node.id, parentId: check.parent.id, replacesNodeId: check.replacesNodeId ?? null });
           result.status = 'created';
