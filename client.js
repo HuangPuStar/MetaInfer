@@ -15863,7 +15863,8 @@ window.__ModuleLoader__.load({
           const pa = project({ ...a, z: 0 }); const pb = project({ ...b, z: 0 });
           if (!pa.visible || !pb.visible) continue;
           const selectedEdge = selectedIds instanceof Set && (selectedIds.has(firstString(edge.from)) || selectedIds.has(firstString(edge.to)));
-          ctx.strokeStyle = selectedEdge ? 'rgba(74,163,255,0.9)' : 'rgba(148,163,184,0.22)';
+          ctx.strokeStyle = selectedEdge ? 'rgba(74,163,255,0.95)' : 'rgba(148,163,184,0.4)';
+          ctx.lineWidth = selectedEdge ? 3 : 2;
           ctx.beginPath?.();
           ctx.moveTo?.(pa.x, pa.y);
           ctx.lineTo?.(pb.x, pb.y);

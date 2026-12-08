@@ -752,7 +752,7 @@ host.remove();
   shost.remove();
 
   // 3D prototype mounts and reacts to the front/reset controls.
-  const drawCalls = { fillRect: 0, arc: 0, moveTo: 0, lineTo: 0 };
+  const drawCalls = { fillRect: 0, arc: 0, moveTo: 0, lineTo: 0, widths: [] };
   const originalGetContext = window.HTMLCanvasElement.prototype.getContext;
   window.HTMLCanvasElement.prototype.getContext = function getContext(kind) {
     if (kind !== '2d') return null;
@@ -763,7 +763,7 @@ host.remove();
       strokeRect() {}, fillText() {}, measureText() { return { width: 10 }; },
       set fillStyle(value) {}, get fillStyle() { return '#000'; },
       set strokeStyle(value) {}, get strokeStyle() { return '#000'; },
-      set lineWidth(value) {}, get lineWidth() { return 1; },
+      set lineWidth(value) { drawCalls.widths.push(value); }, get lineWidth() { return 1; },
       set globalAlpha(value) {}, get globalAlpha() { return 1; },
       set font(value) {}, get font() { return '10px'; },
     };
@@ -792,6 +792,7 @@ host.remove();
     JSON.stringify(drawCalls));
   check('the 3D view draws DAG edges', drawCalls.lineTo > 0, JSON.stringify(drawCalls));
   check('node cards are extruded, not paper thin', drawCalls.lineTo > 10, JSON.stringify(drawCalls));
+  check('DAG edges are thick', drawCalls.widths.some((width) => width >= 2), JSON.stringify(drawCalls.widths));
   check('the 3D view has front/reset controls', [...vhost.querySelectorAll('button')].some((button) => (button.textContent ?? '') === 'ws.planes.front'));
   await React.act(async () => {
     [...vhost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.planes.front').click();
