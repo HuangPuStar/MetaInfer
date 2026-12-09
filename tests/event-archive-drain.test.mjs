@@ -1,65 +1,76 @@
 /**
- * wave9 startup fix regression: after archiving, pageEvents must return BOTH the
- * archived (cold) events AND the still-hot tail (it reads indexFor().events,
- * which is lazily loaded — a missing ensureEvents there silently dropped the hot
- * tail). Also covers drainEvents migrating a pre-existing oversized hot table.
+ * wave16 event laziness regressions (replaces the wave9 hot-table version).
+ *
+ * What must hold after events moved out of the DSH domain:
+ * - pageEvents still returns the WHOLE history, including the newest tail that
+ *   used to live in the lazily-loaded in-memory index;
+ * - boot does not read, list or create anything event-shaped for a project:
+ *   the per-project store is opened on the first event read/write, not at open;
+ * - compaction (drainEvents) is a maintenance no-op when the project has no
+ *   legacy per-record files left.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { openStore } from '../host/store.js';
 import { memoryDomain, storeContext } from '../scripts/lib/memory-domain.mjs';
 import { createKernel } from '../host/kernel/instance.js';
 
-async function fixture(domain, hotEvents, archiveRoot) {
-  const ctx = storeContext(domain, { kernel: { hotEvents, eventArchiveRoot: archiveRoot } });
-  const store = await openStore(ctx);
+async function fixture(domain, archiveRoot) {
+  const root = path.dirname(archiveRoot);
+  const kernelConfig = {
+    eventArchiveRoot: archiveRoot,
+    eventStoreRoot: path.join(root, 'store'),
+    legacyEventsDir: path.join(root, 'legacy-events'),
+  };
+  const store = await openStore(storeContext(domain, { kernel: kernelConfig }));
   const kernel = createKernel({ store });
-  await kernel.executor.bootstrapProject('p', { id: 'p', name: 't', revision: 0, mode: 'manual', config: { maxRunningNodes: 1, resourcePools: { gpu: 1 } }, counters: { eventSeq: 0, nextNodeSeq: 2, nodes: 0, cycles: 0 }, createdAt: 1, updatedAt: 1 }, { actor: { kind: 'system', id: 't' }, mutations: [{ op: 'node.create', node: { id: 'n-1', projectId: 'p', rev: 1, status: 'planned', kind: 'experiment', currentAttempt: 0, sessionId: 's', execution: { profile: 'dsh', driver: 'dsh' }, needs: {}, attempts: [], timeboxMs: 60000, timestamps: { createdAt: 1 } } }] });
+  const projectSpec = { id: 'p', name: 't', revision: 0, mode: 'manual', config: { maxRunningNodes: 1, resourcePools: { gpu: 1 } }, counters: { eventSeq: 0, nextNodeSeq: 2, nodes: 0, cycles: 0 }, createdAt: 1, updatedAt: 1 };
+  const nodeSpec = { id: 'n-1', projectId: 'p', rev: 1, status: 'planned', kind: 'experiment', currentAttempt: 0, sessionId: 's', execution: { profile: 'dsh', driver: 'dsh' }, needs: {}, attempts: [], timeboxMs: 60000, timestamps: { createdAt: 1 } };
+  await kernel.executor.bootstrapProject('p', projectSpec, { actor: { kind: 'system', id: 't' }, mutations: [{ op: 'node.create', node: nodeSpec }] });
   kernel.load('p');
   const push = async (n) => { for (let i = 0; i < n; i += 1) await kernel.executor.commit('p', { actor: { kind: 'system', id: 't' }, mutations: [{ op: 'event.record', type: 'node/updated', nodeId: 'n-1', data: { i } }] }); };
-  return { store, kernel, push };
+  return { store, kernel, push, kernelConfig };
 }
 
-test('pageEvents returns hot tail alongside archived events', async () => {
-  const root = '/tmp/ead-a'; rmSync(root, { recursive: true, force: true });
-  const f = await fixture(memoryDomain(), 1000, root);
-  await f.push(1500); // 1000 archived into a segment, 500 stay hot
-  const segs = await f.store.listEventSegments('p');
-  assert.ok(segs.length >= 1, 'expected at least one archive segment');
+test('pageEvents returns the whole history including the newest tail', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ead-'));
+  const f = await fixture(memoryDomain(), path.join(root, 'archive'));
+  await f.push(1500);
   const page = f.store.pageEvents('p', { after: 0, limit: 2000 });
-  assert.equal(page.total, 1501, `expected all events paged, got ${page.total}`);
-  // the LAST event (hot tail) must be reachable, not silently dropped
+  assert.equal(page.total, 1501, `expected all events known, got ${page.total}`);
+  assert.equal(page.events.length, 1000, 'a page is bounded at 1000');
+  assert.equal(page.hasMore, true);
+  const second = f.store.pageEvents('p', { after: 1000, limit: 1000 });
+  assert.equal(second.events.at(-1).seq, 1501);
+  assert.equal(second.hasMore, false);
+  // the LAST event must be reachable, not silently dropped by a cap
   const last = f.store.pageEvents('p', { after: 1500, limit: 10 });
-  assert.ok(last.events.length >= 1, 'hot tail must be pageable');
+  assert.equal(last.events.at(-1).seq, 1501);
+  const recent = f.store.recentEvents('p', 5);
+  assert.deepEqual(recent.map((event) => event.seq), [1497, 1498, 1499, 1500, 1501]);
+  fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('drainEvents archives on a COLD START too (no listEvents warm-up first)', async () => {
-  const root = '/tmp/ead-c'; rmSync(root, { recursive: true, force: true });
-  const domain = memoryDomain();
-  const old = await fixture(domain, 100000, root); // old default: nothing archives
-  await old.push(1200);
-  assert.equal((await old.store.listEventSegments('p')).length, 0);
-  // Reopen with the small hotEvents and drain WITHOUT touching listEvents first —
-  // the lazy index must be populated by drainEvents itself, not by a prior read.
-  const ctx = storeContext(domain, { kernel: { hotEvents: 1000, eventArchiveRoot: root } });
-  const store = await openStore(ctx);
-  const moved = await store.drainEvents('p');
-  assert.ok(moved > 0, `cold-start drain must archive, moved ${moved}`);
-  assert.ok(moved >= 200, `expected most of the 1200 records archived, moved ${moved}`);
+test('opening a store does not create or read an event store', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ead-'));
+  const kernelConfig = { eventArchiveRoot: path.join(root, 'archive'), eventStoreRoot: path.join(root, 'store'), legacyEventsDir: path.join(root, 'legacy-events') };
+  const store = await openStore(storeContext(memoryDomain(), { kernel: kernelConfig }));
+  await store.saveProject({ id: 'p', name: 't', revision: 0, counters: { eventSeq: 0 }, config: {}, createdAt: 1, updatedAt: 1 });
+  assert.equal(store.getProject('p').id, 'p');
+  assert.equal(fs.existsSync(path.join(root, 'store', 'p.sqlite')), false, 'boot must not create the per-project event store');
+  assert.deepEqual(await store.listEventSegments('p'), [], 'boot must not list archive segments');
+  fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('drainEvents migrates a pre-existing oversized hot table and keeps history', async () => {
-  const root = '/tmp/ead-b'; rmSync(root, { recursive: true, force: true });
-  const domain = memoryDomain();
-  const old = await fixture(domain, 100000, root); // old default: nothing archives
-  await old.push(5000);
-  assert.equal((await old.store.listEventSegments('p')).length, 0, 'old data must not be archived yet');
-  // reopen with the new small hotEvents on the SAME data
-  const ctx = storeContext(domain, { kernel: { hotEvents: 1000, eventArchiveRoot: root } });
-  const store = await openStore(ctx);
-  const before = store.listEvents('p', 0).length;
-  const moved = await store.drainEvents('p');
-  assert.ok(moved >= 4000, `expected to drain the oversized table, moved ${moved}`);
-  assert.equal(store.listEvents('p', 0).length, before, 'history must remain fully readable after drain');
+test('drainEvents is a no-op when the project has no legacy records', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ead-'));
+  const f = await fixture(memoryDomain(), path.join(root, 'archive'));
+  await f.push(20);
+  const moved = await f.store.drainEvents('p');
+  assert.equal(moved, 0);
+  assert.equal(f.store.listEvents('p').length, 21);
+  fs.rmSync(root, { recursive: true, force: true });
 });

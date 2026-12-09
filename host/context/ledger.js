@@ -154,13 +154,21 @@ export function createLedgerReader({ store, maxProjects = 64 }) {
 
   function sync(projectId) {
     const entry = projectEntry(projectId);
-    const events = store.listEvents(projectId, entry.cursor);
+    // Wave16: the ledger projection only needs `ledger/*` events. A cold reader
+    // filters by type in the project store (indexed) instead of scanning the
+    // whole event log; a warm reader keeps the incremental range read.
+    const events = entry.cursor === 0 && typeof store.queryEvents === 'function'
+      ? store.queryEvents(projectId, { typePrefix: 'ledger/', includeLegacy: true, limit: 5_000, order: 'asc' })
+      : store.listEvents(projectId, entry.cursor);
     for (const event of events) {
       if (typeof event.type === 'string' && event.type.startsWith('ledger/')) {
         applyLedgerEvent(entry.state, { ...event, at: event.at ?? event.timestamps?.at ?? event.timestamp });
       }
       entry.cursor = Math.max(entry.cursor, event.seq ?? 0);
     }
+    // Everything up to the project's latest seq has now been considered, so a
+    // second pass must not re-read the (large) non-ledger gap.
+    if (typeof store.maxEventSeq === 'function') entry.cursor = Math.max(entry.cursor, store.maxEventSeq(projectId));
     return entry.state;
   }
 

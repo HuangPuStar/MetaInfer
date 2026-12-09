@@ -7840,7 +7840,9 @@ window.__ModuleLoader__.load({
           const controller = new AbortController();
           flights.events = controller;
           try {
-            const data = await api.fetchEvents(projectId, eventsNextRef.current, controller.signal, t);
+            // First poll only needs the recent tail (the dashboard shows 150);
+            // later polls are incremental from the cursor.
+            const data = await api.fetchEvents(projectId, eventsNextRef.current, controller.signal, t, eventsNextRef.current === 0 ? 200 : undefined);
             if (!alive) return;
             flights.events = null;
             const payload = asObject(data);

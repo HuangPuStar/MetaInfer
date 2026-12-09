@@ -9,6 +9,7 @@ import { createProjection } from '../host/kernel/projection.js';
 import { createEventBus } from '../host/kernel/bus.js';
 import { comparePriority, fairOrder, normalizePriority } from '../host/kernel/priority.js';
 import { sessionLabel, parseSessionLabel, inputDigest, withCause, walkCauses, eventRef } from '../host/kernel/trace.js';
+import { createEventStore } from '../host/event-store.js';
 import { memoryDomain, storeContext } from './lib/memory-domain.mjs';
 
 const results = [];
@@ -21,8 +22,8 @@ async function test(name, fn) {
   }
 }
 
-async function setup({ domain = memoryDomain(), clockStart = 1_000 } = {}) {
-  const store = await openStore(storeContext(domain));
+async function setup({ domain = memoryDomain(), clockStart = 1_000, eventStoreFactory = null } = {}) {
+  const store = await openStore(storeContext(domain, eventStoreFactory ? { kernel: { eventStoreFactory } } : {}));
   let now = clockStart;
   const clock = () => now;
   const advance = (ms) => { now += ms; };
@@ -180,8 +181,9 @@ await test('recover() redoes a commit whose records were not written before a cr
   const domain = memoryDomain();
   const { store, executor } = await setup({ domain });
   await executor.commit('prj-t', { actor: human, mutations: [nodeSpec('n-1')] });
-  // Crash after the 2 event puts of the next commit: records and project are not written.
-  domain.failAfterPuts = domain.puts + 2;
+  // Wave16: events no longer consume domain puts, so the crash point is the
+  // FIRST record put of the next commit (events are already durable).
+  domain.failAfterPuts = domain.puts;
   await assert.rejects(executor.commit('prj-t', {
     actor: human,
     mutations: [{ op: 'node.update', nodeId: 'n-1', set: { title: 'after' } }, nodeSpec('n-2')],
@@ -199,9 +201,22 @@ await test('recover() redoes a commit whose records were not written before a cr
 
 await test('recover() discards the events of an incomplete commit', async () => {
   const domain = memoryDomain();
-  const { store, executor } = await setup({ domain });
+  // Wave16: the redo log is a per-project event store, not a domain table, so
+  // "only 1 of 2 events reaches storage" is injected at the store seam.
+  let appends = 0;
+  const eventStoreFactory = (options) => {
+    const inner = createEventStore(options);
+    return {
+      ...inner,
+      append(projectId, event) {
+        appends += 1;
+        if (appends === 3) throw new Error('simulated crash: event append refused');
+        return inner.append(projectId, event);
+      },
+    };
+  };
+  const { store, executor } = await setup({ domain, eventStoreFactory });
   await executor.commit('prj-t', { actor: human, mutations: [nodeSpec('n-1')] });
-  domain.failAfterPuts = domain.puts + 1; // only 1 of 2 events reaches storage
   await assert.rejects(executor.commit('prj-t', { actor: human, mutations: [nodeSpec('n-2'), nodeSpec('n-3')] }));
   domain.failAfterPuts = Infinity;
   const report = await executor.recover('prj-t');

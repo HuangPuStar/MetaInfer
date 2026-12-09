@@ -21,6 +21,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { createEventArchive } from './kernel/eventlog.js';
+import { createEventStore } from './event-store.js';
+import { createLegacyEvents } from './legacy-events.js';
 import { WAL_KINDS, createWal, describeNodeChange } from './wal.js';
 import { configureActorKeyStore, flushActorKeyStore, migrateProjectActorKeys } from './kernel/actors.js';
 
@@ -55,7 +57,6 @@ export const DOMAIN_TABLE_NAMES = Object.freeze([
   'nodes',
   'runs',
   'cycles',
-  'events',
   'actor_keys',
 ]);
 export const STORAGE_NAME_RE = /^[a-z][a-z0-9_]*$/;
@@ -92,10 +93,6 @@ export function worktreeRootFor(projectId) {
 
 export function nodeStorageKey(projectId, nodeId) {
   return `${projectId}__${nodeId}`;
-}
-
-function eventStorageKey(projectId, seq) {
-  return `${projectId}__e${String(seq).padStart(8, '0')}`;
 }
 
 /** @returns {string} a fresh project id. */
@@ -226,11 +223,26 @@ export async function openStore(ctx, config = {}) {
     hotEvents: cfg?.kernel?.hotEvents ?? 1_000,
     segmentSize: cfg?.kernel?.eventArchiveSegment ?? 10_000,
   });
-  const coldCache = new Map();
-  // Merged cold+hot event view. Archived segments are immutable, so only the
-  // hot tail moves; rebuilding the whole 100k array on every page was the S12
-  // 60 ms first-page regression. Keep it warm and append the hot tail.
-  const timelineCache = new Map();
+  /**
+   * Pre-wave16 event records (the no-longer-declared DSH `events` table). DSH
+   * must not load them at boot, so we read them ourselves, on demand, by seq
+   * range only. See host/legacy-events.js for the failure policy.
+   */
+  const legacyEvents = createLegacyEvents({
+    dir: cfg?.kernel?.legacyEventsDir ?? path.join(dshHome(), 'storages', DOMAIN_NAME, 'events'),
+  });
+  /**
+   * New events: one lazily-opened SQLite database per project. Opening a project
+   * does not touch any other project's file, and startup touches none of them
+   * (`openStore` only stores the root path).
+   */
+  // The factory seam exists for crash tests: they need an append to fail between
+  // the two events of one commit, which no longer goes through the domain.
+  const makeEventStore = typeof cfg?.kernel?.eventStoreFactory === 'function' ? cfg.kernel.eventStoreFactory : createEventStore;
+  const eventStore = makeEventStore({
+    root: cfg?.kernel?.eventStoreRoot ?? path.join(dshHome(), 'metainfer-research-lab', 'eventstore'),
+  });
+  const legacyGapWarned = new Set();
 
   /**
    * In-memory projection of the per-project read path.
@@ -302,12 +314,11 @@ export async function openStore(ctx, config = {}) {
 
   /**
    * Build the per-project indexes. Nodes/runs/cycles are needed for projection
-   * load and task recovery, so they are built eagerly; the EVENT table (the
-   * dominant cost on a long-lived install — tens of thousands of JSON records)
-   * is NOT scanned here: it is loaded lazily per project via ensureEvents(),
-   * when the user actually opens a project's history/explain/event pages. This
-   * is what keeps activation fast on a machine with ~95k event records without
-   * dropping or trimming any history (the wave9 startup report).
+   * load and task recovery, so they are built eagerly. Events are NOT part of
+   * this projection any more (wave16): they live in the per-project event store
+   * and are read by seq range on demand, so activation never parses history —
+   * not even lazily-per-project (the old `ensureEvents` loaded the whole project
+   * log the first time its history was shown; a page now reads a page).
    */
   function buildIndexes() {
     if (indexesBuilt) return;
@@ -343,24 +354,6 @@ export async function openStore(ctx, config = {}) {
       indexes.get(projectId).cycles.push(cycle);
     }
     for (const entry of indexes.values()) entry.cycles.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
-  }
-
-  /** True when events for every project are already loaded into the index. */
-  const eventsLoadedProjects = new Set();
-  /**
-   * Lazy-load a single project's event rows into its index (sorted by seq).
-   * Called only by the event read paths; activation never pays this cost.
-   */
-  function ensureEvents(projectId) {
-    if (eventsLoadedProjects.has(projectId)) return;
-    const entry = indexFor(projectId);
-    const prefix = projectId + '__';
-    for (const [key, value] of tables.events.entries()) {
-      if (!key.startsWith(prefix)) continue;
-      entry.events.push(value);
-    }
-    entry.events.sort((a, b) => (a?.seq ?? 0) - (b?.seq ?? 0));
-    eventsLoadedProjects.add(projectId);
   }
 
   function indexFor(projectId) {
@@ -544,21 +537,23 @@ export async function openStore(ctx, config = {}) {
     return tables.nodes.delete(nodeStorageKey(projectId, nodeId));
   }
 
-  /** Remove every record owned by one project (nodes/runs/cycles/events + project). */
+  /** Remove every record owned by one project (nodes/runs/cycles + events + project). */
   async function deleteProject(projectId) {
     guardWrite('deleteProject');
     indexes.delete(projectId);
-    coldCache.delete(projectId);
-    timelineCache.delete(projectId);
     await archive.removeProject(projectId);
     const prefix = `${projectId}__`;
-    for (const table of ['nodes', 'runs', 'cycles', 'events']) {
+    for (const table of ['nodes', 'runs', 'cycles']) {
       const keys = [];
       for (const key of tables[table].keys()) {
         if (key.startsWith(prefix)) keys.push(key);
       }
       for (const key of keys) await tables[table].delete(key);
     }
+    // Events: close the SQLite handle first (Windows cannot unlink an open
+    // database), then drop the file; the legacy per-record files go too.
+    eventStore.deleteProject(projectId);
+    legacyEvents.deleteProject(projectId);
     await tables.projects.delete(projectId);
   }
 
@@ -585,21 +580,12 @@ export async function openStore(ctx, config = {}) {
     if (event.causeId === undefined || event.causeId === null) {
       event.causeId = `${type}:${project.id}:${seq}`;
     }
-    // Build the in-memory index before inserting the row; otherwise the first
-    // append can make buildIndexes() load the row and then push it a second time.
-    // ensureEvents loads this project's existing event rows lazily (once).
-    const entry = indexFor(project.id);
-    ensureEvents(project.id);
-    await tables.events.put(eventStorageKey(project.id, seq), event);
-    if ((entry.events[entry.events.length - 1]?.seq ?? 0) < seq) entry.events.push(event);
-    else insertSorted(entry.events, event, (a, b) => (a?.seq ?? 0) - (b?.seq ?? 0));
-    try {
-      await archiveEvents(project.id);
-    } catch (error) {
-      // Archiving must never lose an event: on failure the hot table stays the
-      // source of truth and the next append retries.
-      ctx.logger?.warn?.(`[metainfer-lab] event archive deferred: ${error?.message ?? error}`);
-    }
+    // Wave16: events live in the project's own SQLite store, not in the DSH
+    // table DSH would re-parse at every boot. The store records the legacy
+    // boundary in the same transaction as the first row, so a crash between the
+    // two can never make an old record look new (or the reverse). No archiving
+    // happens on the write path any more: the store is already indexed by seq.
+    eventStore.append(project.id, event);
     return event;
   }
 
@@ -611,192 +597,299 @@ export async function openStore(ctx, config = {}) {
     guardWrite('deleteEventRecord');
     const acknowledged = getProject(projectId)?.counters?.eventSeq ?? 0;
     if (seq <= acknowledged) throw new Error(`refusing to delete acknowledged event ${projectId}#${seq}`);
-    await tables.events.delete(eventStorageKey(projectId, seq));
-    const entry = indexFor(projectId);
-    ensureEvents(projectId);
-    const at = entry.events.findIndex((event) => event.seq === seq);
-    if (at >= 0) entry.events.splice(at, 1);
+    // Recovery can hit a tail that was written by the legacy log (an upgrade in
+    // the middle of a crash). Remove the record from whichever source owns it.
+    if (eventStore.deleteEvent(projectId, seq)) return;
+    const { segTo } = segmentEnd(projectId);
+    if (seq > segTo) legacyEvents.deleteOne(projectId, seq);
   }
 
-  /** Archived events for one project, cached until the next archive write. */
-  function coldEvents(projectId) {
-    if (!coldCache.has(projectId)) coldCache.set(projectId, archive.readArchivedSync(projectId));
-    return coldCache.get(projectId);
+  /**
+   * Per-project event source boundaries (wave16).
+   *
+   * [1 .. segTo]      archived segments (written before wave16)
+   * (segTo .. legacyTo] legacy per-record JSON files still on disk
+   * (legacyTo .. total] this project's SQLite event store
+   *
+   * `legacyTo` is the sequence number the pre-wave16 log ended at. It is
+   * persisted in the store's meta table before the first new row, so a crash can
+   * never move the boundary. For a project that has no store file yet, nothing
+   * has been written since the migration, so the whole confirmed range is legacy.
+   */
+  function eventBounds(projectId) {
+    const project = getProject(projectId);
+    const total = Number.isInteger(project?.counters?.eventSeq) ? project.counters.eventSeq : 0;
+    const stored = eventStore.legacyConfirm(projectId);
+    let legacyTo;
+    if (stored === null) {
+      const storedMax = eventStore.maxSeq(projectId);
+      legacyTo = storedMax > 0 ? Math.max(0, storedMax - 1) : total;
+    } else {
+      legacyTo = Math.min(stored, total);
+    }
+    return { total, legacyTo };
   }
 
-  function rebuildTimeline(projectId, cold) {
-    ensureEvents(projectId);
-    const hot = indexFor(projectId).events;
-    const merged = [...cold, ...hot].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-    timelineCache.set(projectId, { cold, hotLength: hot.length, events: merged });
-    return merged;
+  function segmentEnd(projectId) {
+    const descriptors = archive.listSegmentsSync(projectId);
+    return { descriptors, segTo: descriptors.length ? descriptors[descriptors.length - 1].to : 0 };
   }
 
-  function allEvents(projectId) {
-    const cold = coldEvents(projectId);
-    ensureEvents(projectId);
-    if (cold.length === 0) return indexFor(projectId).events;
-    const hot = indexFor(projectId).events;
-    const cached = timelineCache.get(projectId);
-    if (cached && cached.cold === cold && cached.hotLength <= hot.length) {
-      const extra = hot.slice(cached.hotLength);
-      const lastSeq = cached.events[cached.events.length - 1]?.seq ?? 0;
-      if (extra.length === 0 || (extra[0]?.seq ?? 0) > lastSeq) {
-        cached.events.push(...extra);
-        cached.hotLength = hot.length;
-        return cached.events;
+  function warnLegacyGap(projectId, missing) {
+    if (missing.length === 0) return;
+    const key = `${projectId}:${missing[0]}`;
+    if (legacyGapWarned.has(key)) return;
+    legacyGapWarned.add(key);
+    ctx.logger?.warn?.(`[metainfer-lab] legacy event gap in ${projectId}: missing seq ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` (+${missing.length - 5})` : ''}`);
+  }
+
+  /**
+   * Read one inclusive seq range across all three sources. This is the single
+   * implementation behind recentEvents/readEvents/pageEvents; it never reads a
+   * source the requested range does not intersect.
+   */
+  function readEventRange(projectId, fromSeq, toSeq) {
+    const out = [];
+    if (toSeq < fromSeq) return out;
+    const { descriptors, segTo } = segmentEnd(projectId);
+    if (fromSeq <= segTo) {
+      for (const descriptor of descriptors) {
+        if (descriptor.to < fromSeq) continue;
+        if (descriptor.from > toSeq) break;
+        const events = archive.readSegmentSync(descriptor);
+        for (const event of events) {
+          if (event.seq >= fromSeq && event.seq <= toSeq) out.push(event);
+        }
       }
     }
-    return rebuildTimeline(projectId, cold);
-  }
-
-  /**
-   * Move the oldest complete segment out of the hot table. The segment file and
-   * its checksum are durable before any row is deleted; a failed archive write
-   * leaves the table untouched. Archived events remain readable through
-   * listEvents/pageEvents.
-   */
-  async function archiveEvents(projectId) {
-    const entry = indexFor(projectId);
-    ensureEvents(projectId);
-    if (entry.events.length <= archive.hotEvents) return { archived: 0, segments: (await archive.listSegments(projectId)).length };
-    const segment = entry.events.slice(0, archive.segmentSize);
-    if (segment.length === 0) return { archived: 0, segments: (await archive.listSegments(projectId)).length };
-    const descriptor = await archive.writeSegment(projectId, segment);
-    guardWrite('archiveEvent');
-    for (const event of segment) await tables.events.delete(eventStorageKey(projectId, event.seq));
-    entry.events.splice(0, segment.length);
-    coldCache.delete(projectId);
-    timelineCache.delete(projectId);
-    // Pay the cold merge at the archive boundary, not on the next first page.
-    const cold = coldEvents(projectId);
-    if (cold.length > 0) rebuildTimeline(projectId, cold);
-    return { archived: segment.length, ...descriptor, segments: (await archive.listSegments(projectId)).length };
-  }
-
-  /**
-   * Archive a project's hot events down to the hotEvents threshold. Runs in the
-   * background at activation so a long-lived install migrates its existing hot
-   * history into the paged archive once, after which every startup only loads
-   * the small hot tail. Idempotent and append-safe: it only ever moves the
-   * OLDEST events, which concurrent appends (which push to the tail) never touch.
-   */
-  async function drainEvents(projectId) {
-    let total = 0;
-    for (let guard = 0; guard < 100_000; guard += 1) {
-      // Cold-start bug (罗海民 retest): the event index is LAZY now, so
-      // indexFor().events is empty until ensureEvents runs — checking the length
-      // first read 0 and the drain exited without ever archiving, so every boot
-      // still parsed the full hot table. Load the project's events BEFORE the
-      // count check. (The old regression test masked this by calling listEvents
-      // first, which populates the index.)
-      ensureEvents(projectId);
-      const before = indexFor(projectId).events.length;
-      if (before <= archive.hotEvents) break;
-      const result = await archiveEvents(projectId);
-      if (!result || (result.archived ?? 0) === 0) break;
-      total += result.archived;
+    const { legacyTo } = eventBounds(projectId);
+    const legacyFrom = Math.max(fromSeq, segTo + 1);
+    if (legacyFrom <= Math.min(legacyTo, toSeq)) {
+      if (legacyEvents.enabled()) {
+        const { events, missing } = legacyEvents.readRange(projectId, legacyFrom, Math.min(legacyTo, toSeq));
+        warnLegacyGap(projectId, missing);
+        for (const event of events) if (event.seq >= fromSeq && event.seq <= toSeq) out.push(event);
+      } else {
+        warnLegacyGap(projectId, [legacyFrom]);
+      }
     }
-    return total;
-  }
-
-  function firstEventAfter(events, after) {
-    let low = 0;
-    let high = events.length;
-    while (low < high) {
-      const mid = (low + high) >> 1;
-      if ((events[mid]?.seq ?? 0) <= after) low = mid + 1;
-      else high = mid;
+    const storeFrom = Math.max(fromSeq, legacyTo + 1);
+    if (storeFrom <= toSeq) {
+      for (const event of eventStore.read(projectId, { after: storeFrom - 1, to: toSeq })) out.push(event);
     }
-    return low;
+    out.sort((a, b) => (a?.seq ?? 0) - (b?.seq ?? 0));
+    return out;
   }
 
-  /** @returns {Array<object>} events with seq > after, ascending (all of them). */
-  function listEvents(projectId, after = 0) {
-    const events = allEvents(projectId);
-    return events.slice(firstEventAfter(events, after)).map((event) => ({ ...event }));
+  /** Last `limit` events, ascending. Bounded: reads at most `limit` records. */
+  function recentEvents(projectId, limit = 40) {
+    const { total } = eventBounds(projectId);
+    const size = Math.max(1, Math.min(5_000, Number.isFinite(limit) ? Math.trunc(limit) : 40));
+    if (total <= 0) return [];
+    return readEventRange(projectId, Math.max(1, total - size + 1), total);
   }
 
   /**
-   * One event page: O(log n + page), not O(all events) (S2/S11).
+   * One event page: O(log n + page), and — unlike wave9 — it does not load a
+   * project's whole history to answer it.
    * @returns {{events: object[], nextSeq: number|null, total: number, hasMore: boolean}}
    */
-  function storeProjectEventSeq(projectId) {
-    const project = getProject(projectId);
-    return Number.isInteger(project?.counters?.eventSeq) ? project.counters.eventSeq : 0;
-  }
-
   function pageEvents(projectId, { after = 0, limit = 100 } = {}) {
     const size = Math.max(1, Math.min(1_000, Number.isFinite(limit) ? limit : 100));
-    // The hot tail lives in the lazily-loaded event index; load it before paging.
-    ensureEvents(projectId);
-    const descriptors = archive.listSegmentsSync(projectId);
-    if (descriptors.length === 0) {
-      const events = allEvents(projectId);
-      const start = firstEventAfter(events, after);
-      const page = events.slice(start, start + size).map((event) => ({ ...event }));
-      const hasMore = start + size < events.length;
-      return {
-        events: page,
-        nextSeq: hasMore ? (page[page.length - 1]?.seq ?? null) : null,
-        total: events.length,
-        hasMore,
-      };
-    }
-    // S12 restart path: do not decompress every cold segment just to return the
-    // first page. Segments carry contiguous seq ranges, so the offset and total
-    // are known from metadata; only the segment(s) that overlap the page are read.
-    const coldTotal = descriptors.reduce((sum, descriptor) => sum + (descriptor.to - descriptor.from + 1), 0);
-    // Total is known from metadata: sequences are contiguous. Do not build the
-    // hot index until the page actually crosses into the hot tail; building it
-    // was the 45 ms restart cost, not decompressing the cold segment.
-    const total = Math.max(coldTotal, storeProjectEventSeq(projectId));
-    let start = 0;
-    for (const descriptor of descriptors) {
-      if (descriptor.to <= after) {
-        start += descriptor.to - descriptor.from + 1;
-        continue;
-      }
-      if (descriptor.from <= after) start += after - descriptor.from + 1;
-      break;
-    }
+    const { total, legacyTo } = eventBounds(projectId);
+    const start = Math.max(0, Number.isFinite(after) ? Math.trunc(after) : 0);
+    if (start >= total) return { events: [], nextSeq: null, total, hasMore: false };
+    const { descriptors, segTo } = segmentEnd(projectId);
     const page = [];
-    for (const descriptor of descriptors) {
-      if (page.length >= size) break;
-      if (descriptor.to <= after) continue;
-      // Restart fast path: the first page of the oldest segment is served from
-      // the sidecar head. Fall back to the checksummed segment if absent.
-      const head = after === 0 && page.length === 0 ? archive.readHeadSync(descriptor) : null;
-      const events = head ?? archive.readSegmentSync(descriptor);
-      for (const event of events) {
-        if (event.seq <= after) continue;
-        page.push({ ...event });
+    let cursor = start;
+
+    // 1. Archived segments ([1 .. segTo]).
+    if (cursor < segTo) {
+      for (const descriptor of descriptors) {
         if (page.length >= size) break;
-      }
-      if (head && page.length < size) {
-        // The head was too short for this page; the next descriptor continues,
-        // but this descriptor's tail was not read. Read it before moving on.
-        const full = archive.readSegmentSync(descriptor);
-        for (const event of full) {
-          if (event.seq <= after || (page.length > 0 && event.seq <= page[page.length - 1].seq)) continue;
+        if (descriptor.to <= cursor) continue;
+        for (const event of archive.readSegmentSync(descriptor)) {
+          if (event.seq <= cursor) continue;
           page.push({ ...event });
+          cursor = event.seq;
           if (page.length >= size) break;
         }
       }
     }
-    if (page.length < size) {
-      const hot = indexFor(projectId).events;
-      if (after >= coldTotal) start += firstEventAfter(hot, after);
-      const at = firstEventAfter(hot, page.length > 0 ? (page[page.length - 1]?.seq ?? after) : after);
-      for (let index = at; index < hot.length && page.length < size; index += 1) page.push({ ...hot[index] });
+
+    // 2. Legacy per-record JSON ((segTo .. legacyTo]). Only the page's range is
+    //    read; a missing record is reported, never silently dropped as "empty".
+    if (page.length < size && cursor < legacyTo) {
+      const from = Math.max(cursor, segTo) + 1;
+      const to = Math.min(legacyTo, from + (size - page.length) - 1);
+      if (from <= to) {
+        if (legacyEvents.enabled()) {
+          const { events, missing } = legacyEvents.readRange(projectId, from, to);
+          warnLegacyGap(projectId, missing);
+          for (const event of events) {
+            if (event.seq <= cursor) continue;
+            page.push({ ...event });
+            cursor = event.seq;
+            if (page.length >= size) break;
+          }
+        } else {
+          // The counter says those events exist but their files are not where we
+          // look: that is a broken install, not an empty history.
+          warnLegacyGap(projectId, [from]);
+        }
+      }
     }
-    const hasMore = start + page.length < total;
-    return {
-      events: page,
-      nextSeq: hasMore ? (page[page.length - 1]?.seq ?? null) : null,
-      total,
-      hasMore,
+
+    // 3. The project's event store ((legacyTo .. total]).
+    if (page.length < size && cursor < total) {
+      const events = eventStore.read(projectId, {
+        after: Math.max(cursor, legacyTo),
+        to: total,
+        limit: size - page.length,
+      });
+      for (const event of events) {
+        if (event.seq <= cursor) continue;
+        page.push({ ...event });
+        cursor = event.seq;
+      }
+    }
+
+    const hasMore = cursor < total;
+    return { events: page, nextSeq: hasMore ? cursor : null, total, hasMore };
+  }
+
+  /** @returns {Array<object>} events with seq > after, ascending (all of them). */
+  function listEvents(projectId, after = 0) {
+    const { total } = eventBounds(projectId);
+    const start = Math.max(0, Number.isFinite(after) ? Math.trunc(after) : 0);
+    if (start >= total) return [];
+    return readEventRange(projectId, start + 1, total);
+  }
+
+  /**
+   * Cancel the crash-recovery path's "unconfirmed tail" read: events the log
+   * holds beyond `acknowledged`, re-read from the same sources recovery always
+   * used (wave16 keeps that semantic; only the file format moved).
+   */
+  function readEventsAfter(projectId, acknowledged) {
+    // Crash recovery reads the PHYSICAL tail, which may extend past the
+    // acknowledged watermark (`counters.eventSeq`): those are exactly the events
+    // an interrupted commit left behind. Capping at the watermark would hide the
+    // very rows recovery must discard (the wave16 kernel regression).
+    const { total, legacyTo } = eventBounds(projectId);
+    const { segTo } = segmentEnd(projectId);
+    const physical = Math.max(total, legacyTo, segTo, eventStore.maxSeq(projectId));
+    if (acknowledged >= physical) return [];
+    return readEventRange(projectId, acknowledged + 1, physical);
+  }
+
+  /**
+   * Indexed event query for paths that used to filter the whole log:
+   * type/time-window lookups (observer escalation dedupe) and type lookups
+   * (expert rollback, retrospectives). New events are answered by SQLite; the
+   * legacy range is scanned only when the caller opts in (`includeLegacy`), so
+   * the hot observer tick never walks 90k files.
+   */
+  function queryEvents(projectId, options = {}) {
+    const { types = null, typePrefix = null, sinceAt = 0, nodeId = null, code = null, limit = 500, order = 'asc', includeLegacy = false } = options;
+    const size = Math.max(1, Math.min(5_000, Number.isFinite(limit) ? Math.trunc(limit) : 500));
+    let rows = eventStore.query(projectId, { types, typePrefix, sinceAt, nodeId, code, limit: size, order });
+    const matches = (event) => {
+      if (Array.isArray(types) && types.length > 0 && !types.includes(event.type)) return false;
+      if (typeof typePrefix === 'string' && typePrefix.length > 0 && !String(event.type ?? '').startsWith(typePrefix)) return false;
+      if (sinceAt > 0 && Number(event.at) < sinceAt) return false;
+      if (nodeId && event.nodeId !== nodeId) return false;
+      if (code && (event.data?.code ?? event.code) !== code) return false;
+      return true;
     };
+    // Skip the file-by-file legacy scan when the caller's window starts after
+    // the migration point: no legacy record can match (wave16 perf guard).
+    const legacyAt = eventStore.legacyConfirmAt(projectId);
+    const legacyReachable = includeLegacy && (sinceAt <= 0 || legacyAt === null || Number(legacyAt) >= Number(sinceAt));
+    if (legacyReachable) {
+      const { legacyTo } = eventBounds(projectId);
+      if (legacyTo > 0) {
+        // readEventRange serves the archived part from segments and only walks
+        // the un-compacted tail as files (a full-window filter query, so rare).
+        const legacyMatches = readEventRange(projectId, 1, legacyTo).filter(matches);
+        rows = [...legacyMatches, ...rows].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+        if (order === 'desc') rows.reverse();
+        rows = rows.slice(0, size);
+      }
+    }
+    return rows;
+  }
+
+  /**
+   * Exact cause lookup for explain_node's out-of-window fallback. Indexed in the
+   * project store; the legacy fallback walks history once (only when the cause
+   * is genuinely older than the migration point).
+   */
+  function findEventByCause(projectId, causeId) {
+    const hit = eventStore.findByCause(projectId, causeId);
+    if (hit) return hit;
+    if (!legacyEvents.enabled()) return null;
+    const { legacyTo } = eventBounds(projectId);
+    if (legacyTo <= 0) return null;
+    for (const event of readEventRange(projectId, 1, legacyTo)) {
+      if (event?.causeId === causeId) return event;
+      if (event?.data?.causeId === causeId) return event;
+    }
+    return null;
+  }
+
+  /**
+   * Confirmed events with `seq > afterSeq` (bounded by `counters.eventSeq`).
+   * Long-poll and ledger readers use this so an unconfirmed commit tail is never
+   * exposed to a client.
+   */
+  function readConfirmedEvents(projectId, afterSeq = 0) {
+    const { total } = eventBounds(projectId);
+    if (!Number.isFinite(afterSeq) || afterSeq >= total) return [];
+    return readEventRange(projectId, Math.max(1, Math.trunc(afterSeq) + 1), total);
+  }
+
+  /**
+   * Optional maintenance: compact the legacy per-record log of one project into
+   * the same zstd segments the archive already uses. Kept OFF the boot path
+   * (wave16 removed the startup drain): until it runs, history is read on demand
+   * from the JSON files. Once compacted, the same read path serves it from far
+   * fewer files.
+   */
+  async function archiveEvents(projectId, { maxSegments = Infinity } = {}) {
+    if (!legacyEvents.enabled()) return { archived: 0, segments: (await archive.listSegments(projectId)).length };
+    const { legacyTo } = eventBounds(projectId);
+    const { segTo } = segmentEnd(projectId);
+    let from = segTo + 1;
+    let archived = 0;
+    let segments = 0;
+    while (from <= legacyTo && segments < maxSegments) {
+      const to = Math.min(legacyTo, from + archive.segmentSize - 1);
+      const { events, missing } = legacyEvents.readRange(projectId, from, to);
+      if (missing.length > 0) {
+        // A gap would break segment contiguity; leave the originals in place and
+        // report instead of writing a segment that pretends the range is whole.
+        throw Object.assign(new Error(`legacy event gap in ${projectId}: ${missing.slice(0, 5).join(', ')}`), { code: 'legacy_event_gap' });
+      }
+      const descriptor = await archive.writeSegment(projectId, events);
+      // Verify by reading the segment back before deleting anything: a verified
+      // archive is the only thing that may remove the original records.
+      const readBack = archive.readSegmentSync(descriptor);
+      if (readBack.length !== events.length || readBack[0]?.seq !== from || readBack[readBack.length - 1]?.seq !== to) {
+        throw Object.assign(new Error(`segment verification failed for ${projectId} ${from}-${to}`), { code: 'archive_verify_failed' });
+      }
+      for (const event of events) legacyEvents.deleteOne(projectId, event.seq);
+      archived += events.length;
+      segments += 1;
+      from = to + 1;
+    }
+    return { archived, segments: (await archive.listSegments(projectId)).length };
+  }
+
+  /** Compact every project's legacy log (explicit maintenance CLI only). */
+  async function drainEvents(projectId) {
+    const result = await archiveEvents(projectId);
+    return result.archived ?? 0;
   }
 
   /** Bounded run page, newest first (S3). */
@@ -919,6 +1012,13 @@ export async function openStore(ctx, config = {}) {
     deleteEventRecord,
     listEvents,
     pageEvents,
+    recentEvents,
+    readEventsAfter,
+    queryEvents,
+    findEventByCause,
+    readConfirmedEvents,
+    eventBounds,
+    legacyEventsEnabled: () => legacyEvents.enabled(),
     changesSince,
     /**
      * Read the DAG write-ahead log.
@@ -951,6 +1051,7 @@ export async function openStore(ctx, config = {}) {
     },
     listActorKeys: () => [...tables.actor_keys.entries()].map(([, value]) => ({ ...value })),
     close: async () => {
+      try { eventStore.close(); } catch { /* already closed */ }
       try { wal.close(); } catch { /* already closed */ }
       await flushActorKeyStore();
       if (actorKeyWrites.size > 0) await Promise.allSettled([...actorKeyWrites]);

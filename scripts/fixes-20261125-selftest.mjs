@@ -196,7 +196,15 @@ check('a timeout with a checkpoint commit auto-retries', /stage === 'timeout'/.t
 const storeSrc = read('host/store.js');
 check('boot only switches the panel for an explicit deep-link, not the persisted last route (默认进 MetaInfer fix)', /explicitBootRoute/.test(client) && /__persisted/.test(client));
 check('the hot event table default is small so storageDomain.open stays fast', /hotEvents: cfg\?\.kernel\?\.hotEvents \?\? 1_000/.test(storeSrc));
-check('an activation drain migrates oversized hot event tables into the archive', /async function drainEvents/.test(storeSrc) && /drainEvents/.test(read('index.js')));
-check('pageEvents loads the lazily-indexed hot tail before paging (hot-tail drop regression)', /function pageEvents[\s\S]{0,260}ensureEvents\(projectId\)/.test(storeSrc));
+// wave16 supersedes the hot-table model: events are no longer a DSH table, so
+// there is no activation drain and no lazily-indexed hot tail. The invariants
+// that replaced them: boot touches nothing event-shaped, and a page read is a
+// seq-range read across the three sources.
+check('boot never calls the event compaction (wave16)', /drainEvents/.test(read('index.js')) === false);
+check('the old per-record event table is no longer declared to DSH', (() => {
+  const declared = /export const DOMAIN_TABLE_NAMES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(storeSrc);
+  return Boolean(declared) && !/'events'/.test(declared[1]);
+})());
+check('pageEvents reads a seq range across segment, legacy JSON and the project store', /function pageEvents/.test(storeSrc) && /readEventRange\(projectId/.test(storeSrc) && /ensureEvents\(projectId\)/.test(storeSrc) === false);
 
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);

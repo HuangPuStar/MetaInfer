@@ -1778,8 +1778,21 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       const page = store.pageEvents(projectId, { after: parsedAfter, limit: options.limit });
       return publicView({ events: page.events, next: store.maxEventSeq(projectId), page: { total: page.total, hasMore: page.hasMore, nextSeq: page.nextSeq }, _truncated: page.hasMore ? { shown: page.events.length, total: page.total } : null });
     }
-    const events = store.listEvents(projectId, parsedAfter);
-    return publicView({ events, next: store.maxEventSeq(projectId) });
+    // Wave16: no unbounded read. A caller that does not ask for a page still
+    // gets one (bounded) page, and `next` only advances to the last event that
+    // was actually returned so a truncated page cannot look complete.
+    const total = store.maxEventSeq(projectId);
+    // `after = 0` means "show me the log", not "read from the first event ever":
+    // a fresh panel wants the recent tail. Bounded either way.
+    const page = parsedAfter > 0
+      ? store.pageEvents(projectId, { after: parsedAfter, limit: 1000 })
+      : store.pageEvents(projectId, { after: Math.max(0, total - 1000), limit: 1000 });
+    return publicView({
+      events: page.events,
+      next: page.hasMore ? page.nextSeq : total,
+      page: { total, hasMore: page.hasMore, nextSeq: page.nextSeq, tail: parsedAfter <= 0 },
+      _truncated: page.events.length < total ? { shown: page.events.length, total } : null,
+    });
   }
 
   const OBSERVER_STALL_MS = 15 * 60_000;
@@ -1797,7 +1810,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   function observerSnapshot(projectId, { now = Date.now(), stallMs = OBSERVER_STALL_MS, starveMs = OBSERVER_STARVE_MS } = {}) {
     const project = requireProject(projectId);
     const nodes = store.listNodes(projectId);
-    const events = store.listEvents(projectId, Math.max(0, store.maxEventSeq(projectId) - 40));
+    const events = store.recentEvents(projectId, 40);
     const lastEventByNode = new Map();
     const progressEvents = new Set(['node/started', 'node/activity', 'node/resumed', 'turn/start', 'turn/end', 'assistant/message', 'tool/call', 'tool/use', 'tool/result', 'reasoning/message', 'step/start', 'step/end']);
     for (const event of events) {
@@ -1954,7 +1967,9 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   /** Deterministic escalation write: one observer event per idle/starve/pause window. */
   async function escalateStalled(projectId, { now = Date.now() } = {}) {
     const snapshot = observerSnapshot(projectId, { now });
-    const events = store.listEvents(projectId, 0);
+    // Indexed: escalations are one-per-node-per-window, so a bounded tail is
+    // enough for the dedupe and no longer walks the whole history.
+    const events = store.queryEvents(projectId, { types: ['observer/escalation'], limit: 2_000, order: 'desc' });
     const escalated = [];
     const starving = [];
     const paused = [];
@@ -2515,7 +2530,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const project = requireProject(projectId);
     const state = getState(projectId);
     const runs = listRuns(projectId, 20);
-    const events = store.listEvents(projectId, Math.max(0, (project.counters?.eventSeq ?? 0) - 40));
+    const events = store.recentEvents(projectId, 40);
     const autoState = auto ? auto.statusOf(projectId) : { status: 'off', pauseReason: null };
     const nodes = (state.nodes ?? []).map((node) => ({
       id: node.id,
@@ -5031,7 +5046,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         cold: sessions.filter((row) => row.action === 'cold').length,
         prune: sessions.filter((row) => row.action === 'prune').length,
       },
-      events: { segments: segments.length, hotEvents: Math.max(0, store.maxEventSeq(projectId) - segments.reduce((sum, row) => sum + Number(row.count ?? row.events ?? 0), 0)) },
+      events: {
+        segments: segments.length,
+        // wave16: the "hot" part is no longer a DSH table slice; it is the
+        // per-project store plus the un-compacted legacy tail.
+        ...(typeof store.eventBounds === 'function'
+          ? ((bounds) => ({ total: bounds.total, legacy: Math.max(0, bounds.legacyTo - bounds.segTo), store: Math.max(0, bounds.total - Math.max(bounds.legacyTo, bounds.segTo)) }))(store.eventBounds(projectId))
+          : { hotEvents: Math.max(0, store.maxEventSeq(projectId) - segments.reduce((sum, row) => sum + Number(row.count ?? row.events ?? 0), 0)) }),
+      },
       destructive: false,
     });
   }
@@ -5063,7 +5085,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const project = requireProject(projectId);
     const nodes = store.listNodes(projectId);
     const runs = store.listRuns(projectId);
-    const recentEvents = store.listEvents(projectId, Math.max(0, (project.counters?.eventSeq ?? 0) - 200));
+    const recentEvents = store.recentEvents(projectId, 200);
     const experts = filterVisibleExperts(allExpertDescriptorsOf(project), actor).map((catalogDescriptor) => {
         const descriptor = effectiveExpertDescriptor(project, catalogDescriptor.id);
         const rosterRow = expertRosterRow(project, descriptor.id);
@@ -5252,8 +5274,13 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const requestedSeq = input.eventSeq === undefined || input.eventSeq === null
       ? null
       : Number(input.eventSeq);
-    const events = store.listEvents(projectId, 0);
-    const updates = events.filter((event) => event?.type === 'expert/updated' && event?.data?.expertId === expertId);
+    // Fast path: the indexed store. Only when the requested update is older than
+    // the migration boundary do we widen to the legacy log (an explicit action).
+    const narrow = (list) => list.filter((event) => event?.type === 'expert/updated' && event?.data?.expertId === expertId);
+    let updates = narrow(store.queryEvents(projectId, { types: ['expert/updated'], limit: 500, order: 'asc' }));
+    if (requestedSeq === null ? updates.length === 0 : !updates.some((event) => Number(event.seq) === requestedSeq)) {
+      updates = narrow(store.queryEvents(projectId, { types: ['expert/updated'], limit: 5_000, order: 'asc', includeLegacy: true }));
+    }
     const target = requestedSeq === null
       ? updates[updates.length - 1] ?? null
       : updates.find((event) => Number(event.seq) === requestedSeq) ?? null;
@@ -6543,9 +6570,8 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   function listRetrospectives(projectId, { limit = 20 } = {}) {
     const project = requireProject(projectId);
     const size = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.trunc(limit))) : 20;
-    const rows = store.listEvents(projectId)
-      .filter((event) => event.type === 'retrospective/generated')
-      .slice(-size)
+    const rows = store.queryEvents(projectId, { types: ['retrospective/generated'], limit: size, order: 'desc' })
+      .reverse()
       .map((event) => ({
         seq: event.seq,
         at: event.at,

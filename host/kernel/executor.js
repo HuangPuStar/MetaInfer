@@ -226,7 +226,8 @@ export function createExecutor({ store, clock = Date.now, projection = null, bus
       const project = store.getProject(projectId);
       if (!project) return { redone: 0, discarded: 0 };
       const acknowledged = project.counters?.eventSeq ?? 0;
-      const tail = store.listEvents(projectId, acknowledged).filter((event) => event.commit);
+      const readTail = typeof store.readEventsAfter === 'function' ? store.readEventsAfter : store.listEvents;
+      const tail = readTail.call(store, projectId, acknowledged).filter((event) => event.commit);
       if (tail.length === 0) return { redone: 0, discarded: 0 };
       const byCommit = new Map();
       for (const event of tail) {
