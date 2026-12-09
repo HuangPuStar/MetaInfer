@@ -3265,6 +3265,13 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       // leaves real conflicts to the planner as ordinary nodes.
       if (project.config?.scheduling?.joinMode === 'synthesize') {
         const now = Date.now();
+        // The worker path builds its prompt inside the attempt; the synthesize
+        // path has no attempt, so derive one here (operator input or a default
+        // that names the parents). Without this the branch crashed with
+        // "prompt is not defined" (w38 live verification, first HTTP call).
+        const prompt = typeof input?.prompt === 'string' && input.prompt.trim()
+          ? input.prompt.trim().slice(0, 4000)
+          : `Join ${ids.join(' + ')}: Host-synthesized merge of completed parent branches (${parents.map((p) => p.id).join(', ')}). No worker session runs; conflicts are left to the planner.`;
         const node = buildSynthesizedMerge({
           projectId,
           nodeId,
