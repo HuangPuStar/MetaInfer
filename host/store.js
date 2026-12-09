@@ -564,28 +564,47 @@ export async function openStore(ctx, config = {}) {
   async function appendEvent(project, type, payload = {}) {
     guardWrite('appendEvent');
     project.counters = project.counters ?? {};
-    project.counters.eventSeq = (project.counters.eventSeq ?? 0) + 1;
-    const seq = project.counters.eventSeq;
-    const event = {
-      seq,
-      projectId: project.id,
-      at: Date.now(),
-      type,
-      ...payload,
+    const buildEvent = (seq) => {
+      const event = {
+        seq,
+        projectId: project.id,
+        at: Date.now(),
+        type,
+        ...payload,
+      };
+      // Every durable event needs a cause, including writes that do not come
+      // from the runtime activation path (planned cancel, merge prep, GC,
+      // reconcile, dashboard edits). A type+seq fallback keeps `explain_node`
+      // and the cause chain non-empty without inventing a cross-node link.
+      if (event.causeId === undefined || event.causeId === null) {
+        event.causeId = `${type}:${project.id}:${seq}`;
+      }
+      return event;
     };
-    // Every durable event needs a cause, including writes that do not come
-    // from the runtime activation path (planned cancel, merge prep, GC,
-    // reconcile, dashboard edits). A type+seq fallback keeps `explain_node`
-    // and the cause chain non-empty without inventing a cross-node link.
-    if (event.causeId === undefined || event.causeId === null) {
-      event.causeId = `${type}:${project.id}:${seq}`;
-    }
+    project.counters.eventSeq = (project.counters.eventSeq ?? 0) + 1;
+    let event = buildEvent(project.counters.eventSeq);
     // Wave16: events live in the project's own SQLite store, not in the DSH
     // table DSH would re-parse at every boot. The store records the legacy
     // boundary in the same transaction as the first row, so a crash between the
     // two can never make an old record look new (or the reverse). No archiving
     // happens on the write path any more: the store is already indexed by seq.
-    eventStore.append(project.id, event);
+    try {
+      eventStore.append(project.id, event);
+    } catch (error) {
+      // Wave38 (join live verification): the seq counter lives in the project
+      // record, but some writers append without holding the project lock, and
+      // a project save can land after the event row. A stale counter then
+      // proposes a seq the store already owns (UNIQUE) and every later write
+      // fails with event_seq_conflict. The store is authoritative for the
+      // post-migration range: re-derive the counter from its maxSeq and retry
+      // once instead of failing the commit.
+      if (error?.code !== 'event_seq_conflict') throw error;
+      const storeMax = eventStore.maxSeq(project.id);
+      if (!(Number.isInteger(storeMax) && storeMax >= project.counters.eventSeq)) throw error;
+      project.counters.eventSeq = storeMax + 1;
+      event = buildEvent(project.counters.eventSeq);
+      eventStore.append(project.id, event);
+    }
     return event;
   }
 
