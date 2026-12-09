@@ -160,7 +160,13 @@ export function createDispatchOnce({
       if (waitedMs >= 30_000) {
         const skipped = (Array.isArray(round.skipped) ? round.skipped : []).find((row) => row?.nodeId === p0Candidate.id);
         const slotFull = Number.isFinite(maxRunningNodes) && running.length >= maxRunningNodes;
+        // Wave39 (08 proposal): `queued`/`max_running_nodes` cannot distinguish
+        // "the slot is genuinely full" from "someone else took it in this very
+        // round while p0 kept waiting". An inversion is invisible in the event
+        // stream today; name it explicitly so a starving head is one grep away.
+        const startedInstead = (Array.isArray(round.startedNodeIds) ? round.startedNodeIds : []).filter((id) => id !== p0Candidate.id);
         const blockedBy = (!p0HasBudget ? 'class_budget_exhausted' : null)
+          ?? (startedInstead.length > 0 ? 'preempted_this_round' : null)
           ?? (slotFull ? 'max_running_nodes' : null)
           ?? (p0Candidate.resourceWait?.reason ? String(p0Candidate.resourceWait.reason) : null)
           ?? skipped?.status
@@ -168,7 +174,7 @@ export function createDispatchOnce({
         const deadlines = running.map((node) => Number(node?.deadlineAt)).filter((value) => Number.isFinite(value) && value > nowAfter);
         const expectedRemainingMs = deadlines.length > 0 ? Math.min(...deadlines) - nowAfter : null;
         const row = delayed.find((entry) => entry.nodeId === p0Candidate.id);
-        const wait = { nodeId: p0Candidate.id, class: 'p0', reason: 'p0_waiting', blockedBy, waitedMs, expectedRemainingMs };
+        const wait = { nodeId: p0Candidate.id, class: 'p0', reason: 'p0_waiting', blockedBy, waitedMs, expectedRemainingMs, ...(startedInstead.length > 0 ? { startedInstead: startedInstead.slice(0, 4) } : {}) };
         if (row) Object.assign(row, wait, { budget: row.budget, used: row.used });
         else delayed.push(wait);
       }

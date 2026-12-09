@@ -47,3 +47,4 @@ test('a fresh pending owner still counts before the TTL', async () => {
   f.advance(30_000);
   assert.equal(f.budget.snapshot('p').slotsUsed, 1);
 });
+
