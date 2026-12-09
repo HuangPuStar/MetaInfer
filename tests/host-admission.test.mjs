@@ -27,6 +27,20 @@ test('common manual start uses fresh post-reservation revision and actual kernel
  const f=await fixture();const result=await f.manager.request('p','b');assert.equal(result.startOutcome.status,'held');assert.equal(f.launches,1);const n=f.readNode('p','b');assert.ok(n.admission);assert.ok(n.hostBudgetReservation);assert.equal(n.claim.decisionId,f.launched.opts.decisionId);assert.equal(await f.manager.verify(f.store.getProject('p'),n,f.launched.opts.lease,f.launched.opts.decisionId),true);
  const denied=await f.manager.request('p','a');assert.equal(f.launches,1);assert.equal(denied.startOutcome.status,'held');assert.equal(f.budget.snapshot('p').slotsUsed,1);
 });
+test('releaseOrphanTerminal frees a failed node holding an external-pending reservation (wave14)',async()=>{
+ const f=await fixture();await f.manager.request('p','a');const lease=f.launched.opts.lease;
+ await f.patch('a',{status:'running',currentAttempt:1,sessionId:'gqa-a'},['claim']);assert.equal((await f.manager.beforeEffects('p','a',lease)).ok,true);
+ // Simulate the leak: the node failed but kept the external-pending reservation
+ // (cleanup never verified), which froze the arm in production.
+ await f.patch('a',{status:'failed'});
+ const before=f.readNode('p','a');assert.equal(before.hostBudgetReservation?.state,'external-pending');assert.ok(f.budget.snapshot('p').slotsUsed>=1,'the held reservation must occupy a slot');
+ const result=await f.manager.releaseOrphanTerminal('p','a');
+ assert.equal(result.released,true,JSON.stringify(result));
+ const after=f.readNode('p','a');assert.equal(after.hostBudgetReservation,undefined,'durable reservation must be cleared');
+ assert.equal(after.claim,undefined,'stale claim must be cleared');
+ assert.equal(f.budget.snapshot('p').slotsUsed,0,'in-memory pending must be cleared so the slot frees');
+});
+
 test('foreign or missing claim/raw identity never passes admission verification',async()=>{
  const f=await fixture();await f.manager.request('p','b');const n=f.readNode('p','b'),lease=f.launched.opts.lease;assert.equal(await f.manager.verify(f.store.getProject('p'),n,{...lease,nodeId:'a'},f.launched.opts.decisionId),false);assert.equal(await f.manager.verify(f.store.getProject('p'),n,lease,'foreign'),false);await f.patch('b',{},['claim']);assert.equal(await f.manager.verify(f.store.getProject('p'),f.readNode('p','b'),lease,f.launched.opts.decisionId),false);
 });

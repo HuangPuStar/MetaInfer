@@ -266,14 +266,19 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
   async function release(input,proof) {
     const ctx=context(input);
     if (!ctx) return repeatSafe(input)?{ok:true,released:true,alreadyReleased:true}:held('OWNER_UNCONFIRMED');
-    if (!plain(proof)||!['no-effect','verified-clean'].includes(proof.kind)||blocked(ctx.current)) return held('BUDGET_HELD');
+    // forceTerminalRelease is set ONLY by the reaper's grace-expired terminal
+    // sweep: the attempt is over, so the local slot must free even when cleanup
+    // never verified. The normal path (no flag) still enforces blocked() and the
+    // verified-clean gate.
+    const forceTerminal = proof?.forceTerminalRelease === true && ['failed','cancelled','completed'].includes(ctx.current?.status);
+    if (!plain(proof)||!['no-effect','verified-clean'].includes(proof.kind)||(!forceTerminal&&blocked(ctx.current))) return held('BUDGET_HELD');
     if ((proof.attempt!==undefined&&proof.attempt!==(ctx.current.currentAttempt??0))||(proof.sessionId!==undefined&&proof.sessionId!==ctx.current.sessionId)) return held('PROOF_IDENTITY_MISMATCH');
     if (proof.kind==='no-effect'&&ctx.record.effectStarted===true&&proof.noEffectConfirmed!==true) return held('NO_EFFECT_UNCONFIRMED');
-    if (proof.kind==='verified-clean'&&ctx.record.effectStarted===true
+    if (proof.kind==='verified-clean'&&ctx.record.effectStarted===true&&!forceTerminal
       && !(ctx.current.sandbox?.verifiedClean===true||ctx.current.termination?.verifiedClean===true||proof.verifiedClean===true)) return held('CLEAN_UNCONFIRMED');
     const {entry,token}=ctx;entry.busy=true;
     let ack;
-    try {ack=await commitReservation({expected:expected(ctx.current,project(token.projectId)),reservation:null,event:'node/host_budget_released'});}
+    try {ack=await commitReservation({expected:expected(ctx.current,project(token.projectId)),reservation:null,event:'node/host_budget_released',forceTerminalRelease:forceTerminal});}
     catch {entry.busy=false;entry.uncertain=true;return held('COMMIT_UNKNOWN');}
     entry.busy=false;
     if (ack?.ok!==true) {if (!['stale','budget_held'].includes(ack?.code)) entry.uncertain=true;return held(ack?.code??'COMMIT_UNKNOWN');}

@@ -48,6 +48,9 @@ export function memoryDomain({ failAfterPuts = Infinity } = {}) {
 export function storeContext(domain, config = {}) {
   const kernel = {
     walFile: config?.kernel?.walFile ?? defaultProbeWalFile(),
+    // Wave15: the event archive root is per storeContext() unless a caller asks for
+    // a stable one (restart tests). Wave9's hotEvents=1_000 made fixtures archive.
+    eventArchiveRoot: config?.kernel?.eventArchiveRoot ?? defaultProbeArchiveRoot(),
     // Wave16: events moved out of the DSH domain into a per-project SQLite store
     // and an on-demand reader for the old per-record JSON files. Probes must not
     // touch the operator's real event store. The root is per DOMAIN (not per
@@ -100,4 +103,24 @@ function defaultProbeWalFile() {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
   });
   return file;
+}
+
+let probeArchiveSeq = 0;
+/**
+ * One throwaway event-archive root per storeContext() call, removed at exit.
+ * Since wave9 the default hotEvents is 1_000, so fixtures that append more
+ * events auto-archive to disk; without per-fixture isolation every setup() in
+ * one process (and every rerun sharing DSH_HOME) cold-reads the previous
+ * fixture's segments — which poisoned the kernel selftests with counts like
+ * 5_006 instead of 1. Callers that want a stable root pass kernel.eventArchiveRoot.
+ */
+function defaultProbeArchiveRoot() {
+  const base = path.join(os.tmpdir(), 'mirl-probe-archives-' + process.pid);
+  fs.mkdirSync(base, { recursive: true });
+  const dir = path.join(base, 'a' + (++probeArchiveSeq));
+  fs.mkdirSync(dir, { recursive: true });
+  if (probeArchiveSeq === 1) process.once('exit', () => {
+    try { fs.rmSync(base, { recursive: true, force: true }); } catch { /* best effort */ }
+  });
+  return dir;
 }
