@@ -14581,7 +14581,7 @@ window.__ModuleLoader__.load({
                     children,
                     parentItems,
                     focusId,
-                    highlightIds: highlightClusterIds,
+                    highlightIds: new Set([...highlightClusterIds, ...selectedClusterIds]),
                     t,
                     onFocus: (id) => {
                       if (id === null) { setFamilyFocus(null); setHighlightClusterIds(new Set()); return; }
@@ -14597,10 +14597,18 @@ window.__ModuleLoader__.load({
                       pushPlaneEntry({ plane: 'family', family: [...asArray(tree.ancestors.get(clusterId)), clusterId], inquiry: questionDrill });
                     },
                     onSelect: (ids) => {
-                      setSelectedClusterIds(new Set(asArray(ids).map((id) => firstString(id))));
-                      const members = asArray(ids).flatMap((id) => asArray(tree.byId.get(firstString(id))?.members)
-                        .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
-                      if (members.length > 0) applySelection(members, members[0]);
+                      const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                      const nodeIds = list.filter((id) => id.startsWith('node:')).map((id) => id.slice(5));
+                      const clusterIds = list.filter((id) => !id.startsWith('node:'));
+                      if (nodeIds.length > 0) applySelection(nodeIds, nodeIds[0]);
+                      if (clusterIds.length > 0) {
+                        setSelectedClusterIds(new Set(clusterIds));
+                        // Expanding the members makes the individual nodes selectable on
+                        // this level without leaving it.
+                        if (clusterIds.length === 1 && nodeIds.length === 0) setFamilyFocus(clusterIds[0]);
+                      } else if (nodeIds.length === 0) {
+                        setSelectedClusterIds(new Set());
+                      }
                     },
                     onContext: (id, x, y) => setLayerMenu({ kind: 'family', id, x, y }),
                   });

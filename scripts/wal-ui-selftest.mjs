@@ -1099,12 +1099,22 @@ host.remove();
         focusId: 'a',
         t,
         onFocus: (id) => focuses.push(id),
-        onSelect: () => {},
+        onSelect: (ids) => clicked.push(ids),
         onContext: () => {},
       })));
     await wait(60);
   });
   const surface = lhost.querySelector('[data-testid="layer-canvas"] canvas');
+  const clicked = [];
+  await React.act(async () => {
+    const positions = JSON.parse(surface.dataset.layerPositions ?? '[]');
+    if (positions.length > 0) {
+      surface.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: positions[0].x, clientY: positions[0].y, button: 0 }));
+      surface.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: positions[0].x, clientY: positions[0].y, button: 0 }));
+    }
+    await wait(40);
+  });
+  check('clicking a member card reports its id', clicked.length === 1 && clicked[0][0] === 'a2', JSON.stringify(clicked));
   check('a focused layer draws its children', String(surface.dataset.layerItems) === '2', surface.dataset.layerItems);
   check('the focused node is recorded', String(surface.dataset.layerFocus) === 'a', surface.dataset.layerFocus);
   await React.act(async () => {
