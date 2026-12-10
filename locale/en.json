@@ -2037,6 +2037,9 @@
     "ws.planes.clusterLayer": "Clusters",
     "ws.planes.inquiryLayer": "Conversations",
     "ws.planes.rootLevel": "Root level",
-    "ws.planes.close": "Close"
+    "ws.planes.close": "Close",
+    "ws.planes.selectedClusters": "{count} clusters selected",
+    "ws.planes.askCluster": "Ask about clusters",
+    "ws.planes.clear": "Clear"
   }
 }

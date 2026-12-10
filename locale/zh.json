@@ -2037,6 +2037,9 @@
     "ws.planes.clusterLayer": "簇",
     "ws.planes.inquiryLayer": "对话",
     "ws.planes.rootLevel": "根层",
-    "ws.planes.close": "关闭"
+    "ws.planes.close": "关闭",
+    "ws.planes.selectedClusters": "已选 {count} 个簇",
+    "ws.planes.askCluster": "对簇提问",
+    "ws.planes.clear": "清除"
   }
 }

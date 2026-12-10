@@ -1138,6 +1138,17 @@ host.remove();
       items.length === 2 && items[0].id === 'msg:q9:0' && items[1].label.startsWith('A ·'), JSON.stringify(items));
   }
 
+  // Terminal conversation nodes lead to their anchors' cluster or the DAG.
+  {
+    const collections = [{ id: 'c1', name: 'TN', members: [{ type: 'node', id: 'n1' }] }];
+    const inCluster = dag.terminalJumpTarget({ anchors: { nodes: ['n1'] } }, collections);
+    check('a terminal node in a cluster leads to that cluster',
+      inCluster.ownerId === 'c1' && inCluster.anchors[0] === 'n1', JSON.stringify(inCluster));
+    const unclustered = dag.terminalJumpTarget({ anchors: { nodes: ['n9'] } }, collections);
+    check('an unclustered terminal node falls back to the DAG',
+      unclustered.ownerId === null && unclustered.anchors[0] === 'n9', JSON.stringify(unclustered));
+  }
+
   // Git layer: a branch graph with lanes.
   {
     const { GitGraphLayer } = mod.__components;

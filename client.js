@@ -1608,7 +1608,9 @@ window.__ModuleLoader__.load({
       "ws.planes.addSelection": "加入当前选择",
       "ws.planes.allLayers": "全部",
       "ws.planes.anchors": "锚定 {count}",
+      "ws.planes.askCluster": "对簇提问",
       "ws.planes.child": "建子簇",
+      "ws.planes.clear": "清除",
       "ws.planes.close": "关闭",
       "ws.planes.clusterLayer": "簇",
       "ws.planes.code": "代码",
@@ -1651,6 +1653,7 @@ window.__ModuleLoader__.load({
       "ws.planes.rootLevel": "根层",
       "ws.planes.selectMembers": "选中成员",
       "ws.planes.selectNodes": "选中节点",
+      "ws.planes.selectedClusters": "已选 {count} 个簇",
       "ws.planes.title": "平面",
       "ws.planes.trailHint": "点击平面进入 · 记录/DAG 为最末级",
       "ws.poll.nextRetry": "下一次重试约 {seconds}s 后",
@@ -3645,7 +3648,9 @@ window.__ModuleLoader__.load({
       "ws.planes.addSelection": "Add selection",
       "ws.planes.allLayers": "All",
       "ws.planes.anchors": "{count} anchored",
+      "ws.planes.askCluster": "Ask about clusters",
       "ws.planes.child": "New child",
+      "ws.planes.clear": "Clear",
       "ws.planes.close": "Close",
       "ws.planes.clusterLayer": "Clusters",
       "ws.planes.code": "Code",
@@ -3688,6 +3693,7 @@ window.__ModuleLoader__.load({
       "ws.planes.rootLevel": "Root level",
       "ws.planes.selectMembers": "Select members",
       "ws.planes.selectNodes": "Select nodes",
+      "ws.planes.selectedClusters": "{count} clusters selected",
       "ws.planes.title": "Planes",
       "ws.planes.trailHint": "Click a plane to enter · the DAG is the final level",
       "ws.poll.nextRetry": "next retry in ~{seconds}s",
@@ -4754,6 +4760,8 @@ window.__ModuleLoader__.load({
       '.rl-rail-view.is-active { background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 18%, transparent); color: var(--dsw-alias-label-primary); }',
       '.rl-layer-canvas { position: relative; flex: 1 1 auto; min-height: 0; }',
       '.rl-layer-canvas-surface { width: 100%; height: 100%; display: block; }',
+      '.rl-layer-actions { position: absolute; left: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 4px 14px rgba(0,0,0,0.2); }',
+      '.rl-layer-actions-label { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
       '.rl-layer-menu { position: fixed; z-index: 100000; display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 18px rgba(0,0,0,0.25); }',
       '.rl-layer-menu-title { color: var(--dsw-alias-label-tertiary); font-size: 10px; padding: 2px 4px 4px; }',
       '.rl-plane-trail { display: flex; align-items: center; gap: 2px; padding: 3px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow-x: auto; white-space: nowrap; flex: 0 0 auto; }',
@@ -13108,6 +13116,7 @@ window.__ModuleLoader__.load({
       const [familyFocus, setFamilyFocus] = React.useState(null);
       const [questionFocus, setQuestionFocus] = React.useState(null);
       const [layerMenu, setLayerMenu] = React.useState(null);
+      const [selectedClusterIds, setSelectedClusterIds] = React.useState(() => new Set());
       const [questionDrill, setQuestionDrill] = React.useState([]);
       const planeHistoryRef = React.useRef(null);
       const [planeHistoryIndex, setPlaneHistoryIndex] = React.useState(0);
@@ -14574,6 +14583,7 @@ window.__ModuleLoader__.load({
                       setFamilyFocus(id);
                     },
                     onSelect: (ids) => {
+                      setSelectedClusterIds(new Set(asArray(ids).map((id) => firstString(id))));
                       const members = asArray(ids).flatMap((id) => asArray(tree.byId.get(firstString(id))?.members)
                         .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
                       if (members.length > 0) applySelection(members, members[0]);
@@ -14602,11 +14612,24 @@ window.__ModuleLoader__.load({
                       t,
                       onFocus: (id) => {
                         if (id === null) { setQuestionFocus(null); return; }
+                        const jumpOut = (row) => {
+                          const target = terminalJumpTarget(row, collections);
+                          if (target.anchors.length > 0) applySelection(target.anchors, target.anchors[0]);
+                          if (target.ownerId !== null) {
+                            setFamilyFocus(target.ownerId);
+                            pushPlaneEntry({ plane: 'family', family: [target.ownerId], inquiry: questionDrill });
+                          } else {
+                            pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                          }
+                        };
                         if (String(id).startsWith('msg:')) {
-                          const row = tree.byId.get(firstString(focusId));
-                          if (row !== undefined) openThread(row);
+                          jumpOut(tree.byId.get(firstString(focusId)));
                           return;
                         }
+                        const row = tree.byId.get(firstString(id));
+                        const hasChildren = asArray(tree.childrenOf.get(firstString(id))).length > 0
+                          || asArray(asObject(row).messages).length > 0;
+                        if (!hasChildren) { jumpOut(row); return; }
                         setQuestionFocus(id);
                       },
                       onSelect: (ids) => {
@@ -14648,6 +14671,24 @@ window.__ModuleLoader__.load({
             },
             onViewChange: changePlaneView,
           }),
+          dagPlane === 'family' && selectedClusterIds.size > 0
+            ? h('div', { className: 'rl-layer-actions', 'data-testid': 'layer-actions' },
+                h('span', { className: 'rl-layer-actions-label' }, t('ws.planes.selectedClusters', { count: selectedClusterIds.size })),
+                h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => {
+                  const tree = clusterTree(collections);
+                  const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
+                    .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
+                  if (members.length > 0) applySelection(members, members[0]);
+                } }),
+                h(LabButton, { label: t('ws.planes.askCluster'), variant: 'primary', onClick: () => {
+                  const tree = clusterTree(collections);
+                  const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
+                    .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
+                  const unique = [...new Set(members)];
+                  openThread(null, unique.length > 0 ? unique : [...selectedIds]);
+                } }),
+                h(LabButton, { label: t('ws.planes.clear'), variant: 'ghost', onClick: () => setSelectedClusterIds(new Set()) }))
+            : null,
           layerMenu === null ? null : h('div', {
             className: 'rl-layer-menu',
             style: { left: String(layerMenu.x) + 'px', top: String(layerMenu.y) + 'px' },
@@ -16612,6 +16653,14 @@ window.__ModuleLoader__.load({
             'data-testid': 'view-' + id,
             onClick: () => onViewChange(id),
           }, t(label)))));
+    }
+
+    /** Where a terminal conversation node leads: its anchors and their owning cluster. */
+    function terminalJumpTarget(row, collections) {
+      const anchors = asArray(asObject(row?.anchors).nodes).map((anchor) => firstString(anchor)).filter((anchor) => anchor !== '');
+      const owner = asArray(collections).find((collection) => asArray(collection.members)
+        .some((member) => firstString(member.type) === 'node' && anchors.includes(firstString(member.id))));
+      return { anchors, ownerId: owner === undefined ? null : firstString(owner.id) };
     }
 
     /** Messages of a question become cards one level below it. */
@@ -28058,7 +28107,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, questionMessageItems, clusterTree, questionTree };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, questionMessageItems, clusterTree, questionTree, terminalJumpTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
