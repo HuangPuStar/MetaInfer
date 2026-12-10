@@ -4724,6 +4724,7 @@ window.__ModuleLoader__.load({
       '.rl-space3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }',
       '.rl-space3d-tools { position: absolute; right: 10px; top: 8px; z-index: 2; display: flex; gap: 4px; }',
       '.rl-plane-trail { display: flex; align-items: center; gap: 2px; padding: 3px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow-x: auto; white-space: nowrap; flex: 0 0 auto; }',
+      '.rl-plane-trail-title { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; letter-spacing: 0.04em; margin-right: 4px; }',
       '.rl-plane-trail-chips { display: inline-flex; gap: 2px; margin-left: 6px; padding-left: 6px; border-left: 0.5px solid var(--dsw-alias-border-l2); }',
       '.rl-plane-trail-crumbs { display: inline-flex; align-items: center; margin-left: 4px; }',
       '.rl-plane-trail-hint { margin-left: auto; padding-left: 12px; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
@@ -14455,21 +14456,12 @@ window.__ModuleLoader__.load({
         body = h(
           'div',
           { className: 'rl-planes-shell' },
-          h(PlaneBar, {
-            plane: dagPlane,
-            view: planeView,
-            counts: { records: nodes.length, family: collections.length, inquiry: questions.length, code: codeCommits.length },
-            t,
-            onViewChange: changePlaneView,
-            onChange: (next) => {
-              pushPlaneEntry({ plane: next, family: familyDrill, inquiry: questionDrill });
-              try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.dagPlane', next); } catch { /* best effort */ }
-            },
-          }),
           h(PlaneTrail, {
             plane: dagPlane,
             familyDrill, questionDrill, collections, questions, t,
             counts: { records: nodes.length, family: collections.length, inquiry: questions.length, code: codeCommits.length },
+            view: planeView,
+            onViewChange: changePlaneView,
             canBack: planeHistoryIndex > 0,
             canForward: planeHistoryIndex < planeHistoryRef.current.length - 1,
             onBack: () => {
@@ -15347,7 +15339,7 @@ window.__ModuleLoader__.load({
      * trail of the current plane, and back/forward. The DAG is the final level — it is
      * shown as the last crumb and has no drill action.
      */
-    function PlaneTrail({ plane, familyDrill, questionDrill, collections, questions, counts, t, canBack, canForward, onBack, onForward, onCrumb, onOpenPlane }) {
+    function PlaneTrail({ plane, familyDrill, questionDrill, collections, questions, counts, view, t, canBack, canForward, onBack, onForward, onCrumb, onOpenPlane, onViewChange }) {
       const familyById = new Map(asArray(collections).map((row) => [firstString(row.id), row]));
       const questionById = new Map(asArray(questions).map((row) => [firstString(row.id), row]));
       const labelOf = (kind, id) => {
@@ -15368,6 +15360,7 @@ window.__ModuleLoader__.load({
         ['inquiry', t('ws.planes.inquiry'), counts?.inquiry],
       ];
       return h('div', { className: 'rl-plane-trail', 'data-testid': 'plane-trail' },
+        h('span', { className: 'rl-plane-trail-title' }, t('ws.planes.title')),
         h(LabButton, { label: '←', variant: 'ghost', disabled: canBack !== true, testId: 'plane-back', onClick: onBack }),
         h(LabButton, { label: '→', variant: 'ghost', disabled: canForward !== true, testId: 'plane-forward', onClick: onForward }),
         h('span', { className: 'rl-plane-trail-chips' },
@@ -15387,7 +15380,15 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'rl-plane-crumb-sep' }, '›'),
                 h('span', { className: 'rl-plane-crumb rl-plane-crumb-final' }, t('ws.planes.recordsFinal')))
             : null),
-        h('span', { className: 'rl-plane-trail-hint' }, t('ws.planes.trailHint')));
+        h('span', { className: 'rl-plane-trail-hint' }, t('ws.planes.trailHint')),
+        h('span', { className: 'rl-plane-view-switch', 'data-testid': 'plane-view-switch' },
+          [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['overlay', 'ws.planes.modeOverlay'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h(LabButton, {
+            key: 'view-' + id,
+            label: t(label),
+            variant: view === id ? 'primary' : 'ghost',
+            testId: 'view-' + id,
+            onClick: () => onViewChange(id),
+          }))));
     }
 
     function PlaneBar({ plane, counts, view, t, onChange, onViewChange }) {

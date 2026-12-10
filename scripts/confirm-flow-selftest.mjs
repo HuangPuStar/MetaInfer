@@ -176,7 +176,7 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   await React.act(async () => { space.click(); await wait(160); });
   check('3D view renders', host.querySelector('[data-testid="space-planes"]') !== null);
   await React.act(async () => { host.querySelector('[data-testid="view-tabs"]').click(); await wait(120); });
-  check('tabs view comes back', host.querySelector('[data-testid="plane-bar"]') !== null);
+  check('tabs view comes back', host.querySelector('[data-testid="plane-trail"]') !== null);
   const trail = host.querySelector('[data-testid="plane-trail"]');
   check('the plane navigator is always visible', trail !== null);
   check('the navigator exposes four plane entry points',
@@ -192,19 +192,18 @@ check('clicking a node in the list keeps the whole selection (sticky)',
 {
   const rowsBefore = host.querySelectorAll('.rl-selection-row').length;
   for (const [plane, testId] of [['family', 'family-plane'], ['inquiry', 'inquiry-plane'], ['code', 'code-plane']]) {
-    const tab = host.querySelector(`[data-testid="plane-${plane}"]`);
-    check(`the ${plane} plane tab exists`, tab !== null);
+    const tab = host.querySelector(`[data-testid="trail-plane-${plane}"]`);
+    check(`the ${plane} plane entry exists`, tab !== null);
     await React.act(async () => { tab.click(); await wait(80); });
     check(`the ${plane} plane renders`, host.querySelector(`[data-testid="${testId}"]`) !== null);
     check(`switching to ${plane} keeps the selection`, host.querySelectorAll('.rl-selection-row').length === rowsBefore,
       `${host.querySelectorAll('.rl-selection-row').length} vs ${rowsBefore}`);
   }
   // A question's anchor count jumps back to the records plane with those nodes selected.
-  await React.act(async () => { host.querySelector('[data-testid="plane-inquiry"]').click(); await wait(80); });
+  await React.act(async () => { host.querySelector('[data-testid="trail-plane-inquiry"]').click(); await wait(80); });
   const anchorJump = [...host.querySelectorAll('[data-testid="inquiry-plane"] button')].find((button) => (button.textContent ?? '') === 'ws.planes.anchors');
   check('the inquiry plane links back to the records', anchorJump !== undefined);
-  await React.act(async () => { host.querySelector('[data-testid="plane-records"]').click(); await wait(80); });
-  await React.act(async () => { host.querySelector('[data-testid="plane-records"]').click(); await wait(80); });
+  await React.act(async () => { host.querySelector('[data-testid="trail-plane-records"]').click(); await wait(80); });
   check('the records plane brings the canvas back', host.querySelector('[data-testid="dag-canvas"]') !== null);
   check('returning to records keeps the selection', host.querySelectorAll('.rl-selection-row').length === rowsBefore);
 }
