@@ -2042,6 +2042,8 @@
     "ws.planes.askCluster": "对簇提问",
     "ws.planes.clear": "清除",
     "ws.thread.clusters": "{count} 个簇锚点",
-    "ws.planes.expandMembers": "展开成员"
+    "ws.planes.expandMembers": "展开成员",
+    "ws.planes.parentCluster": "建高级簇",
+    "ws.planes.parentClusterTitle": "用选中的簇创建一个更高级的簇"
   }
 }

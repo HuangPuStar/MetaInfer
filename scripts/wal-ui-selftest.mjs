@@ -1115,6 +1115,17 @@ host.remove();
     await wait(40);
   });
   check('clicking a member card reports its id', clicked.length === 1 && clicked[0][0] === 'a2', JSON.stringify(clicked));
+  await React.act(async () => {
+    const positions = JSON.parse(surface.dataset.layerPositions ?? '[]');
+    if (positions.length > 1) {
+      surface.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: positions[1].x, clientY: positions[1].y, button: 0, shiftKey: true }));
+      surface.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: positions[1].x, clientY: positions[1].y, button: 0, shiftKey: true }));
+    }
+    await wait(40);
+  });
+  const lastSelection = clicked[clicked.length - 1] ?? [];
+  check('shift-click adds to the layer selection', lastSelection.length === 2, JSON.stringify(lastSelection));
+
   check('a single click does not drill', focuses.length === 0, JSON.stringify(focuses));
   await React.act(async () => {
     const positions = JSON.parse(surface.dataset.layerPositions ?? '[]');

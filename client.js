@@ -1647,6 +1647,8 @@ window.__ModuleLoader__.load({
       "ws.planes.opacity": "透明度",
       "ws.planes.openList": "簇列表",
       "ws.planes.overlayHint": "层透明度",
+      "ws.planes.parentCluster": "建高级簇",
+      "ws.planes.parentClusterTitle": "用选中的簇创建一个更高级的簇",
       "ws.planes.pickQuestion": "选择该问题",
       "ws.planes.records": "记录",
       "ws.planes.recordsFinal": "记录（DAG · 最终级）",
@@ -3689,6 +3691,8 @@ window.__ModuleLoader__.load({
       "ws.planes.opacity": "opacity",
       "ws.planes.openList": "Cluster list",
       "ws.planes.overlayHint": "Layer opacity",
+      "ws.planes.parentCluster": "Group into parent",
+      "ws.planes.parentClusterTitle": "Create a higher-level cluster from the selected clusters",
       "ws.planes.pickQuestion": "Select this question",
       "ws.planes.records": "Records",
       "ws.planes.recordsFinal": "Records (DAG · final level)",
@@ -13437,6 +13441,32 @@ window.__ModuleLoader__.load({
           setActionError(describeError(error, t));
         }
       }, [projectId, reloadCollections, selectedIds, t]);
+      const createParentCluster = React.useCallback(() => {
+        const ids = [...selectedClusterIds];
+        if (ids.length === 0) return;
+        askPrompt({
+          title: t('ws.planes.parentClusterTitle'),
+          placeholder: t('ws.collections.namePlaceholder'),
+          confirmLabel: t('ws.collections.create'),
+          onConfirm: (name) => {
+            const clean = firstString(name).trim();
+            if (clean === '') return;
+            closePrompt();
+            void (async () => {
+              try {
+                await api.command({ type: 'collection.create', projectId, name: clean, collectionIds: ids }, undefined, t);
+                setSelectedClusterIds(new Set());
+                setFamilyFocus(null);
+                pushPlaneEntry({ plane: 'family', family: [], inquiry: questionDrill });
+                void reloadCollections();
+              } catch (error) {
+                setActionError(describeError(error, t));
+              }
+            })();
+          },
+        });
+      }, [askPrompt, closePrompt, projectId, questionDrill, reloadCollections, selectedClusterIds, t]);
+
       const createChildCollection = React.useCallback((parentId) => {
         const ids = [...selectedIds];
         if (ids.length === 0) return;
@@ -14717,6 +14747,7 @@ window.__ModuleLoader__.load({
                     .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
                   if (members.length > 0) applySelection(members, members[0]);
                 } }),
+                h(LabButton, { label: t('ws.planes.parentCluster'), variant: 'ghost', disabled: selectedClusterIds.size === 0, onClick: createParentCluster }),
                 h(LabButton, { label: t('ws.planes.askCluster'), variant: 'primary', onClick: () => {
                   const tree = clusterTree(collections);
                   const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
@@ -16946,8 +16977,16 @@ window.__ModuleLoader__.load({
           if (typeof onFocus === 'function') onFocus(null);
           return;
         }
-        setSelected(new Set([String(hit.item.id)]));
-        if (typeof onSelect === 'function') onSelect([String(hit.item.id)]);
+        const id = String(hit.item.id);
+        if (event?.shiftKey === true) {
+          const next = new Set(selected);
+          next.add(id);
+          setSelected(next);
+          if (typeof onSelect === 'function') onSelect([...next]);
+        } else {
+          setSelected(new Set([id]));
+          if (typeof onSelect === 'function') onSelect([id]);
+        }
       };
       return h('div', { className: 'rl-layer-canvas', ref: hostRef, 'data-testid': 'layer-canvas' },
         h('canvas', {
