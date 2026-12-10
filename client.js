@@ -15554,6 +15554,34 @@ window.__ModuleLoader__.load({
      * pure math and every object is drawn as a billboarded rect.
      */
     /**
+     * Level of each question in the conversation hierarchy: a question that references
+     * another question sits one level above it. Questions on the same level share one
+     * plane in the 3D view.
+     */
+    function questionLevels(questions) {
+      const rows = Array.isArray(questions) ? questions : [];
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      const memo = new Map();
+      const visiting = new Set();
+      const levelOf = (id) => {
+        if (memo.has(id)) return memo.get(id);
+        if (visiting.has(id)) return 0;
+        visiting.add(id);
+        const row = byId.get(id);
+        let level = 0;
+        if (row !== undefined) {
+          const refs = asArray(asObject(row.anchors).refs).map((ref) => firstString(ref)).filter((ref) => byId.has(ref));
+          for (const ref of refs) level = Math.max(level, levelOf(ref) + 1);
+        }
+        visiting.delete(id);
+        memo.set(id, level);
+        return level;
+      };
+      for (const row of rows) levelOf(firstString(row.id));
+      return memo;
+    }
+
+    /**
      * Pick the object under a screen point: test the painted rectangles, then take the
      * nearest in camera depth (smaller is closer); centre distance only breaks ties.
      */
@@ -15789,14 +15817,28 @@ window.__ModuleLoader__.load({
           planes.push({ kind: 'family', z, at, label: String(row.name ?? '') });
         });
         const questionBase = FAMILY_BASE + families.length * FAMILY_STEP;
-        const questionsShown = asArray(questions).slice(0, MAX_PLANES);
-        questionsShown.forEach((row, index) => {
+        const levels = questionLevels(asArray(questions));
+        const levelSet = new Set(asArray(questions).map((row) => levels.get(firstString(row.id)) ?? 0));
+        const sortedLevels = [...levelSet].sort((a, b) => a - b).slice(0, MAX_PLANES);
+        const zOfQuestionLevel = new Map(sortedLevels.map((level, index) => [level, questionBase + index * FAMILY_STEP]));
+        const questionsShown = asArray(questions).slice(0, MAX_PLANES * 8);
+        const entries = questionsShown.map((row) => {
           const anchors = asArray(asObject(row.anchors).nodes);
           const at = meanOf(anchors) ?? (bounds === null ? { x: 0.5, y: 0.5 } : norm({ x: bounds.minX, y: bounds.minY }));
-          const z = questionBase + index * FAMILY_STEP;
-          points.push({ id: 'question:' + row.id, question: row, anchors, x: at.x, y: at.y, z, kind: 'question', label: String(row.text ?? '') });
-          planes.push({ kind: 'question', z, at, label: String(row.text ?? '') });
+          const level = levels.get(firstString(row.id)) ?? 0;
+          return { row, anchors, at, level, z: zOfQuestionLevel.get(level) ?? questionBase };
         });
+        for (const level of sortedLevels) {
+          const group = entries.filter((entry) => entry.level === level);
+          const center = group.length === 0 ? { x: 0.5, y: 0.5 } : {
+            x: group.reduce((acc, entry) => acc + entry.at.x / group.length, 0),
+            y: group.reduce((acc, entry) => acc + entry.at.y / group.length, 0),
+          };
+          planes.push({ kind: 'question', z: zOfQuestionLevel.get(level), level, at: center, label: 'L' + String(level) });
+        }
+        for (const entry of entries) {
+          points.push({ id: 'question:' + entry.row.id, question: entry.row, anchors: entry.anchors, level: entry.level, x: entry.at.x, y: entry.at.y, z: entry.z, kind: 'question', label: String(entry.row.text ?? '') });
+        }
         pointsRef.current = points;
         planesRef.current = planes;
       }, [nodes, layout, questions, collections, commits, bounds, t]);
@@ -15931,6 +15973,12 @@ window.__ModuleLoader__.load({
                 y: (at.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
               };
               if (normalized !== null) reference({ x: point.x, y: point.y, z: point.z }, { ...normalized, z: 1 }, 'rgba(16,185,129,0.4)');
+            }
+            // Question -> referenced questions (the conversation hierarchy).
+            const questionPoints = pointsRef.current.filter((candidate) => candidate.kind === 'question');
+            for (const ref of asArray(asObject(point.question?.anchors).refs).slice(0, 12)) {
+              const target = questionPoints.find((candidate) => firstString(candidate.question?.id) === firstString(ref));
+              if (target !== undefined) reference({ x: point.x, y: point.y, z: point.z }, { x: target.x, y: target.y, z: target.z }, 'rgba(16,185,129,0.3)');
             }
             // Question -> the cluster planes that contain any of its anchors.
             const anchorSet = new Set(asArray(point.anchors).map((id) => firstString(id)));
@@ -27416,7 +27464,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

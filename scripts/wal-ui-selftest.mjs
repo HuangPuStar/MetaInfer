@@ -954,6 +954,24 @@ host.remove();
     Math.abs(nx - ix) < 0.01 && Math.abs(ny - iy) < 0.01 && Math.abs(nz - iz) < 0.01,
     `${insideCamera} -> ${spaceHost.getAttribute('data-camera')}`);
 
+  // Questions on the same level share one plane.
+  {
+    const rows = [
+      { id: 'a', text: 'a', anchors: { nodes: ['n1'], refs: [] } },
+      { id: 'b', text: 'b', anchors: { nodes: ['n2'], refs: ['a'] } },
+      { id: 'c', text: 'c', anchors: { nodes: ['n1'], refs: [] } },
+      { id: 'd', text: 'd', anchors: { nodes: ['n1'], refs: ['b'] } },
+    ];
+    const levels = dag.questionLevels(rows);
+    check('question levels follow the reference chain',
+      levels.get('a') === 0 && levels.get('c') === 0 && levels.get('b') === 1 && levels.get('d') === 2,
+      JSON.stringify([...levels.entries()]));
+    check('a reference cycle does not hang', dag.questionLevels([
+      { id: 'x', anchors: { refs: ['y'] } },
+      { id: 'y', anchors: { refs: ['x'] } },
+    ]).size === 2);
+  }
+
   // Plane order: code -> records -> cluster planes -> question planes.
   {
     await React.act(async () => {
@@ -969,6 +987,8 @@ host.remove();
       JSON.stringify(order));
     check('planes reference the DAG and each other',
       Number(canvas3d.dataset.refLines ?? 0) > 0, String(canvas3d.dataset.refLines));
+    check('questions of one level share a single plane',
+      order.filter((entry) => entry.startsWith('question:')).length === 1, JSON.stringify(order));
   }
 
   // Hovering a card shows the hand cursor.
