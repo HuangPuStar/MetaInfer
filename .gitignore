@@ -7,3 +7,6 @@ Thumbs.db
 # Test/runtime scratch
 nodes/
 node_modules
+
+# Local agent rules (kept untracked on request)
+/AGENTS.md
