@@ -191,7 +191,7 @@ check('clicking a node in the list keeps the whole selection (sticky)',
 // Plane tabs switch the content without touching the selection.
 {
   const rowsBefore = host.querySelectorAll('.rl-selection-row').length;
-  for (const [plane, testId] of [['family', 'layer-canvas'], ['inquiry', 'layer-canvas'], ['code', 'code-plane']]) {
+  for (const [plane, testId] of [['family', 'layer-canvas'], ['inquiry', 'layer-canvas'], ['code', 'git-graph']]) {
     const tab = host.querySelector(`[data-testid="rail-${plane}"]`);
     check(`the ${plane} plane entry exists`, tab !== null);
     await React.act(async () => { tab.click(); await wait(80); });

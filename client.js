@@ -14547,14 +14547,30 @@ window.__ModuleLoader__.load({
                   const levelIds = path.length === 0 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 1]));
                   const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.name ?? id) });
                   const focusId = familyFocus;
+                  const items = levelIds.map(itemOf).filter((item) => item.id !== undefined);
+                  const children = focusId === null ? [] : [
+                      ...asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
+                      ...asArray(tree.byId.get(firstString(focusId))?.members)
+                        .filter((member) => firstString(member.type) === 'node')
+                        .map((member) => {
+                          const nodeId = firstString(member.id);
+                          const node = asArray(nodes).find((candidate) => nodeIdOf(candidate) === nodeId);
+                          return { id: 'node:' + nodeId, label: nodeTitleOf(node ?? { id: nodeId }, t), kind: 'node' };
+                        }),
+                  ];
                   return h(LayerCanvas, {
                     kind: 'family',
-                    items: levelIds.map(itemOf).filter((item) => item.id !== undefined),
-                    children: focusId === null ? [] : asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
+                    items,
+                    children,
+                    parentItems: items,
                     focusId,
                     t,
                     onFocus: (id) => {
                       if (id === null) { setFamilyFocus(null); return; }
+                      if (String(id).startsWith('node:')) {
+                        applySelection([String(id).slice(5)], String(id).slice(5));
+                        return;
+                      }
                       setFamilyFocus(id);
                     },
                     onSelect: (ids) => {
@@ -14572,14 +14588,25 @@ window.__ModuleLoader__.load({
                     const levelIds = path.length === 0 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 1]));
                     const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.text ?? id).slice(0, 24) });
                     const focusId = questionFocus;
+                    const items = levelIds.map(itemOf).filter((item) => item.id !== undefined);
+                    const children = focusId === null ? [] : [
+                        ...asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
+                        ...questionMessageItems(tree.byId.get(firstString(focusId)) ?? {}),
+                    ];
                     return h(LayerCanvas, {
                       kind: 'inquiry',
-                      items: levelIds.map(itemOf).filter((item) => item.id !== undefined),
-                      children: focusId === null ? [] : asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
+                      items,
+                      children,
+                      parentItems: items,
                       focusId,
                       t,
                       onFocus: (id) => {
                         if (id === null) { setQuestionFocus(null); return; }
+                        if (String(id).startsWith('msg:')) {
+                          const row = tree.byId.get(firstString(focusId));
+                          if (row !== undefined) openThread(row);
+                          return;
+                        }
                         setQuestionFocus(id);
                       },
                       onSelect: (ids) => {
@@ -14590,10 +14617,14 @@ window.__ModuleLoader__.load({
                       onContext: (id, x, y) => setLayerMenu({ kind: 'inquiry', id, x, y }),
                     });
                   })()
-                : h(CodePlane, {
+                : h(GitGraphLayer, {
                     commits: codeCommits, t,
                     onSelectNodes: (ids) => {
                       const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                      if (list.length > 0) applySelection(list, list[0]);
+                    },
+                    onOpenCommit: (entry) => {
+                      const list = asArray(entry.nodes).map((id) => firstString(id)).filter((id) => id !== '');
                       if (list.length > 0) applySelection(list, list[0]);
                       pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
                     },
@@ -16468,6 +16499,74 @@ window.__ModuleLoader__.load({
         }));
     }
 
+    /** Code layer: a branch graph of the commits used by the DAG. */
+    function GitGraphLayer({ commits, t, onSelectNodes, onOpenCommit }) {
+      const hostRef = React.useRef(null);
+      const canvasRef = React.useRef(null);
+      const size = useElementSize(hostRef);
+      const layoutRef = React.useRef([]);
+      React.useEffect(() => {
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        const width = Math.max(1, size.width);
+        const height = Math.max(1, size.height);
+        canvas.width = Math.max(1, Math.round(width * (window.devicePixelRatio || 1)));
+        canvas.height = Math.max(1, Math.round(height * (window.devicePixelRatio || 1)));
+        const ctx = canvas.getContext?.('2d');
+        if (!ctx) return;
+        ctx.setTransform?.(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+        const palette = dagTheme();
+        const rows = asArray(commits);
+        const laneCount = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(Math.max(1, rows.length)))));
+        const top = 28; const step = Math.max(34, Math.min(64, (height - 40) / Math.max(1, rows.length)));
+        const colGap = (width - 80) / laneCount;
+        const posOf = (index) => ({
+          x: 40 + ((index % laneCount) + 0.5) * colGap,
+          y: top + index * step,
+        });
+        ctx.clearRect?.(0, 0, width, height);
+        ctx.strokeStyle = palette.edge;
+        ctx.lineWidth = 2;
+        for (let lane = 0; lane < laneCount; lane += 1) {
+          const x = 40 + (lane + 0.5) * colGap;
+          ctx.beginPath?.(); ctx.moveTo?.(x, top - 10); ctx.lineTo?.(x, top + Math.max(1, rows.length - 1) * step + 10); ctx.stroke?.();
+        }
+        layoutRef.current = rows.map((entry, index) => {
+          const at = posOf(index);
+          const previous = index > 0 ? posOf(index - 1) : null;
+          if (previous !== null) {
+            ctx.strokeStyle = palette.edgeActive;
+            ctx.lineWidth = 1;
+            ctx.beginPath?.(); ctx.moveTo?.(previous.x, previous.y); ctx.lineTo?.(at.x, at.y); ctx.stroke?.();
+          }
+          ctx.fillStyle = palette.accent;
+          ctx.beginPath?.(); ctx.arc?.(at.x, at.y, 5, 0, Math.PI * 2); ctx.fill?.();
+          ctx.fillStyle = palette.text;
+          ctx.font = '11px sans-serif';
+          ctx.fillText?.(String(entry.commit).slice(0, 8) + ' · ' + String(asArray(entry.nodes).length), at.x + 10, at.y + 4);
+          return { entry, x: at.x, y: at.y };
+        });
+        canvas.dataset.gitCommits = String(rows.length);
+        canvas.dataset.gitLanes = String(laneCount);
+      }, [commits, size, t]);
+      const pointOf = (event) => {
+        const rect = canvasRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        return { x: (event.clientX ?? 0) - rect.left, y: (event.clientY ?? 0) - rect.top };
+      };
+      const hit = (event) => {
+        const at = pointOf(event);
+        return layoutRef.current.find((entry) => Math.hypot(entry.x - at.x, entry.y - at.y) <= 12) ?? null;
+      };
+      return h('div', { className: 'rl-layer-canvas', ref: hostRef, 'data-testid': 'git-graph' },
+        h('canvas', {
+          ref: canvasRef,
+          className: 'rl-layer-canvas-surface',
+          onPointerMove: (event) => { if (canvasRef.current !== null) canvasRef.current.style.cursor = hit(event) === null ? 'default' : 'pointer'; },
+          onClick: (event) => { const found = hit(event); if (found !== null && typeof onSelectNodes === 'function') onSelectNodes(asArray(found.entry.nodes)); },
+          onDoubleClick: (event) => { const found = hit(event); if (found !== null && typeof onOpenCommit === 'function') onOpenCommit(found.entry); },
+        }));
+    }
+
     /** Right-side directory: the stack of layers, bottom-up, plus drill paths. */
     function LayerRail({ layer, familyPath, questionPath, collections, questions, view, t, onLayer, onPath, onViewChange }) {
       const familyById = new Map(asArray(collections).map((row) => [firstString(row.id), row]));
@@ -16515,6 +16614,16 @@ window.__ModuleLoader__.load({
           }, t(label)))));
     }
 
+    /** Messages of a question become cards one level below it. */
+    function questionMessageItems(row) {
+      return asArray(asObject(row).messages).map((message, index) => ({
+        id: 'msg:' + firstString(asObject(row).id) + ':' + String(index),
+        label: String(message.role === 'agent' ? 'A' : 'H') + ' · ' + String(message.text ?? '').slice(0, 40),
+        kind: 'message',
+        messageIndex: index,
+      }));
+    }
+
     /** Cluster hierarchy: parent membership rows define the nesting. */
     function clusterTree(collections) {
       const rows = asArray(collections);
@@ -16560,7 +16669,7 @@ window.__ModuleLoader__.load({
      * Generic layer canvas: one layer of the stack (clusters or questions), with
      * double-click drill-down, a fitted viewport, dimmed context and marquee selection.
      */
-    function LayerCanvas({ kind, items, children, focusId, t, onFocus, onSelect, onContext, onOpen }) {
+    function LayerCanvas({ kind, items, children, parentItems, focusId, t, onFocus, onSelect, onContext, onOpen }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const size = useElementSize(hostRef);
@@ -16597,6 +16706,15 @@ window.__ModuleLoader__.load({
           y: offsetY + (Math.floor(index / columns) + 0.5) * cellH * scale,
         });
         const byId = new Map();
+        // Keep the previous level as a faint background, so drilling still shows where
+        // the current level came from.
+        asArray(parentItems).forEach((item, index) => {
+          const px = 18 + index * 34; const py = 14;
+          ctx.globalAlpha = 0.12;
+          ctx.fillStyle = palette.cardAlt;
+          ctx.fillRect?.(px, py, 30, 9);
+          ctx.globalAlpha = 1;
+        });
         const drawCard = (item, x, y, alpha, primary) => {
           const w = 168 * scale; const h = 52 * scale;
           ctx.globalAlpha = alpha;
@@ -16641,7 +16759,7 @@ window.__ModuleLoader__.load({
         canvas.dataset.layerItems = String(kids.length > 0 ? kids.length : source.length);
         canvas.dataset.layerFocus = String(focusId ?? '');
         canvas.dataset.layerPositions = JSON.stringify([...byId.values()].map((entry) => ({ id: String(entry.item.id), x: Math.round(entry.x), y: Math.round(entry.y) })));
-      }, [items, children, focusId, size, t, marquee, hoverId]);
+      }, [items, children, parentItems, focusId, size, t, marquee, hoverId]);
 
       const localPoint = (event) => {
         const rect = canvasRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
@@ -27940,7 +28058,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, questionMessageItems, clusterTree, questionTree };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
@@ -27962,6 +28080,7 @@ window.__ModuleLoader__.load({
         PlaneTrail,
         LayerRail,
         LayerCanvas,
+        GitGraphLayer,
         StackedPlanes,
         OverlayPlanes,
         Plane3DView,

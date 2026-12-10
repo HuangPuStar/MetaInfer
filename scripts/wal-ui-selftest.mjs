@@ -1128,6 +1128,49 @@ host.remove();
     }));
     await wait(40);
   });
+  // Conversation drill: messages become child cards.
+  {
+    const items = dag.questionMessageItems({ id: 'q9', messages: [
+      { role: 'human', text: 'why is it slow?' },
+      { role: 'agent', text: 'because of the split-K' },
+    ] });
+    check('messages become drill-down cards',
+      items.length === 2 && items[0].id === 'msg:q9:0' && items[1].label.startsWith('A ·'), JSON.stringify(items));
+  }
+
+  // Git layer: a branch graph with lanes.
+  {
+    const { GitGraphLayer } = mod.__components;
+    const gHost = window.document.createElement('div');
+    window.document.body.appendChild(gHost);
+    const gRoot = createRoot(gHost);
+    const original = window.HTMLCanvasElement.prototype.getContext;
+    window.HTMLCanvasElement.prototype.getContext = function getContext(kind) {
+      if (kind !== '2d') return null;
+      return {
+        canvas: this, setTransform() {}, clearRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
+        fill() {}, stroke() {}, fillRect() {}, strokeRect() {}, fillText() {}, measureText() { return { width: 10 }; },
+        set fillStyle(v) {}, get fillStyle() { return '#000'; }, set strokeStyle(v) {}, get strokeStyle() { return '#000'; },
+        set lineWidth(v) {}, get lineWidth() { return 1; }, set globalAlpha(v) {}, get globalAlpha() { return 1; },
+        set font(v) {}, get font() { return '10px'; },
+      };
+    };
+    await React.act(async () => {
+      gRoot.render(React.createElement(GitGraphLayer, {
+        commits: [{ commit: 'aaaa1111', nodes: ['n1', 'n2'], statuses: [['completed', 2]] }, { commit: 'bbbb2222', nodes: ['n3'], statuses: [] }],
+        t, onSelectNodes: () => {}, onOpenCommit: () => {},
+      }));
+      await wait(60);
+    });
+    const graph = gHost.querySelector('[data-testid="git-graph"] canvas');
+    check('the git layer draws a multi-lane graph',
+      Number(graph?.dataset.gitCommits) === 2 && Number(graph?.dataset.gitLanes) >= 1,
+      `${graph?.dataset.gitCommits}/${graph?.dataset.gitLanes}`);
+    await React.act(async () => { gRoot.unmount(); });
+    gHost.remove();
+    window.HTMLCanvasElement.prototype.getContext = original;
+  }
+
   check('the directory lists all four layers',
     railHost.querySelectorAll('[data-testid^="rail-"]').length === 4,
     String(railHost.querySelectorAll('[data-testid^="rail-"]').length));
