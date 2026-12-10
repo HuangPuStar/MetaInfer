@@ -2028,6 +2028,8 @@
     "ws.planes.focusLayer": "聚焦层",
     "ws.planes.allLayers": "全部",
     "ws.planes.controls3d": "WASD 移动摄像机 · 拖动鼠标：远景绕模型旋转，近景第一人称环视 · 单击选中 · 滚轮前后推进（可穿过平面）",
-    "ws.planes.drillIn": "下钻"
+    "ws.planes.drillIn": "下钻",
+    "ws.planes.recordsFinal": "记录（DAG · 最终级）",
+    "ws.planes.trailHint": "点击平面进入 · 记录/DAG 为最末级"
   }
 }

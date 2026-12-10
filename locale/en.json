@@ -2028,6 +2028,8 @@
     "ws.planes.focusLayer": "Focus",
     "ws.planes.allLayers": "All",
     "ws.planes.controls3d": "WASD move the camera · drag: orbit the model from afar, first-person look when inside · click to select · wheel moves forward/back",
-    "ws.planes.drillIn": "Drill in"
+    "ws.planes.drillIn": "Drill in",
+    "ws.planes.recordsFinal": "Records (DAG · final level)",
+    "ws.planes.trailHint": "Click a plane to enter · the DAG is the final level"
   }
 }

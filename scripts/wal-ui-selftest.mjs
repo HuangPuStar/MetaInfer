@@ -1168,6 +1168,7 @@ host.remove();
     const backCalls = [];
     const forwardCalls = [];
     const crumbs = [];
+    const planesOpened = [];
     await React.act(async () => {
       tRoot.render(React.createElement(PlaneTrail, {
         plane: 'family',
@@ -1178,12 +1179,14 @@ host.remove();
           { id: 'c2', name: '子簇' },
         ],
         questions: [],
+        counts: { records: 3, family: 2, inquiry: 2, code: 1 },
         t,
         canBack: true,
         canForward: false,
         onBack: () => backCalls.push(1),
         onForward: () => forwardCalls.push(1),
         onCrumb: (kind, depth) => crumbs.push([kind, depth]),
+        onOpenPlane: (next) => planesOpened.push(next),
       }));
       await wait(30);
     });
@@ -1200,6 +1203,23 @@ host.remove();
       await wait(20);
     });
     check('clicking a crumb truncates the drill', crumbs[0]?.[0] === 'family' && crumbs[0]?.[1] === 1, JSON.stringify(crumbs));
+    const planeChips = [...tHost.querySelectorAll('[data-testid^="trail-plane-"]')];
+    check('the trail exposes every plane as an entry point', planeChips.length === 4,
+      String(planeChips.length));
+    await React.act(async () => {
+      tHost.querySelector('[data-testid="trail-plane-inquiry"]').click();
+      await wait(20);
+    });
+    check('clicking a plane chip opens that plane', planesOpened[0] === 'inquiry', JSON.stringify(planesOpened));
+    await React.act(async () => {
+      tRoot.render(React.createElement(PlaneTrail, {
+        plane: 'records', familyDrill: ['c1'], questionDrill: [], collections: [{ id: 'c1', name: 'TN 优化' }], questions: [], t,
+        canBack: true, canForward: false, onBack: () => {}, onForward: () => {}, onCrumb: () => {}, onOpenPlane: () => {},
+      }));
+      await wait(30);
+    });
+    check('the DAG is shown as the final level',
+      (tHost.textContent ?? '').includes('ws.planes.recordsFinal'), tHost.textContent ?? '');
     await React.act(async () => { tRoot.unmount(); });
     tHost.remove();
   }

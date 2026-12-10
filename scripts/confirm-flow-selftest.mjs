@@ -177,11 +177,15 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   check('3D view renders', host.querySelector('[data-testid="space-planes"]') !== null);
   await React.act(async () => { host.querySelector('[data-testid="view-tabs"]').click(); await wait(120); });
   check('tabs view comes back', host.querySelector('[data-testid="plane-bar"]') !== null);
-  const familyTab = host.querySelector('[data-testid="plane-family"]');
-  if (familyTab !== null) {
-    await React.act(async () => { familyTab.click(); await wait(120); });
-    check('the family plane has a drill trail', host.querySelector('[data-testid="plane-trail"]') !== null);
-  }
+  const trail = host.querySelector('[data-testid="plane-trail"]');
+  check('the plane navigator is always visible', trail !== null);
+  check('the navigator exposes four plane entry points',
+    host.querySelectorAll('[data-testid^="trail-plane-"]').length === 4,
+    String(host.querySelectorAll('[data-testid^="trail-plane-"]').length));
+  await React.act(async () => { host.querySelector('[data-testid="trail-plane-inquiry"]').click(); await wait(120); });
+  check('the navigator opens the inquiry plane', host.querySelector('[data-testid="inquiry-plane"]') !== null);
+  await React.act(async () => { host.querySelector('[data-testid="trail-plane-family"]').click(); await wait(120); });
+  check('the navigator opens the family plane', host.querySelector('[data-testid="family-plane"]') !== null);
 }
 
 // Plane tabs switch the content without touching the selection.
