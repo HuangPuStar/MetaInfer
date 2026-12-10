@@ -409,6 +409,11 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       // (no activity, no tokens, no error) while it still holds the only GPU
       // slot. 0 disables the watchdog.
       silentWorkerMinutes: previous.routing?.silentWorkerMinutes ?? 0,
+      // wave24/wave33 (j20r1n18): the ghost TTL and the rate-limit backoff are
+      // read by the reaper; without these entries the routing whitelist dropped
+      // the caller's value (0 = disabled / default base).
+      orphanRunningMinutes: previous.routing?.orphanRunningMinutes ?? 0,
+      rateRetryBaseMs: previous.routing?.rateRetryBaseMs ?? 0,
     };
     if (input.routing.advisorMaySelectModels !== undefined) {
       routing.advisorMaySelectModels = input.routing.advisorMaySelectModels === true;
@@ -424,6 +429,12 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     }
     if (input.routing.silentWorkerMinutes !== undefined) {
       routing.silentWorkerMinutes = integer(input.routing.silentWorkerMinutes, 'config.routing.silentWorkerMinutes', routing.silentWorkerMinutes, 0, 240);
+    }
+    if (input.routing.orphanRunningMinutes !== undefined) {
+      routing.orphanRunningMinutes = integer(input.routing.orphanRunningMinutes, 'config.routing.orphanRunningMinutes', routing.orphanRunningMinutes, 0, 1440);
+    }
+    if (input.routing.rateRetryBaseMs !== undefined) {
+      routing.rateRetryBaseMs = integer(input.routing.rateRetryBaseMs, 'config.routing.rateRetryBaseMs', routing.rateRetryBaseMs, 0, 600_000);
     }
     if (input.routing.maxAttempts !== undefined) {
       // wave21 (j20r1n18): 3 attempts is too few to keep a short-timebox arm alive --

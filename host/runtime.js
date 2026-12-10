@@ -722,7 +722,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       // single-slot pool the whole arm freezes while auto keeps cycling. Release
       // whatever ownership a terminal node still holds after a short TTL.
       let terminalTtlMinutes = 2;
-      try { terminalTtlMinutes = Number(project.config?.reservationTerminalTtlMinutes ?? 2); } catch { terminalTtlMinutes = 2; }
+      try { terminalTtlMinutes = Number(project.config?.terminalReservationTtlMinutes ?? 2); } catch { terminalTtlMinutes = 2; }
       const terminalTtlMs = Math.max(1, Number.isFinite(terminalTtlMinutes) && terminalTtlMinutes > 0 ? terminalTtlMinutes : 2) * 60_000;
       for (const stored of store.listNodes(project.id)) {
         if (!['failed', 'cancelled'].includes(stored.status)) continue;

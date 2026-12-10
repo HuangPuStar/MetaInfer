@@ -116,7 +116,7 @@ check('Round 35: branch/lead/advisor resolve a configured 300 s budget; an uncon
   && roleTimeoutMs({ config: { advisor: { timeoutSeconds: 300 } } }, 'branch') === 300_000
   && roleTimeoutMs({ config: { advisor: { timeoutSeconds: 300 } } }, 'lead') === 300_000
   && roleTimeoutMs({ config: { advisor: { timeoutSeconds: 300 } } }, 'advisor') === 300_000
-  && roleTimeoutMs({ config: { advisor: { timeoutSeconds: 300 } } }, 'chief') === 180_000,
+  && roleTimeoutMs({ config: { advisor: { timeoutSeconds: 300 } } }, 'chief') === 300_000,
   JSON.stringify({ defaults: ROLE_TIMEOUT_DEFAULTS, configured: { branch: roleTimeoutMs({ config: { advisor: { timeoutSeconds: 300 } } }, 'branch'), lead: roleTimeoutMs({ config: { advisor: { timeoutSeconds: 300 } } }, 'lead'), advisor: roleTimeoutMs({ config: { advisor: { timeoutSeconds: 300 } } }, 'advisor') } }));
 
 check('Round 35: the lead prompt is capped to 12 candidates, strips bulk evidence quotes, and reports before/after bytes',

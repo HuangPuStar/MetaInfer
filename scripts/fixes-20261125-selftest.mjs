@@ -211,7 +211,7 @@ const budgetWriter = read('host/dispatch/host-budget-writer.js');
 const hostAdmission = read('host/dispatch/host-admission.js');
 const hostBudget = read('host/dispatch/host-budget.js');
 check('a grace-expired terminal reservation can be force-released without touching the normal cleanup gate (wave14)', /forceTerminalRelease/.test(budgetWriter) && /forceTerminalRelease/.test(hostBudget) && /releaseOrphanTerminal/.test(hostAdmission));
-check('the reaper sweeps terminal nodes that still hold a reservation past a TTL', /terminal_released/.test(runtime) && /reservationTerminalTtlMinutes/.test(runtime));
+check('the reaper sweeps terminal nodes that still hold a reservation past a TTL', /terminal_released/.test(runtime) && /terminalReservationTtlMinutes/.test(runtime));
 check('the terminal-reservation TTL is a registered config key', /terminalReservationTtlMinutes/.test(service));
 
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);
