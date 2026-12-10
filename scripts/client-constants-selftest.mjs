@@ -91,12 +91,10 @@ assert.deepEqual(
   `client.js references constants it never defines: ${missing.join(', ')}`,
 );
 
-const defined = code.match(/\bconst\s+MAX_RENDERED_NODES\b/);
-assert.ok(defined, 'MAX_RENDERED_NODES must stay defined; the canvas window chip depends on it');
-assert.ok(
-  code.includes('maxRendered: MAX_RENDERED_NODES'),
-  'the canvas must pass MAX_RENDERED_NODES to computeViewportWindow, so the chip and the cap agree',
-);
+// 88f4d58 replaced the capped DOM window with the canvas renderer, so
+// MAX_RENDERED_NODES / computeViewportWindow no longer exist. The generic
+// "every uppercase identifier resolves" guard above still covers the class of
+// bug this pair was added for (an undeclared constant reaching the render path).
 
 process.stdout.write(`ok   client.js constant references resolve (${used.size} uppercase identifiers)\n`);
 

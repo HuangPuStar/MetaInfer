@@ -1576,9 +1576,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
                 },
               });
               updated += 1;
-              await store.appendEvent(project, 'dashboard/fallback_used', {
+              // G1: even a marker event goes through the kernel. The refresh
+              // already holds the project lock, so commitMutations takes the
+              // locked path (commitLocked behind a write permit).
+              await commitMutations(projectId, [{
+                op: 'event.record',
+                type: 'dashboard/fallback_used',
                 data: { widgetId: widget.id, reason: message },
-              });
+              }], { causeId: `dashboard:${projectId}:fallback:${widget.id}` });
               continue;
             } catch (fallbackError) {
               const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
@@ -2211,12 +2216,17 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (target !== current && target !== current + 1) return rejection('invalid_migration_step', `migration must advance one phase at a time (current ${current})`);
     const parity = input.parity ?? project.config?.migration?.parity ?? null;
     if (target > 1 && parity?.ok !== true) return rejection('parity_required', 'S14 parity must pass before phase 2 or 3');
-    const currentExpertMode = project.config?.expertsMode ?? 'hierarchy';
+    // normalizeConfig coerces the removed `legacy-cycle` mode forward, so the
+    // switch this response reports has to be the coerced value — not the raw
+    // phase-1 config. Otherwise phase 2 stores `hierarchy` but answers
+    // `experts: "legacy-cycle"`.
+    const coerceExperts = (mode) => (mode === 'legacy-cycle' ? 'hierarchy' : mode);
+    const currentExpertMode = coerceExperts(project.config?.expertsMode ?? 'hierarchy');
     const requestedExperts = input.expertsMode ?? null;
     if (requestedExperts !== null && !['hierarchy', 'resident'].includes(requestedExperts)) {
       return rejection('bad_request', 'expertsMode must be hierarchy or resident');
     }
-    const expertsMode = requestedExperts ?? currentExpertMode;
+    const expertsMode = coerceExperts(requestedExperts ?? currentExpertMode);
     const requestedContest = input.contestMode ?? null;
     if (requestedContest !== null && !['off', 'shadow', 'consensus'].includes(requestedContest)) {
       return rejection('bad_request', 'contestMode must be off, shadow or consensus');

@@ -96,7 +96,9 @@ await test('Stage 3-5 surfaces are wired from HTTP through the service and into 
   assert.match(http, /x-metainfer-operator/);
   assert.match(client, /x-metainfer-operator/);
   assert.match(index, /createOperatorAuthority/);
-  assert.match(index, /registerHttpRoutes\(ctx, service, \{ operatorAuthority \}\)/);
+  // The options object grew a profiler handle; assert both wirings without
+  // pinning the key order.
+  assert.match(index, /registerHttpRoutes\(ctx, service, \{(?=[^}]*operatorAuthority)(?=[^}]*profiler)[^}]*\}\)/);
   assert.doesNotMatch(index, /__METAINFER_OPERATOR_TOKEN__|__METAINFER_OPERATOR_ISSUED_AT__|webserver\/index-inject/);
   assert.match(http, /\/operator\/credential/);
   assert.match(http, /owner-bootstrap/);
