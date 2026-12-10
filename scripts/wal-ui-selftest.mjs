@@ -1164,6 +1164,13 @@ host.remove();
     check('a node in nested clusters jumps to the deepest matching level',
       multi.level === 1 && multi.levelOwners.length === 1 && multi.levelOwners[0] === 'child',
       JSON.stringify(multi));
+    const leafDrill = dag.clusterDrillTarget(nested, 'child');
+    check('a leaf cluster drills out to the DAG with its members',
+      leafDrill.kind === 'dag' && leafDrill.members.includes('n2'), JSON.stringify(leafDrill));
+    const parentDrill = dag.clusterDrillTarget(nested, 'root');
+    check('a parent cluster drills to its child level',
+      parentDrill.kind === 'level' && JSON.stringify(parentDrill.path) === '["root"]', JSON.stringify(parentDrill));
+
     const view = dag.clusterLevelView(nested, ['child']);
     check('drilling a leaf cluster shows its member nodes',
       view.clusters.length === 0 && view.members.length === 2 && view.members.includes('n1'),

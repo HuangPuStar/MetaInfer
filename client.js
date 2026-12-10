@@ -14598,12 +14598,18 @@ window.__ModuleLoader__.load({
                         applySelection([String(id).slice(5)], String(id).slice(5));
                         return;
                       }
-                      // A cluster's direct children all live on the same level: drill
-                      // straight to that level.
                       const clusterId = firstString(id);
+                      const target = clusterDrillTarget(collections, clusterId);
                       setFamilyFocus(null);
                       setHighlightClusterIds(new Set());
-                      pushPlaneEntry({ plane: 'family', family: [...asArray(tree.ancestors.get(clusterId)), clusterId], inquiry: questionDrill });
+                      if (target.kind === 'dag') {
+                        // Bottom-level cluster: drill out to the DAG and highlight its
+                        // nodes there instead of opening a one-cluster plane.
+                        if (target.members.length > 0) applySelection(target.members, target.members[0]);
+                        pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                      } else {
+                        pushPlaneEntry({ plane: 'family', family: target.path, inquiry: questionDrill });
+                      }
                     },
                     onSelect: (ids) => {
                       const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
@@ -16690,6 +16696,20 @@ window.__ModuleLoader__.load({
             'data-testid': 'view-' + id,
             onClick: () => onViewChange(id),
           }, t(label)))));
+    }
+
+    /** Double-clicking a cluster: child level when it has children, else the DAG. */
+    function clusterDrillTarget(collections, clusterId) {
+      const tree = clusterLevels(collections);
+      const id = firstString(clusterId);
+      const children = asArray(tree.childrenOf.get(id));
+      if (children.length > 0) {
+        return { kind: 'level', path: [...asArray(tree.ancestors.get(id)), id] };
+      }
+      const members = asArray(tree.byId.get(id)?.members)
+        .filter((member) => firstString(member.type) === 'node')
+        .map((member) => firstString(member.id));
+      return { kind: 'dag', members };
     }
 
     /** What a cluster path shows: child clusters, or the members of a leaf cluster. */
@@ -28169,7 +28189,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, terminalJumpTarget };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, clusterDrillTarget, terminalJumpTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
