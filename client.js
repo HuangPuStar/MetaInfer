@@ -1609,6 +1609,8 @@ window.__ModuleLoader__.load({
       "ws.planes.allLayers": "全部",
       "ws.planes.anchors": "锚定 {count}",
       "ws.planes.child": "建子簇",
+      "ws.planes.close": "关闭",
+      "ws.planes.clusterLayer": "簇",
       "ws.planes.code": "代码",
       "ws.planes.codeEmpty": "还没有提交记录。",
       "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
@@ -1616,6 +1618,7 @@ window.__ModuleLoader__.load({
       "ws.planes.commitNodes": "{count} 个节点",
       "ws.planes.controls3d": "WASD 移动摄像机 · 拖动鼠标：远景绕模型旋转，近景第一人称环视 · 单击选中 · 滚轮前后推进（可穿过平面）",
       "ws.planes.createMeta": "针对所选提问新建对话",
+      "ws.planes.dagLayer": "DAG 任务图",
       "ws.planes.drillIn": "下钻",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
@@ -1625,11 +1628,14 @@ window.__ModuleLoader__.load({
       "ws.planes.familyHint": "簇可以嵌套：一个簇本身可以作为上层簇的成员。",
       "ws.planes.focusLayer": "聚焦层",
       "ws.planes.front": "正面",
+      "ws.planes.gitLayer": "Git 分支图",
       "ws.planes.gotoRecords": "在记录平面选中这些节点",
       "ws.planes.inquiry": "问询",
       "ws.planes.inquiryEmpty": "还没有问题。选中节点后提问。",
       "ws.planes.inquiryHint": "问题可以引用问题（已选 {count} 个）。",
+      "ws.planes.inquiryLayer": "对话",
       "ws.planes.inquiryMetaTitle": "针对所选提问",
+      "ws.planes.layerStack": "图层目录",
       "ws.planes.members": "节点 {nodes} · 子簇 {clusters}",
       "ws.planes.mode3d": "3D",
       "ws.planes.modeOverlay": "叠加",
@@ -1642,6 +1648,7 @@ window.__ModuleLoader__.load({
       "ws.planes.records": "记录",
       "ws.planes.recordsFinal": "记录（DAG · 最终级）",
       "ws.planes.reset": "复位",
+      "ws.planes.rootLevel": "根层",
       "ws.planes.selectMembers": "选中成员",
       "ws.planes.selectNodes": "选中节点",
       "ws.planes.title": "平面",
@@ -3639,6 +3646,8 @@ window.__ModuleLoader__.load({
       "ws.planes.allLayers": "All",
       "ws.planes.anchors": "{count} anchored",
       "ws.planes.child": "New child",
+      "ws.planes.close": "Close",
+      "ws.planes.clusterLayer": "Clusters",
       "ws.planes.code": "Code",
       "ws.planes.codeEmpty": "No commit recorded yet.",
       "ws.planes.codeHint": "Code plane: commits and the records that used them.",
@@ -3646,6 +3655,7 @@ window.__ModuleLoader__.load({
       "ws.planes.commitNodes": "{count} nodes",
       "ws.planes.controls3d": "WASD move the camera · drag: orbit the model from afar, first-person look when inside · click to select · wheel moves forward/back",
       "ws.planes.createMeta": "Ask about the selected questions",
+      "ws.planes.dagLayer": "DAG",
       "ws.planes.drillIn": "Drill in",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
@@ -3655,11 +3665,14 @@ window.__ModuleLoader__.load({
       "ws.planes.familyHint": "Clusters nest: a cluster can be a member of a higher-level cluster.",
       "ws.planes.focusLayer": "Focus",
       "ws.planes.front": "Front",
+      "ws.planes.gitLayer": "Git graph",
       "ws.planes.gotoRecords": "Select these records in the records plane",
       "ws.planes.inquiry": "Inquiry",
       "ws.planes.inquiryEmpty": "No question yet. Select nodes and ask.",
       "ws.planes.inquiryHint": "Questions can reference questions ({count} selected).",
+      "ws.planes.inquiryLayer": "Conversations",
       "ws.planes.inquiryMetaTitle": "About the selected questions",
+      "ws.planes.layerStack": "Layers",
       "ws.planes.members": "{nodes} nodes · {clusters} clusters",
       "ws.planes.mode3d": "3D",
       "ws.planes.modeOverlay": "Overlay",
@@ -3672,6 +3685,7 @@ window.__ModuleLoader__.load({
       "ws.planes.records": "Records",
       "ws.planes.recordsFinal": "Records (DAG · final level)",
       "ws.planes.reset": "Reset",
+      "ws.planes.rootLevel": "Root level",
       "ws.planes.selectMembers": "Select members",
       "ws.planes.selectNodes": "Select nodes",
       "ws.planes.title": "Planes",
@@ -4723,6 +4737,25 @@ window.__ModuleLoader__.load({
       '.rl-space3d { position: relative; flex: 1 1 auto; min-height: 0; }',
       '.rl-space3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }',
       '.rl-space3d-tools { position: absolute; right: 10px; top: 8px; z-index: 2; display: flex; gap: 4px; }',
+      '.rl-layer-shell { position: relative; padding-right: 172px; }',
+      '.rl-layer-rail { position: absolute; right: 0; top: 0; bottom: 0; width: 168px; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-left: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow-y: auto; }',
+      '.rl-rail-group { display: flex; flex-direction: column; gap: 1px; }',
+      '.rl-rail-group-title { color: var(--dsw-alias-label-tertiary); font-size: 10px; letter-spacing: 0.05em; padding: 2px 4px 4px; }',
+      '.rl-rail-item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11.5px; cursor: pointer; text-align: left; }',
+      '.rl-rail-item:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }',
+      '.rl-rail-item.is-active { background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 16%, transparent); color: var(--dsw-alias-label-primary); }',
+      '.rl-rail-item-label { flex: 1 1 auto; }',
+      '.rl-rail-item-count { color: var(--dsw-alias-label-tertiary); font-size: 10px; }',
+      '.rl-rail-sub { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10.5px; text-align: left; padding: 3px 4px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-rail-sub:hover { color: var(--dsw-alias-label-primary); }',
+      '.rl-rail-sub.is-active { color: var(--dsw-alias-label-primary); font-weight: 600; }',
+      '.rl-rail-views { margin-top: auto; display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-rail-view { flex: 1 1 46%; padding: 3px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 10px; cursor: pointer; }',
+      '.rl-rail-view.is-active { background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 18%, transparent); color: var(--dsw-alias-label-primary); }',
+      '.rl-layer-canvas { position: relative; flex: 1 1 auto; min-height: 0; }',
+      '.rl-layer-canvas-surface { width: 100%; height: 100%; display: block; }',
+      '.rl-layer-menu { position: fixed; z-index: 100000; display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 18px rgba(0,0,0,0.25); }',
+      '.rl-layer-menu-title { color: var(--dsw-alias-label-tertiary); font-size: 10px; padding: 2px 4px 4px; }',
       '.rl-plane-trail { display: flex; align-items: center; gap: 2px; padding: 3px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow-x: auto; white-space: nowrap; flex: 0 0 auto; }',
       '.rl-plane-trail-title { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; letter-spacing: 0.04em; margin-right: 4px; }',
       '.rl-plane-trail-chips { display: inline-flex; gap: 2px; margin-left: 6px; padding-left: 6px; border-left: 0.5px solid var(--dsw-alias-border-l2); }',
@@ -13072,6 +13105,9 @@ window.__ModuleLoader__.load({
         } catch { return 'records'; }
       });
       const [familyDrill, setFamilyDrill] = React.useState([]);
+      const [familyFocus, setFamilyFocus] = React.useState(null);
+      const [questionFocus, setQuestionFocus] = React.useState(null);
+      const [layerMenu, setLayerMenu] = React.useState(null);
       const [questionDrill, setQuestionDrill] = React.useState([]);
       const planeHistoryRef = React.useRef(null);
       const [planeHistoryIndex, setPlaneHistoryIndex] = React.useState(0);
@@ -14455,30 +14491,7 @@ window.__ModuleLoader__.load({
         const canvasBody = h('div', { className: 'rl-workspace-grid' }, canvasNode);
         body = h(
           'div',
-          { className: 'rl-planes-shell' },
-          h(PlaneTrail, {
-            plane: dagPlane,
-            familyDrill, questionDrill, collections, questions, t,
-            counts: { records: nodes.length, family: collections.length, inquiry: questions.length, code: codeCommits.length },
-            view: planeView,
-            onViewChange: changePlaneView,
-            canBack: planeHistoryIndex > 0,
-            canForward: planeHistoryIndex < planeHistoryRef.current.length - 1,
-            onBack: () => {
-              if (planeHistoryIndex <= 0) return;
-              applyPlaneEntry(planeHistoryRef.current[planeHistoryIndex - 1], planeHistoryIndex - 1);
-            },
-            onForward: () => {
-              if (planeHistoryIndex >= planeHistoryRef.current.length - 1) return;
-              applyPlaneEntry(planeHistoryRef.current[planeHistoryIndex + 1], planeHistoryIndex + 1);
-            },
-            onOpenPlane: (next) => pushPlaneEntry({ plane: next, family: familyDrill, inquiry: questionDrill }),
-            onCrumb: (kind, depth) => {
-              if (kind === 'family') pushPlaneEntry({ plane: 'family', family: familyDrill.slice(0, depth), inquiry: questionDrill });
-              else if (kind === 'inquiry') pushPlaneEntry({ plane: 'inquiry', family: familyDrill, inquiry: questionDrill.slice(0, depth) });
-              else pushPlaneEntry({ plane: kind, family: familyDrill, inquiry: questionDrill });
-            },
-          }),
+          { className: 'rl-planes-shell rl-layer-shell' },
           planeView === 'stacked'
             ? h(StackedPlanes, {
                 records: canvasNode,
@@ -14528,31 +14541,55 @@ window.__ModuleLoader__.load({
             : dagPlane === 'records'
             ? canvasBody
             : dagPlane === 'family'
-              ? h(FamilyPlane, {
-                  collections, nodes, t, selectedCount: selectedIds.size,
-                  onSelectMembers: (members) => {
-                    const ids = asArray(members).map((member) => firstString(asObject(member).id)).filter((id) => id !== '');
-                    if (ids.length > 0) applySelection(ids, ids[0]);
-                  },
-                  onAddSelection: (collectionId) => { void addSelectionToCollection(collectionId); },
-                  onCreateChild: (collectionId) => { void createChildCollection(collectionId); },
-                  onOpenList: () => { setCollectionsOpen(true); },
-                  drillIds: familyDrill,
-                  onDrill: (id) => pushPlaneEntry({ plane: 'family', family: [...familyDrill, firstString(id)], inquiry: questionDrill }),
-                })
-              : dagPlane === 'inquiry'
-                ? h(InquiryPlane, {
-                    questions, t, selectedQuestionIds, onToggleQuestion: toggleQuestionSelection,
-                    onOpenThread: (row) => openThread(row),
-                    onCreateMeta: () => { void createMetaQuestion(); },
-                    drillIds: questionDrill,
-                    onDrill: (id) => pushPlaneEntry({ plane: 'inquiry', family: familyDrill, inquiry: [...questionDrill, firstString(id)] }),
-                    onGotoRecords: (ids) => {
-                      const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
-                      if (list.length > 0) applySelection(list, list[0]);
-                      pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+              ? (() => {
+                  const tree = clusterTree(collections);
+                  const path = asArray(familyDrill).map(firstString);
+                  const levelIds = path.length === 0 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 1]));
+                  const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.name ?? id) });
+                  const focusId = familyFocus;
+                  return h(LayerCanvas, {
+                    kind: 'family',
+                    items: levelIds.map(itemOf).filter((item) => item.id !== undefined),
+                    children: focusId === null ? [] : asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
+                    focusId,
+                    t,
+                    onFocus: (id) => {
+                      if (id === null) { setFamilyFocus(null); return; }
+                      setFamilyFocus(id);
                     },
-                  })
+                    onSelect: (ids) => {
+                      const members = asArray(ids).flatMap((id) => asArray(tree.byId.get(firstString(id))?.members)
+                        .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
+                      if (members.length > 0) applySelection(members, members[0]);
+                    },
+                    onContext: (id, x, y) => setLayerMenu({ kind: 'family', id, x, y }),
+                  });
+                })()
+              : dagPlane === 'inquiry'
+                ? (() => {
+                    const tree = questionTree(questions);
+                    const path = asArray(questionDrill).map(firstString);
+                    const levelIds = path.length === 0 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 1]));
+                    const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.text ?? id).slice(0, 24) });
+                    const focusId = questionFocus;
+                    return h(LayerCanvas, {
+                      kind: 'inquiry',
+                      items: levelIds.map(itemOf).filter((item) => item.id !== undefined),
+                      children: focusId === null ? [] : asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
+                      focusId,
+                      t,
+                      onFocus: (id) => {
+                        if (id === null) { setQuestionFocus(null); return; }
+                        setQuestionFocus(id);
+                      },
+                      onSelect: (ids) => {
+                        for (const id of asArray(ids)) {
+                          if (!(selectedQuestionIds instanceof Set) || !selectedQuestionIds.has(firstString(id))) toggleQuestionSelection(firstString(id));
+                        }
+                      },
+                      onContext: (id, x, y) => setLayerMenu({ kind: 'inquiry', id, x, y }),
+                    });
+                  })()
                 : h(CodePlane, {
                     commits: codeCommits, t,
                     onSelectNodes: (ids) => {
@@ -14561,6 +14598,43 @@ window.__ModuleLoader__.load({
                       pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
                     },
                   }),
+          h(LayerRail, {
+            layer: dagPlane,
+            familyPath: familyDrill,
+            questionPath: questionDrill,
+            collections,
+            questions,
+            view: planeView,
+            t,
+            onLayer: (next) => {
+              pushPlaneEntry({ plane: next, family: familyDrill, inquiry: questionDrill });
+              if (next !== 'family') setFamilyFocus(null);
+              if (next !== 'inquiry') setQuestionFocus(null);
+            },
+            onPath: (kind, path) => {
+              if (kind === 'family') { setFamilyFocus(null); pushPlaneEntry({ plane: 'family', family: path, inquiry: questionDrill }); }
+              else { setQuestionFocus(null); pushPlaneEntry({ plane: 'inquiry', family: familyDrill, inquiry: path }); }
+            },
+            onViewChange: changePlaneView,
+          }),
+          layerMenu === null ? null : h('div', {
+            className: 'rl-layer-menu',
+            style: { left: String(layerMenu.x) + 'px', top: String(layerMenu.y) + 'px' },
+            onMouseLeave: () => setLayerMenu(null),
+          },
+            h('div', { className: 'rl-layer-menu-title' }, layerMenu.kind === 'family' ? t('ws.planes.clusterLayer') : t('ws.planes.inquiryLayer')),
+            h(LabButton, { label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
+              if (layerMenu.kind === 'family') setFamilyFocus(layerMenu.id); else setQuestionFocus(layerMenu.id);
+              setLayerMenu(null);
+            } }),
+            layerMenu.kind === 'family'
+              ? h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => { setCollectionsOpen(true); setLayerMenu(null); } })
+              : h(LabButton, { label: t('ws.thread.title'), variant: 'ghost', onClick: () => {
+                  const row = asArray(questions).find((question) => firstString(question.id) === firstString(layerMenu.id));
+                  if (row !== undefined) openThread(row);
+                  setLayerMenu(null);
+                } }),
+            h(LabButton, { label: t('ws.planes.close'), variant: 'ghost', onClick: () => setLayerMenu(null) })),
         );
       } else if (snapshot?.phase === 'error') {
         body = h(
@@ -16391,6 +16465,260 @@ window.__ModuleLoader__.load({
           onWheel,
           onPointerLeave: () => { if (canvasRef.current !== null) canvasRef.current.style.cursor = 'grab'; },
           onContextMenu: (event) => event?.preventDefault?.(),
+        }));
+    }
+
+    /** Right-side directory: the stack of layers, bottom-up, plus drill paths. */
+    function LayerRail({ layer, familyPath, questionPath, collections, questions, view, t, onLayer, onPath, onViewChange }) {
+      const familyById = new Map(asArray(collections).map((row) => [firstString(row.id), row]));
+      const questionById = new Map(asArray(questions).map((row) => [firstString(row.id), row]));
+      const familyLabel = (id) => String(familyById.get(firstString(id))?.name ?? id);
+      const questionLabel = (id) => String(questionById.get(firstString(id))?.text ?? id).slice(0, 16);
+      const section = (id, label, count, children) => h('div', { key: 'sec-' + id, className: 'rl-rail-section' },
+        h('button', {
+          type: 'button',
+          className: 'rl-rail-item' + (layer === id ? ' is-active' : ''),
+          'data-testid': 'rail-' + id,
+          onClick: () => onLayer(id),
+        }, h('span', { className: 'rl-rail-item-label' }, label), h('span', { className: 'rl-rail-item-count' }, String(count ?? ''))),
+        children);
+      return h('aside', { className: 'rl-layer-rail', 'data-testid': 'layer-rail' },
+        h('div', { className: 'rl-rail-group' },
+          h('div', { className: 'rl-rail-group-title' }, t('ws.planes.layerStack')),
+          section('code', t('ws.planes.gitLayer'), null),
+          section('records', t('ws.planes.dagLayer'), null),
+          section('family', t('ws.planes.clusterLayer'), null,
+            h('button', { type: 'button', className: 'rl-rail-sub' + (layer === 'family' && asArray(familyPath).length === 0 ? ' is-active' : ''), onClick: () => onPath('family', []) }, t('ws.planes.rootLevel')),
+            asArray(familyPath).map((id, index) => h('button', {
+              key: 'fp-' + index,
+              type: 'button',
+              className: 'rl-rail-sub' + (index === asArray(familyPath).length - 1 ? ' is-active' : ''),
+              style: { paddingLeft: String(16 + index * 8) + 'px' },
+              onClick: () => onPath('family', asArray(familyPath).slice(0, index + 1)),
+            }, familyLabel(id)))),
+          section('inquiry', t('ws.planes.inquiryLayer'), null,
+            h('button', { type: 'button', className: 'rl-rail-sub' + (layer === 'inquiry' && asArray(questionPath).length === 0 ? ' is-active' : ''), onClick: () => onPath('inquiry', []) }, t('ws.planes.rootLevel')),
+            asArray(questionPath).map((id, index) => h('button', {
+              key: 'qp-' + index,
+              type: 'button',
+              className: 'rl-rail-sub' + (index === asArray(questionPath).length - 1 ? ' is-active' : ''),
+              style: { paddingLeft: String(16 + index * 8) + 'px' },
+              onClick: () => onPath('inquiry', asArray(questionPath).slice(0, index + 1)),
+            }, questionLabel(id))))),
+        h('div', { className: 'rl-rail-views' },
+          [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['overlay', 'ws.planes.modeOverlay'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h('button', {
+            key: 'rv-' + id,
+            type: 'button',
+            className: 'rl-rail-view' + (view === id ? ' is-active' : ''),
+            'data-testid': 'view-' + id,
+            onClick: () => onViewChange(id),
+          }, t(label)))));
+    }
+
+    /** Cluster hierarchy: parent membership rows define the nesting. */
+    function clusterTree(collections) {
+      const rows = asArray(collections);
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      const childrenOf = new Map();
+      const isChild = new Set();
+      for (const row of rows) {
+        for (const member of asArray(row.members)) {
+          if (firstString(member.type) !== 'collection') continue;
+          const childId = firstString(member.id);
+          if (!byId.has(childId)) continue;
+          const parentId = firstString(row.id);
+          isChild.add(childId);
+          const list = childrenOf.get(parentId) ?? [];
+          list.push(childId);
+          childrenOf.set(parentId, list);
+        }
+      }
+      return { byId, childrenOf, roots: rows.filter((row) => !isChild.has(firstString(row.id))).map((row) => firstString(row.id)) };
+    }
+
+    /** Question hierarchy: anchors.refs point from a follow-up to its parent. */
+    function questionTree(questions) {
+      const rows = asArray(questions);
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      const childrenOf = new Map();
+      const isChild = new Set();
+      for (const row of rows) {
+        const childId = firstString(row.id);
+        for (const ref of asArray(asObject(row.anchors).refs)) {
+          const parentId = firstString(ref);
+          if (!byId.has(parentId)) continue;
+          isChild.add(childId);
+          const list = childrenOf.get(parentId) ?? [];
+          list.push(childId);
+          childrenOf.set(parentId, list);
+        }
+      }
+      return { byId, childrenOf, roots: rows.filter((row) => !isChild.has(firstString(row.id))).map((row) => firstString(row.id)) };
+    }
+
+    /**
+     * Generic layer canvas: one layer of the stack (clusters or questions), with
+     * double-click drill-down, a fitted viewport, dimmed context and marquee selection.
+     */
+    function LayerCanvas({ kind, items, children, focusId, t, onFocus, onSelect, onContext, onOpen }) {
+      const hostRef = React.useRef(null);
+      const canvasRef = React.useRef(null);
+      const size = useElementSize(hostRef);
+      const dragRef = React.useRef(null);
+      const [, force] = React.useReducer((value) => value + 1, 0);
+      const [hoverId, setHoverId] = React.useState(null);
+      const [marquee, setMarquee] = React.useState(null);
+      const [selected, setSelected] = React.useState(() => new Set());
+      const layoutRef = React.useRef({ items: [], byId: new Map(), scale: 1, offsetX: 0, offsetY: 0 });
+
+      React.useEffect(() => {
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        const width = Math.max(1, size.width);
+        const height = Math.max(1, size.height);
+        canvas.width = Math.max(1, Math.round(width * (window.devicePixelRatio || 1)));
+        canvas.height = Math.max(1, Math.round(height * (window.devicePixelRatio || 1)));
+        const ctx = canvas.getContext?.('2d');
+        if (!ctx) return;
+        ctx.setTransform?.(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+        const palette = dagTheme();
+        const current = asArray(items);
+        const kids = asArray(children);
+        const source = kids.length > 0 ? kids : current;
+        const columns = Math.max(1, Math.ceil(Math.sqrt(source.length)));
+        const rows = Math.max(1, Math.ceil(source.length / columns));
+        const cellW = 200; const cellH = 76;
+        const worldW = columns * cellW; const worldH = rows * cellH;
+        const scale = Math.max(0.2, Math.min((width - 40) / worldW, (height - 40) / worldH));
+        const offsetX = (width - worldW * scale) / 2;
+        const offsetY = (height - worldH * scale) / 2;
+        const posOf = (index) => ({
+          x: offsetX + ((index % columns) + 0.5) * cellW * scale,
+          y: offsetY + (Math.floor(index / columns) + 0.5) * cellH * scale,
+        });
+        const byId = new Map();
+        const drawCard = (item, x, y, alpha, primary) => {
+          const w = 168 * scale; const h = 52 * scale;
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = primary ? palette.cardAlt : palette.card;
+          ctx.fillRect?.(x - w / 2, y - h / 2, w, h);
+          ctx.strokeStyle = primary ? palette.accent : palette.border;
+          ctx.lineWidth = primary ? 1.4 : 0.7;
+          ctx.strokeRect?.(x - w / 2, y - h / 2, w, h);
+          ctx.fillStyle = palette.text;
+          ctx.font = Math.max(9, Math.min(13, 11 * Math.max(0.7, scale))) + 'px sans-serif';
+          const label = String(item.label ?? '').slice(0, 22);
+          ctx.fillText?.(label, x - w / 2 + 6, y + 4);
+          ctx.globalAlpha = 1;
+          byId.set(String(item.id), { item, x, y, w, h, alpha });
+        };
+        ctx.clearRect?.(0, 0, width, height);
+        if (kids.length > 0) {
+          // Drilled view: the children are the focus, everything else is context.
+          current.forEach((item, index) => {
+            if (String(item.id) === String(focusId)) return;
+            const at = posOf(index);
+            drawCard(item, at.x, at.y, 0.22, false);
+          });
+          kids.forEach((item) => {
+            const position = posOf(kids.indexOf(item));
+            drawCard(item, position.x, position.y, 1, true);
+          });
+        } else {
+          source.forEach((item, index) => {
+            const at = posOf(index);
+            const isFocus = focusId !== null && String(item.id) === String(focusId);
+            drawCard(item, at.x, at.y, isFocus ? 1 : 1, isFocus);
+          });
+        }
+        if (marquee !== null) {
+          ctx.strokeStyle = palette.accent;
+          ctx.lineWidth = 1;
+          ctx.strokeRect?.(Math.min(marquee.x1, marquee.x2), Math.min(marquee.y1, marquee.y2),
+            Math.abs(marquee.x2 - marquee.x1), Math.abs(marquee.y2 - marquee.y1));
+        }
+        layoutRef.current = { byId, scale, offsetX, offsetY, columns, cellW, cellH };
+        canvas.dataset.layerItems = String(kids.length > 0 ? kids.length : source.length);
+        canvas.dataset.layerFocus = String(focusId ?? '');
+        canvas.dataset.layerPositions = JSON.stringify([...byId.values()].map((entry) => ({ id: String(entry.item.id), x: Math.round(entry.x), y: Math.round(entry.y) })));
+      }, [items, children, focusId, size, t, marquee, hoverId]);
+
+      const localPoint = (event) => {
+        const rect = canvasRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        return { x: (event.clientX ?? 0) - rect.left, y: (event.clientY ?? 0) - rect.top };
+      };
+      const hitTest = (point) => {
+        let best = null;
+        for (const entry of layoutRef.current.byId.values()) {
+          if (Math.abs(point.x - entry.x) <= entry.w / 2 + 2 && Math.abs(point.y - entry.y) <= entry.h / 2 + 2) best = entry;
+        }
+        return best;
+      };
+      const onPointerDown = (event) => {
+        if ((event.button ?? 0) !== 0) return;
+        const at = localPoint(event);
+        const hit = hitTest(at);
+        dragRef.current = { start: at, moved: 0, hit };
+        try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+      };
+      const onPointerMove = (event) => {
+        const at = localPoint(event);
+        const drag = dragRef.current;
+        if (drag === null) {
+          const hit = hitTest(at);
+          setHoverId(hit === null ? null : String(hit.item.id));
+          if (canvasRef.current !== null) canvasRef.current.style.cursor = hit === null ? 'default' : 'pointer';
+          return;
+        }
+        drag.moved = Math.max(drag.moved, Math.abs(at.x - drag.start.x) + Math.abs(at.y - drag.start.y));
+        if (drag.moved > 3) setMarquee({ x1: drag.start.x, y1: drag.start.y, x2: at.x, y2: at.y });
+      };
+      const onPointerUp = (event) => {
+        const at = localPoint(event);
+        const drag = dragRef.current;
+        dragRef.current = null;
+        if (drag === null) return;
+        if (drag.moved > 3) {
+          const box = {
+            x1: Math.min(drag.start.x, at.x), y1: Math.min(drag.start.y, at.y),
+            x2: Math.max(drag.start.x, at.x), y2: Math.max(drag.start.y, at.y),
+          };
+          const ids = [];
+          for (const entry of layoutRef.current.byId.values()) {
+            if (entry.x >= box.x1 && entry.x <= box.x2 && entry.y >= box.y1 && entry.y <= box.y2) ids.push(String(entry.item.id));
+          }
+          setMarquee(null);
+          setSelected(new Set(ids));
+          if (typeof onSelect === 'function') onSelect(ids);
+          return;
+        }
+        setMarquee(null);
+        const hit = hitTest(at);
+        if (hit === null) {
+          setSelected(new Set());
+          if (typeof onFocus === 'function') onFocus(null);
+          return;
+        }
+        setSelected(new Set([String(hit.item.id)]));
+        if (typeof onSelect === 'function') onSelect([String(hit.item.id)]);
+      };
+      return h('div', { className: 'rl-layer-canvas', ref: hostRef, 'data-testid': 'layer-canvas' },
+        h('canvas', {
+          ref: canvasRef,
+          className: 'rl-layer-canvas-surface',
+          onPointerDown,
+          onPointerMove,
+          onPointerUp,
+          onPointerLeave: () => setHoverId(null),
+          onDoubleClick: (event) => {
+            const hit = hitTest(localPoint(event));
+            if (hit !== null && typeof onFocus === 'function') onFocus(String(hit.item.id));
+          },
+          onContextMenu: (event) => {
+            event.preventDefault?.();
+            const hit = hitTest(localPoint(event));
+            if (hit !== null && typeof onContext === 'function') onContext(String(hit.item.id), event.clientX ?? 0, event.clientY ?? 0);
+          },
         }));
     }
 
@@ -27632,6 +27960,8 @@ window.__ModuleLoader__.load({
         SelectionWindow,
         PlaneBar,
         PlaneTrail,
+        LayerRail,
+        LayerCanvas,
         StackedPlanes,
         OverlayPlanes,
         Plane3DView,

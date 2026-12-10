@@ -176,23 +176,23 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   await React.act(async () => { space.click(); await wait(160); });
   check('3D view renders', host.querySelector('[data-testid="space-planes"]') !== null);
   await React.act(async () => { host.querySelector('[data-testid="view-tabs"]').click(); await wait(120); });
-  check('tabs view comes back', host.querySelector('[data-testid="plane-trail"]') !== null);
-  const trail = host.querySelector('[data-testid="plane-trail"]');
-  check('the plane navigator is always visible', trail !== null);
-  check('the navigator exposes four plane entry points',
-    host.querySelectorAll('[data-testid^="trail-plane-"]').length === 4,
-    String(host.querySelectorAll('[data-testid^="trail-plane-"]').length));
-  await React.act(async () => { host.querySelector('[data-testid="trail-plane-inquiry"]').click(); await wait(120); });
-  check('the navigator opens the inquiry plane', host.querySelector('[data-testid="inquiry-plane"]') !== null);
-  await React.act(async () => { host.querySelector('[data-testid="trail-plane-family"]').click(); await wait(120); });
-  check('the navigator opens the family plane', host.querySelector('[data-testid="family-plane"]') !== null);
+  check('tabs view comes back', host.querySelector('[data-testid="layer-rail"]') !== null);
+  const trail = host.querySelector('[data-testid="layer-rail"]');
+  check('the layer directory is always visible', trail !== null);
+  check('the directory lists every layer',
+    host.querySelectorAll('[data-testid^="rail-"]').length === 4,
+    String(host.querySelectorAll('[data-testid^="rail-"]').length));
+  await React.act(async () => { host.querySelector('[data-testid="rail-inquiry"]').click(); await wait(120); });
+  check('the directory opens the conversation layer', host.querySelector('[data-testid="layer-canvas"]') !== null);
+  await React.act(async () => { host.querySelector('[data-testid="rail-family"]').click(); await wait(120); });
+  check('the directory opens the cluster layer', host.querySelector('[data-testid="layer-canvas"]') !== null);
 }
 
 // Plane tabs switch the content without touching the selection.
 {
   const rowsBefore = host.querySelectorAll('.rl-selection-row').length;
-  for (const [plane, testId] of [['family', 'family-plane'], ['inquiry', 'inquiry-plane'], ['code', 'code-plane']]) {
-    const tab = host.querySelector(`[data-testid="trail-plane-${plane}"]`);
+  for (const [plane, testId] of [['family', 'layer-canvas'], ['inquiry', 'layer-canvas'], ['code', 'code-plane']]) {
+    const tab = host.querySelector(`[data-testid="rail-${plane}"]`);
     check(`the ${plane} plane entry exists`, tab !== null);
     await React.act(async () => { tab.click(); await wait(80); });
     check(`the ${plane} plane renders`, host.querySelector(`[data-testid="${testId}"]`) !== null);
@@ -200,10 +200,33 @@ check('clicking a node in the list keeps the whole selection (sticky)',
       `${host.querySelectorAll('.rl-selection-row').length} vs ${rowsBefore}`);
   }
   // A question's anchor count jumps back to the records plane with those nodes selected.
-  await React.act(async () => { host.querySelector('[data-testid="trail-plane-inquiry"]').click(); await wait(80); });
-  const anchorJump = [...host.querySelectorAll('[data-testid="inquiry-plane"] button')].find((button) => (button.textContent ?? '') === 'ws.planes.anchors');
-  check('the inquiry plane links back to the records', anchorJump !== undefined);
-  await React.act(async () => { host.querySelector('[data-testid="trail-plane-records"]').click(); await wait(80); });
+  await React.act(async () => { host.querySelector('[data-testid="rail-inquiry"]').click(); await wait(80); });
+  // Double-click drills into a layer node; blank click clears the focus.
+  await React.act(async () => { host.querySelector('[data-testid="rail-family"]').click(); await wait(120); });
+  {
+    const layerSurface = host.querySelector('[data-testid="layer-canvas"] canvas');
+    check('the cluster layer renders a canvas', layerSurface !== null);
+    if (layerSurface !== null) {
+      const positions = JSON.parse(layerSurface.dataset.layerPositions ?? '[]');
+      if (positions.length > 0) {
+        const first = positions[0];
+        await React.act(async () => {
+          layerSurface.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: first.x, clientY: first.y }));
+          await wait(80);
+        });
+        check('double-click drills into the node', String(layerSurface.dataset.layerFocus) === String(first.id),
+          `${layerSurface.dataset.layerFocus} vs ${first.id}`);
+        await React.act(async () => {
+          layerSurface.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 0 }));
+          layerSurface.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 0 }));
+          await wait(60);
+        });
+        check('a blank click clears the drill focus', String(layerSurface.dataset.layerFocus) === '',
+          layerSurface.dataset.layerFocus);
+      }
+    }
+  }
+  await React.act(async () => { host.querySelector('[data-testid="rail-records"]').click(); await wait(80); });
   check('the records plane brings the canvas back', host.querySelector('[data-testid="dag-canvas"]') !== null);
   check('returning to records keeps the selection', host.querySelectorAll('.rl-selection-row').length === rowsBefore);
 }

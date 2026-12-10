@@ -1067,6 +1067,81 @@ host.remove();
   window.HTMLCanvasElement.prototype.getContext = originalGetContext;
 }
 
+// --- layer canvas -----------------------------------------------------------
+{
+  const { LayerCanvas, LayerRail } = mod.__components;
+  assert.equal(typeof LayerCanvas, 'function', 'LayerCanvas is exported');
+  assert.equal(typeof LayerRail, 'function', 'LayerRail is exported');
+  const originalCtx = window.HTMLCanvasElement.prototype.getContext;
+  window.HTMLCanvasElement.prototype.getContext = function getContext(kind) {
+    if (kind !== '2d') return null;
+    return {
+      canvas: this, setTransform() {}, clearRect() {}, beginPath() {}, closePath() {},
+      moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() {},
+      fillRect() {}, strokeRect() {}, fillText() {}, measureText() { return { width: 10 }; },
+      set fillStyle(value) {}, get fillStyle() { return '#000'; },
+      set strokeStyle(value) {}, get strokeStyle() { return '#000'; },
+      set lineWidth(value) {}, get lineWidth() { return 1; },
+      set globalAlpha(value) {}, get globalAlpha() { return 1; },
+      set font(value) {}, get font() { return '10px'; },
+    };
+  };
+  const lhost = window.document.createElement('div');
+  window.document.body.appendChild(lhost);
+  const lroot = createRoot(lhost);
+  const focuses = [];
+  await React.act(async () => {
+    lroot.render(React.createElement('div', { style: { width: '600px', height: '400px', position: 'relative' } },
+      React.createElement(LayerCanvas, {
+        kind: 'family',
+        items: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }],
+        children: [{ id: 'a1', label: 'A1' }, { id: 'a2', label: 'A2' }],
+        focusId: 'a',
+        t,
+        onFocus: (id) => focuses.push(id),
+        onSelect: () => {},
+        onContext: () => {},
+      })));
+    await wait(60);
+  });
+  const surface = lhost.querySelector('[data-testid="layer-canvas"] canvas');
+  check('a focused layer draws its children', String(surface.dataset.layerItems) === '2', surface.dataset.layerItems);
+  check('the focused node is recorded', String(surface.dataset.layerFocus) === 'a', surface.dataset.layerFocus);
+  await React.act(async () => {
+    surface.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 500, clientY: 500, button: 0 }));
+    surface.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 500, clientY: 500, button: 0 }));
+    await wait(40);
+  });
+  check('clicking blank space clears the layer focus', focuses.includes(null), JSON.stringify(focuses));
+
+  const railHost = window.document.createElement('div');
+  window.document.body.appendChild(railHost);
+  const railRoot = createRoot(railHost);
+  const layersPicked = [];
+  await React.act(async () => {
+    railRoot.render(React.createElement(LayerRail, {
+      layer: 'records', familyPath: [], questionPath: [],
+      collections: [{ id: 'c1', name: 'TN' }], questions: [{ id: 'q1', text: 'why', anchors: {} }],
+      view: 'tabs', t,
+      onLayer: (id) => layersPicked.push(id),
+      onPath: () => {}, onViewChange: () => {},
+    }));
+    await wait(40);
+  });
+  check('the directory lists all four layers',
+    railHost.querySelectorAll('[data-testid^="rail-"]').length === 4,
+    String(railHost.querySelectorAll('[data-testid^="rail-"]').length));
+  await React.act(async () => {
+    railHost.querySelector('[data-testid="rail-code"]').click();
+    await wait(20);
+  });
+  check('clicking a directory layer reports it', layersPicked[0] === 'code', JSON.stringify(layersPicked));
+  await React.act(async () => { railRoot.unmount(); lroot.unmount(); });
+  window.HTMLCanvasElement.prototype.getContext = originalCtx;
+  railHost.remove();
+  lhost.remove();
+}
+
 // --- planes -----------------------------------------------------------------
 {
   const { PlaneBar, FamilyPlane, InquiryPlane, CodePlane } = mod.__components;
