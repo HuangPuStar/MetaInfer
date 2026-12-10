@@ -4768,8 +4768,6 @@ window.__ModuleLoader__.load({
       '.rl-rail-view.is-active { background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 18%, transparent); color: var(--dsw-alias-label-primary); }',
       '.rl-layer-canvas { position: relative; flex: 1 1 auto; min-height: 0; }',
       '.rl-layer-canvas-surface { width: 100%; height: 100%; display: block; }',
-      '.rl-layer-actions { position: absolute; left: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 4px 14px rgba(0,0,0,0.2); }',
-      '.rl-layer-actions-label { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
       '.rl-layer-menu { position: fixed; z-index: 100000; display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 18px rgba(0,0,0,0.25); }',
       '.rl-layer-menu-title { color: var(--dsw-alias-label-tertiary); font-size: 10px; padding: 2px 4px 4px; }',
       '.rl-plane-trail { display: flex; align-items: center; gap: 2px; padding: 3px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow-x: auto; white-space: nowrap; flex: 0 0 auto; }',
@@ -14655,7 +14653,11 @@ window.__ModuleLoader__.load({
                         setSelectedClusterIds(new Set());
                       }
                     },
-                    onContext: (id, x, y) => setLayerMenu({ kind: 'family', id, x, y }),
+                    onContext: (id, x, y) => {
+                      const clusterId = firstString(id);
+                      if (!selectedClusterIds.has(clusterId)) setSelectedClusterIds(new Set([clusterId]));
+                      setLayerMenu({ kind: 'family', id: clusterId, x, y });
+                    },
                   });
                 })()
               : dagPlane === 'inquiry'
@@ -14734,47 +14736,67 @@ window.__ModuleLoader__.load({
             },
             onViewChange: changePlaneView,
           }),
-          dagPlane === 'family' && selectedClusterIds.size > 0
-            ? h('div', { className: 'rl-layer-actions', 'data-testid': 'layer-actions' },
-                h('span', { className: 'rl-layer-actions-label' }, t('ws.planes.selectedClusters', { count: selectedClusterIds.size })),
-                h(LabButton, { label: t('ws.planes.expandMembers'), variant: 'ghost', onClick: () => {
-                  const first = [...selectedClusterIds][0];
-                  if (first !== undefined) setFamilyFocus(first);
-                } }),
-                h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => {
-                  const tree = clusterTree(collections);
-                  const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
-                    .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
-                  if (members.length > 0) applySelection(members, members[0]);
-                } }),
-                h(LabButton, { label: t('ws.planes.parentCluster'), variant: 'ghost', disabled: selectedClusterIds.size === 0, onClick: createParentCluster }),
-                h(LabButton, { label: t('ws.planes.askCluster'), variant: 'primary', onClick: () => {
-                  const tree = clusterTree(collections);
-                  const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
-                    .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
-                  const unique = [...new Set(members)];
-                  openThread(null, unique.length > 0 ? unique : [...selectedIds], [...selectedClusterIds]);
-                } }),
-                h(LabButton, { label: t('ws.planes.clear'), variant: 'ghost', onClick: () => setSelectedClusterIds(new Set()) }))
-            : null,
           layerMenu === null ? null : h('div', {
             className: 'rl-layer-menu',
             style: { left: String(layerMenu.x) + 'px', top: String(layerMenu.y) + 'px' },
             onMouseLeave: () => setLayerMenu(null),
           },
-            h('div', { className: 'rl-layer-menu-title' }, layerMenu.kind === 'family' ? t('ws.planes.clusterLayer') : t('ws.planes.inquiryLayer')),
-            h(LabButton, { label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
-              if (layerMenu.kind === 'family') setFamilyFocus(layerMenu.id); else setQuestionFocus(layerMenu.id);
-              setLayerMenu(null);
-            } }),
+            h('div', { className: 'rl-layer-menu-title' }, layerMenu.kind === 'family'
+              ? t('ws.planes.selectedClusters', { count: selectedClusterIds.size })
+              : t('ws.planes.inquiryLayer')),
             layerMenu.kind === 'family'
-              ? h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => { setCollectionsOpen(true); setLayerMenu(null); } })
-              : h(LabButton, { label: t('ws.thread.title'), variant: 'ghost', onClick: () => {
-                  const row = asArray(questions).find((question) => firstString(question.id) === firstString(layerMenu.id));
-                  if (row !== undefined) openThread(row);
-                  setLayerMenu(null);
-                } }),
-            h(LabButton, { label: t('ws.planes.close'), variant: 'ghost', onClick: () => setLayerMenu(null) })),
+              ? [
+                  h(LabButton, { key: 'lm-drill', label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
+                    const target = clusterDrillTarget(collections, layerMenu.id);
+                    setLayerMenu(null);
+                    setFamilyFocus(null);
+                    setHighlightClusterIds(new Set());
+                    if (target.kind === 'dag') {
+                      if (target.members.length > 0) applySelection(target.members, target.members[0]);
+                      pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                    } else {
+                      pushPlaneEntry({ plane: 'family', family: target.path, inquiry: questionDrill });
+                    }
+                  } }),
+                  h(LabButton, { key: 'lm-expand', label: t('ws.planes.expandMembers'), variant: 'ghost', onClick: () => { setFamilyFocus(layerMenu.id); setLayerMenu(null); } }),
+                  h(LabButton, { key: 'lm-members', label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => {
+                    const tree = clusterTree(collections);
+                    const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
+                      .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
+                    if (members.length > 0) applySelection(members, members[0]);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'lm-ask', label: t('ws.planes.askCluster'), variant: 'primary', onClick: () => {
+                    const tree = clusterTree(collections);
+                    const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
+                      .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
+                    const unique = [...new Set(members)];
+                    openThread(null, unique.length > 0 ? unique : [...selectedIds], [...selectedClusterIds]);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'lm-parent', label: t('ws.planes.parentCluster'), variant: 'ghost', onClick: () => { setLayerMenu(null); createParentCluster(); } }),
+                  h(LabButton, { key: 'lm-clear', label: t('ws.planes.clear'), variant: 'ghost', onClick: () => { setSelectedClusterIds(new Set()); setFamilyFocus(null); setLayerMenu(null); } }),
+                ]
+              : [
+                  h(LabButton, { key: 'lm-jump', label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
+                    const row = asArray(questions).find((question) => firstString(question.id) === firstString(layerMenu.id));
+                    const target = terminalJumpTarget(row, collections);
+                    setLayerMenu(null);
+                    if (target.anchors.length > 0) applySelection(target.anchors, target.anchors[0]);
+                    if (target.levelOwners.length > 0) {
+                      setHighlightClusterIds(new Set(target.levelOwners));
+                      pushPlaneEntry({ plane: 'family', family: target.ancestors, inquiry: questionDrill });
+                    } else {
+                      pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                    }
+                  } }),
+                  h(LabButton, { key: 'lm-thread', label: t('ws.thread.title'), variant: 'ghost', onClick: () => {
+                    const row = asArray(questions).find((question) => firstString(question.id) === firstString(layerMenu.id));
+                    if (row !== undefined) openThread(row);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'lm-close', label: t('ws.planes.close'), variant: 'ghost', onClick: () => setLayerMenu(null) }),
+                ]),
         );
       } else if (snapshot?.phase === 'error') {
         body = h(
