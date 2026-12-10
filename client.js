@@ -14613,10 +14613,7 @@ window.__ModuleLoader__.load({
                     const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.text ?? id).slice(0, 24) });
                     const focusId = questionFocus;
                     const items = levelIds.map(itemOf).filter((item) => item.id !== undefined);
-                    const children = focusId === null ? [] : [
-                        ...asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
-                        ...questionMessageItems(tree.byId.get(firstString(focusId)) ?? {}),
-                    ];
+                    const children = [];
                     return h(LayerCanvas, {
                       kind: 'inquiry',
                       items,
@@ -14626,27 +14623,24 @@ window.__ModuleLoader__.load({
                       t,
                       onFocus: (id) => {
                         if (id === null) { setQuestionFocus(null); return; }
-                        const jumpOut = (row) => {
-                          const target = terminalJumpTarget(row, collections);
-                          if (target.anchors.length > 0) applySelection(target.anchors, target.anchors[0]);
-                          if (target.levelOwners.length > 0) {
-                            setFamilyFocus(null);
-                            setHighlightClusterIds(new Set(target.levelOwners));
-                            pushPlaneEntry({ plane: 'family', family: target.ancestors, inquiry: questionDrill });
-                          } else {
-                            setHighlightClusterIds(new Set());
-                            pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
-                          }
-                        };
-                        if (String(id).startsWith('msg:')) {
-                          jumpOut(tree.byId.get(firstString(focusId)));
-                          return;
+                        // Same outward rule as the cluster layer: a conversation node
+                        // points at its clusters (highlighted on their level) or at the
+                        // DAG nodes it anchors.
+                        const row = String(id).startsWith('msg:')
+                          ? tree.byId.get(firstString(focusId))
+                          : tree.byId.get(firstString(id));
+                        const target = terminalJumpTarget(row, collections);
+                        if (target.anchors.length > 0) applySelection(target.anchors, target.anchors[0]);
+                        if (target.levelOwners.length > 0) {
+                          setQuestionFocus(null);
+                          setFamilyFocus(null);
+                          setHighlightClusterIds(new Set(target.levelOwners));
+                          pushPlaneEntry({ plane: 'family', family: target.ancestors, inquiry: questionDrill });
+                        } else {
+                          setQuestionFocus(null);
+                          setHighlightClusterIds(new Set());
+                          pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
                         }
-                        const row = tree.byId.get(firstString(id));
-                        const hasChildren = asArray(tree.childrenOf.get(firstString(id))).length > 0
-                          || asArray(asObject(row).messages).length > 0;
-                        if (!hasChildren) { jumpOut(row); return; }
-                        setQuestionFocus(id);
                       },
                       onSelect: (ids) => {
                         for (const id of asArray(ids)) {
@@ -16695,16 +16689,6 @@ window.__ModuleLoader__.load({
       const deepest = owners.reduce((max, id) => Math.max(max, levels.depth.get(id) ?? 0), -1);
       const atLevel = owners.filter((id) => (levels.depth.get(id) ?? 0) === deepest);
       return { anchors, ownerIds: owners, level: deepest, levelOwners: atLevel, ancestors: atLevel.length > 0 ? asArray(levels.ancestors.get(atLevel[0])) : [] };
-    }
-
-    /** Messages of a question become cards one level below it. */
-    function questionMessageItems(row) {
-      return asArray(asObject(row).messages).map((message, index) => ({
-        id: 'msg:' + firstString(asObject(row).id) + ':' + String(index),
-        label: String(message.role === 'agent' ? 'A' : 'H') + ' · ' + String(message.text ?? '').slice(0, 40),
-        kind: 'message',
-        messageIndex: index,
-      }));
     }
 
     /** Cluster hierarchy: parent membership rows define the nesting. */
@@ -28144,7 +28128,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, questionMessageItems, clusterTree, questionTree, clusterLevels, terminalJumpTarget };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, terminalJumpTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

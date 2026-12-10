@@ -1128,16 +1128,6 @@ host.remove();
     }));
     await wait(40);
   });
-  // Conversation drill: messages become child cards.
-  {
-    const items = dag.questionMessageItems({ id: 'q9', messages: [
-      { role: 'human', text: 'why is it slow?' },
-      { role: 'agent', text: 'because of the split-K' },
-    ] });
-    check('messages become drill-down cards',
-      items.length === 2 && items[0].id === 'msg:q9:0' && items[1].label.startsWith('A ·'), JSON.stringify(items));
-  }
-
   // Terminal conversation nodes lead to their anchors' cluster or the DAG.
   {
     const collections = [{ id: 'c1', name: 'TN', members: [{ type: 'node', id: 'n1' }] }];
