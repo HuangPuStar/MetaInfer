@@ -1623,6 +1623,7 @@ window.__ModuleLoader__.load({
       "ws.planes.dagLayer": "DAG 任务图",
       "ws.planes.drillIn": "下钻",
       "ws.planes.expand": "展开",
+      "ws.planes.expandMembers": "展开成员",
       "ws.planes.family": "族",
       "ws.planes.familyChildCreate": "建子簇",
       "ws.planes.familyChildTitle": "用当前选择建子簇",
@@ -3664,6 +3665,7 @@ window.__ModuleLoader__.load({
       "ws.planes.dagLayer": "DAG",
       "ws.planes.drillIn": "Drill in",
       "ws.planes.expand": "Expand",
+      "ws.planes.expandMembers": "Expand members",
       "ws.planes.family": "Family",
       "ws.planes.familyChildCreate": "Create",
       "ws.planes.familyChildTitle": "Create a child cluster from the selection",
@@ -14603,9 +14605,9 @@ window.__ModuleLoader__.load({
                       if (nodeIds.length > 0) applySelection(nodeIds, nodeIds[0]);
                       if (clusterIds.length > 0) {
                         setSelectedClusterIds(new Set(clusterIds));
-                        // Expanding the members makes the individual nodes selectable on
-                        // this level without leaving it.
-                        if (clusterIds.length === 1 && nodeIds.length === 0) setFamilyFocus(clusterIds[0]);
+                        // Selecting a cluster must not drill: expansion is explicit and
+                        // double-click is the drill gesture.
+                        setFamilyFocus(null);
                       } else if (nodeIds.length === 0) {
                         setSelectedClusterIds(new Set());
                       }
@@ -14692,6 +14694,10 @@ window.__ModuleLoader__.load({
           dagPlane === 'family' && selectedClusterIds.size > 0
             ? h('div', { className: 'rl-layer-actions', 'data-testid': 'layer-actions' },
                 h('span', { className: 'rl-layer-actions-label' }, t('ws.planes.selectedClusters', { count: selectedClusterIds.size })),
+                h(LabButton, { label: t('ws.planes.expandMembers'), variant: 'ghost', onClick: () => {
+                  const first = [...selectedClusterIds][0];
+                  if (first !== undefined) setFamilyFocus(first);
+                } }),
                 h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => {
                   const tree = clusterTree(collections);
                   const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
