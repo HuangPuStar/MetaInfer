@@ -88,6 +88,19 @@ test('resolve preserves configured target and CPU inheritance',()=>{
   const inherited=execution.resolveExecutionProfile(project,{inheritExecution:REMOTE});
   assert.equal(inherited.sandboxProfile,'pclab19');
 });
+test('a child may name the inherited sandbox target when no profile declares it',()=>{
+  // Site-default roots (METAINFER_DEFAULT_SANDBOX) are not in execution.profiles.
+  const project={config:{execution:{profiles:{dsh:{driver:'dsh'},codex:{driver:'codex'}}}}};
+  const resolved=execution.resolveExecutionProfile(project,{executionProfile:'pclab19',inheritExecution:REMOTE});
+  assert.equal(resolved.profile,'pclab19');
+  assert.equal(resolved.sandboxProfile,'pclab19');
+  assert.equal(resolved.driver,'dsh');
+  assert.equal(resolved.profileFallback,false);
+  // The same name without a sandboxed parent is still unknown.
+  assert.throws(()=>execution.resolveExecutionProfile(project,{executionProfile:'pclab19'}),/unknown execution profile/);
+  // Without the inherited target the check above already rejected the name.
+  assert.throws(()=>execution.resolveExecutionProfile(project,{executionProfile:'pclab27',inheritExecution:REMOTE}),/unknown execution profile/);
+});
 test('sandbox inheritance rejects local selection and unknown suggestion fallback',()=>{
   for(const executionProfile of ['dsh','codex','default']) assert.throws(()=>execution.resolveExecutionProfile({config:CONFIG},{executionProfile,inheritExecution:REMOTE,fallbackToDefault:true}),/sandbox|inherit|isolation|profile/i);
 });

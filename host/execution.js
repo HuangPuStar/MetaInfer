@@ -130,6 +130,23 @@ export function resolveExecutionProfile(project, input = {}) {
     return { profile: siteDefault, requestedProfile: siteDefault, profileFallback: false, taskType, driver: 'dsh', sandboxProfile: siteDefault };
   }
   if (!profiles[requested]) {
+    // Inheritance-by-target: a child of a sandboxed node may name the parent's
+    // approved target even when the project has no profile record for it. The
+    // root may have been seeded from the site default (METAINFER_DEFAULT_SANDBOX)
+    // which is not in execution.profiles; without this the hierarchy can review
+    // such a project but never create its children. Only the exact inherited
+    // target is accepted here -- a different target still falls through to the
+    // "cannot change target" check below.
+    if (isolatedParent && requested === inherited.sandboxProfile && isSandboxProfile(requested)) {
+      return {
+        profile: requested,
+        requestedProfile: requested,
+        profileFallback: false,
+        taskType,
+        driver: 'dsh',
+        sandboxProfile: requested,
+      };
+    }
     if (input.fallbackToDefault !== true || isolatedParent) {
       throw new LabError('bad_request', `unknown execution profile: ${requested}`, 400);
     }
