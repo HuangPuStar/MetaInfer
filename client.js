@@ -15553,6 +15553,23 @@ window.__ModuleLoader__.load({
      * 2D canvas projection (no WebGL), so the plugin stays a single file: the camera is
      * pure math and every object is drawn as a billboarded rect.
      */
+    /** Fit a plane tile around a group of markers, with padding. */
+    function fitPlaneTile(points, pad) {
+      const rows = Array.isArray(points) ? points.filter((point) => point !== null && Number.isFinite(point.x) && Number.isFinite(point.y)) : [];
+      if (rows.length === 0) return { at: { x: 0.5, y: 0.5 }, halfX: 0.16, halfY: 0.16 };
+      let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+      for (const point of rows) {
+        minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+        minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y);
+      }
+      const padding = Number.isFinite(pad) ? pad : 0.08;
+      return {
+        at: { x: (minX + maxX) / 2, y: (minY + maxY) / 2 },
+        halfX: Math.max(0.14, (maxX - minX) / 2 + padding),
+        halfY: Math.max(0.14, (maxY - minY) / 2 + padding),
+      };
+    }
+
     /**
      * Level of each question in the conversation hierarchy: a question that references
      * another question sits one level above it. Questions on the same level share one
@@ -15824,17 +15841,24 @@ window.__ModuleLoader__.load({
         const questionsShown = asArray(questions).slice(0, MAX_PLANES * 8);
         const entries = questionsShown.map((row) => {
           const anchors = asArray(asObject(row.anchors).nodes);
-          const at = meanOf(anchors) ?? (bounds === null ? { x: 0.5, y: 0.5 } : norm({ x: bounds.minX, y: bounds.minY }));
           const level = levels.get(firstString(row.id)) ?? 0;
-          return { row, anchors, at, level, z: zOfQuestionLevel.get(level) ?? questionBase };
+          return { row, anchors, at: meanOf(anchors), level, z: zOfQuestionLevel.get(level) ?? questionBase };
         });
+        // Questions with no anchors sit at the centre of their own level, never in a
+        // corner far away from the plane that is supposed to frame them.
         for (const level of sortedLevels) {
           const group = entries.filter((entry) => entry.level === level);
-          const center = group.length === 0 ? { x: 0.5, y: 0.5 } : {
-            x: group.reduce((acc, entry) => acc + entry.at.x / group.length, 0),
-            y: group.reduce((acc, entry) => acc + entry.at.y / group.length, 0),
+          const placed = group.filter((entry) => entry.at !== null);
+          const center = placed.length === 0 ? { x: 0.5, y: 0.5 } : {
+            x: placed.reduce((acc, entry) => acc + entry.at.x / placed.length, 0),
+            y: placed.reduce((acc, entry) => acc + entry.at.y / placed.length, 0),
           };
-          planes.push({ kind: 'question', z: zOfQuestionLevel.get(level), level, at: center, label: 'L' + String(level) });
+          for (const entry of group) if (entry.at === null) entry.at = center;
+          const tile = fitPlaneTile(group.map((entry) => entry.at), 0.1);
+          planes.push({
+            kind: 'question', z: zOfQuestionLevel.get(level), level,
+            at: tile.at, halfX: tile.halfX, halfY: tile.halfY, label: 'L' + String(level),
+          });
         }
         for (const entry of entries) {
           points.push({ id: 'question:' + entry.row.id, question: entry.row, anchors: entry.anchors, level: entry.level, x: entry.at.x, y: entry.at.y, z: entry.z, kind: 'question', label: String(entry.row.text ?? '') });
@@ -15905,12 +15929,13 @@ window.__ModuleLoader__.load({
         const planeList = planesRef.current;
         for (const plane of planeList) {
           const isSheet = plane.kind === 'code' || plane.kind === 'records';
-          const half = isSheet ? 0.5 : 0.16;
+          const halfX = isSheet ? 0.5 : Math.max(0.14, plane.halfX ?? 0.16);
+          const halfY = isSheet ? 0.5 : Math.max(0.14, plane.halfY ?? 0.16);
           const cx0 = isSheet ? 0.5 : plane.at.x;
           const cy0 = isSheet ? 0.5 : plane.at.y;
           const corners = [
-            { x: cx0 - half, y: cy0 - half, z: plane.z }, { x: cx0 + half, y: cy0 - half, z: plane.z },
-            { x: cx0 + half, y: cy0 + half, z: plane.z }, { x: cx0 - half, y: cy0 + half, z: plane.z },
+            { x: cx0 - halfX, y: cy0 - halfY, z: plane.z }, { x: cx0 + halfX, y: cy0 - halfY, z: plane.z },
+            { x: cx0 + halfX, y: cy0 + halfY, z: plane.z }, { x: cx0 - halfX, y: cy0 + halfY, z: plane.z },
           ].map((point) => project(point));
           if (corners.some((corner) => !corner.visible)) continue;
           ctx.beginPath?.();
@@ -16106,6 +16131,14 @@ window.__ModuleLoader__.load({
         }
         projectedRef.current = projected;
         canvas.dataset.refLines = String(referenceCount);
+        let questionsOutside = 0;
+        for (const point of pointsRef.current) {
+          if (point.kind !== 'question') continue;
+          const plane = planesRef.current.find((candidate) => candidate.kind === 'question' && candidate.level === point.level);
+          if (plane === undefined) continue;
+          if (Math.abs(point.x - plane.at.x) > plane.halfX + 1e-6 || Math.abs(point.y - plane.at.y) > plane.halfY + 1e-6) questionsOutside += 1;
+        }
+        canvas.dataset.questionOutside = String(questionsOutside);
         canvas.dataset.planes = planesRef.current.map((plane) => plane.kind + ':' + plane.z.toFixed(2)).join('|');
         ctx.fillStyle = '#94a3b8';
         ctx.font = '10px sans-serif';
@@ -27464,7 +27497,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

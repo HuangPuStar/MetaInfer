@@ -954,6 +954,17 @@ host.remove();
     Math.abs(nx - ix) < 0.01 && Math.abs(ny - iy) < 0.01 && Math.abs(nz - iz) < 0.01,
     `${insideCamera} -> ${spaceHost.getAttribute('data-camera')}`);
 
+  // Plane tiles are fitted around their markers.
+  {
+    const tile = dag.fitPlaneTile([{ x: 0.1, y: 0.2 }, { x: 0.9, y: 0.8 }, { x: 0.5, y: 0.4 }], 0.1);
+    const inside = (point) => Math.abs(point.x - tile.at.x) <= tile.halfX && Math.abs(point.y - tile.at.y) <= tile.halfY;
+    check('the fitted tile contains every marker',
+      inside({ x: 0.1, y: 0.2 }) && inside({ x: 0.9, y: 0.8 }) && inside({ x: 0.5, y: 0.4 }),
+      JSON.stringify(tile));
+    check('an empty group still gets a usable tile',
+      dag.fitPlaneTile([], 0.1).halfX >= 0.14);
+  }
+
   // Questions on the same level share one plane.
   {
     const rows = [
@@ -989,6 +1000,8 @@ host.remove();
       Number(canvas3d.dataset.refLines ?? 0) > 0, String(canvas3d.dataset.refLines));
     check('questions of one level share a single plane',
       order.filter((entry) => entry.startsWith('question:')).length === 1, JSON.stringify(order));
+    check('every question marker is framed by its plane',
+      String(canvas3d.dataset.questionOutside) === '0', String(canvas3d.dataset.questionOutside));
   }
 
   // Hovering a card shows the hand cursor.
