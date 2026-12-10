@@ -180,8 +180,8 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   const trail = host.querySelector('[data-testid="layer-rail"]');
   check('the layer directory is always visible', trail !== null);
   check('the directory lists every layer',
-    host.querySelectorAll('[data-testid^="rail-"]').length === 4,
-    String(host.querySelectorAll('[data-testid^="rail-"]').length));
+    host.querySelectorAll('.rl-rail-item').length === 4,
+    String(host.querySelectorAll('.rl-rail-item').length));
   await React.act(async () => { host.querySelector('[data-testid="rail-inquiry"]').click(); await wait(120); });
   check('the directory opens the conversation layer', host.querySelector('[data-testid="layer-canvas"]') !== null);
   await React.act(async () => { host.querySelector('[data-testid="rail-family"]').click(); await wait(120); });

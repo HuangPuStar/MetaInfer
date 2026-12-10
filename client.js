@@ -4760,6 +4760,10 @@ window.__ModuleLoader__.load({
       '.rl-rail-item.is-active { background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 16%, transparent); color: var(--dsw-alias-label-primary); }',
       '.rl-rail-item-label { flex: 1 1 auto; }',
       '.rl-rail-item-count { color: var(--dsw-alias-label-tertiary); font-size: 10px; }',
+      '.rl-rail-tree { display: block; width: 100%; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10.5px; text-align: left; padding: 2px 4px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-rail-tree:hover { color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); }',
+      '.rl-rail-tree.is-active { color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 14%, transparent); }',
+      '.rl-rail-tree-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-rail-sub { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10.5px; text-align: left; padding: 3px 4px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-rail-sub:hover { color: var(--dsw-alias-label-primary); }',
       '.rl-rail-sub.is-active { color: var(--dsw-alias-label-primary); font-weight: 600; }',
@@ -16704,43 +16708,61 @@ window.__ModuleLoader__.load({
         }));
     }
 
-    /** Right-side directory: the stack of layers, bottom-up, plus drill paths. */
+    /** Right-side directory: the layer stack plus the visible cluster/question trees. */
     function LayerRail({ layer, familyPath, questionPath, collections, questions, view, t, onLayer, onPath, onViewChange }) {
-      const familyById = new Map(asArray(collections).map((row) => [firstString(row.id), row]));
-      const questionById = new Map(asArray(questions).map((row) => [firstString(row.id), row]));
-      const familyLabel = (id) => String(familyById.get(firstString(id))?.name ?? id);
-      const questionLabel = (id) => String(questionById.get(firstString(id))?.text ?? id).slice(0, 16);
-      const section = (id, label, count, children) => h('div', { key: 'sec-' + id, className: 'rl-rail-section' },
-        h('button', {
-          type: 'button',
-          className: 'rl-rail-item' + (layer === id ? ' is-active' : ''),
-          'data-testid': 'rail-' + id,
-          onClick: () => onLayer(id),
-        }, h('span', { className: 'rl-rail-item-label' }, label), h('span', { className: 'rl-rail-item-count' }, String(count ?? ''))),
-        children);
+      const familyTree = clusterLevels(collections);
+      const inquiryTree = questionTree(questions);
+      const familyDepth = asArray(familyPath).length;
+      const inquiryDepth = asArray(questionPath).length;
+      const renderFamilyNode = (id, depth) => {
+        const row = familyTree.byId.get(firstString(id));
+        if (row === undefined) return null;
+        const active = layer === 'family' && familyDepth > 0 && firstString(familyPath[familyDepth - 1]) === firstString(id);
+        const kids = asArray(familyTree.childrenOf.get(firstString(id)));
+        return [
+          h('button', {
+            key: 'rail-cluster-' + id,
+            type: 'button',
+            className: 'rl-rail-tree rl-rail-tree-depth-' + String(Math.min(depth, 6)) + (active ? ' is-active' : ''),
+            style: { paddingLeft: String(8 + depth * 10) + 'px' },
+            'data-testid': 'rail-cluster-' + id,
+            onClick: () => onPath('family', [...asArray(familyTree.ancestors.get(firstString(id))), firstString(id)]),
+          }, h('span', { className: 'rl-rail-tree-name' }, String(row.name ?? id))),
+          ...kids.flatMap((childId) => renderFamilyNode(childId, depth + 1)),
+        ];
+      };
+      const renderQuestionNode = (id, depth) => {
+        const row = inquiryTree.byId.get(firstString(id));
+        if (row === undefined) return null;
+        const active = layer === 'inquiry' && inquiryDepth > 0 && firstString(questionPath[inquiryDepth - 1]) === firstString(id);
+        const kids = asArray(inquiryTree.childrenOf.get(firstString(id)));
+        return [
+          h('button', {
+            key: 'rail-question-' + id,
+            type: 'button',
+            className: 'rl-rail-tree' + (active ? ' is-active' : ''),
+            style: { paddingLeft: String(8 + depth * 10) + 'px' },
+            'data-testid': 'rail-question-' + id,
+            onClick: () => onPath('inquiry', [...asArray(inquiryTree.ancestors.get(firstString(id))), firstString(id)]),
+          }, h('span', { className: 'rl-rail-tree-name' }, String(row.text ?? id).slice(0, 18))),
+          ...kids.flatMap((childId) => renderQuestionNode(childId, depth + 1)),
+        ];
+      };
       return h('aside', { className: 'rl-layer-rail', 'data-testid': 'layer-rail' },
         h('div', { className: 'rl-rail-group' },
           h('div', { className: 'rl-rail-group-title' }, t('ws.planes.layerStack')),
-          section('code', t('ws.planes.gitLayer'), null),
-          section('records', t('ws.planes.dagLayer'), null),
-          section('family', t('ws.planes.clusterLayer'), null,
-            h('button', { type: 'button', className: 'rl-rail-sub' + (layer === 'family' && asArray(familyPath).length === 0 ? ' is-active' : ''), onClick: () => onPath('family', []) }, t('ws.planes.rootLevel')),
-            asArray(familyPath).map((id, index) => h('button', {
-              key: 'fp-' + index,
-              type: 'button',
-              className: 'rl-rail-sub' + (index === asArray(familyPath).length - 1 ? ' is-active' : ''),
-              style: { paddingLeft: String(16 + index * 8) + 'px' },
-              onClick: () => onPath('family', asArray(familyPath).slice(0, index + 1)),
-            }, familyLabel(id)))),
-          section('inquiry', t('ws.planes.inquiryLayer'), null,
-            h('button', { type: 'button', className: 'rl-rail-sub' + (layer === 'inquiry' && asArray(questionPath).length === 0 ? ' is-active' : ''), onClick: () => onPath('inquiry', []) }, t('ws.planes.rootLevel')),
-            asArray(questionPath).map((id, index) => h('button', {
-              key: 'qp-' + index,
-              type: 'button',
-              className: 'rl-rail-sub' + (index === asArray(questionPath).length - 1 ? ' is-active' : ''),
-              style: { paddingLeft: String(16 + index * 8) + 'px' },
-              onClick: () => onPath('inquiry', asArray(questionPath).slice(0, index + 1)),
-            }, questionLabel(id))))),
+          h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'code' ? ' is-active' : ''), 'data-testid': 'rail-code', onClick: () => onLayer('code') },
+            h('span', { className: 'rl-rail-item-label' }, t('ws.planes.gitLayer'))),
+          h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'records' ? ' is-active' : ''), 'data-testid': 'rail-records', onClick: () => onLayer('records') },
+            h('span', { className: 'rl-rail-item-label' }, t('ws.planes.dagLayer'))),
+          h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'family' ? ' is-active' : ''), 'data-testid': 'rail-family', onClick: () => onLayer('family') },
+            h('span', { className: 'rl-rail-item-label' }, t('ws.planes.clusterLayer'))),
+          h('button', { type: 'button', className: 'rl-rail-tree' + (layer === 'family' && familyDepth === 0 ? ' is-active' : ''), onClick: () => onPath('family', []) }, t('ws.planes.rootLevel')),
+          ...asArray(familyTree.roots).flatMap((id) => renderFamilyNode(id, 1)),
+          h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'inquiry' ? ' is-active' : ''), 'data-testid': 'rail-inquiry', onClick: () => onLayer('inquiry') },
+            h('span', { className: 'rl-rail-item-label' }, t('ws.planes.inquiryLayer'))),
+          h('button', { type: 'button', className: 'rl-rail-tree' + (layer === 'inquiry' && inquiryDepth === 0 ? ' is-active' : ''), onClick: () => onPath('inquiry', []) }, t('ws.planes.rootLevel')),
+          ...asArray(inquiryTree.roots).flatMap((id) => renderQuestionNode(id, 1))),
         h('div', { className: 'rl-rail-views' },
           [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['overlay', 'ws.planes.modeOverlay'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h('button', {
             key: 'rv-' + id,
@@ -16843,7 +16865,14 @@ window.__ModuleLoader__.load({
           childrenOf.set(parentId, list);
         }
       }
-      return { byId, childrenOf, roots: rows.filter((row) => !isChild.has(firstString(row.id))).map((row) => firstString(row.id)) };
+      const roots = rows.filter((row) => !isChild.has(firstString(row.id))).map((row) => firstString(row.id));
+      const ancestors = new Map();
+      const walk = (id, path) => {
+        ancestors.set(id, path);
+        for (const child of asArray(childrenOf.get(id))) walk(child, [...path, id]);
+      };
+      for (const root of roots) walk(root, []);
+      return { byId, childrenOf, roots, ancestors };
     }
 
     /**

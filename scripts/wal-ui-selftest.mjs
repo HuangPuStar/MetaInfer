@@ -1148,13 +1148,22 @@ host.remove();
   window.document.body.appendChild(railHost);
   const railRoot = createRoot(railHost);
   const layersPicked = [];
+  const pathsPicked = [];
   await React.act(async () => {
     railRoot.render(React.createElement(LayerRail, {
       layer: 'records', familyPath: [], questionPath: [],
-      collections: [{ id: 'c1', name: 'TN' }], questions: [{ id: 'q1', text: 'why', anchors: {} }],
+      collections: [
+        { id: 'c1', name: 'TN', members: [{ type: 'collection', id: 'c2' }] },
+        { id: 'c2', name: 'TN 子簇', members: [{ type: 'node', id: 'n1' }] },
+      ],
+      questions: [
+        { id: 'q1', text: 'why', anchors: { refs: [] } },
+        { id: 'q2', text: 'follow-up', anchors: { refs: ['q1'] } },
+      ],
       view: 'tabs', t,
       onLayer: (id) => layersPicked.push(id),
-      onPath: () => {}, onViewChange: () => {},
+      onPath: (kind, path) => pathsPicked.push([kind, path]),
+      onViewChange: () => {},
     }));
     await wait(40);
   });
@@ -1231,13 +1240,31 @@ host.remove();
   }
 
   check('the directory lists all four layers',
-    railHost.querySelectorAll('[data-testid^="rail-"]').length === 4,
-    String(railHost.querySelectorAll('[data-testid^="rail-"]').length));
+    railHost.querySelectorAll('.rl-rail-item').length === 4,
+    String(railHost.querySelectorAll('.rl-rail-item').length));
   await React.act(async () => {
     railHost.querySelector('[data-testid="rail-code"]').click();
     await wait(20);
   });
   check('clicking a directory layer reports it', layersPicked[0] === 'code', JSON.stringify(layersPicked));
+  check('the directory shows nested clusters and follow-up questions',
+    railHost.querySelector('[data-testid="rail-cluster-c2"]') !== null
+    && railHost.querySelector('[data-testid="rail-question-q2"]') !== null,
+    (railHost.textContent ?? '').slice(0, 120));
+  await React.act(async () => {
+    railHost.querySelector('[data-testid="rail-cluster-c2"]').click();
+    await wait(20);
+  });
+  check('clicking a nested cluster carries its ancestor path',
+    pathsPicked.some(([kind, path]) => kind === 'family' && JSON.stringify(path) === '["c1","c2"]'),
+    JSON.stringify(pathsPicked));
+  await React.act(async () => {
+    railHost.querySelector('[data-testid="rail-question-q2"]').click();
+    await wait(20);
+  });
+  check('clicking a nested question carries its ancestor path',
+    pathsPicked.some(([kind, path]) => kind === 'inquiry' && JSON.stringify(path) === '["q1","q2"]'),
+    JSON.stringify(pathsPicked));
   await React.act(async () => { railRoot.unmount(); lroot.unmount(); });
   window.HTMLCanvasElement.prototype.getContext = originalCtx;
   railHost.remove();
