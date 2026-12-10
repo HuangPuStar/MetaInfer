@@ -1151,7 +1151,7 @@ host.remove();
   const pathsPicked = [];
   await React.act(async () => {
     railRoot.render(React.createElement(LayerRail, {
-      layer: 'records', familyPath: [], questionPath: [],
+      layer: 'family', familyPath: ['c1', 'c2'], questionPath: [], highlightIds: new Set(['c2']),
       collections: [
         { id: 'c1', name: 'TN', members: [{ type: 'collection', id: 'c2' }] },
         { id: 'c2', name: 'TN 子簇', members: [{ type: 'node', id: 'n1' }] },
@@ -1247,6 +1247,11 @@ host.remove();
     await wait(20);
   });
   check('clicking a directory layer reports it', layersPicked[0] === 'code', JSON.stringify(layersPicked));
+  check('the directory highlights the entered level during a drill',
+    railHost.querySelector('[data-testid="rail-cluster-c2"]').classList.contains('is-active')
+    && railHost.querySelector('[data-testid="rail-cluster-c2"]').classList.contains('is-highlight')
+    && !railHost.querySelector('[data-testid="rail-cluster-c1"]').classList.contains('is-active'),
+    String(railHost.querySelector('[data-testid="rail-cluster-c2"]').className));
   check('the directory shows nested clusters and follow-up questions',
     railHost.querySelector('[data-testid="rail-cluster-c2"]') !== null
     && railHost.querySelector('[data-testid="rail-question-q2"]') !== null,

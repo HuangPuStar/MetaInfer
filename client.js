@@ -4762,6 +4762,7 @@ window.__ModuleLoader__.load({
       '.rl-rail-item-count { color: var(--dsw-alias-label-tertiary); font-size: 10px; }',
       '.rl-rail-tree { display: block; width: 100%; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10.5px; text-align: left; padding: 2px 4px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-rail-tree:hover { color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); }',
+      '.rl-rail-tree.is-highlight { outline: 1px solid color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 70%, transparent); outline-offset: -1px; }',
       '.rl-rail-tree.is-active { color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 14%, transparent); }',
       '.rl-rail-tree-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-rail-sub { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10.5px; text-align: left; padding: 3px 4px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
@@ -14727,6 +14728,7 @@ window.__ModuleLoader__.load({
             questionPath: questionDrill,
             collections,
             questions,
+            highlightIds: highlightClusterIds,
             view: planeView,
             t,
             onLayer: (next) => {
@@ -16709,7 +16711,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Right-side directory: the layer stack plus the visible cluster/question trees. */
-    function LayerRail({ layer, familyPath, questionPath, collections, questions, view, t, onLayer, onPath, onViewChange }) {
+    function LayerRail({ layer, familyPath, questionPath, collections, questions, highlightIds, view, t, onLayer, onPath, onViewChange }) {
       const familyTree = clusterLevels(collections);
       const inquiryTree = questionTree(questions);
       const familyDepth = asArray(familyPath).length;
@@ -16717,13 +16719,15 @@ window.__ModuleLoader__.load({
       const renderFamilyNode = (id, depth) => {
         const row = familyTree.byId.get(firstString(id));
         if (row === undefined) return null;
-        const active = layer === 'family' && familyDepth > 0 && firstString(familyPath[familyDepth - 1]) === firstString(id);
+        const entered = layer === 'family' && familyDepth > 0 && firstString(familyPath[familyDepth - 1]) === firstString(id);
+        const highlighted = highlightIds instanceof Set && highlightIds.has(firstString(id));
+        const active = entered || highlighted;
         const kids = asArray(familyTree.childrenOf.get(firstString(id)));
         return [
           h('button', {
             key: 'rail-cluster-' + id,
             type: 'button',
-            className: 'rl-rail-tree rl-rail-tree-depth-' + String(Math.min(depth, 6)) + (active ? ' is-active' : ''),
+            className: 'rl-rail-tree rl-rail-tree-depth-' + String(Math.min(depth, 6)) + (active ? ' is-active' : '') + (highlighted ? ' is-highlight' : ''),
             style: { paddingLeft: String(8 + depth * 10) + 'px' },
             'data-testid': 'rail-cluster-' + id,
             onClick: () => onPath('family', [...asArray(familyTree.ancestors.get(firstString(id))), firstString(id)]),
