@@ -1616,6 +1616,7 @@ window.__ModuleLoader__.load({
       "ws.planes.commitNodes": "{count} 个节点",
       "ws.planes.controls3d": "WASD 移动摄像机 · 拖动鼠标：远景绕模型旋转，近景第一人称环视 · 单击选中 · 滚轮前后推进（可穿过平面）",
       "ws.planes.createMeta": "针对所选提问新建对话",
+      "ws.planes.drillIn": "下钻",
       "ws.planes.expand": "展开",
       "ws.planes.family": "族",
       "ws.planes.familyChildCreate": "建子簇",
@@ -3643,6 +3644,7 @@ window.__ModuleLoader__.load({
       "ws.planes.commitNodes": "{count} nodes",
       "ws.planes.controls3d": "WASD move the camera · drag: orbit the model from afar, first-person look when inside · click to select · wheel moves forward/back",
       "ws.planes.createMeta": "Ask about the selected questions",
+      "ws.planes.drillIn": "Drill in",
       "ws.planes.expand": "Expand",
       "ws.planes.family": "Family",
       "ws.planes.familyChildCreate": "Create",
@@ -4717,6 +4719,11 @@ window.__ModuleLoader__.load({
       '.rl-space3d { position: relative; flex: 1 1 auto; min-height: 0; }',
       '.rl-space3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }',
       '.rl-space3d-tools { position: absolute; right: 10px; top: 8px; z-index: 2; display: flex; gap: 4px; }',
+      '.rl-plane-trail { display: flex; align-items: center; gap: 2px; padding: 3px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow-x: auto; white-space: nowrap; }',
+      '.rl-plane-crumb { border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11.5px; padding: 2px 5px; border-radius: 5px; cursor: pointer; }',
+      '.rl-plane-crumb:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); color: var(--dsw-alias-label-primary); }',
+      '.rl-plane-crumb-wrap { display: inline-flex; align-items: center; }',
+      '.rl-plane-crumb-sep { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
       '.rl-planes-shell { display: flex; flex-direction: column; min-height: 0; height: 100%; }',
       '.rl-planes-shell > .rl-workspace-grid { flex: 1 1 auto; min-height: 0; }',
       '.rl-plane-bar { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
@@ -13055,6 +13062,26 @@ window.__ModuleLoader__.load({
           return ['records', 'family', 'inquiry', 'code'].includes(stored) ? stored : 'records';
         } catch { return 'records'; }
       });
+      const [familyDrill, setFamilyDrill] = React.useState([]);
+      const [questionDrill, setQuestionDrill] = React.useState([]);
+      const planeHistoryRef = React.useRef(null);
+      const [planeHistoryIndex, setPlaneHistoryIndex] = React.useState(0);
+      if (planeHistoryRef.current === null) {
+        planeHistoryRef.current = [{ plane: 'records', family: [], inquiry: [] }];
+      }
+      const applyPlaneEntry = (entry, index) => {
+        setDagPlane(entry.plane);
+        setFamilyDrill(asArray(entry.family));
+        setQuestionDrill(asArray(entry.inquiry));
+        setPlaneHistoryIndex(index);
+      };
+      const pushPlaneEntry = (entry) => {
+        const history = planeHistoryRef.current.slice(0, planeHistoryIndex + 1);
+        history.push(entry);
+        planeHistoryRef.current = history;
+        applyPlaneEntry(entry, history.length - 1);
+      };
+      const planeEntry = { plane: dagPlane, family: familyDrill, inquiry: questionDrill };
       const codeCommits = React.useMemo(() => {
         const groups = new Map();
         for (const node of asArray(snapshot?.nodes)) {
@@ -14427,10 +14454,31 @@ window.__ModuleLoader__.load({
             t,
             onViewChange: changePlaneView,
             onChange: (next) => {
-              setDagPlane(next);
+              pushPlaneEntry({ plane: next, family: familyDrill, inquiry: questionDrill });
               try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.dagPlane', next); } catch { /* best effort */ }
             },
           }),
+          planeView === 'tabs' && (dagPlane === 'family' || dagPlane === 'inquiry')
+            ? h(PlaneTrail, {
+                plane: dagPlane,
+                familyDrill, questionDrill, collections, questions, t,
+                canBack: planeHistoryIndex > 0,
+                canForward: planeHistoryIndex < planeHistoryRef.current.length - 1,
+                onBack: () => {
+                  if (planeHistoryIndex <= 0) return;
+                  applyPlaneEntry(planeHistoryRef.current[planeHistoryIndex - 1], planeHistoryIndex - 1);
+                },
+                onForward: () => {
+                  if (planeHistoryIndex >= planeHistoryRef.current.length - 1) return;
+                  applyPlaneEntry(planeHistoryRef.current[planeHistoryIndex + 1], planeHistoryIndex + 1);
+                },
+                onCrumb: (kind, depth) => {
+                  if (kind === 'family') pushPlaneEntry({ plane: 'family', family: familyDrill.slice(0, depth), inquiry: questionDrill });
+                  else if (kind === 'inquiry') pushPlaneEntry({ plane: 'inquiry', family: familyDrill, inquiry: questionDrill.slice(0, depth) });
+                  else pushPlaneEntry({ plane: kind, family: familyDrill, inquiry: questionDrill });
+                },
+              })
+            : null,
           planeView === 'stacked'
             ? h(StackedPlanes, {
                 records: canvasNode,
@@ -14489,16 +14537,20 @@ window.__ModuleLoader__.load({
                   onAddSelection: (collectionId) => { void addSelectionToCollection(collectionId); },
                   onCreateChild: (collectionId) => { void createChildCollection(collectionId); },
                   onOpenList: () => { setCollectionsOpen(true); },
+                  drillIds: familyDrill,
+                  onDrill: (id) => pushPlaneEntry({ plane: 'family', family: [...familyDrill, firstString(id)], inquiry: questionDrill }),
                 })
               : dagPlane === 'inquiry'
                 ? h(InquiryPlane, {
                     questions, t, selectedQuestionIds, onToggleQuestion: toggleQuestionSelection,
                     onOpenThread: (row) => openThread(row),
                     onCreateMeta: () => { void createMetaQuestion(); },
+                    drillIds: questionDrill,
+                    onDrill: (id) => pushPlaneEntry({ plane: 'inquiry', family: familyDrill, inquiry: [...questionDrill, firstString(id)] }),
                     onGotoRecords: (ids) => {
                       const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
                       if (list.length > 0) applySelection(list, list[0]);
-                      setDagPlane('records');
+                      pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
                     },
                   })
                 : h(CodePlane, {
@@ -14506,7 +14558,7 @@ window.__ModuleLoader__.load({
                     onSelectNodes: (ids) => {
                       const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
                       if (list.length > 0) applySelection(list, list[0]);
-                      setDagPlane('records');
+                      pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
                     },
                   }),
         );
@@ -15282,6 +15334,31 @@ window.__ModuleLoader__.load({
     }
 
     /** Plane switcher: records / family / inquiry / code in one tab strip. */
+    /** Breadcrumb + back/forward for the plane workspace (multi-level drill-down). */
+    function PlaneTrail({ plane, familyDrill, questionDrill, collections, questions, t, canBack, canForward, onBack, onForward, onCrumb }) {
+      const familyById = new Map(asArray(collections).map((row) => [firstString(row.id), row]));
+      const questionById = new Map(asArray(questions).map((row) => [firstString(row.id), row]));
+      const labelOf = (kind, id) => {
+        if (kind === 'family') return String(familyById.get(firstString(id))?.name ?? id);
+        return String(questionById.get(firstString(id))?.text ?? id).slice(0, 18);
+      };
+      const crumbs = [];
+      for (let index = 0; index < asArray(familyDrill).length; index += 1) {
+        crumbs.push({ key: 'fam-' + index, label: labelOf('family', familyDrill[index]), action: () => onCrumb('family', index + 1) });
+      }
+      for (let index = 0; index < asArray(questionDrill).length; index += 1) {
+        crumbs.push({ key: 'inq-' + index, label: labelOf('inquiry', questionDrill[index]), action: () => onCrumb('inquiry', index + 1) });
+      }
+      const planeLabel = plane === 'family' ? t('ws.planes.family') : plane === 'inquiry' ? t('ws.planes.inquiry') : plane === 'code' ? t('ws.planes.code') : t('ws.planes.records');
+      return h('div', { className: 'rl-plane-trail', 'data-testid': 'plane-trail' },
+        h(LabButton, { label: '←', variant: 'ghost', disabled: canBack !== true, testId: 'plane-back', onClick: onBack }),
+        h(LabButton, { label: '→', variant: 'ghost', disabled: canForward !== true, testId: 'plane-forward', onClick: onForward }),
+        h('button', { type: 'button', className: 'rl-plane-crumb', onClick: () => onCrumb(plane, 0) }, planeLabel),
+        ...crumbs.map((crumb) => h('span', { key: crumb.key, className: 'rl-plane-crumb-wrap' },
+          h('span', { className: 'rl-plane-crumb-sep' }, '›'),
+          h('button', { type: 'button', className: 'rl-plane-crumb', onClick: crumb.action }, crumb.label))));
+    }
+
     function PlaneBar({ plane, counts, view, t, onChange, onViewChange }) {
       const items = [
         ['records', 'ws.planes.records', counts?.records ?? 0],
@@ -16286,7 +16363,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Family plane: nested collections as a tree (cluster of clusters). */
-    function FamilyPlane({ collections, nodes, t, selectedCount, onSelectMembers, onAddSelection, onCreateChild, onOpenList }) {
+    function FamilyPlane({ collections, nodes, t, selectedCount, onSelectMembers, onAddSelection, onCreateChild, onOpenList, drillIds, onDrill }) {
       const [collapsed, setCollapsed] = React.useState(() => new Set());
       const rows = asArray(collections);
       const byId = new Map(rows.map((row) => [firstString(row.id), row]));
@@ -16304,6 +16381,8 @@ window.__ModuleLoader__.load({
         }
       }
       const roots = rows.filter((row) => !isChild.has(firstString(row.id)));
+      const drill = asArray(drillIds).map((id) => firstString(id));
+      const scope = drill.length === 0 ? roots : asArray(childrenOf.get(drill[drill.length - 1])).map((id) => byId.get(id)).filter(Boolean);
       const renderRow = (row, depth) => {
         const id = firstString(row.id);
         const kids = asArray(childrenOf.get(id));
@@ -16323,23 +16402,23 @@ window.__ModuleLoader__.load({
             h('span', { className: 'rl-plane-row-name' }, row.name),
             h('span', { className: 'rl-plane-row-meta' }, t('ws.planes.members', { nodes: row.nodeCount ?? 0, clusters: row.collectionCount ?? 0 })),
             h('span', { className: 'rl-plane-row-actions' },
+              kids.length > 0 ? h(LabButton, { label: t('ws.planes.drillIn'), variant: 'primary', onClick: () => onDrill(id) }) : null,
               h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => onSelectMembers(asArray(row.members).filter((member) => member.type === 'node').map((member) => ({ id: member.id }))) }),
               h(LabButton, { label: t('ws.planes.addSelection'), variant: 'ghost', disabled: selectedCount === 0, onClick: () => onAddSelection(id) }),
               h(LabButton, { label: t('ws.planes.child'), variant: 'ghost', disabled: selectedCount === 0, onClick: () => onCreateChild(id) }))),
-          ...(isCollapsed ? [] : kids.map((childId) => renderRow(byId.get(childId), depth + 1))),
         ];
       };
       return h('div', { className: 'rl-plane', 'data-testid': 'family-plane' },
         h('div', { className: 'rl-plane-head' },
           h('span', null, t('ws.planes.familyHint')),
           h(LabButton, { label: t('ws.planes.openList'), variant: 'ghost', onClick: onOpenList })),
-        roots.length === 0
+        scope.length === 0
           ? h('p', { className: 'rl-hint' }, t('ws.planes.familyEmpty'))
-          : roots.map((row) => h('div', { key: 'root-' + row.id }, renderRow(row, 0))));
+          : scope.map((row) => h('div', { key: 'root-' + row.id }, renderRow(row, 0))));
     }
 
     /** Inquiry plane: questions as a DAG (roots + refs), with multi-select for meta-questions. */
-    function InquiryPlane({ questions, t, selectedQuestionIds, onToggleQuestion, onOpenThread, onCreateMeta, onGotoRecords }) {
+    function InquiryPlane({ questions, t, selectedQuestionIds, onToggleQuestion, onOpenThread, onCreateMeta, onGotoRecords, drillIds, onDrill }) {
       const rows = asArray(questions);
       const byId = new Map(rows.map((row) => [firstString(row.id), row]));
       // A question that references another is its *child*: q2 = "about q1" means
@@ -16359,6 +16438,8 @@ window.__ModuleLoader__.load({
         }
       }
       const roots = rows.filter((row) => !referenced.has(firstString(row.id)));
+      const drill = asArray(drillIds).map((id) => firstString(id));
+      const scope = drill.length === 0 ? roots : asArray(childrenOf.get(drill[drill.length - 1])).map((id) => byId.get(id)).filter(Boolean);
       const renderRow = (row, depth) => {
         const id = firstString(row.id);
         const anchors = asArray(asObject(row.anchors).nodes);
@@ -16374,17 +16455,19 @@ window.__ModuleLoader__.load({
               title: t('ws.planes.gotoRecords'),
               onClick: () => onGotoRecords(anchors),
             }, t('ws.planes.anchors', { count: anchors.length })),
-            h('span', { className: 'rl-plane-row-meta' }, id)),
-          ...asArray(childrenOf.get(id)).map((childId) => renderRow(byId.get(childId), depth + 1)),
+            h('span', { className: 'rl-plane-row-meta' }, id),
+            asArray(childrenOf.get(id)).length > 0
+              ? h(LabButton, { label: t('ws.planes.drillIn'), variant: 'ghost', onClick: () => onDrill(id) })
+              : null),
         ];
       };
       return h('div', { className: 'rl-plane', 'data-testid': 'inquiry-plane' },
         h('div', { className: 'rl-plane-head' },
           h('span', null, t('ws.planes.inquiryHint', { count: selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0 })),
           h(LabButton, { label: t('ws.planes.createMeta'), variant: 'primary', disabled: (selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0) === 0, onClick: onCreateMeta })),
-        roots.length === 0
+        scope.length === 0
           ? h('p', { className: 'rl-hint' }, t('ws.planes.inquiryEmpty'))
-          : roots.map((row) => h('div', { key: 'root-' + row.id }, renderRow(row, 0))));
+          : scope.map((row) => h('div', { key: 'root-' + row.id }, renderRow(row, 0))));
     }
 
     /** Code plane: commits, with the records that used them. */
@@ -27516,6 +27599,7 @@ window.__ModuleLoader__.load({
         SelectionPill,
         SelectionWindow,
         PlaneBar,
+        PlaneTrail,
         StackedPlanes,
         OverlayPlanes,
         Plane3DView,

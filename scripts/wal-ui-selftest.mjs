@@ -1077,6 +1077,8 @@ host.remove();
   window.document.body.appendChild(planeHost);
   const planeRoot = createRoot(planeHost);
   let plane = 'records';
+  let familyDrill = [];
+  let questionDrill = [];
   const renderPlanes = async () => {
     await React.act(async () => {
       planeRoot.render(React.createElement(React.Fragment, null,
@@ -1094,6 +1096,8 @@ host.remove();
           onAddSelection: (id) => added.push(id),
           onCreateChild: (id) => children.push(id),
           onOpenList: () => {},
+          drillIds: familyDrill,
+          onDrill: (id) => { familyDrill = [...familyDrill, id]; void renderPlanes(); },
         }),
         React.createElement(InquiryPlane, {
           questions: [
@@ -1104,6 +1108,8 @@ host.remove();
           onToggleQuestion: (id) => toggled.push(id),
           onOpenThread: (row) => opened.push(row.id),
           onCreateMeta: () => { meta += 1; },
+          drillIds: questionDrill,
+          onDrill: (id) => { questionDrill = [...questionDrill, id]; void renderPlanes(); },
         }),
         React.createElement(CodePlane, {
           commits: [{ commit: 'abc123def456', nodes: ['n1', 'n2'], statuses: [['completed', 2]] }],
@@ -1124,22 +1130,79 @@ host.remove();
   check('the plane bar offers four planes', planeHost.querySelectorAll('button[data-testid^="plane-"]').length === 4,
   String(planeHost.querySelectorAll('button[data-testid^="plane-"]').length));
   const familyRows = [...planeHost.querySelectorAll('[data-testid="family-plane"] .rl-plane-row')];
-  check('the family plane nests a child cluster under its parent', familyRows.length === 2, String(familyRows.length));
-  const familyButton = (label) => [...familyRows[0].querySelectorAll('button')].find((button) => (button.textContent ?? '') === label);
-  await React.act(async () => { familyButton('ws.planes.selectMembers').click(); await wait(20); });
+  check('the family plane starts at the root clusters', familyRows.length === 1, String(familyRows.length));
+  const familyButton = (row, label) => [...row.querySelectorAll('button')].find((button) => (button.textContent ?? '') === label);
+  await React.act(async () => { familyButton(familyRows[0], 'ws.planes.selectMembers').click(); await wait(20); });
   check('selecting cluster members reports them', selectedMembers.length === 1 && selectedMembers[0].length === 3, JSON.stringify(selectedMembers));
-  await React.act(async () => { familyButton('ws.planes.child').click(); await wait(20); });
+  await React.act(async () => { familyButton(familyRows[0], 'ws.planes.child').click(); await wait(20); });
   check('creating a child cluster reports the parent', children[0] === 'c1', JSON.stringify(children));
-  check('a cluster container can be collapsed',
-    familyRows[0].querySelector('.rl-plane-chevron') !== null,
-    familyRows[0].className);
+  await React.act(async () => { familyButton(familyRows[0], 'ws.planes.drillIn').click(); await wait(30); });
+  const drilledFamilyRows = [...planeHost.querySelectorAll('[data-testid="family-plane"] .rl-plane-row')];
+  check('drilling into a cluster shows its children',
+    drilledFamilyRows.length === 1 && (drilledFamilyRows[0].textContent ?? '').includes('子簇'),
+    (drilledFamilyRows[0]?.textContent ?? ''));
 
   const inquiryRows = [...planeHost.querySelectorAll('[data-testid="inquiry-plane"] .rl-plane-row')];
-  check('the inquiry plane nests a follow-up under its question', inquiryRows.length === 2, String(inquiryRows.length));
+  check('the inquiry plane starts at the root questions', inquiryRows.length === 1, String(inquiryRows.length));
   await React.act(async () => { inquiryRows[0].querySelector('input').click(); await wait(20); });
-  check('a question can be selected for a meta-question', toggled[0] === 'q1', JSON.stringify(toggled));
-  await React.act(async () => { inquiryRows[1].querySelector('.rl-plane-row-name').click(); await wait(20); });
-  check('clicking a question opens its thread', opened[0] === 'q2', JSON.stringify(opened));
+  check('a question can be selected for a meta-question', inquiryRows.length === 1 && toggled[0] === 'q1', JSON.stringify(toggled));
+  await React.act(async () => { inquiryRows[0].querySelector('.rl-plane-row-name').click(); await wait(20); });
+  check('clicking a question opens its thread', opened[0] === 'q1', JSON.stringify(opened));
+  await React.act(async () => {
+    const drill = [...planeHost.querySelectorAll('[data-testid="inquiry-plane"] button')].find((button) => (button.textContent ?? '') === 'ws.planes.drillIn');
+    drill.click();
+    await wait(30);
+  });
+  const drilledInquiryRows = [...planeHost.querySelectorAll('[data-testid="inquiry-plane"] .rl-plane-row')];
+  check('drilling into a question shows its follow-ups',
+    drilledInquiryRows.length === 1 && (drilledInquiryRows[0].textContent ?? '').includes('follow-up'),
+    (drilledInquiryRows[0]?.textContent ?? ''));
+
+  // Breadcrumb + back/forward navigation across drilled planes.
+  {
+    const { PlaneTrail } = mod.__components;
+    assert.equal(typeof PlaneTrail, 'function', 'PlaneTrail is exported');
+    const tHost = window.document.createElement('div');
+    window.document.body.appendChild(tHost);
+    const tRoot = createRoot(tHost);
+    const backCalls = [];
+    const forwardCalls = [];
+    const crumbs = [];
+    await React.act(async () => {
+      tRoot.render(React.createElement(PlaneTrail, {
+        plane: 'family',
+        familyDrill: ['c1', 'c2'],
+        questionDrill: [],
+        collections: [
+          { id: 'c1', name: 'TN 优化' },
+          { id: 'c2', name: '子簇' },
+        ],
+        questions: [],
+        t,
+        canBack: true,
+        canForward: false,
+        onBack: () => backCalls.push(1),
+        onForward: () => forwardCalls.push(1),
+        onCrumb: (kind, depth) => crumbs.push([kind, depth]),
+      }));
+      await wait(30);
+    });
+    const trailText = tHost.textContent ?? '';
+    check('the trail shows the drill path', trailText.includes('TN 优化') && trailText.includes('子簇'), trailText);
+    await React.act(async () => {
+      tHost.querySelector('[data-testid="plane-back"]').click();
+      await wait(20);
+    });
+    check('the trail can go back', backCalls.length === 1);
+    check('the trail disables forward at the tip', tHost.querySelector('[data-testid="plane-forward"]').disabled === true);
+    await React.act(async () => {
+      [...tHost.querySelectorAll('.rl-plane-crumb')].find((button) => (button.textContent ?? '') === 'TN 优化').click();
+      await wait(20);
+    });
+    check('clicking a crumb truncates the drill', crumbs[0]?.[0] === 'family' && crumbs[0]?.[1] === 1, JSON.stringify(crumbs));
+    await React.act(async () => { tRoot.unmount(); });
+    tHost.remove();
+  }
 
   const commitAction = [...planeHost.querySelectorAll('[data-testid="code-plane"] button')].find((button) => (button.textContent ?? '') === 'ws.planes.selectNodes');
   await React.act(async () => { commitAction.click(); await wait(20); });

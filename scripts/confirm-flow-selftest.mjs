@@ -177,6 +177,11 @@ check('clicking a node in the list keeps the whole selection (sticky)',
   check('3D view renders', host.querySelector('[data-testid="space-planes"]') !== null);
   await React.act(async () => { host.querySelector('[data-testid="view-tabs"]').click(); await wait(120); });
   check('tabs view comes back', host.querySelector('[data-testid="plane-bar"]') !== null);
+  const familyTab = host.querySelector('[data-testid="plane-family"]');
+  if (familyTab !== null) {
+    await React.act(async () => { familyTab.click(); await wait(120); });
+    check('the family plane has a drill trail', host.querySelector('[data-testid="plane-trail"]') !== null);
+  }
 }
 
 // Plane tabs switch the content without touching the selection.
