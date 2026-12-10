@@ -1259,13 +1259,20 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         throw new LabError('question_not_found', `referenced question not found: ${ref}`, 404);
       }
     }
+    // A question may be anchored to whole clusters, not only nodes.
+    const clusterIds = asStringArray(input.clusterIds ?? (input.anchors !== null && typeof input.anchors === 'object' ? input.anchors.clusters : undefined));
+    for (const clusterId of clusterIds) {
+      if (store.getCollection(project.id, clusterId) === undefined) {
+        throw new LabError('collection_not_found', `anchored cluster not found: ${clusterId}`, 404);
+      }
+    }
     const priorityValue = Number.isFinite(Number(input.priority)) ? Math.trunc(Number(input.priority)) : 0;
     const question = {
       id: 'q-' + randomUUID().slice(0, 8),
       projectId: project.id,
       kind,
       text,
-      anchors: { nodes: nodeIds, refs },
+      anchors: { nodes: nodeIds, refs, clusters: clusterIds },
       priority: priorityValue,
       status: 'open',
       baseline: { revision: project.revision ?? 0, at: Date.now() },

@@ -2040,6 +2040,7 @@
     "ws.planes.close": "Close",
     "ws.planes.selectedClusters": "{count} clusters selected",
     "ws.planes.askCluster": "Ask about clusters",
-    "ws.planes.clear": "Clear"
+    "ws.planes.clear": "Clear",
+    "ws.thread.clusters": "{count} clusters"
   }
 }

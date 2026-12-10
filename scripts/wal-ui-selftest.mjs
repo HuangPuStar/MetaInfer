@@ -1143,10 +1143,23 @@ host.remove();
     const collections = [{ id: 'c1', name: 'TN', members: [{ type: 'node', id: 'n1' }] }];
     const inCluster = dag.terminalJumpTarget({ anchors: { nodes: ['n1'] } }, collections);
     check('a terminal node in a cluster leads to that cluster',
-      inCluster.ownerId === 'c1' && inCluster.anchors[0] === 'n1', JSON.stringify(inCluster));
+      inCluster.levelOwners[0] === 'c1' && inCluster.anchors[0] === 'n1', JSON.stringify(inCluster));
     const unclustered = dag.terminalJumpTarget({ anchors: { nodes: ['n9'] } }, collections);
     check('an unclustered terminal node falls back to the DAG',
-      unclustered.ownerId === null && unclustered.anchors[0] === 'n9', JSON.stringify(unclustered));
+      unclustered.levelOwners.length === 0 && unclustered.anchors[0] === 'n9', JSON.stringify(unclustered));
+    const nested = [
+      { id: 'root', members: [{ type: 'collection', id: 'child' }, { type: 'node', id: 'n1' }] },
+      { id: 'child', members: [{ type: 'node', id: 'n1' }, { type: 'node', id: 'n2' }] },
+    ];
+    const multi = dag.terminalJumpTarget({ anchors: { nodes: ['n1'] } }, nested);
+    check('a node in nested clusters jumps to the deepest matching level',
+      multi.level === 1 && multi.levelOwners.length === 1 && multi.levelOwners[0] === 'child',
+      JSON.stringify(multi));
+    const levels = dag.clusterLevels(nested);
+    check('cluster levels and ancestors are computed',
+      levels.depth.get('root') === 0 && levels.depth.get('child') === 1
+      && JSON.stringify(levels.ancestors.get('child')) === '["root"]',
+      JSON.stringify([...levels.depth.entries()]));
   }
 
   // Git layer: a branch graph with lanes.

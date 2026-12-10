@@ -73,12 +73,27 @@ const second = await service.questionAsk(projectId, {
 check('a question can reference another question',
   second.anchors?.refs?.includes(first.id), JSON.stringify(second.anchors));
 
+// Clusters are first-class question anchors.
+const cluster = await service.createCollection(projectId, { name: 'TN candidates', by: 'human:operator' });
+const clustered = await service.questionAsk(projectId, {
+  text: 'should the TN cluster be the new baseline?',
+  nodeIds: ['n-1'],
+  clusterIds: [cluster.id],
+  by: 'human:operator',
+});
+check('a question can anchor to a cluster',
+  clustered.anchors?.clusters?.includes(cluster.id), JSON.stringify(clustered.anchors));
+
+let badCluster = null;
+try { await service.questionAsk(projectId, { text: 'x', clusterIds: ['col-nope'] }); } catch (error) { badCluster = error; }
+check('a question cannot anchor to a missing cluster', badCluster !== null && /cluster not found/.test(badCluster.message ?? ''), String(badCluster?.message));
+
 let badRef = null;
 try { await service.questionAsk(projectId, { text: 'x', refs: ['q-nope'] }); } catch (error) { badRef = error; }
 check('a question cannot reference a missing question', badRef !== null, String(badRef?.message));
 
 const open = await service.questionList(projectId, { status: 'open' });
-check('open questions are listed', open.questions.length === 2, String(open.questions.length));
+check('open questions are listed', open.questions.length === 3, String(open.questions.length));
 
 const answered = await service.questionAnswer(projectId, first.id, {
   text: 'n-1 switched to TN because the NT layout read the h matrix with a strided access pattern.',
@@ -90,7 +105,7 @@ check('answering moves the question to answered and keeps the evidence',
   JSON.stringify(answered.answer));
 
 const openAfter = await service.questionList(projectId, { status: 'open' });
-check('answered questions leave the open list', openAfter.questions.length === 1 && openAfter.questions[0].id === second.id);
+check('answered questions leave the open list', openAfter.questions.length === 2 && openAfter.questions.some((row) => row.id === second.id), JSON.stringify(openAfter.questions.map((row) => row.id)));
 
 let emptyAnswer = null;
 try { await service.questionAnswer(projectId, second.id, { text: '   ' }); } catch (error) { emptyAnswer = error; }

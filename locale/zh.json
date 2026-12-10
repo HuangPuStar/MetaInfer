@@ -2040,6 +2040,7 @@
     "ws.planes.close": "关闭",
     "ws.planes.selectedClusters": "已选 {count} 个簇",
     "ws.planes.askCluster": "对簇提问",
-    "ws.planes.clear": "清除"
+    "ws.planes.clear": "清除",
+    "ws.thread.clusters": "{count} 个簇锚点"
   }
 }

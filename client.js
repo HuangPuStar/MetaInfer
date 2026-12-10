@@ -2075,6 +2075,7 @@ window.__ModuleLoader__.load({
       "ws.termination.yes": "是",
       "ws.thread.agent": "agent",
       "ws.thread.anchors": "锚定节点（{count}）",
+      "ws.thread.clusters": "{count} 个簇锚点",
       "ws.thread.failed": "回答失败",
       "ws.thread.human": "我",
       "ws.thread.intro": "针对当前 {count} 个节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
@@ -4115,6 +4116,7 @@ window.__ModuleLoader__.load({
       "ws.termination.yes": "yes",
       "ws.thread.agent": "agent",
       "ws.thread.anchors": "Anchored nodes ({count})",
+      "ws.thread.clusters": "{count} clusters",
       "ws.thread.failed": "answer failed",
       "ws.thread.human": "me",
       "ws.thread.intro": "Ask about the {count} selected node(s). Every question gets its own thread and agent, and you can follow up.",
@@ -13093,6 +13095,7 @@ window.__ModuleLoader__.load({
       const [threadQuestion, setThreadQuestion] = React.useState(null);
       const [threadBusy, setThreadBusy] = React.useState(false);
       const [threadTargets, setThreadTargets] = React.useState([]);
+      const [threadClusters, setThreadClusters] = React.useState([]);
       const [selectedQuestionIds, setSelectedQuestionIds] = React.useState(() => new Set());
       const [canvasView, setCanvasView] = React.useState(null);
       const [planeView, setPlaneView] = React.useState(() => {
@@ -13117,6 +13120,7 @@ window.__ModuleLoader__.load({
       const [questionFocus, setQuestionFocus] = React.useState(null);
       const [layerMenu, setLayerMenu] = React.useState(null);
       const [selectedClusterIds, setSelectedClusterIds] = React.useState(() => new Set());
+      const [highlightClusterIds, setHighlightClusterIds] = React.useState(() => new Set());
       const [questionDrill, setQuestionDrill] = React.useState([]);
       const planeHistoryRef = React.useRef(null);
       const [planeHistoryIndex, setPlaneHistoryIndex] = React.useState(0);
@@ -13152,13 +13156,15 @@ window.__ModuleLoader__.load({
           .map((entry) => ({ ...entry, statuses: [...entry.statuses.entries()] }));
       }, [snapshot?.nodes]);
       const [threadBox, setThreadBox] = React.useState({ x: 380, y: 140, w: 460, h: 520, min: false, z: 110 });
-      const openThread = React.useCallback((question, targets) => {
+      const openThread = React.useCallback((question, targets, clusters) => {
         setThreadQuestion(question ?? null);
         // The anchors are fixed when the window opens: the selection may change while
         // the operator is typing, and the question must still be about what they saw.
         // Reopening an existing question keeps the anchors it was asked with.
         const ownAnchors = question === null || question === undefined ? null : asArray(asObject(asObject(question).anchors).nodes);
         setThreadTargets(Array.isArray(targets) ? targets : (ownAnchors ?? [...selectedIds]));
+        const ownClusters = question === null || question === undefined ? null : asArray(asObject(asObject(question).anchors).clusters);
+        setThreadClusters(Array.isArray(clusters) ? clusters : (ownClusters ?? []));
         setThreadOpen(true);
         setThreadBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
       }, [selectedIds]);
@@ -13166,14 +13172,14 @@ window.__ModuleLoader__.load({
         const ids = threadTargets;
         setThreadBusy(true);
         try {
-          const created = await api.command({ type: 'question.ask', projectId, text, nodeIds: ids }, undefined, t);
+          const created = await api.command({ type: 'question.ask', projectId, text, nodeIds: ids, clusterIds: threadClusters }, undefined, t);
           const row = asObject(asObject(created).question ?? created);
           setQuestions((previous) => [row, ...previous]);
           setThreadQuestion(row);
         } finally {
           setThreadBusy(false);
         }
-      }, [projectId, threadTargets, t]);
+      }, [projectId, threadTargets, threadClusters, t]);
       // While the last message is the operator's, the answer pass is running out of
       // band: poll that question so the reply appears without a page refresh.
       React.useEffect(() => {
@@ -14551,12 +14557,14 @@ window.__ModuleLoader__.load({
             ? canvasBody
             : dagPlane === 'family'
               ? (() => {
-                  const tree = clusterTree(collections);
+                  const tree = clusterLevels(collections);
                   const path = asArray(familyDrill).map(firstString);
                   const levelIds = path.length === 0 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 1]));
                   const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.name ?? id) });
                   const focusId = familyFocus;
                   const items = levelIds.map(itemOf).filter((item) => item.id !== undefined);
+                  const parentLevelIds = path.length === 0 ? [] : (path.length === 1 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 2])));
+                  const parentItems = parentLevelIds.map(itemOf);
                   const children = focusId === null ? [] : [
                       ...asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
                       ...asArray(tree.byId.get(firstString(focusId))?.members)
@@ -14571,16 +14579,22 @@ window.__ModuleLoader__.load({
                     kind: 'family',
                     items,
                     children,
-                    parentItems: items,
+                    parentItems,
                     focusId,
+                    highlightIds: highlightClusterIds,
                     t,
                     onFocus: (id) => {
-                      if (id === null) { setFamilyFocus(null); return; }
+                      if (id === null) { setFamilyFocus(null); setHighlightClusterIds(new Set()); return; }
                       if (String(id).startsWith('node:')) {
                         applySelection([String(id).slice(5)], String(id).slice(5));
                         return;
                       }
-                      setFamilyFocus(id);
+                      // A cluster's direct children all live on the same level: drill
+                      // straight to that level.
+                      const clusterId = firstString(id);
+                      setFamilyFocus(null);
+                      setHighlightClusterIds(new Set());
+                      pushPlaneEntry({ plane: 'family', family: [...asArray(tree.ancestors.get(clusterId)), clusterId], inquiry: questionDrill });
                     },
                     onSelect: (ids) => {
                       setSelectedClusterIds(new Set(asArray(ids).map((id) => firstString(id))));
@@ -14615,10 +14629,12 @@ window.__ModuleLoader__.load({
                         const jumpOut = (row) => {
                           const target = terminalJumpTarget(row, collections);
                           if (target.anchors.length > 0) applySelection(target.anchors, target.anchors[0]);
-                          if (target.ownerId !== null) {
-                            setFamilyFocus(target.ownerId);
-                            pushPlaneEntry({ plane: 'family', family: [target.ownerId], inquiry: questionDrill });
+                          if (target.levelOwners.length > 0) {
+                            setFamilyFocus(null);
+                            setHighlightClusterIds(new Set(target.levelOwners));
+                            pushPlaneEntry({ plane: 'family', family: target.ancestors, inquiry: questionDrill });
                           } else {
+                            setHighlightClusterIds(new Set());
                             pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
                           }
                         };
@@ -14685,7 +14701,7 @@ window.__ModuleLoader__.load({
                   const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
                     .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
                   const unique = [...new Set(members)];
-                  openThread(null, unique.length > 0 ? unique : [...selectedIds]);
+                  openThread(null, unique.length > 0 ? unique : [...selectedIds], [...selectedClusterIds]);
                 } }),
                 h(LabButton, { label: t('ws.planes.clear'), variant: 'ghost', onClick: () => setSelectedClusterIds(new Set()) }))
             : null,
@@ -16655,12 +16671,30 @@ window.__ModuleLoader__.load({
           }, t(label)))));
     }
 
+    /** Depth and ancestor path of every cluster (roots are level 0). */
+    function clusterLevels(collections) {
+      const { byId, childrenOf, roots } = clusterTree(collections);
+      const depth = new Map();
+      const ancestors = new Map();
+      const walk = (id, depthValue, path) => {
+        depth.set(id, depthValue);
+        ancestors.set(id, path);
+        for (const child of asArray(childrenOf.get(id))) walk(child, depthValue + 1, [...path, id]);
+      };
+      for (const root of roots) walk(root, 0, []);
+      return { byId, childrenOf, roots, depth, ancestors };
+    }
+
     /** Where a terminal conversation node leads: its anchors and their owning cluster. */
     function terminalJumpTarget(row, collections) {
       const anchors = asArray(asObject(row?.anchors).nodes).map((anchor) => firstString(anchor)).filter((anchor) => anchor !== '');
-      const owner = asArray(collections).find((collection) => asArray(collection.members)
-        .some((member) => firstString(member.type) === 'node' && anchors.includes(firstString(member.id))));
-      return { anchors, ownerId: owner === undefined ? null : firstString(owner.id) };
+      const owners = asArray(collections).filter((collection) => asArray(collection.members)
+        .some((member) => firstString(member.type) === 'node' && anchors.includes(firstString(member.id))))
+        .map((collection) => firstString(collection.id));
+      const levels = clusterLevels(collections);
+      const deepest = owners.reduce((max, id) => Math.max(max, levels.depth.get(id) ?? 0), -1);
+      const atLevel = owners.filter((id) => (levels.depth.get(id) ?? 0) === deepest);
+      return { anchors, ownerIds: owners, level: deepest, levelOwners: atLevel, ancestors: atLevel.length > 0 ? asArray(levels.ancestors.get(atLevel[0])) : [] };
     }
 
     /** Messages of a question become cards one level below it. */
@@ -16718,7 +16752,7 @@ window.__ModuleLoader__.load({
      * Generic layer canvas: one layer of the stack (clusters or questions), with
      * double-click drill-down, a fitted viewport, dimmed context and marquee selection.
      */
-    function LayerCanvas({ kind, items, children, parentItems, focusId, t, onFocus, onSelect, onContext, onOpen }) {
+    function LayerCanvas({ kind, items, children, parentItems, focusId, highlightIds, t, onFocus, onSelect, onContext, onOpen }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const size = useElementSize(hostRef);
@@ -16764,13 +16798,14 @@ window.__ModuleLoader__.load({
           ctx.fillRect?.(px, py, 30, 9);
           ctx.globalAlpha = 1;
         });
-        const drawCard = (item, x, y, alpha, primary) => {
+        const highlights = highlightIds instanceof Set ? highlightIds : new Set(asArray(highlightIds));
+        const drawCard = (item, x, y, alpha, primary, highlighted) => {
           const w = 168 * scale; const h = 52 * scale;
           ctx.globalAlpha = alpha;
           ctx.fillStyle = primary ? palette.cardAlt : palette.card;
           ctx.fillRect?.(x - w / 2, y - h / 2, w, h);
-          ctx.strokeStyle = primary ? palette.accent : palette.border;
-          ctx.lineWidth = primary ? 1.4 : 0.7;
+          ctx.strokeStyle = (primary || highlighted) ? palette.accent : palette.border;
+          ctx.lineWidth = highlighted ? 2.4 : (primary ? 1.4 : 0.7);
           ctx.strokeRect?.(x - w / 2, y - h / 2, w, h);
           ctx.fillStyle = palette.text;
           ctx.font = Math.max(9, Math.min(13, 11 * Math.max(0.7, scale))) + 'px sans-serif';
@@ -16789,13 +16824,13 @@ window.__ModuleLoader__.load({
           });
           kids.forEach((item) => {
             const position = posOf(kids.indexOf(item));
-            drawCard(item, position.x, position.y, 1, true);
+            drawCard(item, position.x, position.y, 1, true, highlights.has(String(item.id)));
           });
         } else {
           source.forEach((item, index) => {
             const at = posOf(index);
             const isFocus = focusId !== null && String(item.id) === String(focusId);
-            drawCard(item, at.x, at.y, isFocus ? 1 : 1, isFocus);
+            drawCard(item, at.x, at.y, 1, isFocus, highlights.has(String(item.id)));
           });
         }
         if (marquee !== null) {
@@ -16808,7 +16843,7 @@ window.__ModuleLoader__.load({
         canvas.dataset.layerItems = String(kids.length > 0 ? kids.length : source.length);
         canvas.dataset.layerFocus = String(focusId ?? '');
         canvas.dataset.layerPositions = JSON.stringify([...byId.values()].map((entry) => ({ id: String(entry.item.id), x: Math.round(entry.x), y: Math.round(entry.y) })));
-      }, [items, children, parentItems, focusId, size, t, marquee, hoverId]);
+      }, [items, children, parentItems, focusId, highlightIds, size, t, marquee, hoverId]);
 
       const localPoint = (event) => {
         const rect = canvasRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
@@ -17325,10 +17360,12 @@ window.__ModuleLoader__.load({
             }
           }
           const nodeIds = [...new Set([...anchorIds, ...evidenceIds])];
+          const clusterIds = asArray(asObject(active?.anchors).clusters).map((value) => firstString(value)).filter((value) => value !== '');
           const byId = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
           return h('div', { className: 'rl-thread-anchors', 'data-testid': 'thread-anchors' },
             h('div', { className: 'rl-thread-anchors-head' },
-              h('span', null, t('ws.thread.nodes', { count: anchorIds.length, evidence: evidenceIds.length })),
+              h('span', null, t('ws.thread.nodes', { count: anchorIds.length, evidence: evidenceIds.length })
+                + (clusterIds.length === 0 ? '' : ' · ' + t('ws.thread.clusters', { count: clusterIds.length }))),
               nodeIds.length === 0 ? null : h('span', { className: 'rl-thread-anchors-actions' },
                 h(LabButton, { label: t('ws.thread.selectAnchors'), variant: 'ghost', onClick: () => onSelectAnchors(anchorIds) }))),
             nodeIds.length === 0
@@ -28107,7 +28144,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, questionMessageItems, clusterTree, questionTree, terminalJumpTarget };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, questionMessageItems, clusterTree, questionTree, clusterLevels, terminalJumpTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
