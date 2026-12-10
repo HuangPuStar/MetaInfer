@@ -10,7 +10,7 @@ const copy = value => structuredClone(value);
 const actor = {kind:'system',id:'host-budget-test'};
 const REMOTE = {profile:'sandbox-pclab19',driver:'dsh',sandboxProfile:'pclab19'};
 const node = (id,extra={}) => ({id,projectId:'p',status:'planned',currentAttempt:0,sessionId:'s-'+id,execution:copy(REMOTE),needs:{gpu:1},...extra});
-const binding = extra => ({backend:'opensandbox',profile:'pclab19',bindingId:'physical',state:'released',verifiedClean:true,operations:{},...extra});
+const binding = extra => ({backend:'opensandbox',profile:'pclab19',bindingId:'physical',state:'released',verifiedClean:true,gpuCount:0,operations:{},...extra});
 function deferred() { let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve}; }
 async function fixture({nodes=[node('a'),node('b')],max=1,gpu=4,writer=null,twoProjects=false}={}) {
   const domain=memoryDomain();

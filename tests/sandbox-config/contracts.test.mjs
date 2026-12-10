@@ -284,13 +284,11 @@ for(const status of ['queued','held','started']) test('actual mocked Step counts
   const result=await e.orchestrator.step('p','offline-test');
   assert.deepEqual(result.started,status==='started'?['n1']:[]); assert.deepEqual(e.roles,['scheduler']);
 });
-for(const acceptMode of ['confirm','auto']) test('actual mocked advisor '+acceptMode+' propagates isolated proposal/child',async()=>{
+test('the legacy advisor pass is retired: the review board is the hierarchy lead',async()=>{
   const parent=sandboxNode({status:'completed',git:{headCommit:'head',branch:'mock',worktreePath:'mock'},timestamps:{createdAt:1,sealedAt:1}});
-  const e=await env({nodes:[parent],roleOutputs:{advisor:{analysis:'mock',proposals:[{parentId:'n1',title:'isolated child',prompt:'No execution in this mock fixture.',needs:[],timeboxMinutes:1,decision:'propose'}]}}});
-  await e.kernel.executor.commit('p',{actor:human,mutations:[{op:'project.update',set:{config:{...copy(CONFIG),advisor:{...CONFIG.advisor,acceptMode}}}}]});
+  const e=await env({nodes:[parent]});
   await e.orchestrator.step('p','offline-test');
-  const children=e.store.listNodes('p').filter(n=>n.parentId==='n1');
-  assert.equal(children.length,1); assert.deepEqual(children[0].execution,REMOTE);
+  assert.equal(e.roles.includes('advisor'), false, 'no lab-advisor activation: hierarchy mode owns the review board');
 });
 
 
