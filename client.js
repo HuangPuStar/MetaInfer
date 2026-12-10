@@ -14561,10 +14561,17 @@ window.__ModuleLoader__.load({
               ? (() => {
                   const tree = clusterLevels(collections);
                   const path = asArray(familyDrill).map(firstString);
-                  const levelIds = path.length === 0 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 1]));
+                  const view = clusterLevelView(collections, path);
                   const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.name ?? id) });
+                  const nodeOf = (id) => {
+                    const node = asArray(nodes).find((candidate) => nodeIdOf(candidate) === id);
+                    return { id: 'node:' + id, label: nodeTitleOf(node ?? { id }, t), kind: 'node' };
+                  };
                   const focusId = familyFocus;
-                  const items = levelIds.map(itemOf).filter((item) => item.id !== undefined);
+                  const items = [
+                    ...view.clusters.map(itemOf),
+                    ...view.members.map(nodeOf),
+                  ].filter((item) => item.id !== undefined);
                   const parentLevelIds = path.length === 0 ? [] : (path.length === 1 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 2])));
                   const parentItems = parentLevelIds.map(itemOf);
                   const children = focusId === null ? [] : [
@@ -16683,6 +16690,20 @@ window.__ModuleLoader__.load({
             'data-testid': 'view-' + id,
             onClick: () => onViewChange(id),
           }, t(label)))));
+    }
+
+    /** What a cluster path shows: child clusters, or the members of a leaf cluster. */
+    function clusterLevelView(collections, path) {
+      const tree = clusterLevels(collections);
+      const ids = asArray(path).map((id) => firstString(id)).filter((id) => id !== '');
+      if (ids.length === 0) return { clusters: tree.roots, members: [] };
+      const last = ids[ids.length - 1];
+      const children = asArray(tree.childrenOf.get(last));
+      if (children.length > 0) return { clusters: children, members: [] };
+      const members = asArray(tree.byId.get(last)?.members)
+        .filter((member) => firstString(member.type) === 'node')
+        .map((member) => firstString(member.id));
+      return { clusters: [], members };
     }
 
     /** Depth and ancestor path of every cluster (roots are level 0). */
@@ -28148,7 +28169,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, terminalJumpTarget };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, terminalJumpTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
