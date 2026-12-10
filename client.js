@@ -13520,7 +13520,7 @@ window.__ModuleLoader__.load({
           openThread(null, targets);
           return;
         }
-        if (action === 'collection') {
+        if (action === 'collection' || action === 'cluster') {
           askPrompt({
             title: t('ws.collections.title'),
             placeholder: t('ws.collections.namePlaceholder'),
@@ -14987,6 +14987,12 @@ window.__ModuleLoader__.load({
             only: (nodeId) => handleSelectionAction('only', nodeId),
             add: (nodeId) => handleSelectionAction('add', nodeId),
             remove: (nodeId) => handleSelectionAction('remove', nodeId),
+            cluster: () => handleSelectionAction('cluster'),
+            saveView: () => handleSelectionAction('slice'),
+            batchTag: () => handleSelectionAction('tag'),
+            idea: () => handleSelectionAction('idea'),
+            copySelection: () => handleSelectionAction('copy'),
+            clearSelection: () => handleSelectionAction('clear'),
           },
           busy: threadBusy,
           t,

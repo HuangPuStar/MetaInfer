@@ -838,15 +838,31 @@ const favEvent = new window.MouseEvent('contextmenu', {
     const submenuItems = [...nodeMenuHost.querySelectorAll('[data-testid="dag-context-submenu"] [role="menuitem"]')];
     check('the selection submenu offers 建簇', submenuItems.some((item) => (item.textContent ?? '') === 'ws.menu.cluster'),
       JSON.stringify(submenuItems.map((item) => item.textContent)));
+    const clusterItem = submenuItems.find((item) => (item.textContent ?? '') === 'ws.menu.cluster');
+    if (clusterItem !== undefined) {
+      await React.act(async () => { clusterItem.click(); await wait(40); });
+      check('clicking 建簇 dispatches the cluster action', nodeActions.some(([action]) => action === 'cluster'), JSON.stringify(nodeActions));
+    }
   }
-  const membershipItem = items.find((item) => ['ws.menu.onlyThis', 'ws.menu.addToSelection'].includes((item.textContent ?? '').trim()));
-  check('the node menu offers an explicit membership action', membershipItem !== undefined, JSON.stringify(items.map((item) => item.textContent)));
-  if (membershipItem !== undefined) {
-    await React.act(async () => { membershipItem.click(); await wait(30); });
-    check('a membership action carries the clicked node id',
-      nodeActions.length === 1 && typeof nodeActions[0][1] === 'string' && nodeActions[0][1] !== '',
-      JSON.stringify(nodeActions));
-  }
+  // Re-open the menu after the submenu action closed it, then use a membership action.
+  await React.act(async () => {
+    for (const [x, y] of [[800, 500], [820, 520], [400, 300], [1200, 700], [200, 200]]) {
+      nodeMenuCanvas.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+      await wait(40);
+      const fresh = [...nodeMenuHost.querySelectorAll('[role="menuitem"]')];
+      const membership = fresh.find((item) => ['ws.menu.onlyThis', 'ws.menu.addToSelection'].includes((item.textContent ?? '').trim()));
+      if (membership !== undefined) {
+        membership.click();
+        await wait(30);
+        break;
+      }
+      document.body.click();
+    }
+  });
+  const membershipAction = nodeActions.find(([action]) => ['only', 'add', 'remove'].includes(action));
+  check('a membership action carries the clicked node id',
+    membershipAction !== undefined && typeof membershipAction[1] === 'string' && membershipAction[1] !== '',
+    JSON.stringify(nodeActions));
   await React.act(async () => { nodeMenuRoot.unmount(); });
   nodeMenuHost.remove();
 }
