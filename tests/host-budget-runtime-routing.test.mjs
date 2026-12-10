@@ -544,3 +544,49 @@ test('wave33: rate-limited failure never escalates via autoUpgrade', async () =>
   assert.equal(f.calls.filter((x) => x === 'model').length, modelCalls, 'no escalation while rate-limited');
   await f.runtime.dispose();
 });
+
+test('wave15: a timeout with no checkpoint retries only when retryTimeoutWithoutCheckpoint is set', async () => {
+  const off = fixture({ node: { timeboxMs: 30 } });
+  await off.grant();
+  await sleepMs(40);
+  await off.runtime.tick();
+  assert.equal(off.node.status, 'failed', 'a zero-checkpoint timeout is not retried by default');
+  assert.ok(!off.calls.includes('request'), `no retry was asked for: ${off.calls.join(',')}`);
+  await off.runtime.dispose();
+
+  const clearReservation = async (f) => { await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] }); return { released: true }; };
+  const on = fixture({ node: { timeboxMs: 30 }, routing: { retryTimeoutWithoutCheckpoint: true, maxAttempts: 3 }, finalize: clearReservation });
+  await on.grant();
+  const before = requestCount(on);
+  await sleepMs(40);
+  await on.runtime.tick();
+  const okRetry = await waitUntil(() => requestCount(on) > before, 500);
+  assert.ok(okRetry, `the opt-in timeout retry must re-request: ${on.calls.join(',')}`);
+  assert.equal(on.node.status, 'planned');
+  await on.runtime.dispose();
+});
+
+test('wave23: silentWorkerMinutes ends an attempt that emits no activity', async () => {
+  const f = fixture({ routing: { silentWorkerMinutes: 1 }, node: { timeboxMs: 60 * 60_000 } });
+  await f.grant();
+  assert.equal(f.node.status, 'running');
+  const now = Date.now();
+  f.replace({ timestamps: { ...(f.node.timestamps ?? {}), lastActivityAt: now - 10 * 60_000 } });
+  const outcomes = await f.runtime.sweepGhostAttempts(now);
+  assert.ok(outcomes.some((o) => o.action === 'silent_worker_ended'), `expected silent_worker_ended: ${JSON.stringify(outcomes)}`);
+  await f.wait('finalize');
+  assert.equal(f.node.status, 'failed');
+  assert.match(String(f.node.error?.message ?? ''), /no activity/);
+  await f.runtime.dispose();
+});
+
+test('wave23: a silent worker inside the threshold is left alone', async () => {
+  const f = fixture({ routing: { silentWorkerMinutes: 30 }, node: { timeboxMs: 60 * 60_000 } });
+  await f.grant();
+  const now = Date.now();
+  f.replace({ timestamps: { ...(f.node.timestamps ?? {}), lastActivityAt: now - 5 * 60_000 } });
+  const outcomes = await f.runtime.sweepGhostAttempts(now);
+  assert.ok(!outcomes.some((o) => o.action === 'silent_worker_ended'));
+  assert.equal(f.node.status, 'running');
+  await f.runtime.dispose();
+});
