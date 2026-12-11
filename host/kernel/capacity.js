@@ -26,7 +26,14 @@ export function capacityOf(project, nodes, cluster = null) {
   if (cluster?.enabled === true) {
     const status = cluster.getStatus?.() ?? {};
     const gpuFree = Number(status.pools?.gpu?.free);
-    if (Number.isFinite(gpuFree)) free.gpu = gpuFree;
+    // Only the fleet's real device inventory is authoritative. With no device
+    // registered (e.g. a 27-style deployment whose GPUs live in the remote
+    // sandbox bridges, local fleet devices: []) the coordinator reports
+    // free=0/total=0, and overriding the project arithmetic with it made
+    // resource_status read free.gpu=0 while starts were in fact admitted and
+    // served by the bridges. Fall back to the project pools in that case.
+    const gpuDevices = Number(status.pools?.gpu?.total);
+    if (Number.isFinite(gpuFree) && Number.isFinite(gpuDevices) && gpuDevices > 0) free.gpu = gpuFree;
     const quota = Math.max(0, Number(project.config?.resourcePools?.gpu ?? 0));
     if (quota > 0) {
       const heldGpu = occupied.reduce(

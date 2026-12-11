@@ -137,6 +137,17 @@ test('kernel capacity includes terminal held demand and CPU slots',()=>{
   const cpu=capacityOf({config:{resourcePools:{gpu:4},maxRunningNodes:1}},[sandboxNode({status:'cancelled',needs:{},sandbox:binding({gpuCount:0})})]);
   assert.equal(cpu.canStart,false);
 });
+test('an empty fleet inventory never masks the project free pools',()=>{
+  const empty={enabled:true,getStatus:()=>({pools:{gpu:{total:0,used:0,free:0}}})};
+  const capacity=capacityOf({config:{resourcePools:{gpu:6},maxRunningNodes:4}},[],empty);
+  assert.equal(capacity.free.gpu,6,'no registered fleet device must fall back to the project pool');
+  assert.equal(capacity.canStart,true);
+  const fleet={enabled:true,getStatus:()=>({pools:{gpu:{total:6,used:4,free:2}}})};
+  const governed=capacityOf({config:{resourcePools:{gpu:6},maxRunningNodes:4}},[],fleet);
+  assert.equal(governed.free.gpu,2,'a real fleet inventory stays authoritative');
+  const quota=capacityOf({config:{resourcePools:{gpu:4},maxRunningNodes:4}},[],fleet);
+  assert.equal(quota.free.gpu,2,'the project quota still caps the fleet free count');
+});
 test('runnable and summaries refuse unresolved sandbox states',()=>{
   const held=sandboxNode({sandbox:binding()});
   assert.equal(isRunnableNode(held,1000),false);
