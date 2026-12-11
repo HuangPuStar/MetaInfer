@@ -347,7 +347,7 @@
     "landing.delete.error.project_not_found": "项目不存在或已被删除",
     "landing.delete.warning": "此操作不可撤销。",
     "landing.delete.refs": "同时删除 Git 分支与 tag（不可恢复）",
-    "landing.delete.worktrees": "同时删除节点 worktree（Git 分支与 tag 保留）",
+    "landing.delete.worktrees": "同时删除节点 worktree（只删目录与检出）",
     "landing.host.down": "Host 服务不可用",
     "landing.host.ready": "Host 服务就绪",
     "landing.host.version": "版本 {version}",
