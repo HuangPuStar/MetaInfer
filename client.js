@@ -14782,9 +14782,23 @@ window.__ModuleLoader__.load({
             view: planeView,
             t,
             onLayer: (next) => {
-              pushPlaneEntry({ plane: next, family: familyDrill, inquiry: questionDrill });
-              if (next !== 'family') setFamilyFocus(null);
-              if (next !== 'inquiry') setQuestionFocus(null);
+              // Clicking a layer header always opens that layer at its root: the drill
+              // path of the previous visit must not keep a node highlighted.
+              if (next === 'family') {
+                setFamilyDrill([]);
+                setFamilyFocus(null);
+                setHighlightClusterIds(new Set());
+              }
+              if (next === 'inquiry') {
+                setQuestionDrill([]);
+                setQuestionFocus(null);
+                setSelectedQuestionIds(new Set());
+              }
+              pushPlaneEntry({
+                plane: next,
+                family: next === 'family' ? [] : familyDrill,
+                inquiry: next === 'inquiry' ? [] : questionDrill,
+              });
             },
             onPick: pickRailNode,
             onTreeMenu: (kind, id, x, y) => setLayerMenu({ kind: 'tree-' + kind, id, x, y }),

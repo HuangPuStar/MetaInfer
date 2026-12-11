@@ -226,6 +226,20 @@ check('clicking a node in the list keeps the whole selection (sticky)',
       }
     }
   }
+  // Clicking the 对话 header returns to the root level with no node highlighted.
+  await React.act(async () => { host.querySelector('[data-testid="rail-inquiry"]').click(); await wait(80); });
+  {
+    const firstQuestion = host.querySelector('[data-testid^="rail-question-"]');
+    if (firstQuestion !== null) {
+      const questionId = firstQuestion.getAttribute('data-testid').replace('rail-question-', '');
+      await React.act(async () => { firstQuestion.click(); await wait(80); });
+      await React.act(async () => { host.querySelector('[data-testid="rail-inquiry"]').click(); await wait(80); });
+      const node = host.querySelector(`[data-testid="rail-question-${questionId}"]`);
+      check('opening the conversation layer clears the old drill highlight',
+        node !== null && !node.classList.contains('is-active'),
+        node === null ? 'missing' : node.className);
+    }
+  }
   await React.act(async () => { host.querySelector('[data-testid="rail-records"]').click(); await wait(80); });
   check('the records plane brings the canvas back', host.querySelector('[data-testid="dag-canvas"]') !== null);
   check('returning to records keeps the selection', host.querySelectorAll('.rl-selection-row').length === rowsBefore);
