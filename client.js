@@ -13557,12 +13557,25 @@ window.__ModuleLoader__.load({
                 // Anchor the meta-question to everything the selected conversations
                 // point at, not only to the current node selection.
                 const anchors = multiQuestionAnchors(questions, refs, selectedIds);
+                // The new question is the PARENT: create it without refs, then attach the
+                // selected conversations beneath it (child -> parent refs).
                 const created = await api.command({
                   type: 'question.ask', projectId, text: clean,
-                  nodeIds: anchors.nodeIds, refs, clusterIds: anchors.clusterIds,
+                  nodeIds: anchors.nodeIds, clusterIds: anchors.clusterIds, refs: [],
                 }, undefined, t);
                 const row = asObject(asObject(created).question ?? created);
-                setQuestions((previous) => [row, ...previous]);
+                await api.command({ type: 'question.attach', projectId, parentId: row.id, childIds: refs }, undefined, t);
+                setQuestions((previous) => {
+                  const childSet = new Set(refs.map(String));
+                  const updated = previous.map((question) => {
+                    if (!childSet.has(firstString(question.id))) return question;
+                    const anchorsOf = asObject(question.anchors);
+                    const existing = asArray(anchorsOf.refs).map(String);
+                    if (existing.includes(firstString(row.id))) return question;
+                    return { ...question, anchors: { ...anchorsOf, refs: [...existing, firstString(row.id)] } };
+                  });
+                  return [row, ...updated];
+                });
                 setSelectedQuestionIds(new Set());
                 openThread(row);
               } catch (error) {

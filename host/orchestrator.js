@@ -3366,6 +3366,18 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         .slice(0, 6)
         .map((node) => `- ${node.id} [${node.status}] ${node.title ?? ''}: ${String(node.report?.summary ?? node.reportText ?? '').slice(0, 400)}`);
       const thread = messages.map((message) => `${message.role === 'agent' ? 'Expert' : 'Operator'}: ${String(message.text ?? '').slice(0, 1200)}`);
+      // The selected conversations that were attached under this question are context
+      // too: their own messages and answers must be searched, not just the anchors.
+      const children = store.listQuestions(projectId)
+        .filter((row) => String(row.id) !== String(questionId)
+          && Array.isArray(row.anchors?.refs) && row.anchors.refs.map(String).includes(String(questionId)))
+        .slice(0, 6)
+        .map((row) => {
+          const childMessages = Array.isArray(row.messages) ? row.messages.slice(-6) : [];
+          const lines = childMessages.map((message) => `${message.role === 'agent' ? 'Expert' : 'Operator'}: ${String(message.text ?? '').slice(0, 600)}`);
+          if (row.answer !== undefined && typeof row.answer?.text === 'string') lines.push('Answer: ' + row.answer.text.slice(0, 600));
+          return `- ${row.id} ${String(row.text ?? '').slice(0, 200)}\n  ${lines.join('\n  ')}`;
+        });
       const prompt = [
         'You are answering an operator in a research DAG tool. Answer from the evidence below; if it is insufficient, say what is missing.',
         'The conversation so far:',
@@ -3373,6 +3385,9 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         '',
         'Anchored nodes:',
         anchors.length > 0 ? anchors.join('\n') : '(none)',
+        '',
+        'Sub-conversations attached under this question (their content is part of the context):',
+        children.length > 0 ? children.join('\n') : '(none)',
         '',
         'Answer the LAST operator message. Return JSON: {"answer": string (<= 800 chars), "evidence": [{"kind":"node"|"commit"|"report","ref": string,"note": string}]}',
       ].join('\n');

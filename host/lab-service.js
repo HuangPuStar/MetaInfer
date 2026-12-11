@@ -1317,6 +1317,51 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     return publicView(next);
   }
 
+  /**
+   * Attach child conversations under an existing parent question.
+   *
+   * Hierarchy direction: a child references its parent via anchors.refs, so this appends
+   * the parent id to every child's refs. Cycles are rejected.
+   */
+  async function questionAttach(projectId, parentId, input = {}) {
+    const project = requireProject(projectId);
+    const parent = store.getQuestion(project.id, parentId);
+    if (parent === undefined) throw new LabError('question_not_found', `question not found: ${parentId}`, 404);
+    const childIds = asStringArray(input.childIds ?? input.children);
+    const updated = [];
+    const rows = new Map(store.listQuestions(project.id).map((row) => [String(row.id), row]));
+    for (const childId of childIds) {
+      if (childId === parentId) continue;
+      const child = rows.get(childId);
+      if (child === undefined) throw new LabError('question_not_found', `question not found: ${childId}`, 404);
+      // If the parent already references this child (directly or transitively), adding
+      // the parent to the child would close a cycle.
+      const seen = new Set();
+      let cursor = parent;
+      let cycle = false;
+      while (cursor !== undefined && !cycle) {
+        const refs = Array.isArray(cursor.anchors?.refs) ? cursor.anchors.refs : [];
+        if (refs.map(String).includes(childId)) { cycle = true; break; }
+        const nextRef = refs[0];
+        cursor = nextRef === undefined ? undefined : rows.get(String(nextRef));
+        if (cursor !== undefined && seen.has(String(cursor.id))) break;
+        if (cursor !== undefined) seen.add(String(cursor.id));
+      }
+      if (cycle) throw new LabError('bad_request', `attaching ${childId} under ${parentId} would create a cycle`, 400);
+      const refs = Array.isArray(child.anchors?.refs) ? child.anchors.refs.map(String) : [];
+      if (refs.includes(parentId)) { updated.push(child); continue; }
+      const next = {
+        ...child,
+        anchors: { ...(child.anchors ?? {}), refs: [...refs, parentId] },
+        updatedAt: Date.now(),
+      };
+      delete next.__created;
+      await permitted(() => store.saveQuestion(project.id, next));
+      updated.push(next);
+    }
+    return publicView({ parentId, children: updated });
+  }
+
   async function questionAnswerNow(projectId, questionId) {
     const project = requireProject(projectId);
     const question = store.getQuestion(project.id, questionId);
@@ -7484,6 +7529,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'question_answer') return questionAnswer(input?.projectId, input?.questionId, input ?? {});
     if (action === 'question_message') return questionMessage(input?.projectId, input?.questionId, input ?? {});
     if (action === 'question_answer_now') return questionAnswerNow(input?.projectId, input?.questionId);
+    if (action === 'question_attach') return questionAttach(input?.projectId, input?.parentId ?? input?.questionId, input ?? {});
     if (action === 'question_resolve') return questionResolve(input?.projectId, input?.questionId, input ?? {});
     if (action === 'namespace_list') return namespaceList(input?.projectId);
     if (action === 'namespace_register') return namespaceRegister(input?.projectId, input ?? {});
@@ -7741,6 +7787,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     questionList,
     questionGet,
     questionAsk,
+    questionAttach,
     questionAnswer,
     questionMessage,
     questionResolve,

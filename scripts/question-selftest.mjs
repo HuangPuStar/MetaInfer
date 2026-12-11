@@ -92,8 +92,23 @@ let badRef = null;
 try { await service.questionAsk(projectId, { text: 'x', refs: ['q-nope'] }); } catch (error) { badRef = error; }
 check('a question cannot reference a missing question', badRef !== null, String(badRef?.message));
 
+// A meta question becomes the parent of the selected conversations.
+const metaParent = await service.questionAsk(projectId, { text: 'parent over two', nodeIds: ['n-1'] });
+const attached = await service.questionAttach(projectId, metaParent.id, { childIds: [second.id, clustered.id] });
+const reloadedSecond = await service.questionList(projectId, {});
+const secondRow = reloadedSecond.questions.find((row) => row.id === second.id);
+check('attaching children points their refs at the new parent',
+  secondRow?.anchors?.refs?.includes(metaParent.id) === true, JSON.stringify(secondRow?.anchors));
+const again = await service.questionAttach(projectId, metaParent.id, { childIds: [second.id] });
+check('attaching the same child twice is idempotent',
+  again.children?.[0]?.anchors?.refs?.filter((ref) => ref === metaParent.id)?.length === 1,
+  JSON.stringify(again.children?.[0]?.anchors));
+let cycleError = null;
+try { await service.questionAttach(projectId, second.id, { childIds: [metaParent.id] }); } catch (error) { cycleError = error; }
+check('attaching cannot create a cycle', cycleError !== null && /cycle/.test(cycleError.message ?? ''), String(cycleError?.message));
+
 const open = await service.questionList(projectId, { status: 'open' });
-check('open questions are listed', open.questions.length === 3, String(open.questions.length));
+check('open questions are listed', open.questions.length === 4, String(open.questions.length));
 
 const answered = await service.questionAnswer(projectId, first.id, {
   text: 'n-1 switched to TN because the NT layout read the h matrix with a strided access pattern.',
@@ -105,7 +120,7 @@ check('answering moves the question to answered and keeps the evidence',
   JSON.stringify(answered.answer));
 
 const openAfter = await service.questionList(projectId, { status: 'open' });
-check('answered questions leave the open list', openAfter.questions.length === 2 && openAfter.questions.some((row) => row.id === second.id), JSON.stringify(openAfter.questions.map((row) => row.id)));
+check('answered questions leave the open list', openAfter.questions.length === 3 && openAfter.questions.some((row) => row.id === second.id), JSON.stringify(openAfter.questions.map((row) => row.id)));
 
 let emptyAnswer = null;
 try { await service.questionAnswer(projectId, second.id, { text: '   ' }); } catch (error) { emptyAnswer = error; }
