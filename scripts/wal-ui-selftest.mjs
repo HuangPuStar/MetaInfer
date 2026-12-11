@@ -1148,7 +1148,7 @@ host.remove();
   window.document.body.appendChild(railHost);
   const railRoot = createRoot(railHost);
   const layersPicked = [];
-  const pathsPicked = [];
+  const picks = [];
   await React.act(async () => {
     railRoot.render(React.createElement(LayerRail, {
       layer: 'family', familyPath: ['c1', 'c2'], questionPath: [], highlightIds: new Set(['c2']),
@@ -1162,7 +1162,7 @@ host.remove();
       ],
       view: 'tabs', t,
       onLayer: (id) => layersPicked.push(id),
-      onPath: (kind, path) => pathsPicked.push([kind, path]),
+      onPick: (kind, id) => picks.push([kind, id]),
       onViewChange: () => {},
     }));
     await wait(40);
@@ -1184,6 +1184,16 @@ host.remove();
     check('a node in nested clusters jumps to the deepest matching level',
       multi.level === 1 && multi.levelOwners.length === 1 && multi.levelOwners[0] === 'child',
       JSON.stringify(multi));
+    const allNodes = dag.clusterSubtreeMemberNodes(nested, 'root');
+    check('a cluster subtree collects every member node',
+      allNodes.includes('n1') && allNodes.includes('n2') && allNodes.length === 2, JSON.stringify(allNodes));
+    const questionNodes = dag.questionSubtreeAnchorNodes([
+      { id: 'qa', anchors: { nodes: ['n1'], refs: [] } },
+      { id: 'qb', anchors: { nodes: ['n2'], refs: ['qa'] } },
+    ], 'qa');
+    check('a question subtree collects every anchored node',
+      questionNodes.includes('n1') && questionNodes.includes('n2'), JSON.stringify(questionNodes));
+
     const leafDrill = dag.clusterDrillTarget(nested, 'child');
     check('a leaf cluster drills out to the DAG with its members',
       leafDrill.kind === 'dag' && leafDrill.members.includes('n2'), JSON.stringify(leafDrill));
@@ -1260,16 +1270,28 @@ host.remove();
     railHost.querySelector('[data-testid="rail-cluster-c2"]').click();
     await wait(20);
   });
-  check('clicking a nested cluster carries its ancestor path',
-    pathsPicked.some(([kind, path]) => kind === 'family' && JSON.stringify(path) === '["c1","c2"]'),
-    JSON.stringify(pathsPicked));
+  check('clicking a nested cluster reports it',
+    picks.some(([kind, id]) => kind === 'family' && id === 'c2'), JSON.stringify(picks));
   await React.act(async () => {
     railHost.querySelector('[data-testid="rail-question-q2"]').click();
     await wait(20);
   });
-  check('clicking a nested question carries its ancestor path',
-    pathsPicked.some(([kind, path]) => kind === 'inquiry' && JSON.stringify(path) === '["q1","q2"]'),
-    JSON.stringify(pathsPicked));
+  check('clicking a nested question reports it',
+    picks.some(([kind, id]) => kind === 'inquiry' && id === 'q2'), JSON.stringify(picks));
+  // Collapsible tree: the chevron hides children.
+  await React.act(async () => {
+    railHost.querySelector('[data-testid="rail-toggle-family-c1"]').click();
+    await wait(20);
+  });
+  check('a tree branch can be collapsed',
+    railHost.querySelector('[data-testid="rail-cluster-c2"]') === null,
+    String(railHost.querySelector('[data-testid="rail-cluster-c2"]') !== null));
+  await React.act(async () => {
+    railHost.querySelector('[data-testid="rail-toggle-family-c1"]').click();
+    await wait(20);
+  });
+  check('collapsing is reversible',
+    railHost.querySelector('[data-testid="rail-cluster-c2"]') !== null);
   await React.act(async () => { railRoot.unmount(); lroot.unmount(); });
   window.HTMLCanvasElement.prototype.getContext = originalCtx;
   railHost.remove();

@@ -1657,6 +1657,7 @@ window.__ModuleLoader__.load({
       "ws.planes.selectMembers": "选中成员",
       "ws.planes.selectNodes": "选中节点",
       "ws.planes.selectedClusters": "已选 {count} 个簇",
+      "ws.planes.showInDag": "在DAG中显示",
       "ws.planes.title": "平面",
       "ws.planes.trailHint": "点击平面进入 · 记录/DAG 为最末级",
       "ws.poll.nextRetry": "下一次重试约 {seconds}s 后",
@@ -3701,6 +3702,7 @@ window.__ModuleLoader__.load({
       "ws.planes.selectMembers": "Select members",
       "ws.planes.selectNodes": "Select nodes",
       "ws.planes.selectedClusters": "{count} clusters selected",
+      "ws.planes.showInDag": "Show in DAG",
       "ws.planes.title": "Planes",
       "ws.planes.trailHint": "Click a plane to enter · the DAG is the final level",
       "ws.poll.nextRetry": "next retry in ~{seconds}s",
@@ -4760,6 +4762,9 @@ window.__ModuleLoader__.load({
       '.rl-rail-item.is-active { background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 16%, transparent); color: var(--dsw-alias-label-primary); }',
       '.rl-rail-item-label { flex: 1 1 auto; }',
       '.rl-rail-item-count { color: var(--dsw-alias-label-tertiary); font-size: 10px; }',
+      '.rl-rail-node { display: flex; align-items: center; gap: 1px; min-width: 0; }',
+      '.rl-rail-chevron { flex: 0 0 14px; width: 14px; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 9px; cursor: pointer; }',
+      '.rl-rail-chevron:disabled { visibility: hidden; }',
       '.rl-rail-tree { display: block; width: 100%; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10.5px; text-align: left; padding: 2px 4px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-rail-tree:hover { color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); }',
       '.rl-rail-tree.is-highlight { outline: 1px solid color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 70%, transparent); outline-offset: -1px; }',
@@ -13444,6 +13449,35 @@ window.__ModuleLoader__.load({
           setActionError(describeError(error, t));
         }
       }, [projectId, reloadCollections, selectedIds, t]);
+      const showTreeInDag = React.useCallback((kind, id) => {
+        const nodeIds = kind === 'family'
+          ? clusterSubtreeMemberNodes(collections, id)
+          : questionSubtreeAnchorNodes(questions, id);
+        const unique = [...new Set(nodeIds.filter((nodeId) => firstString(nodeId) !== ''))];
+        if (unique.length > 0) applySelection(unique, unique[0]);
+        setFamilyFocus(null);
+        setHighlightClusterIds(new Set());
+        pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+      }, [applySelection, collections, familyDrill, questionDrill, questions]);
+
+      const pickRailNode = React.useCallback((kind, id) => {
+        const nodeId = firstString(id);
+        if (kind === 'family') {
+          const tree = clusterLevels(collections);
+          const kids = asArray(tree.childrenOf.get(nodeId));
+          if (kids.length === 0) { showTreeInDag('family', nodeId); return; }
+          setFamilyFocus(null);
+          setHighlightClusterIds(new Set());
+          pushPlaneEntry({ plane: 'family', family: [...asArray(tree.ancestors.get(nodeId)), nodeId], inquiry: questionDrill });
+          return;
+        }
+        const tree = questionTree(questions);
+        const kids = asArray(tree.childrenOf.get(nodeId));
+        if (kids.length === 0) { showTreeInDag('inquiry', nodeId); return; }
+        setQuestionFocus(null);
+        pushPlaneEntry({ plane: 'inquiry', family: familyDrill, inquiry: [...asArray(tree.ancestors.get(nodeId)), nodeId] });
+      }, [collections, familyDrill, pushPlaneEntry, questionDrill, questions, showTreeInDag]);
+
       const createParentCluster = React.useCallback(() => {
         const ids = [...selectedClusterIds];
         if (ids.length === 0) return;
@@ -14736,10 +14770,8 @@ window.__ModuleLoader__.load({
               if (next !== 'family') setFamilyFocus(null);
               if (next !== 'inquiry') setQuestionFocus(null);
             },
-            onPath: (kind, path) => {
-              if (kind === 'family') { setFamilyFocus(null); pushPlaneEntry({ plane: 'family', family: path, inquiry: questionDrill }); }
-              else { setQuestionFocus(null); pushPlaneEntry({ plane: 'inquiry', family: familyDrill, inquiry: path }); }
-            },
+            onPick: pickRailNode,
+            onTreeMenu: (kind, id, x, y) => setLayerMenu({ kind: 'tree-' + kind, id, x, y }),
             onViewChange: changePlaneView,
           }),
           layerMenu === null ? null : h('div', {
@@ -14750,7 +14782,19 @@ window.__ModuleLoader__.load({
             h('div', { className: 'rl-layer-menu-title' }, layerMenu.kind === 'family'
               ? t('ws.planes.selectedClusters', { count: selectedClusterIds.size })
               : t('ws.planes.inquiryLayer')),
-            layerMenu.kind === 'family'
+            layerMenu.kind === 'tree-family' || layerMenu.kind === 'tree-inquiry'
+              ? [
+                  h(LabButton, { key: 'tm-dag', label: t('ws.planes.showInDag'), variant: 'primary', testId: 'layer-menu-dag', onClick: () => {
+                    showTreeInDag(layerMenu.kind === 'tree-family' ? 'family' : 'inquiry', layerMenu.id);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'tm-drill', label: t('ws.planes.drillIn'), variant: 'ghost', onClick: () => {
+                    pickRailNode(layerMenu.kind === 'tree-family' ? 'family' : 'inquiry', layerMenu.id);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'tm-close', label: t('ws.planes.close'), variant: 'ghost', onClick: () => setLayerMenu(null) }),
+                ]
+              : layerMenu.kind === 'family'
               ? [
                   h(LabButton, { key: 'lm-drill', label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
                     const target = clusterDrillTarget(collections, layerMenu.id);
@@ -16710,47 +16754,102 @@ window.__ModuleLoader__.load({
         }));
     }
 
-    /** Right-side directory: the layer stack plus the visible cluster/question trees. */
-    function LayerRail({ layer, familyPath, questionPath, collections, questions, highlightIds, view, t, onLayer, onPath, onViewChange }) {
+    /** Every DAG node inside a cluster subtree (for "show in DAG"). */
+    function clusterSubtreeMemberNodes(collections, clusterId) {
+      const tree = clusterLevels(collections);
+      const seen = new Set();
+      const out = [];
+      const walk = (id) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        const row = tree.byId.get(id);
+        if (row === undefined) return;
+        for (const member of asArray(row.members)) {
+          if (firstString(member.type) === 'node') out.push(firstString(member.id));
+        }
+        for (const child of asArray(tree.childrenOf.get(id))) walk(child);
+      };
+      walk(firstString(clusterId));
+      return [...new Set(out)];
+    }
+
+    /** Every DAG node anchored by a question subtree (for "show in DAG"). */
+    function questionSubtreeAnchorNodes(questions, questionId) {
+      const tree = questionTree(questions);
+      const seen = new Set();
+      const out = [];
+      const walk = (id) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        const row = tree.byId.get(id);
+        if (row === undefined) return;
+        for (const node of asArray(asObject(row.anchors).nodes)) out.push(firstString(node));
+        for (const child of asArray(tree.childrenOf.get(id))) walk(child);
+      };
+      walk(firstString(questionId));
+      return [...new Set(out)];
+    }
+
+    /** Collapsible directory tree for the layer stack (clusters, conversations). */
+    function LayerRail({ layer, familyPath, questionPath, collections, questions, highlightIds, view, t, onLayer, onPick, onTreeMenu, onViewChange }) {
+      const [collapsed, setCollapsed] = React.useState(() => new Set());
       const familyTree = clusterLevels(collections);
       const inquiryTree = questionTree(questions);
       const familyDepth = asArray(familyPath).length;
       const inquiryDepth = asArray(questionPath).length;
-      const renderFamilyNode = (id, depth) => {
-        const row = familyTree.byId.get(firstString(id));
-        if (row === undefined) return null;
-        const entered = layer === 'family' && familyDepth > 0 && firstString(familyPath[familyDepth - 1]) === firstString(id);
-        const highlighted = highlightIds instanceof Set && highlightIds.has(firstString(id));
-        const active = entered || highlighted;
-        const kids = asArray(familyTree.childrenOf.get(firstString(id)));
+      const toggle = (key) => setCollapsed((previous) => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+      });
+      const treeRow = (kind, id, depth, label, options) => {
+        const key = kind + ':' + id;
+        const kids = options.kids;
+        const isCollapsed = collapsed.has(key);
+        const active = options.active === true;
+        const highlighted = options.highlighted === true;
         return [
-          h('button', {
-            key: 'rail-cluster-' + id,
-            type: 'button',
-            className: 'rl-rail-tree rl-rail-tree-depth-' + String(Math.min(depth, 6)) + (active ? ' is-active' : '') + (highlighted ? ' is-highlight' : ''),
-            style: { paddingLeft: String(8 + depth * 10) + 'px' },
-            'data-testid': 'rail-cluster-' + id,
-            onClick: () => onPath('family', [...asArray(familyTree.ancestors.get(firstString(id))), firstString(id)]),
-          }, h('span', { className: 'rl-rail-tree-name' }, String(row.name ?? id))),
-          ...kids.flatMap((childId) => renderFamilyNode(childId, depth + 1)),
+          h('div', {
+            key: 'rail-node-' + key,
+            className: 'rl-rail-node',
+            style: { paddingLeft: String(4 + depth * 10) + 'px' },
+          },
+            h('button', {
+              type: 'button',
+              className: 'rl-rail-chevron',
+              'aria-label': isCollapsed ? t('ws.planes.expand') : t('ws.planes.collapse'),
+              'data-testid': 'rail-toggle-' + kind + '-' + id,
+              disabled: kids.length === 0,
+              onClick: () => toggle(key),
+            }, kids.length === 0 ? '' : (isCollapsed ? '▸' : '▾')),
+            h('button', {
+              type: 'button',
+              className: 'rl-rail-tree' + (active ? ' is-active' : '') + (highlighted ? ' is-highlight' : ''),
+              title: label,
+              'data-testid': 'rail-' + (kind === 'family' ? 'cluster' : 'question') + '-' + id,
+              onClick: () => onPick(kind, id),
+              onContextMenu: (event) => {
+                event.preventDefault?.();
+                if (kids.length > 0 && typeof onTreeMenu === 'function') onTreeMenu(kind, id, event.clientX ?? 0, event.clientY ?? 0);
+              },
+            }, h('span', { className: 'rl-rail-tree-name' }, label))),
+          ...(isCollapsed ? [] : kids.flatMap((childId) => renderNode(kind, childId, depth + 1))),
         ];
       };
-      const renderQuestionNode = (id, depth) => {
+      const renderNode = (kind, id, depth) => {
+        if (kind === 'family') {
+          const row = familyTree.byId.get(firstString(id));
+          if (row === undefined) return [];
+          const kids = asArray(familyTree.childrenOf.get(firstString(id)));
+          const active = layer === 'family' && familyDepth > 0 && firstString(familyPath[familyDepth - 1]) === firstString(id);
+          const highlighted = highlightIds instanceof Set && highlightIds.has(firstString(id));
+          return treeRow('family', firstString(id), depth, String(row.name ?? id), { kids, active, highlighted });
+        }
         const row = inquiryTree.byId.get(firstString(id));
-        if (row === undefined) return null;
-        const active = layer === 'inquiry' && inquiryDepth > 0 && firstString(questionPath[inquiryDepth - 1]) === firstString(id);
+        if (row === undefined) return [];
         const kids = asArray(inquiryTree.childrenOf.get(firstString(id)));
-        return [
-          h('button', {
-            key: 'rail-question-' + id,
-            type: 'button',
-            className: 'rl-rail-tree' + (active ? ' is-active' : ''),
-            style: { paddingLeft: String(8 + depth * 10) + 'px' },
-            'data-testid': 'rail-question-' + id,
-            onClick: () => onPath('inquiry', [...asArray(inquiryTree.ancestors.get(firstString(id))), firstString(id)]),
-          }, h('span', { className: 'rl-rail-tree-name' }, String(row.text ?? id).slice(0, 18))),
-          ...kids.flatMap((childId) => renderQuestionNode(childId, depth + 1)),
-        ];
+        const active = layer === 'inquiry' && inquiryDepth > 0 && firstString(questionPath[inquiryDepth - 1]) === firstString(id);
+        return treeRow('inquiry', firstString(id), depth, String(row.text ?? id).slice(0, 20), { kids, active, highlighted: false });
       };
       return h('aside', { className: 'rl-layer-rail', 'data-testid': 'layer-rail' },
         h('div', { className: 'rl-rail-group' },
@@ -16761,12 +16860,10 @@ window.__ModuleLoader__.load({
             h('span', { className: 'rl-rail-item-label' }, t('ws.planes.dagLayer'))),
           h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'family' ? ' is-active' : ''), 'data-testid': 'rail-family', onClick: () => onLayer('family') },
             h('span', { className: 'rl-rail-item-label' }, t('ws.planes.clusterLayer'))),
-          h('button', { type: 'button', className: 'rl-rail-tree' + (layer === 'family' && familyDepth === 0 ? ' is-active' : ''), onClick: () => onPath('family', []) }, t('ws.planes.rootLevel')),
-          ...asArray(familyTree.roots).flatMap((id) => renderFamilyNode(id, 1)),
+          ...asArray(familyTree.roots).flatMap((id) => renderNode('family', id, 1)),
           h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'inquiry' ? ' is-active' : ''), 'data-testid': 'rail-inquiry', onClick: () => onLayer('inquiry') },
             h('span', { className: 'rl-rail-item-label' }, t('ws.planes.inquiryLayer'))),
-          h('button', { type: 'button', className: 'rl-rail-tree' + (layer === 'inquiry' && inquiryDepth === 0 ? ' is-active' : ''), onClick: () => onPath('inquiry', []) }, t('ws.planes.rootLevel')),
-          ...asArray(inquiryTree.roots).flatMap((id) => renderQuestionNode(id, 1))),
+          ...asArray(inquiryTree.roots).flatMap((id) => renderNode('inquiry', id, 1))),
         h('div', { className: 'rl-rail-views' },
           [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['overlay', 'ws.planes.modeOverlay'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h('button', {
             key: 'rv-' + id,
@@ -28283,7 +28380,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, clusterDrillTarget, terminalJumpTarget };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, clusterDrillTarget, clusterSubtreeMemberNodes, questionSubtreeAnchorNodes, terminalJumpTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,

@@ -2044,6 +2044,7 @@
     "ws.thread.clusters": "{count} clusters",
     "ws.planes.expandMembers": "Expand members",
     "ws.planes.parentCluster": "Group into parent",
-    "ws.planes.parentClusterTitle": "Create a higher-level cluster from the selected clusters"
+    "ws.planes.parentClusterTitle": "Create a higher-level cluster from the selected clusters",
+    "ws.planes.showInDag": "Show in DAG"
   }
 }
