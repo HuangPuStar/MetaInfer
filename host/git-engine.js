@@ -867,6 +867,34 @@ export function createGitEngine(ctx, options = {}) {
     return true;
   }
 
+  /**
+   * Delete the project-scoped refs this engine owns. Only the two managed
+   * namespaces are accepted: a caller can never point this at `main` or an
+   * unrelated branch. Best-effort per ref; failures are reported, not thrown,
+   * because the project record is already being removed at that point.
+   * @param {string} repoRoot repository root.
+   * @param {string[]} refs full refnames (refs/heads/dshex/<projectId>/... or refs/tags/dshex-sealed/<projectId>/...).
+   * @param {{projectId?:string}} [options] when projectId is given the ref must belong to that project.
+   * @returns {Promise<{removed:number, refs:string[], failed:{ref:string, error:string}[]}>}
+   */
+  async function deleteManagedRefs(repoRoot, refs, options = {}) {
+    const removed = [];
+    const failed = [];
+    const projectId = typeof options.projectId === 'string' ? options.projectId : null;
+    const scope = projectId === null ? '[^/]+' : projectId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`^refs/(heads/dshex/${scope}/|tags/dshex-sealed/${scope}/)`);
+    for (const ref of Array.isArray(refs) ? refs : []) {
+      if (typeof ref !== 'string' || !pattern.test(ref)) {
+        failed.push({ ref: String(ref ?? ''), error: 'refusing a ref outside the managed dshex namespaces' });
+        continue;
+      }
+      const result = await runGit(['-C', repoRoot, 'update-ref', '-d', ref], { cwd: repoRoot, timeoutMs: 30_000 });
+      if (result.code === 0) removed.push(ref);
+      else failed.push({ ref, error: (result.stderr.trim() || 'git update-ref failed').slice(0, 200) });
+    }
+    return { removed: removed.length, refs: removed, failed };
+  }
+
   /** Create (or move) an annotated ref used as the node seal tag. */
   async function tagCommit(repoRoot, tagName, commit) {
     const result = await runGit(['-C', repoRoot, 'tag', '-f', tagName, commit], { cwd: repoRoot, timeoutMs: 30_000 });
@@ -882,6 +910,7 @@ export function createGitEngine(ctx, options = {}) {
     resolveBranch,
     ensureWorktree,
     removeWorktree,
+    deleteManagedRefs,
     untrackedFiles,
     ensureRepoExcludes,
     mergeBranchIntoWorktree,

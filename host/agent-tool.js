@@ -179,6 +179,7 @@ export const AGENT_TOOL_PARAMETERS = {
         summary: { type: 'string', description: 'for finish_merge: merge summary' },
         remote: { type: 'string', description: 'for push_project: remote name, default origin' },
         removeWorktrees: { type: 'boolean', description: 'for delete_project: remove node worktree directories (branches/tags kept)' },
+        removeGitRefs: { type: 'boolean', description: 'for delete_project: also delete the managed Git branches (dshex/<projectId>/*) and seal tags (dshex-sealed/<projectId>/*); node worktrees are removed too' },
         create: { type: 'boolean', description: 'for copilot: create a new private Copilot session instead of reusing the active one' },
         title: { type: 'string', description: 'for copilot: display title of a newly created Copilot session' },
         sessionId: { type: 'string', description: 'for copilot: switch to this existing private Copilot session id' },

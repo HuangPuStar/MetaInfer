@@ -783,6 +783,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     if (type === 'project.delete') {
       return ok(await service.deleteProject(body.projectId, {
         removeWorktrees: body.removeWorktrees === true,
+        removeGitRefs: body.removeGitRefs === true,
         exec: actor,
         claim: body.claim,
         chiefConfirmed: body.chiefConfirmed === true,

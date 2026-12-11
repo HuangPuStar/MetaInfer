@@ -553,6 +553,7 @@ window.__ModuleLoader__.load({
       "landing.delete.error.project_busy": "项目仍有节点在运行，无法删除",
       "landing.delete.error.project_not_found": "项目不存在或已被删除",
       "landing.delete.warning": "此操作不可撤销。",
+      "landing.delete.refs": "同时删除 Git 分支与 tag（不可恢复）",
       "landing.delete.worktrees": "同时删除节点 worktree（Git 分支与 tag 保留）",
       "landing.host.down": "Host 服务不可用",
       "landing.host.ready": "Host 服务就绪",
@@ -2399,6 +2400,7 @@ window.__ModuleLoader__.load({
       "landing.delete.error.project_busy": "A node is still running in this project; it cannot be deleted",
       "landing.delete.error.project_not_found": "The project does not exist or was already deleted",
       "landing.delete.warning": "This action cannot be undone.",
+      "landing.delete.refs": "Also delete the Git branches and tags (cannot be undone)",
       "landing.delete.worktrees": "Also delete node worktrees (Git branches and tags are kept)",
       "landing.host.down": "Host service unavailable",
       "landing.host.ready": "Host service ready",
@@ -9212,7 +9214,7 @@ window.__ModuleLoader__.load({
         setDeleteTarget(null);
         setDeleteError('');
       }, [deleteBusy]);
-      const confirmDelete = React.useCallback(async (removeWorktrees) => {
+      const confirmDelete = React.useCallback(async (removeWorktrees, removeGitRefs) => {
         const target = deleteTarget;
         if (target === null) return;
         const id = projectIdOf(target);
@@ -9221,7 +9223,7 @@ window.__ModuleLoader__.load({
         setDeleteError('');
         try {
           await api.command(
-            { type: 'project.delete', projectId: id, removeWorktrees: removeWorktrees === true, humanConfirmed: true },
+            { type: 'project.delete', projectId: id, removeWorktrees: removeWorktrees === true, removeGitRefs: removeGitRefs === true, humanConfirmed: true },
             undefined,
             t,
           );
@@ -12598,13 +12600,13 @@ window.__ModuleLoader__.load({
         setDeleteOpen(false);
         setDeleteError('');
       }, [deleteBusy]);
-      const confirmDeleteProject = React.useCallback(async (removeWorktrees) => {
+      const confirmDeleteProject = React.useCallback(async (removeWorktrees, removeGitRefs) => {
         if (deleteBusy) return;
         setDeleteBusy(true);
         setDeleteError('');
         try {
           await api.command(
-            { type: 'project.delete', projectId, removeWorktrees: removeWorktrees === true, humanConfirmed: true },
+            { type: 'project.delete', projectId, removeWorktrees: removeWorktrees === true, removeGitRefs: removeGitRefs === true, humanConfirmed: true },
             undefined,
             t,
           );
@@ -17900,6 +17902,7 @@ window.__ModuleLoader__.load({
     /** Delete-project confirmation with the optional worktree removal checkbox. */
     function DeleteProjectDialog({ projectName, busy, error, onConfirm, onCancel, t }) {
       const [removeWorktrees, setRemoveWorktrees] = React.useState(false);
+      const [removeGitRefs, setRemoveGitRefs] = React.useState(false);
       React.useEffect(() => {
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
@@ -17935,6 +17938,17 @@ window.__ModuleLoader__.load({
               }),
               h('span', null, t('landing.delete.worktrees')),
             ),
+            h(
+              'label',
+              { className: 'rl-delete-option' },
+              h('input', {
+                type: 'checkbox',
+                checked: removeGitRefs,
+                disabled: busy === true,
+                onChange: (event) => setRemoveGitRefs(event?.target.checked === true),
+              }),
+              h('span', null, t('landing.delete.refs')),
+            ),
             h('p', { className: 'rl-delete-warning' }, t('landing.delete.warning')),
             error ? h('p', { className: 'rl-error-text', role: 'alert' }, t('landing.delete.error') + ': ' + error) : null,
           ),
@@ -17946,7 +17960,7 @@ window.__ModuleLoader__.load({
               label: busy === true ? t('landing.delete.deleting') : t('landing.delete.confirm'),
               variant: 'ghost',
               disabled: busy === true,
-              onClick: () => onConfirm(removeWorktrees),
+              onClick: () => onConfirm(removeWorktrees, removeGitRefs),
             }),
           ),
         ),

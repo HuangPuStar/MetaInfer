@@ -346,6 +346,7 @@
     "landing.delete.error.project_busy": "项目仍有节点在运行，无法删除",
     "landing.delete.error.project_not_found": "项目不存在或已被删除",
     "landing.delete.warning": "此操作不可撤销。",
+    "landing.delete.refs": "同时删除 Git 分支与 tag（不可恢复）",
     "landing.delete.worktrees": "同时删除节点 worktree（Git 分支与 tag 保留）",
     "landing.host.down": "Host 服务不可用",
     "landing.host.ready": "Host 服务就绪",

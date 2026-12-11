@@ -346,6 +346,7 @@
     "landing.delete.error.project_busy": "A node is still running in this project; it cannot be deleted",
     "landing.delete.error.project_not_found": "The project does not exist or was already deleted",
     "landing.delete.warning": "This action cannot be undone.",
+    "landing.delete.refs": "Also delete the Git branches and tags (cannot be undone)",
     "landing.delete.worktrees": "Also delete node worktrees (Git branches and tags are kept)",
     "landing.host.down": "Host service unavailable",
     "landing.host.ready": "Host service ready",

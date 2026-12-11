@@ -3621,8 +3621,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     // below compares against the revision the delete will actually observe.
     authorization = await authorizeIrreversibleTool(projectId, 'delete_project', options, options.exec ?? null);
     const removeWorktrees = options.removeWorktrees === true;
+    const removeGitRefs = options.removeGitRefs === true;
     let worktreesRemoved = 0;
-    if (removeWorktrees && git?.removeWorktree) {
+    // Deleting the managed refs implies dropping the worktrees that hold them;
+    // a branch checked out in a worktree must not be left behind as dangling.
+    if ((removeWorktrees || removeGitRefs) && git?.removeWorktree) {
       for (const node of nodes) {
         try {
           if (await git.removeWorktree(project.repo.path, node.git.worktreePath)) worktreesRemoved += 1;
@@ -3637,6 +3640,18 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         // Ignore missing worktree root.
       }
     }
+    let refsRemoved = 0;
+    let refsFailed = [];
+    if (removeGitRefs && git?.deleteManagedRefs && git?.listRefs) {
+      const branches = await git.listRefs(project.repo.path, `refs/heads/dshex/${projectId}/`);
+      const tags = await git.listRefs(project.repo.path, `refs/tags/dshex-sealed/${projectId}/`);
+      const managed = [...new Set([...branches, ...tags])];
+      if (managed.length > 0) {
+        const outcome = await git.deleteManagedRefs(project.repo.path, managed, { projectId });
+        refsRemoved = outcome.removed;
+        refsFailed = outcome.failed;
+      }
+    }
     const deleted = await kernel.executor.deleteProject(projectId, {
       actor: authorization.actor,
       expectedRevision: authorization.projectRevision,
@@ -3644,7 +3659,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (deleted.ok !== true) throw new LabError(deleted.code ?? 'commit_failed', deleted.message ?? 'delete failed', deleted.code === 'stale_basis' ? 409 : 500);
     diffCache.reset(projectId);
     auto?.forget?.(projectId);
-    return { deleted: true, projectId, worktreesRemoved, removeWorktrees };
+    return { deleted: true, projectId, worktreesRemoved, removeWorktrees, refsRemoved, removeGitRefs, refsFailed };
   }
 
   async function cancelNode(projectId, nodeId, options = {}) {
@@ -7100,7 +7115,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'start_node') return runtime.start(input?.projectId, input?.nodeId);
     if (action === 'retry_node') return retryNode(input?.projectId, input?.nodeId, input);
     if (action === 'escalate_node') return escalateNode(input?.projectId, input?.nodeId, input);
-    if (action === 'delete_project') return deleteProject(input?.projectId, { removeWorktrees: input?.removeWorktrees === true, nodeId: input?.nodeId, exec });
+    if (action === 'delete_project') return deleteProject(input?.projectId, { removeWorktrees: input?.removeWorktrees === true, removeGitRefs: input?.removeGitRefs === true, nodeId: input?.nodeId, exec });
     if (action === 'cancel_node') return cancelNode(input?.projectId, input?.nodeId, { exec, claim: input?.claim, chiefConfirmed: input?.chiefConfirmed });
     if (action === 'message_node') return runtime.message(input?.projectId, input?.nodeId, input?.text);
     if (action === 'node_files') return ensureNodeWorktree(input?.projectId, input?.nodeId);
