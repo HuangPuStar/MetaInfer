@@ -1167,6 +1167,31 @@ host.remove();
     }));
     await wait(40);
   });
+  // The question tree is cleaned: multi-parent, dangling, self and cyclic refs.
+  {
+    const messy = [
+      { id: 'q1', text: 'root', anchors: { refs: [] } },
+      { id: 'q2', text: 'multi parent', anchors: { refs: ['q1', 'q3'] } },
+      { id: 'q3', text: 'other root', anchors: { refs: [] } },
+      { id: 'q4', text: 'self ref', anchors: { refs: ['q4'] } },
+      { id: 'q5', text: 'dangling', anchors: { refs: ['missing'] } },
+      { id: 'q6', text: 'cycle a', anchors: { refs: ['q7'] } },
+      { id: 'q7', text: 'cycle b', anchors: { refs: ['q6'] } },
+      { id: 'q1', text: 'duplicate', anchors: { refs: [] } },
+    ];
+    const tree = dag.questionTree(messy);
+    check('a multi-parent question appears under one parent only',
+      (tree.childrenOf.get('q1') ?? []).filter((id) => id === 'q2').length === 1
+      && (tree.childrenOf.get('q3') ?? []).includes('q2') === false,
+      JSON.stringify([...tree.childrenOf.entries()]));
+    check('self and dangling refs become roots',
+      tree.roots.includes('q4') && tree.roots.includes('q5'), JSON.stringify(tree.roots));
+    check('a reference cycle is broken into roots',
+      tree.roots.includes('q6') && tree.roots.includes('q7'), JSON.stringify(tree.roots));
+    check('duplicate ids collapse to one row', tree.byId.get('q1').text === 'root');
+    check('every node has an ancestor path', ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7'].every((id) => tree.ancestors.has(id)));
+  }
+
   // Terminal conversation nodes lead to their anchors' cluster or the DAG.
   {
     const collections = [{ id: 'c1', name: 'TN', members: [{ type: 'node', id: 'n1' }] }];

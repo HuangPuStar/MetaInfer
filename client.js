@@ -13565,17 +13565,9 @@ window.__ModuleLoader__.load({
                 }, undefined, t);
                 const row = asObject(asObject(created).question ?? created);
                 await api.command({ type: 'question.attach', projectId, parentId: row.id, childIds: refs }, undefined, t);
-                setQuestions((previous) => {
-                  const childSet = new Set(refs.map(String));
-                  const updated = previous.map((question) => {
-                    if (!childSet.has(firstString(question.id))) return question;
-                    const anchorsOf = asObject(question.anchors);
-                    const existing = asArray(anchorsOf.refs).map(String);
-                    if (existing.includes(firstString(row.id))) return question;
-                    return { ...question, anchors: { ...anchorsOf, refs: [...existing, firstString(row.id)] } };
-                  });
-                  return [row, ...updated];
-                });
+                // Refetch the canonical list so the client tree and the store cannot drift.
+                const refreshed = await api.fetchQuestions(projectId, '', undefined, t);
+                setQuestions(asArray(asObject(refreshed).questions));
                 setSelectedQuestionIds(new Set());
                 openThread(row);
               } catch (error) {
@@ -16990,24 +16982,63 @@ window.__ModuleLoader__.load({
 
     /** Question hierarchy: anchors.refs point from a follow-up to its parent. */
     function questionTree(questions) {
-      const rows = asArray(questions);
-      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      // Hierarchy is derived from anchors.refs — the single source of truth. Stored data
+      // can still be messy (older clients wrote multi-parent refs, cycles or dangling
+      // ids), so the tree is cleaned deterministically:
+      //   - duplicate ids collapse to the first row;
+      //   - refs to missing questions and self-refs are ignored;
+      //   - a question with several valid parents attaches to its first parent once
+      //     (never duplicated in the tree);
+      //   - primary-parent cycles break by promoting the nodes to roots.
+      const rows = [];
+      const byId = new Map();
+      for (const row of asArray(questions)) {
+        const id = firstString(row.id);
+        if (id === '' || byId.has(id)) continue;
+        byId.set(id, row);
+        rows.push(row);
+      }
+      const primaryParent = new Map();
       const childrenOf = new Map();
-      const isChild = new Set();
       for (const row of rows) {
-        const childId = firstString(row.id);
-        for (const ref of asArray(asObject(row.anchors).refs)) {
-          const parentId = firstString(ref);
-          if (!byId.has(parentId)) continue;
-          isChild.add(childId);
-          const list = childrenOf.get(parentId) ?? [];
-          list.push(childId);
-          childrenOf.set(parentId, list);
+        const id = firstString(row.id);
+        const refs = asArray(asObject(row.anchors).refs)
+          .map((ref) => firstString(ref))
+          .filter((ref) => ref !== '' && ref !== id && byId.has(ref));
+        if (refs.length === 0) continue;
+        const parent = refs[0];
+        primaryParent.set(id, parent);
+        const list = childrenOf.get(parent) ?? [];
+        list.push(id);
+        childrenOf.set(parent, list);
+      }
+      // Break cycles in the primary-parent links.
+      for (const row of rows) {
+        const id = firstString(row.id);
+        const path = [];
+        const seen = new Set();
+        let cursor = id;
+        while (cursor !== undefined && !seen.has(cursor)) {
+          seen.add(cursor);
+          path.push(cursor);
+          cursor = primaryParent.get(cursor);
+        }
+        if (cursor !== undefined && path.includes(cursor)) {
+          for (const nodeId of path.slice(path.indexOf(cursor))) {
+            const parent = primaryParent.get(nodeId);
+            if (parent !== undefined) {
+              primaryParent.delete(nodeId);
+              childrenOf.set(parent, asArray(childrenOf.get(parent)).filter((childId) => childId !== nodeId));
+            }
+          }
         }
       }
-      const roots = rows.filter((row) => !isChild.has(firstString(row.id))).map((row) => firstString(row.id));
+      const roots = rows.map((row) => firstString(row.id)).filter((id) => !primaryParent.has(id));
       const ancestors = new Map();
+      const visited = new Set();
       const walk = (id, path) => {
+        if (visited.has(id)) return;
+        visited.add(id);
         ancestors.set(id, path);
         for (const child of asArray(childrenOf.get(id))) walk(child, [...path, id]);
       };
