@@ -2045,6 +2045,7 @@
     "ws.planes.expandMembers": "展开成员",
     "ws.planes.parentCluster": "建高级簇",
     "ws.planes.parentClusterTitle": "用选中的簇创建一个更高级的簇",
-    "ws.planes.showInDag": "在DAG中显示"
+    "ws.planes.showInDag": "在DAG中显示",
+    "ws.planes.askSelectedQuestions": "对选中的 {count} 个对话提问"
   }
 }

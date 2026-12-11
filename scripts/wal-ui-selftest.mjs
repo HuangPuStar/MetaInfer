@@ -1187,6 +1187,14 @@ host.remove();
     const allNodes = dag.clusterSubtreeMemberNodes(nested, 'root');
     check('a cluster subtree collects every member node',
       allNodes.includes('n1') && allNodes.includes('n2') && allNodes.length === 2, JSON.stringify(allNodes));
+    const meta = dag.multiQuestionAnchors([
+      { id: 'qa', anchors: { nodes: ['n1'], clusters: ['c1'] } },
+      { id: 'qb', anchors: { nodes: ['n2'], clusters: [] } },
+    ], ['qa', 'qb'], []);
+    check('a meta question anchors every selected conversation',
+      meta.nodeIds.includes('n1') && meta.nodeIds.includes('n2') && meta.clusterIds.includes('c1'),
+      JSON.stringify(meta));
+
     const questionNodes = dag.questionSubtreeAnchorNodes([
       { id: 'qa', anchors: { nodes: ['n1'], refs: [] } },
       { id: 'qb', anchors: { nodes: ['n2'], refs: ['qa'] } },

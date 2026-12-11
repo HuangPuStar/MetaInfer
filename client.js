@@ -1609,6 +1609,7 @@ window.__ModuleLoader__.load({
       "ws.planes.allLayers": "全部",
       "ws.planes.anchors": "锚定 {count}",
       "ws.planes.askCluster": "对簇提问",
+      "ws.planes.askSelectedQuestions": "对选中的 {count} 个对话提问",
       "ws.planes.child": "建子簇",
       "ws.planes.clear": "清除",
       "ws.planes.close": "关闭",
@@ -3654,6 +3655,7 @@ window.__ModuleLoader__.load({
       "ws.planes.allLayers": "All",
       "ws.planes.anchors": "{count} anchored",
       "ws.planes.askCluster": "Ask about clusters",
+      "ws.planes.askSelectedQuestions": "Ask about {count} selected conversations",
       "ws.planes.child": "New child",
       "ws.planes.clear": "Clear",
       "ws.planes.close": "Close",
@@ -13552,9 +13554,12 @@ window.__ModuleLoader__.load({
             closePrompt();
             void (async () => {
               try {
+                // Anchor the meta-question to everything the selected conversations
+                // point at, not only to the current node selection.
+                const anchors = multiQuestionAnchors(questions, refs, selectedIds);
                 const created = await api.command({
                   type: 'question.ask', projectId, text: clean,
-                  nodeIds: [...selectedIds], refs,
+                  nodeIds: anchors.nodeIds, refs, clusterIds: anchors.clusterIds,
                 }, undefined, t);
                 const row = asObject(asObject(created).question ?? created);
                 setQuestions((previous) => [row, ...previous]);
@@ -13566,7 +13571,7 @@ window.__ModuleLoader__.load({
             })();
           },
         });
-      }, [askPrompt, closePrompt, openThread, projectId, selectedIds, selectedQuestionIds, t]);
+      }, [askPrompt, closePrompt, openThread, projectId, questions, selectedIds, selectedQuestionIds, t]);
 
       const handleSelectionAction = React.useCallback((action, nodeId = null) => {
         const clicked = firstString(nodeId);
@@ -14736,12 +14741,18 @@ window.__ModuleLoader__.load({
                           pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
                         }
                       },
+                      highlightIds: selectedQuestionIds,
                       onSelect: (ids) => {
-                        for (const id of asArray(ids)) {
-                          if (!(selectedQuestionIds instanceof Set) || !selectedQuestionIds.has(firstString(id))) toggleQuestionSelection(firstString(id));
-                        }
+                        const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                        setSelectedQuestionIds(new Set(list));
                       },
-                      onContext: (id, x, y) => setLayerMenu({ kind: 'inquiry', id, x, y }),
+                      onContext: (id, x, y) => {
+                      const questionId = firstString(id);
+                      if (!(selectedQuestionIds instanceof Set) || !selectedQuestionIds.has(questionId)) {
+                        setSelectedQuestionIds(new Set([questionId]));
+                      }
+                      setLayerMenu({ kind: 'inquiry', id: questionId, x, y });
+                    },
                     });
                   })()
                 : h(GitGraphLayer, {
@@ -14828,6 +14839,7 @@ window.__ModuleLoader__.load({
                   h(LabButton, { key: 'lm-clear', label: t('ws.planes.clear'), variant: 'ghost', onClick: () => { setSelectedClusterIds(new Set()); setFamilyFocus(null); setLayerMenu(null); } }),
                 ]
               : [
+                  h(LabButton, { key: 'lm-meta', label: t('ws.planes.askSelectedQuestions', { count: selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0 }), variant: 'primary', disabled: !(selectedQuestionIds instanceof Set) || selectedQuestionIds.size === 0, testId: 'layer-menu-meta', onClick: () => { setLayerMenu(null); createMetaQuestion(); } }),
                   h(LabButton, { key: 'lm-jump', label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
                     const row = asArray(questions).find((question) => firstString(question.id) === firstString(layerMenu.id));
                     const target = terminalJumpTarget(row, collections);
@@ -16771,6 +16783,20 @@ window.__ModuleLoader__.load({
       };
       walk(firstString(clusterId));
       return [...new Set(out)];
+    }
+
+    /** Anchors for a meta-question over several conversations. */
+    function multiQuestionAnchors(questions, refs, fallbackNodeIds) {
+      const byId = new Map(asArray(questions).map((row) => [firstString(row.id), row]));
+      const nodeIds = new Set(asArray(fallbackNodeIds).map((id) => firstString(id)).filter((id) => id !== ''));
+      const clusterIds = new Set();
+      for (const ref of asArray(refs)) {
+        const row = byId.get(firstString(ref));
+        if (row === undefined) continue;
+        for (const nodeId of asArray(asObject(row.anchors).nodes)) nodeIds.add(firstString(nodeId));
+        for (const clusterId of asArray(asObject(row.anchors).clusters)) clusterIds.add(firstString(clusterId));
+      }
+      return { nodeIds: [...nodeIds], clusterIds: [...clusterIds] };
     }
 
     /** Every DAG node anchored by a question subtree (for "show in DAG"). */
@@ -28380,7 +28406,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, clusterDrillTarget, clusterSubtreeMemberNodes, questionSubtreeAnchorNodes, terminalJumpTarget };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, clusterDrillTarget, clusterSubtreeMemberNodes, questionSubtreeAnchorNodes, multiQuestionAnchors, terminalJumpTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard,
