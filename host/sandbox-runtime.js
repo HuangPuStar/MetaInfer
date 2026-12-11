@@ -105,6 +105,33 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       try {
         current = own(entry);
         const binding = current.node.sandbox;
+        if (!binding && !entry.bindingId && entry.startError === 'SANDBOX_INPUT') {
+          // backend.prepare rejects an unsupported demand (gpuCount>4 answers
+          // SANDBOX_INPUT) before the remote acquire, so no physical sandbox
+          // and no shared Host effect ever existed. Holding NO_CLEANUP_PROOF
+          // here used to keep the admission lease and the node's resourcesHeld
+          // until the 10-minute reaper sweep: the next start in the project
+          // answered HOST_QUOTA while resource_status still reported the whole
+          // pool free. Release that ownership right away instead of holding it.
+          // Any other pre-effect failure (e.g. an unconfirmed shared effect
+          // intent) still holds, because the broker side may be in flight.
+          await change(entry, 'node/sandbox_physically_clean', n => {
+            delete n.resourcesHeld; n.deadlineAt = null;
+            delete n.dispatchHold; delete n.sandboxGate;
+            if (n.termination) n.termination.verifiedClean = true;
+          });
+          own(entry);
+          const permit = await admission.release(entry.projectId, clone(entry.lease));
+          own(entry);
+          if (permit?.released !== true) { await hold(entry, 'ADMISSION_RELEASE_UNCONFIRMED'); return; }
+          await change(entry, 'node/sandbox_released', n => { delete n.admission; delete n.claim; });
+          own(entry, true);
+          if (admission.finalize) {
+            try { return await admission.finalize(entry.projectId, entry.nodeId, clone(entry.lease)); }
+            catch { return { released: false, held: true }; }
+          }
+          return { released: true };
+        }
         if (!binding || binding.attempt !== entry.attempt || binding.sessionId !== entry.sessionId) { await hold(entry, 'NO_CLEANUP_PROOF'); return; }
         entry.bindingId ??= binding.bindingId;
         const released = await backend.release(current.project, current.node);
@@ -328,6 +355,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         const current = own(entry);
         if (current.node.status === 'running') {
           if (clock() >= entry.deadlineAt) return await terminateEntry(entry, 'timeout');
+          entry.startError = error.code ?? 'SANDBOX_START_FAILED';
           await change(entry, 'node/failed', node => { node.status = 'failed'; node.error = { code: error.code ?? 'SANDBOX_START_FAILED', message: String(error.message ?? error).slice(0, 2000) }; endAttempt(node, 'failed', 'start_failed'); });
           await cleanup(entry);
         } else await change(entry, 'node/sandbox_gate', node => { node.sandboxGate = { profile: lease.profile, code: 'START_BLOCKED', blockers: [String(error.message ?? error).slice(0, 1000)], at: clock(), retryable: false }; });
