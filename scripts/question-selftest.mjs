@@ -107,6 +107,14 @@ let cycleError = null;
 try { await service.questionAttach(projectId, second.id, { childIds: [metaParent.id] }); } catch (error) { cycleError = error; }
 check('attaching cannot create a cycle', cycleError !== null && /cycle/.test(cycleError.message ?? ''), String(cycleError?.message));
 
+// Prompt preview and one-shot overrides.
+const preview = await service.questionPreview(projectId, { text: 'what changed?', nodeIds: ['n-1'] });
+check('the preview returns the assembled prompt',
+  typeof preview.prompt === 'string' && preview.prompt.includes('what changed?') && preview.prompt.includes('n-1')
+  && preview.prompt.includes('Anchored nodes'), String(preview.prompt).slice(0, 120));
+const messageOverridden = await service.questionMessage(projectId, second.id, { text: 'second turn', promptOverride: 'SECOND CUSTOM' });
+check('a message can override its next prompt', messageOverridden.promptOverride === 'SECOND CUSTOM', String(messageOverridden.promptOverride));
+
 const open = await service.questionList(projectId, { status: 'open' });
 check('open questions are listed', open.questions.length === 4, String(open.questions.length));
 

@@ -2081,6 +2081,7 @@ window.__ModuleLoader__.load({
       "ws.thread.agent": "agent",
       "ws.thread.anchors": "锚定节点（{count}）",
       "ws.thread.clusters": "{count} 个簇锚点",
+      "ws.thread.debugPrompt": "查看这条消息对应的提示词",
       "ws.thread.failed": "回答失败",
       "ws.thread.human": "我",
       "ws.thread.intro": "针对当前 {count} 个节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
@@ -2088,6 +2089,11 @@ window.__ModuleLoader__.load({
       "ws.thread.noAnchors": "这个问题没有锚定节点",
       "ws.thread.nodes": "对话节点（锚定 {count} · 证据 {evidence}）",
       "ws.thread.placeholder": "输入问题…",
+      "ws.thread.preview": "预览",
+      "ws.thread.previewCancel": "取消",
+      "ws.thread.previewLoading": "正在生成提示词…",
+      "ws.thread.previewOpen": "预览要发送的问题",
+      "ws.thread.previewTitle": "将发送给 LLM 的提示词（可修改）",
       "ws.thread.selectAnchors": "选中这些节点",
       "ws.thread.send": "发送",
       "ws.thread.sendHint": "⌘/Ctrl+Enter 发送",
@@ -4127,6 +4133,7 @@ window.__ModuleLoader__.load({
       "ws.thread.agent": "agent",
       "ws.thread.anchors": "Anchored nodes ({count})",
       "ws.thread.clusters": "{count} clusters",
+      "ws.thread.debugPrompt": "Show the prompt behind this message",
       "ws.thread.failed": "answer failed",
       "ws.thread.human": "me",
       "ws.thread.intro": "Ask about the {count} selected node(s). Every question gets its own thread and agent, and you can follow up.",
@@ -4134,6 +4141,11 @@ window.__ModuleLoader__.load({
       "ws.thread.noAnchors": "This question has no anchored nodes",
       "ws.thread.nodes": "Conversation nodes ({count} anchored · {evidence} evidence)",
       "ws.thread.placeholder": "Type your question…",
+      "ws.thread.preview": "Preview",
+      "ws.thread.previewCancel": "Cancel",
+      "ws.thread.previewLoading": "Building the prompt…",
+      "ws.thread.previewOpen": "Preview the outgoing prompt",
+      "ws.thread.previewTitle": "Prompt that will be sent to the LLM (editable)",
       "ws.thread.selectAnchors": "Select these nodes",
       "ws.thread.send": "Send",
       "ws.thread.sendHint": "⌘/Ctrl+Enter to send",
@@ -4835,6 +4847,16 @@ window.__ModuleLoader__.load({
       '.rl-selection-remove { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; font-size: 12px; line-height: 1; }',
       '.rl-selection-more { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
       '.rl-thread-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; flex: 1 1 auto; }',
+      '.rl-thread-debug-btn { align-self: flex-start; margin-top: 3px; padding: 0 5px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 5px; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 10px; cursor: pointer; }',
+      '.rl-thread-prompt { margin: 4px 0 0; padding: 6px 8px; max-height: 180px; overflow: auto; white-space: pre-wrap; font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,0.15)); border-radius: 6px; }',
+      '.rl-thread-preview-wrap { position: relative; display: inline-flex; }',
+      '.rl-thread-preview-menu { position: absolute; right: 0; bottom: 26px; z-index: 5; min-width: 180px; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 5px 16px rgba(0,0,0,0.25); }',
+      '.rl-thread-preview-item { display: block; width: 100%; padding: 5px 7px; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 11px; text-align: left; cursor: pointer; }',
+      '.rl-thread-preview-item:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); }',
+      '.rl-thread-preview-panel { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-thread-preview-head { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-thread-preview-text { width: 100%; min-height: 120px; max-height: 240px; resize: vertical; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,0.12)); color: var(--dsw-alias-label-primary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-thread-preview-actions { display: flex; justify-content: flex-end; gap: 6px; }',
       '.rl-thread-messages { display: flex; flex-direction: column; gap: 8px; overflow: auto; flex: 1 1 auto; min-height: 120px; }',
       '.rl-thread-message { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border-radius: 8px; border: 0.5px solid var(--dsw-alias-border-l2); }',
       '.rl-thread-human { background: var(--dsw-alias-bg-layer-2); }',
@@ -13184,11 +13206,11 @@ window.__ModuleLoader__.load({
         setThreadOpen(true);
         setThreadBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
       }, [selectedIds]);
-      const sendNewQuestion = React.useCallback(async (text) => {
+      const sendNewQuestion = React.useCallback(async (text, promptOverride) => {
         const ids = threadTargets;
         setThreadBusy(true);
         try {
-          const created = await api.command({ type: 'question.ask', projectId, text, nodeIds: ids, clusterIds: threadClusters }, undefined, t);
+          const created = await api.command({ type: 'question.ask', projectId, text, nodeIds: ids, clusterIds: threadClusters, ...(typeof promptOverride === 'string' ? { promptOverride } : {}) }, undefined, t);
           const row = asObject(asObject(created).question ?? created);
           setQuestions((previous) => [row, ...previous]);
           setThreadQuestion(row);
@@ -13222,10 +13244,22 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true; clearTimeout(timer); };
       }, [threadOpen, threadQuestion, projectId, t]);
 
-      const sendThreadMessage = React.useCallback(async (questionId, text) => {
+      const previewThreadPrompt = React.useCallback(async (text) => {
+        const data = await api.command({
+          type: 'question.preview', projectId, text,
+          questionId: threadQuestion === null ? undefined : firstString(asObject(threadQuestion).id),
+          nodeIds: threadTargets,
+          clusterIds: threadClusters,
+        }, undefined, t);
+        const body = asObject(data);
+        const prompt = typeof body.prompt === 'string' ? body.prompt : (typeof asObject(body.data).prompt === 'string' ? asObject(body.data).prompt : '');
+        return prompt;
+      }, [projectId, t, threadClusters, threadQuestion, threadTargets]);
+
+      const sendThreadMessage = React.useCallback(async (questionId, text, promptOverride) => {
         setThreadBusy(true);
         try {
-          const updated = await api.command({ type: 'question.message', projectId, questionId, text }, undefined, t);
+          const updated = await api.command({ type: 'question.message', projectId, questionId, text, ...(typeof promptOverride === 'string' ? { promptOverride } : {}) }, undefined, t);
           const row = asObject(asObject(updated).question ?? updated);
           setThreadQuestion(row);
           setQuestions((previous) => previous.map((entry) => (entry.id === row.id ? row : entry)));
@@ -15162,6 +15196,7 @@ window.__ModuleLoader__.load({
           onSelectAnchors: (ids) => { const list = asArray(ids).map((value) => firstString(value)).filter(Boolean); if (list.length > 0) applySelection(list, list[0]); },
           onCreate: sendNewQuestion,
           onMessage: sendThreadMessage,
+          onPreview: previewThreadPrompt,
           onGeometry: (patch) => setThreadBox((previous) => ({ ...previous, ...patch })),
           onClose: () => { setThreadOpen(false); setThreadQuestion(null); },
         }),
@@ -17630,23 +17665,41 @@ window.__ModuleLoader__.load({
      * Asking opens this window instead of a one-line composer: the question can be
      * followed up, and every answer lands in the same thread with its evidence.
      */
-    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, targets, nodes, favoriteIds, selectionCount, menuActions, t, onCreate, onMessage, onClose, onGeometry, onRaise, onFocusNode, onSelectAnchors, onOpenNodeDetail }) {
+    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, targets, nodes, favoriteIds, selectionCount, menuActions, t, onCreate, onMessage, onPreview, onClose, onGeometry, onRaise, onFocusNode, onSelectAnchors, onOpenNodeDetail }) {
       if (open !== true) return null;
       const [draft, setDraft] = React.useState('');
       const [error, setError] = React.useState('');
       const [nodeMenu, setNodeMenu] = React.useState(null);
+      const [promptIndex, setPromptIndex] = React.useState(null);
+      const [preview, setPreview] = React.useState(null);
+      const [previewMenu, setPreviewMenu] = React.useState(false);
       const active = question ?? null;
       React.useEffect(() => { setDraft(''); setError(''); }, [active?.id ?? 'new']);
       const messages = asArray(active?.messages);
-      const send = async () => {
+      const send = async (override) => {
         const text = draft.trim();
         if (text === '' || busy === true) return;
         setError('');
         try {
-          if (active === null) await onCreate(text);
-          else await onMessage(active.id, text);
+          if (active === null) await onCreate(text, override);
+          else await onMessage(active.id, text, override);
           setDraft('');
+          setPreview(null);
         } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      };
+      const openPreview = async () => {
+        setPreviewMenu(false);
+        const text = draft.trim();
+        if (text === '' || busy === true || typeof onPreview !== 'function') return;
+        setError('');
+        setPreview({ loading: true, base: text, text: '' });
+        try {
+          const prompt = await onPreview(text);
+          setPreview({ loading: false, base: text, text: String(prompt ?? '') });
+        } catch (reason) {
+          setPreview(null);
           setError(describeError(reason, t));
         }
       };
@@ -17736,6 +17789,30 @@ window.__ModuleLoader__.load({
               asArray(message.evidence).length === 0
                 ? null
                 : h('span', { className: 'rl-thread-evidence' }, t('ws.questions.evidence', { count: asArray(message.evidence).length })),
+              (() => {
+                // Agent messages carry the prompt that produced them; a human message
+                // shows the prompt of the reply that followed it.
+                let prompt = typeof message.prompt === 'string' && message.prompt !== '' ? message.prompt : '';
+                if (prompt === '' && String(message.role) !== 'agent') {
+                  for (let next = index + 1; next < messages.length; next += 1) {
+                    if (typeof messages[next]?.prompt === 'string' && messages[next].prompt !== '') { prompt = messages[next].prompt; break; }
+                  }
+                }
+                if (prompt === '') return null;
+                return [
+                  h('button', {
+                    key: 'prompt-' + index,
+                    type: 'button',
+                    className: 'rl-thread-debug-btn',
+                    title: t('ws.thread.debugPrompt'),
+                    'data-testid': 'thread-prompt-' + index,
+                    onClick: () => setPromptIndex(promptIndex === index ? null : index),
+                  }, '⌥'),
+                  promptIndex === index
+                    ? h('pre', { key: 'prompt-body-' + index, className: 'rl-thread-prompt', 'data-testid': 'thread-prompt-body-' + index }, prompt)
+                    : null,
+                ];
+              })(),
               ))),
         active !== null && asArray(active.messages).length > 0 && asArray(active.messages)[asArray(active.messages).length - 1].role === 'human'
           ? h('p', { className: 'rl-thread-waiting' }, t('ws.thread.waiting'))
@@ -17762,7 +17839,28 @@ window.__ModuleLoader__.load({
           }),
           h('div', { className: 'rl-thread-actions' },
             h('span', { className: 'rl-thread-hint' }, t('ws.thread.sendHint')),
-            h(LabButton, { label: t('ws.thread.send'), variant: 'primary', disabled: busy === true, onClick: () => { void send(); } }))),
+            h('span', { className: 'rl-thread-preview-wrap' },
+              h(LabButton, { label: t('ws.thread.preview') + ' ▾', variant: 'ghost', testId: 'thread-preview', onClick: () => setPreviewMenu(!previewMenu) }),
+              previewMenu
+                ? h('div', { className: 'rl-thread-preview-menu' },
+                    h('button', { type: 'button', className: 'rl-thread-preview-item', 'data-testid': 'thread-preview-open', onClick: () => { void openPreview(); } }, t('ws.thread.previewOpen')))
+                : null),
+            h(LabButton, { label: t('ws.thread.send'), variant: 'primary', disabled: busy === true, testId: 'thread-send', onClick: () => { void send(); } }))),
+        preview === null ? null : h('div', { className: 'rl-thread-preview-panel', 'data-testid': 'thread-preview-panel' },
+          h('div', { className: 'rl-thread-preview-head' }, t('ws.thread.previewTitle')),
+          preview.loading
+            ? h('p', { className: 'rl-hint' }, t('ws.thread.previewLoading'))
+            : h('textarea', {
+                className: 'rl-thread-preview-text',
+                rows: 8,
+                value: preview.text,
+                'aria-label': t('ws.thread.previewTitle'),
+                onInput: (event) => setPreview((previous) => (previous === null ? previous : { ...previous, text: event.target.value })),
+                onChange: (event) => setPreview((previous) => (previous === null ? previous : { ...previous, text: event.target.value })),
+              }),
+          h('div', { className: 'rl-thread-preview-actions' },
+            h(LabButton, { label: t('ws.thread.send'), variant: 'primary', disabled: busy === true || preview.loading === true, testId: 'thread-preview-send', onClick: () => { void send(preview.text); } }),
+            h(LabButton, { label: t('ws.thread.previewCancel'), variant: 'ghost', onClick: () => setPreview(null) }))),
       ));
     }
 

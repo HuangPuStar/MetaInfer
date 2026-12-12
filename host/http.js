@@ -849,6 +849,9 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     if (type === 'question.ask') {
       return ok(await service.questionAsk(body.projectId, body));
     }
+    if (type === 'question.preview') {
+      return ok(await service.questionPreview(body.projectId, body));
+    }
     if (type === 'question.attach') {
       return ok(await service.questionAttach(body.projectId, body.parentId ?? body.questionId, body));
     }

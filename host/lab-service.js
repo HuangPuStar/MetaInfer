@@ -5,6 +5,7 @@
  * uses, and later phases expose the same operations to agent tools.
  */
 import path from 'node:path';
+import { buildAnswerPrompt } from './answer-prompt.js';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
@@ -1266,6 +1267,8 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         throw new LabError('collection_not_found', `anchored cluster not found: ${clusterId}`, 404);
       }
     }
+    const promptOverride = typeof input.promptOverride === 'string' && input.promptOverride.trim() !== ''
+      ? input.promptOverride.slice(0, 200_000) : null;
     const priorityValue = Number.isFinite(Number(input.priority)) ? Math.trunc(Number(input.priority)) : 0;
     const question = {
       id: 'q-' + randomUUID().slice(0, 8),
@@ -1273,6 +1276,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       kind,
       text,
       anchors: { nodes: nodeIds, refs, clusters: clusterIds },
+      ...(promptOverride === null ? {} : { promptOverride }),
       priority: priorityValue,
       status: 'open',
       baseline: { revision: project.revision ?? 0, at: Date.now() },
@@ -1310,7 +1314,9 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const text = firstString(input.text).trim();
     if (text === '') throw new LabError('bad_request', 'message text is required', 400);
     const messages = [...(Array.isArray(current.messages) ? current.messages : []), { role: 'human', text, at: Date.now(), by: input.by ?? null }];
-    const next = { ...current, messages, status: 'open', updatedAt: Date.now() };
+    const override = typeof input.promptOverride === 'string' && input.promptOverride.trim() !== ''
+      ? input.promptOverride.slice(0, 200_000) : null;
+    const next = { ...current, messages, status: 'open', updatedAt: Date.now(), ...(override === null ? {} : { promptOverride: override }) };
     delete next.__created;
     await permitted(() => store.saveQuestion(project.id, next));
     void answerInBackground(project.id, questionId);
@@ -1360,6 +1366,28 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       updated.push(next);
     }
     return publicView({ parentId, children: updated });
+  }
+
+  /** The exact prompt that would be sent for a draft message (editable preview). */
+  async function questionPreview(projectId, input = {}) {
+    const project = requireProject(projectId);
+    const text = firstString(input.text).trim();
+    const questionId = firstString(input.questionId);
+    const existing = questionId === '' ? undefined : store.getQuestion(project.id, questionId);
+    const base = existing ?? {
+      id: 'preview',
+      projectId: project.id,
+      anchors: {
+        nodes: asStringArray(input.nodeIds ?? input.anchors),
+        refs: asStringArray(input.refs),
+        clusters: asStringArray(input.clusterIds),
+      },
+      messages: [],
+    };
+    const messages = [...(Array.isArray(base.messages) ? base.messages : [])];
+    if (text !== '') messages.push({ role: 'human', text, at: Date.now(), by: input.by ?? null });
+    const prompt = buildAnswerPrompt(store, project.id, { ...base, messages });
+    return publicView({ prompt, questionId: questionId === '' ? null : questionId });
   }
 
   async function questionAnswerNow(projectId, questionId) {
@@ -7529,6 +7557,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (action === 'question_answer') return questionAnswer(input?.projectId, input?.questionId, input ?? {});
     if (action === 'question_message') return questionMessage(input?.projectId, input?.questionId, input ?? {});
     if (action === 'question_answer_now') return questionAnswerNow(input?.projectId, input?.questionId);
+    if (action === 'question_preview') return questionPreview(input?.projectId, input ?? {});
     if (action === 'question_attach') return questionAttach(input?.projectId, input?.parentId ?? input?.questionId, input ?? {});
     if (action === 'question_resolve') return questionResolve(input?.projectId, input?.questionId, input ?? {});
     if (action === 'namespace_list') return namespaceList(input?.projectId);
@@ -7787,6 +7816,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     questionList,
     questionGet,
     questionAsk,
+    questionPreview,
     questionAttach,
     questionAnswer,
     questionMessage,

@@ -2046,6 +2046,12 @@
     "ws.planes.parentCluster": "Group into parent",
     "ws.planes.parentClusterTitle": "Create a higher-level cluster from the selected clusters",
     "ws.planes.showInDag": "Show in DAG",
-    "ws.planes.askSelectedQuestions": "Ask about {count} selected conversations"
+    "ws.planes.askSelectedQuestions": "Ask about {count} selected conversations",
+    "ws.thread.preview": "Preview",
+    "ws.thread.previewOpen": "Preview the outgoing prompt",
+    "ws.thread.previewTitle": "Prompt that will be sent to the LLM (editable)",
+    "ws.thread.previewLoading": "Building the prompt…",
+    "ws.thread.previewCancel": "Cancel",
+    "ws.thread.debugPrompt": "Show the prompt behind this message"
   }
 }

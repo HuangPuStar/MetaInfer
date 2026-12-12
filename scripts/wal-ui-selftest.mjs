@@ -1509,6 +1509,7 @@ host.remove();
   const selectedAnchors = [];
   const openedDetail = [];
   const menuCalls = [];
+  const previewed = [];
   await React.act(async () => {
     tRoot.render(React.createElement(QuestionThreadWindow, {
       open: true, geometry: { x: 100, y: 80, w: 460, h: 520 }, zIndex: 30, t,
@@ -1517,11 +1518,12 @@ host.remove();
         anchors: { nodes: ['n-1', 'n-2'] },
         messages: [
           { role: 'human', text: 'why TN?' },
-          { role: 'agent', text: 'because strided reads', evidence: [{ kind: 'node', ref: 'n-1' }] },
+          { role: 'agent', text: 'because strided reads', evidence: [{ kind: 'node', ref: 'n-1' }], prompt: 'PROMPT_FOR_TURN_ONE' },
         ],
       },
-      onMessage: (id, text) => { sent.push([id, text]); },
-      onCreate: (text) => { created.push(text); },
+      onMessage: (id, text, override) => { sent.push([id, text, override]); },
+      onCreate: (text, override) => { created.push([text, override]); },
+      onPreview: async (text) => { previewed.push(text); return 'EDITED_PROMPT_BASE'; },
       nodes: [
         { id: 'n-1', title: 'one', status: 'completed', childCount: 1 },
         { id: 'n-2', title: 'two', status: 'failed', childCount: 0 },
@@ -1581,6 +1583,42 @@ host.remove();
   const send = [...tHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.thread.send');
   await React.act(async () => { send.click(); await wait(40); });
   check('sending appends to the thread', sent.length === 1 && sent[0][0] === 'q-1' && sent[0][1] === 'and for n-2?', JSON.stringify(sent));
+  // Debug prompt on a bubble and the editable preview before sending.
+  {
+    const debugButton = tHost.querySelector('[data-testid="thread-prompt-0"]');
+    check('every message with a prompt has a debug icon', debugButton !== null);
+    await React.act(async () => { debugButton.click(); await wait(20); });
+    const promptBody = tHost.querySelector('[data-testid="thread-prompt-body-0"]');
+    check('the debug icon reveals the exact prompt', (promptBody?.textContent ?? '').includes('PROMPT_FOR_TURN_ONE'), String(promptBody?.textContent ?? ''));
+
+    await React.act(async () => {
+      const input = tHost.querySelector('.rl-thread-input');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(input, 'next question');
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await wait(20);
+      tHost.querySelector('[data-testid="thread-preview"]').click();
+      await wait(20);
+    });
+    const previewItem = tHost.querySelector('[data-testid="thread-preview-open"]');
+    check('the send button has a preview menu', previewItem !== null);
+    await React.act(async () => { previewItem.click(); await wait(40); });
+    const previewPanel = tHost.querySelector('[data-testid="thread-preview-panel"]');
+    check('the preview shows the assembled prompt', (previewPanel?.textContent ?? '').includes('EDITED_PROMPT_BASE'), String(previewPanel?.textContent ?? ''));
+    const previewText = tHost.querySelector('.rl-thread-preview-text');
+    check('the preview prompt is editable', previewText !== null && previewText.value === 'EDITED_PROMPT_BASE', previewText?.value);
+    await React.act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(previewText, 'USER EDITED PROMPT');
+      previewText.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await wait(20);
+      tHost.querySelector('[data-testid="thread-preview-send"]').click();
+      await wait(40);
+    });
+    check('sending uses the edited prompt', sent[sent.length - 1]?.[2] === 'USER EDITED PROMPT'
+      && sent[sent.length - 1]?.[1] === 'next question', JSON.stringify(sent[sent.length - 1]));
+    check('the preview asked the service for the prompt', previewed[0] === 'next question', JSON.stringify(previewed));
+  }
   await React.act(async () => {
     tRoot.render(React.createElement(QuestionThreadWindow, {
       open: true, geometry: { x: 100, y: 80, w: 460, h: 520 }, zIndex: 30, t,
@@ -1599,6 +1637,7 @@ host.remove();
   const send2 = [...tHost.querySelectorAll('button')].find((button) => (button.textContent ?? '') === 'ws.thread.send');
   await React.act(async () => { send2.click(); await wait(40); });
   check('a new thread creates the question', created.length === 1 && created[0] === 'first question', JSON.stringify(created));
+
   await React.act(async () => { tRoot.unmount(); });
   tHost.remove();
 }

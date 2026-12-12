@@ -3,6 +3,7 @@
  * Step cycle. All LLM calls happen outside project locks; validation and node
  * creation happen inside them.
  */
+import { buildAnswerPrompt } from './answer-prompt.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { ROLE_PRESETS } from './role-presets.js';
 import { readFileSync } from 'node:fs';
@@ -3359,38 +3360,8 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       const question = store.getQuestion(projectId, questionId);
       if (question === undefined) return null;
       const messages = Array.isArray(question.messages) ? question.messages.slice(-12) : [];
-      const anchorIds = Array.isArray(question.anchors?.nodes) ? question.anchors.nodes : [];
-      const anchors = anchorIds
-        .map((nodeId) => store.getNode(projectId, nodeId))
-        .filter((node) => node !== undefined)
-        .slice(0, 6)
-        .map((node) => `- ${node.id} [${node.status}] ${node.title ?? ''}: ${String(node.report?.summary ?? node.reportText ?? '').slice(0, 400)}`);
-      const thread = messages.map((message) => `${message.role === 'agent' ? 'Expert' : 'Operator'}: ${String(message.text ?? '').slice(0, 1200)}`);
-      // The selected conversations that were attached under this question are context
-      // too: their own messages and answers must be searched, not just the anchors.
-      const children = store.listQuestions(projectId)
-        .filter((row) => String(row.id) !== String(questionId)
-          && Array.isArray(row.anchors?.refs) && row.anchors.refs.map(String).includes(String(questionId)))
-        .slice(0, 6)
-        .map((row) => {
-          const childMessages = Array.isArray(row.messages) ? row.messages.slice(-6) : [];
-          const lines = childMessages.map((message) => `${message.role === 'agent' ? 'Expert' : 'Operator'}: ${String(message.text ?? '').slice(0, 600)}`);
-          if (row.answer !== undefined && typeof row.answer?.text === 'string') lines.push('Answer: ' + row.answer.text.slice(0, 600));
-          return `- ${row.id} ${String(row.text ?? '').slice(0, 200)}\n  ${lines.join('\n  ')}`;
-        });
-      const prompt = [
-        'You are answering an operator in a research DAG tool. Answer from the evidence below; if it is insufficient, say what is missing.',
-        'The conversation so far:',
-        thread.length > 0 ? thread.join('\n') : '(empty)',
-        '',
-        'Anchored nodes:',
-        anchors.length > 0 ? anchors.join('\n') : '(none)',
-        '',
-        'Sub-conversations attached under this question (their content is part of the context):',
-        children.length > 0 ? children.join('\n') : '(none)',
-        '',
-        'Answer the LAST operator message. Return JSON: {"answer": string (<= 800 chars), "evidence": [{"kind":"node"|"commit"|"report","ref": string,"note": string}]}',
-      ].join('\n');
+      const override = typeof question.promptOverride === 'string' && question.promptOverride.trim() !== '' ? question.promptOverride : null;
+      const prompt = override ?? buildAnswerPrompt(store, projectId, question);
       const schema = {
         type: 'object',
         additionalProperties: false,
@@ -3420,8 +3391,15 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       if (text === '') return null;
       const evidence = Array.isArray(output.evidence) ? output.evidence : [];
       const answered = await store.withWritePermit(() => store.answerQuestion(projectId, questionId, { text, evidence, by: 'agent:advisor' }));
-      const threadNext = [...(Array.isArray(answered?.messages) ? answered.messages : []), { role: 'agent', text, at: Date.now(), by: 'agent:advisor', evidence }];
+      const threadNext = [...(Array.isArray(answered?.messages) ? answered.messages : []), {
+        role: 'agent', text, at: Date.now(), by: 'agent:advisor', evidence,
+        // The exact prompt behind this answer, for the debug view in the thread UI.
+        prompt: String(prompt).slice(0, 200_000),
+        promptEdited: override !== null,
+      }];
       const next = { ...answered, messages: threadNext, answerError: null };
+      // A manual prompt override is one-shot.
+      if (next.promptOverride !== undefined) delete next.promptOverride;
       await store.withWritePermit(() => store.saveQuestion(projectId, next));
       return next;
     } finally {
