@@ -109,11 +109,23 @@ check('attaching cannot create a cycle', cycleError !== null && /cycle/.test(cyc
 
 // Prompt preview and one-shot overrides.
 const preview = await service.questionPreview(projectId, { text: 'what changed?', nodeIds: ['n-1'] });
-check('the preview returns the assembled prompt',
+check('the preview is the compact turn prompt, not node contents',
   typeof preview.prompt === 'string' && preview.prompt.includes('what changed?') && preview.prompt.includes('n-1')
-  && preview.prompt.includes('Anchored nodes'), String(preview.prompt).slice(0, 120));
+  && preview.prompt.includes('Operator message') && !preview.prompt.includes('strided access')
+  && typeof preview.system === 'string' && preview.system.includes('lab_explore'),
+  String(preview.prompt).slice(0, 160));
 const messageOverridden = await service.questionMessage(projectId, second.id, { text: 'second turn', promptOverride: 'SECOND CUSTOM' });
 check('a message can override its next prompt', messageOverridden.promptOverride === 'SECOND CUSTOM', String(messageOverridden.promptOverride));
+
+// The turn prompt is small: ids and the operator text, no node bodies.
+{
+  const { buildQuestionTurnPrompt, QUESTION_SYSTEM_PROMPT } = await import('../host/answer-prompt.js');
+  const turn = buildQuestionTurnPrompt(projectId, { id: 'q-x', anchors: { nodes: ['n-1', 'n-2'], clusters: [], refs: [] } }, 'why did it fail?');
+  check('the turn prompt carries ids and the message only',
+    turn.includes('n-1') && turn.includes('why did it fail?') && !turn.includes('report') && turn.split('\n').length < 12,
+    String(turn).slice(0, 120));
+  check('the system prompt teaches the exploration tool', QUESTION_SYSTEM_PROMPT.includes('lab_explore'));
+}
 
 const open = await service.questionList(projectId, { status: 'open' });
 check('open questions are listed', open.questions.length === 4, String(open.questions.length));

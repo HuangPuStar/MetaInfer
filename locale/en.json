@@ -2052,6 +2052,7 @@
     "ws.thread.previewTitle": "Prompt that will be sent to the LLM (editable)",
     "ws.thread.previewLoading": "Building the prompt…",
     "ws.thread.previewCancel": "Cancel",
-    "ws.thread.debugPrompt": "Show the prompt behind this message"
+    "ws.thread.debugPrompt": "Show the prompt behind this message",
+    "ws.thread.previewSystem": "System prompt (fixed)"
   }
 }

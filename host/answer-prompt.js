@@ -1,53 +1,36 @@
 /**
- * The exact prompt sent to the model when answering a question.
+ * Prompt used for one question turn.
  *
- * Kept in one place so the preview endpoint and the real answer pass cannot drift.
+ * Deliberately small: the model gets ids, a tool contract and the operator text —
+ * never pre-assembled node contents. It must explore the DAG itself through the
+ * `lab_explore` tool, which keeps context and cache use bounded.
  */
-export function buildAnswerPrompt(store, projectId, question) {
-  const messages = Array.isArray(question?.messages) ? question.messages.slice(-12) : [];
-  const anchorIds = Array.isArray(question?.anchors?.nodes) ? question.anchors.nodes : [];
-  const anchors = anchorIds
-    .map((nodeId) => store.getNode(projectId, nodeId))
-    .filter((node) => node !== undefined)
-    .slice(0, 6)
-    .map((node) => `- ${node.id} [${node.status}] ${node.title ?? ''}: ${String(node.report?.summary ?? node.reportText ?? '').slice(0, 400)}`);
-  const thread = messages.map((message) => `${message.role === 'agent' ? 'Expert' : 'Operator'}: ${String(message.text ?? '').slice(0, 1200)}`);
-  // Conversations attached under this question are context too.
-  const children = store.listQuestions(projectId)
-    .filter((row) => String(row.id) !== String(question?.id)
-      && Array.isArray(row.anchors?.refs) && row.anchors.refs.map(String).includes(String(question?.id)))
-    .slice(0, 6)
-    .map((row) => {
-      const childMessages = Array.isArray(row.messages) ? row.messages.slice(-6) : [];
-      const lines = childMessages.map((message) => `${message.role === 'agent' ? 'Expert' : 'Operator'}: ${String(message.text ?? '').slice(0, 600)}`);
-      if (row.answer !== undefined && typeof row.answer?.text === 'string') lines.push('Answer: ' + row.answer.text.slice(0, 600));
-      return `- ${row.id} ${String(row.text ?? '').slice(0, 200)}\n  ${lines.join('\n  ')}`;
-    });
-  const clusters = Array.isArray(question?.anchors?.clusters) ? question.anchors.clusters : [];
-  const clusterLines = clusters.slice(0, 6).map((clusterId) => {
-    const collection = store.getCollection(projectId, clusterId);
-    if (collection === undefined) return null;
-    const memberIds = Array.isArray(collection.members) ? collection.members.filter((member) => member.type === 'node').map((member) => member.id) : [];
-    const titles = memberIds.slice(0, 8).map((nodeId) => {
-      const node = store.getNode(projectId, nodeId);
-      return node === undefined ? nodeId : `${nodeId} ${String(node.title ?? '').slice(0, 80)}`;
-    });
-    return `- ${clusterId} ${String(collection.name ?? '')} (${memberIds.length} nodes): ${titles.join('; ').slice(0, 600)}`;
-  }).filter((line) => line !== null);
-  return [
-    'You are answering an operator in a research DAG tool. Answer from the evidence below; if it is insufficient, say what is missing.',
-    'The conversation so far:',
-    thread.length > 0 ? thread.join('\n') : '(empty)',
+
+export const QUESTION_SYSTEM_PROMPT = [
+  'You answer questions about a research DAG (experiments, clusters, conversations).',
+  'Do NOT assume node contents. Use the `lab_explore` tool to look things up:',
+  '  node_get{id}, node_search{text?,status?,limit?}, node_neighbors{id},',
+  '  cluster_list{}, cluster_get{id}, commit_get{commit},',
+  '  question_list{status?,limit?}, question_get{id}.',
+  'Start from the anchor ids in the turn. Fetch only what the question needs, then answer.',
+  'Answer in the operator\'s language, concise and concrete, citing node ids where useful.',
+  'If the evidence is insufficient, say what is missing instead of inventing.',
+].join('\n');
+
+/** The exact user message sent for the next turn (session history is kept by the agent). */
+export function buildQuestionTurnPrompt(projectId, question, text) {
+  const anchors = Array.isArray(question?.anchors?.nodes) ? question.anchors.nodes.map(String) : [];
+  const clusters = Array.isArray(question?.anchors?.clusters) ? question.anchors.clusters.map(String) : [];
+  const refs = Array.isArray(question?.anchors?.refs) ? question.anchors.refs.map(String) : [];
+  const lines = [
+    `Project: ${projectId}`,
+    `Question: ${String(question?.id ?? 'new')}`,
+    `Anchor nodes: ${anchors.length === 0 ? '(none)' : anchors.join(', ')}`,
+    `Anchor clusters: ${clusters.length === 0 ? '(none)' : clusters.join(', ')}`,
+    `Referenced questions: ${refs.length === 0 ? '(none)' : refs.join(', ')}`,
     '',
-    'Anchored nodes:',
-    anchors.length > 0 ? anchors.join('\n') : '(none)',
-    '',
-    'Anchored clusters:',
-    clusterLines.length > 0 ? clusterLines.join('\n') : '(none)',
-    '',
-    'Sub-conversations attached under this question (their content is part of the context):',
-    children.length > 0 ? children.join('\n') : '(none)',
-    '',
-    'Answer the LAST operator message. Return JSON: {"answer": string (<= 800 chars), "evidence": [{"kind":"node"|"commit"|"report","ref": string,"note": string}]}',
-  ].join('\n');
+    'Operator message:',
+    String(text ?? '').trim(),
+  ];
+  return lines.join('\n');
 }

@@ -274,6 +274,46 @@
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
 
+    # Question agent: one continuable child session per user question. It explores
+    # the DAG through the lab_explore tool the Host registers in its scope.
+    - id: preset-lab-question
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: lab-question
+        name: MetaInfer Research Lab Question Agent
+        description: 由 MetaInfer Research Lab 自动创建：回答操作者关于 DAG/簇/对话的问题。
+        order: 96
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You answer questions about a research DAG (experiments, clusters, conversations).
+                Do NOT assume node contents. Use the `lab_explore` tool to look things up:
+                node_get{id}, node_search{text?,status?,limit?}, node_neighbors{id},
+                cluster_list{}, cluster_get{id}, commit_get{commit},
+                question_list{status?,limit?}, question_get{id}.
+                Start from the anchor ids in the turn. Fetch only what the question needs, then answer.
+                Answer in the operator's language, concise and concrete, citing node ids where useful.
+                If the evidence is insufficient, say what is missing instead of inventing.
+              suffix: ''
+              includeRuntimeContext: false
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config: { maxBytes: 65536 }
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate: { compaction: true, toolResultPruner: true }
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }
+
     # Project copilot: interactive sidebar chat with full project-state access.
     - id: preset-lab-chat
       name: '@deepseek-ai/dsh-agent-preset'

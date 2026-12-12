@@ -3,7 +3,7 @@
  * Step cycle. All LLM calls happen outside project locks; validation and node
  * creation happen inside them.
  */
-import { buildAnswerPrompt } from './answer-prompt.js';
+import { buildQuestionTurnPrompt } from './answer-prompt.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { ROLE_PRESETS } from './role-presets.js';
 import { readFileSync } from 'node:fs';
@@ -3352,6 +3352,193 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
    * question gets an answer even when auto mode is off. The thread is sent as context,
    * which makes follow-ups real multi-turn conversations.
    */
+  // -------------------------------------------------------------------------
+  // Question agent: one continuable DSH child session per question. The model
+  // gets a small tool surface and explores the DAG itself; the session keeps the
+  // multi-turn context (cache-friendly) instead of re-sending every node.
+  // -------------------------------------------------------------------------
+  const questionAgentHandles = new Map();
+
+  function questionToolDefinition(projectId) {
+    const summarizeNode = (node) => {
+      if (node === undefined || node === null) return null;
+      const parents = Array.isArray(node.parentIds) && node.parentIds.length > 0
+        ? node.parentIds : (node.parentId ? [node.parentId] : []);
+      return {
+        id: node.id,
+        title: node.title ?? '',
+        status: node.status ?? null,
+        parents,
+        children: store.listNodes(projectId).filter((child) => (Array.isArray(child.parentIds) ? child.parentIds : [child.parentId]).filter(Boolean).includes(node.id)).map((child) => child.id),
+        headCommit: node.git?.headCommit ?? null,
+        report: String(node.report?.summary ?? node.reportText ?? '').slice(0, 2000),
+        error: node.error?.message ?? null,
+      };
+    };
+    return {
+      name: 'lab_explore',
+      description: 'Read-only exploration of the MetaInfer Research Lab DAG: nodes, clusters, commits and conversations. Use ids from the turn as starting points.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['node_get', 'node_search', 'node_neighbors', 'cluster_list', 'cluster_get', 'commit_get', 'question_list', 'question_get'],
+          },
+          id: { type: 'string' },
+          nodeId: { type: 'string' },
+          clusterId: { type: 'string' },
+          questionId: { type: 'string' },
+          commit: { type: 'string' },
+          text: { type: 'string' },
+          status: { type: 'string' },
+          limit: { type: 'number' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: {
+          type: 'object',
+          properties: { result: { type: 'string' } },
+          required: ['result'],
+          additionalProperties: false,
+        },
+        render: (args, value) => [{ type: 'text', text: String(value?.result ?? JSON.stringify(value)) }],
+      },
+      timeoutMs: 30_000,
+      async execute(args) {
+        const action = String(args?.action ?? '');
+        const limit = Math.max(1, Math.min(50, Number.isFinite(Number(args?.limit)) ? Number(args.limit) : 20));
+        const id = String(args?.id ?? args?.nodeId ?? '');
+        if (action === 'node_get') {
+          return { result: JSON.stringify(summarizeNode(store.getNode(projectId, id))) };
+        }
+        if (action === 'node_neighbors') {
+          const node = store.getNode(projectId, id);
+          return { result: JSON.stringify({ id, parents: summarizeNode(node)?.parents ?? [], children: store.listNodes(projectId).filter((child) => (Array.isArray(child.parentIds) ? child.parentIds : [child.parentId]).filter(Boolean).includes(id)).map((child) => ({ id: child.id, title: child.title, status: child.status })) }) };
+        }
+        if (action === 'node_search') {
+          const text = String(args?.text ?? '').toLowerCase();
+          const status = String(args?.status ?? '');
+          const rows = store.listNodes(projectId)
+            .filter((node) => (status === '' || node.status === status) && (text === '' || String(node.title ?? '').toLowerCase().includes(text)))
+            .slice(0, limit)
+            .map((node) => ({ id: node.id, title: node.title, status: node.status }));
+          return { result: JSON.stringify({ count: rows.length, nodes: rows }) };
+        }
+        if (action === 'cluster_list') {
+          const rows = store.listCollections(projectId).slice(0, limit).map((row) => ({ id: row.id, name: row.name, members: Array.isArray(row.members) ? row.members.length : 0 }));
+          return { result: JSON.stringify({ count: rows.length, clusters: rows }) };
+        }
+        if (action === 'cluster_get') {
+          const row = store.getCollection(projectId, String(args?.clusterId ?? args?.id ?? ''));
+          if (row === undefined) return { result: JSON.stringify({ error: 'cluster not found' }) };
+          return { result: JSON.stringify({ id: row.id, name: row.name, members: (row.members ?? []).map((member) => ({ type: member.type, id: member.id })) }) };
+        }
+        if (action === 'commit_get') {
+          const commit = String(args?.commit ?? '');
+          const rows = store.listNodes(projectId)
+            .filter((node) => String(node.git?.headCommit ?? '') === commit)
+            .map((node) => ({ id: node.id, title: node.title, status: node.status }));
+          return { result: JSON.stringify({ commit, nodes: rows }) };
+        }
+        if (action === 'question_list') {
+          const status = String(args?.status ?? '');
+          const rows = store.listQuestions(projectId)
+            .filter((row) => status === '' || row.status === status)
+            .slice(0, limit)
+            .map((row) => ({ id: row.id, text: String(row.text ?? '').slice(0, 200), status: row.status }));
+          return { result: JSON.stringify({ count: rows.length, questions: rows }) };
+        }
+        if (action === 'question_get') {
+          const row = store.getQuestion(projectId, String(args?.questionId ?? args?.id ?? ''));
+          if (row === undefined) return { result: JSON.stringify({ error: 'question not found' }) };
+          return {
+            result: JSON.stringify({
+              id: row.id, text: row.text, status: row.status,
+              anchors: { nodes: row.anchors?.nodes ?? [], clusters: row.anchors?.clusters ?? [], refs: row.anchors?.refs ?? [] },
+              messages: (row.messages ?? []).slice(-8).map((message) => ({ role: message.role, text: String(message.text ?? '').slice(0, 800) })),
+              answer: row.answer?.text ?? null,
+            }),
+          };
+        }
+        return { result: JSON.stringify({ error: 'unknown action' }) };
+      },
+    };
+  }
+
+  const userMessage = (text) => ({
+    id: randomUUID(),
+    role: 'user',
+    content: [{ type: 'text', text }],
+    source: { kind: 'user' },
+  });
+
+  async function ensureQuestionAgent(project, question) {
+    const setup = (agentCtx) => {
+      ctx.agentPresets.mount(agentCtx, 'lab-question');
+      agentCtx.tools.register(questionToolDefinition(project.id));
+    };
+    const existingId = typeof question.agentSessionId === 'string' ? question.agentSessionId : '';
+    if (existingId !== '') {
+      const live = ctx.agents.get(existingId);
+      if (live !== undefined) return live;
+      try {
+        const handle = await ctx.agents.resume({ resumeSessionId: existingId, setup });
+        questionAgentHandles.set(existingId, handle);
+        return handle.agent;
+      } catch {
+        // Fall through: start a fresh session seeded with recent history.
+      }
+    }
+    const controller = await ensureController(project);
+    const sessionId = newSessionId();
+    const handle = await ctx.agents.create({
+      sessionId,
+      meta: {
+        cwd: project.repo.path,
+        origin: 'subagent',
+        parentSession: project.controllerSessionId ?? controller?.sessionId,
+        delegationDepth: 1,
+        agentPreset: 'lab-question',
+      },
+      agentOptions: roleModel(project, 'advisor'),
+      setup,
+    });
+    questionAgentHandles.set(sessionId, handle);
+    await store.withWritePermit(() => store.saveQuestion(project.id, { ...question, agentSessionId: sessionId }));
+    return handle.agent;
+  }
+
+  async function runQuestionTurn(project, question, text) {
+    const agent = await ensureQuestionAgent(project, question);
+    await agent.whenIdle();
+    const firstSeq = agent.session.seq;
+    agent.followup(userMessage(text));
+    const subagents = ctx.get('subagents');
+    for (;;) {
+      await agent.whenIdle();
+      const idleSeq = agent.session.seq;
+      const pending = typeof subagents?.waitForChildren === 'function' ? await subagents.waitForChildren(agent) : false;
+      if (!pending && agent.status === 'idle' && agent.session.seq === idleSeq) break;
+    }
+    try { await ctx.sessions?.flush?.(agent.session); } catch { /* best effort */ }
+    let reply = '';
+    let reason = null;
+    const length = agent.session.seq;
+    for (let seq = firstSeq; seq < length; seq += 1) {
+      const event = agent.session.eventAt(seq);
+      if (event === undefined) break;
+      if (event.type === 'assistant/message') {
+        const joined = (event.data?.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
+        if (joined !== '') reply = joined;
+      }
+      if (event.type === 'turn/end') reason = event.data?.reason ?? null;
+    }
+    return { reply: reply.trim(), reason };
+  }
+
   async function answerQuestionNow(projectId, questionId) {
     if (questionRuns.has(questionId)) return null;
     questionRuns.add(questionId);
@@ -3359,46 +3546,37 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       const project = requireProject(projectId);
       const question = store.getQuestion(projectId, questionId);
       if (question === undefined) return null;
-      const messages = Array.isArray(question.messages) ? question.messages.slice(-12) : [];
+      const messages = Array.isArray(question.messages) ? question.messages : [];
+      const lastHuman = [...messages].reverse().find((message) => message.role !== 'agent');
       const override = typeof question.promptOverride === 'string' && question.promptOverride.trim() !== '' ? question.promptOverride : null;
-      const prompt = override ?? buildAnswerPrompt(store, projectId, question);
-      const schema = {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          answer: { type: 'string' },
-          evidence: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              properties: { kind: { type: 'string' }, ref: { type: 'string' }, note: { type: 'string' } },
-              required: ['kind', 'ref'],
-            },
-          },
-        },
-        required: ['answer'],
-      };
-      const cycle = { id: 'qcycle-' + questionId, projectId, startedAt: Date.now(), createdNodeIds: [], startedNodeIds: [], skipped: [], errors: [] };
-      const snapshot = buildAdvisorSnapshot(store, project);
-      const { record, failure } = await runRole(project, 'advisor', cycle, prompt, schema, snapshot, { timeoutMs: 180_000 });
-      if (failure !== null && failure !== undefined) {
-        await store.withWritePermit(() => store.saveQuestion(projectId, { ...question, answerError: record.error ?? record.failureSummary ?? 'answer failed', updatedAt: Date.now() }));
+      const turnText = override ?? buildQuestionTurnPrompt(projectId, question, lastHuman?.text ?? '');
+      let reply = '';
+      let reason = null;
+      try {
+        const result = await runQuestionTurn(project, question, turnText);
+        reply = result.reply;
+        reason = result.reason;
+      } catch (error) {
+        await store.withWritePermit(() => store.saveQuestion(projectId, {
+          ...question, answerError: error instanceof Error ? error.message : String(error), updatedAt: Date.now(),
+        }));
         return null;
       }
-      const output = record?.output ?? null;
-      const text = output !== null && typeof output === 'object' && typeof output.answer === 'string' ? output.answer.trim() : '';
-      if (text === '') return null;
-      const evidence = Array.isArray(output.evidence) ? output.evidence : [];
-      const answered = await store.withWritePermit(() => store.answerQuestion(projectId, questionId, { text, evidence, by: 'agent:advisor' }));
+      if (reply === '') {
+        await store.withWritePermit(() => store.saveQuestion(projectId, {
+          ...question, answerError: `agent returned no answer (reason=${String(reason)})`, updatedAt: Date.now(),
+        }));
+        return null;
+      }
+      const answered = await store.withWritePermit(() => store.answerQuestion(projectId, questionId, { text: reply, evidence: [], by: 'agent:advisor' }));
       const threadNext = [...(Array.isArray(answered?.messages) ? answered.messages : []), {
-        role: 'agent', text, at: Date.now(), by: 'agent:advisor', evidence,
-        // The exact prompt behind this answer, for the debug view in the thread UI.
-        prompt: String(prompt).slice(0, 200_000),
+        role: 'agent', text: reply, at: Date.now(), by: 'agent:advisor', evidence: [],
+        // What this turn actually sent; the session keeps the multi-turn context.
+        prompt: String(turnText).slice(0, 200_000),
         promptEdited: override !== null,
+        sessionId: answered?.agentSessionId ?? null,
       }];
       const next = { ...answered, messages: threadNext, answerError: null };
-      // A manual prompt override is one-shot.
       if (next.promptOverride !== undefined) delete next.promptOverride;
       await store.withWritePermit(() => store.saveQuestion(projectId, next));
       return next;

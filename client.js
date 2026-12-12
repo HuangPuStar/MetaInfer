@@ -2093,6 +2093,7 @@ window.__ModuleLoader__.load({
       "ws.thread.previewCancel": "取消",
       "ws.thread.previewLoading": "正在生成提示词…",
       "ws.thread.previewOpen": "预览要发送的问题",
+      "ws.thread.previewSystem": "系统提示词（固定）",
       "ws.thread.previewTitle": "将发送给 LLM 的提示词（可修改）",
       "ws.thread.selectAnchors": "选中这些节点",
       "ws.thread.send": "发送",
@@ -4145,6 +4146,7 @@ window.__ModuleLoader__.load({
       "ws.thread.previewCancel": "Cancel",
       "ws.thread.previewLoading": "Building the prompt…",
       "ws.thread.previewOpen": "Preview the outgoing prompt",
+      "ws.thread.previewSystem": "System prompt (fixed)",
       "ws.thread.previewTitle": "Prompt that will be sent to the LLM (editable)",
       "ws.thread.selectAnchors": "Select these nodes",
       "ws.thread.send": "Send",
@@ -13252,8 +13254,11 @@ window.__ModuleLoader__.load({
           clusterIds: threadClusters,
         }, undefined, t);
         const body = asObject(data);
-        const prompt = typeof body.prompt === 'string' ? body.prompt : (typeof asObject(body.data).prompt === 'string' ? asObject(body.data).prompt : '');
-        return prompt;
+        const payload = typeof body.prompt === 'string' ? body : asObject(body.data);
+        return {
+          prompt: typeof payload.prompt === 'string' ? payload.prompt : '',
+          system: typeof payload.system === 'string' ? payload.system : '',
+        };
       }, [projectId, t, threadClusters, threadQuestion, threadTargets]);
 
       const sendThreadMessage = React.useCallback(async (questionId, text, promptOverride) => {
@@ -17694,10 +17699,12 @@ window.__ModuleLoader__.load({
         const text = draft.trim();
         if (text === '' || busy === true || typeof onPreview !== 'function') return;
         setError('');
-        setPreview({ loading: true, base: text, text: '' });
+        setPreview({ loading: true, base: text, text: '', system: '' });
         try {
-          const prompt = await onPreview(text);
-          setPreview({ loading: false, base: text, text: String(prompt ?? '') });
+          const result = await onPreview(text);
+          const prompt = typeof result === 'string' ? result : String(result?.prompt ?? '');
+          const system = typeof result === 'object' && result !== null ? String(result.system ?? '') : '';
+          setPreview({ loading: false, base: text, text: prompt, system });
         } catch (reason) {
           setPreview(null);
           setError(describeError(reason, t));
@@ -17848,6 +17855,9 @@ window.__ModuleLoader__.load({
             h(LabButton, { label: t('ws.thread.send'), variant: 'primary', disabled: busy === true, testId: 'thread-send', onClick: () => { void send(); } }))),
         preview === null ? null : h('div', { className: 'rl-thread-preview-panel', 'data-testid': 'thread-preview-panel' },
           h('div', { className: 'rl-thread-preview-head' }, t('ws.thread.previewTitle')),
+          preview.system === '' ? null : h('details', { className: 'rl-thread-preview-system' },
+            h('summary', null, t('ws.thread.previewSystem')),
+            h('pre', { className: 'rl-thread-prompt' }, preview.system)),
           preview.loading
             ? h('p', { className: 'rl-hint' }, t('ws.thread.previewLoading'))
             : h('textarea', {

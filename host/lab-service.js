@@ -5,7 +5,7 @@
  * uses, and later phases expose the same operations to agent tools.
  */
 import path from 'node:path';
-import { buildAnswerPrompt } from './answer-prompt.js';
+import { buildQuestionTurnPrompt, QUESTION_SYSTEM_PROMPT } from './answer-prompt.js';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
@@ -1384,10 +1384,10 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       },
       messages: [],
     };
-    const messages = [...(Array.isArray(base.messages) ? base.messages : [])];
-    if (text !== '') messages.push({ role: 'human', text, at: Date.now(), by: input.by ?? null });
-    const prompt = buildAnswerPrompt(store, project.id, { ...base, messages });
-    return publicView({ prompt, questionId: questionId === '' ? null : questionId });
+    // The session keeps the history; this turn only carries ids plus the operator
+    // text, and the model explores the DAG through the lab_explore tool.
+    const prompt = buildQuestionTurnPrompt(project.id, base, text);
+    return publicView({ prompt, system: QUESTION_SYSTEM_PROMPT, questionId: questionId === '' ? null : questionId });
   }
 
   async function questionAnswerNow(projectId, questionId) {
