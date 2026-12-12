@@ -90,6 +90,19 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=
   return {ok:true,node:current};
  }
  async function release(p,n,lease){const own=await owner(p,n,lease);return own?own.broker.release(own.id):{released:false,held:true,reason:'unknown Host raw owner'};}
+ // wave14 (j20r1n18): the reaper's grace-expired terminal-reservation sweep calls
+ // this for a failed/cancelled/completed node that still holds a reservation
+ // (e.g. failed + external-pending whose cleanup never verified). It drives
+ // budget.release with forceTerminalRelease so ONE commit clears the durable
+ // reservation + stale ownership AND the in-memory pending — the normal finalize
+ // gate (cleanup must verify first) is deliberately untouched.
+ async function releaseOrphanTerminal(p,n){
+  const node=read(p,n),record=node?.hostBudgetReservation;
+  if(!record)return {released:true,alreadyReleased:true};
+  if(!['failed','cancelled','completed'].includes(node.status))return {released:false,held:true,reason:'node is not terminal'};
+  const result=await budget.release(record,{kind:'verified-clean',forceTerminalRelease:true,reason:'grace-expired terminal reservation sweep',attempt:node.currentAttempt??0,sessionId:node.sessionId});
+  return result?.released===true?{released:true}:{released:false,held:true,reason:result?.code??result?.reason??'orphan release held'};
+ }
  async function finalize(p,n){
   const node=read(p,n),record=node?.hostBudgetReservation;if(!record)return {released:true,alreadyReleased:true};
   const own=await owner(p,n);return own?own.broker.finalizeRelease(own.id):{released:false,held:true,reason:'unknown final Host owner'};
@@ -98,5 +111,5 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=
   if(node.status!=='planned'||node.resourceWait?.backend!=='host-budget'||node.resourceWait.retryAfter>clock()||node.hostBudgetReservation||node.claim||node.admission||sandboxAdmissionBlock(node))continue;
   await request(pr.id,node.id).catch(()=>{});
  }}finally{pumping=false;}}
- return {request,verify,beforeEffects,release,finalize,pumpLeases,brokerIdFor};
+ return {request,verify,beforeEffects,release,releaseOrphanTerminal,finalize,pumpLeases,brokerIdFor};
 }

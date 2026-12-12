@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRuntime } from '../host/runtime.js';
 import { applyMutation, createWorkingSet, DEFAULT_TRANSITIONS } from '../host/kernel/mutations.js';
 const clone = structuredClone;
-const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+const deferred = () => { let resolve, reject; const promise = new Promise((r, j) => { resolve = r; reject = j; }); return { promise, resolve, reject }; };
 function freeze(v) { if (v && typeof v === 'object') { for (const x of Object.values(v)) freeze(x); Object.freeze(v); } return v; }
 function fixture(opts = {}) {
   let n = freeze({ id: 'n', projectId: 'p', rev: 1, status: 'planned', currentAttempt: 0, sessionId: 'child-0', anchorSessionId: 'anchor-0', title: 'inert', prompt: 'inert', execution: { driver: 'dsh' }, git: { worktreePath: '/inert/host-budget-n', branch: 'b', baseCommit: 'base' }, needs: { gpu: 1 }, timeboxMs: 60000, ...opts.node });
@@ -181,6 +181,147 @@ test('lease TTL warns once, then releases an idle attempt', async () => {
   await f.runtime.dispose();
 });
 
+test('a timeout failure with a checkpoint commit retries cleanly from the WIP state', async () => {
+  // The wave10 shape: a timed-out node whose worktree has a WIP checkpoint
+  // (headCommit != baseCommit) must retry from it instead of being stuck.
+  const f = fixture({ node: {
+    status: 'failed', currentAttempt: 1,
+    error: { stage: 'timeout', message: 'Host deadline exceeded' },
+    git: { worktreePath: '/inert/host-budget-n', branch: 'b', baseCommit: 'base-1', headCommit: 'wip-checkpoint-1' },
+  } });
+  const retried = await f.runtime.retry('p', 'n', {});
+  // The retry commit lands (node/retried → planned, timeout error cleared);
+  // the fixture's admission mock then holds the new start, which is fine.
+  assert.equal(f.node.status, 'planned', `checkpoint timeout must be retryable: ${f.node.status}`);
+  assert.equal(f.node.error, undefined, 'the timeout error is cleared on retry');
+  assert.ok(f.calls.includes('node/retried'), `expected a node/retried commit: ${f.calls.join(',')}`);
+  await f.runtime.dispose();
+});
+
+test('a bound no-effect reservation on a planned node is swept after the TTL', async () => {
+  const f = fixture();
+  const base = Date.now();
+  // Bind succeeded but the effect never started, then the start died: the node
+  // is planned again with state='bound', effectStarted=false.
+  f.replace({
+    status: 'planned',
+    claim: undefined,
+    admission: undefined,
+    resourcesHeld: undefined,
+    timestamps: { createdAt: base, lastActivityAt: base, runnableAt: base },
+    hostBudgetReservation: {
+      reservationId: 'rsv-noeffect', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'bound', effectStarted: false,
+      bound: { brokerId: 'local-pool', leaseId: 'local-1', grantedAt: base },
+    },
+  });
+  const early = await f.runtime.sweepGhostAttempts(base + 2 * 60_000);
+  assert.deepEqual(early.filter((row) => row.action === 'no_effect_released'), [], 'a fresh no-effect reservation must survive');
+  assert.ok(f.node.hostBudgetReservation, 'fresh reservation kept');
+  const outcomes = await f.runtime.sweepGhostAttempts(base + 6 * 60_000);
+  assert.equal(outcomes.filter((row) => row.action === 'no_effect_released').length, 1, JSON.stringify(outcomes));
+  assert.equal(f.node.hostBudgetReservation, undefined, 'stale no-effect reservation cleared');
+  assert.equal(f.node.status, 'planned', 'node stays planned and can start again');
+  await f.runtime.dispose();
+});
+
+test('the real leak shape (no lastActivityAt/grantedAt, only reservation.createdAt) is swept', async () => {
+  const f = fixture();
+  const base = Date.now();
+  // dsa8/prj-71d193a7/n-0004 shape: planned, attempts:[], bound={brokerId,
+  // leaseId} WITHOUT grantedAt, no lastActivityAt, no top-level grantedAt —
+  // only reservation.createdAt proves the age.
+  f.replace({
+    status: 'planned',
+    attempts: [],
+    claim: undefined,
+    admission: undefined,
+    resourcesHeld: undefined,
+    timestamps: { createdAt: base - 20 * 60_000 },
+    hostBudgetReservation: {
+      reservationId: 'rsv-real-leak', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'bound', effectStarted: false, createdAt: base - 12 * 60_000,
+      bound: { brokerId: 'local-pool', leaseId: 'local-1' },
+    },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.equal(outcomes.filter((row) => row.action === 'no_effect_released').length, 1,
+    `the real leak shape must be swept, got ${JSON.stringify(outcomes)}`);
+  const idle = outcomes.find((row) => row.action === 'no_effect_released')?.idleMs ?? 0;
+  assert.ok(idle >= 10 * 60_000, `idleMs must come from reservation.createdAt (${idle})`);
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  await f.runtime.dispose();
+});
+
+test('routing.orphanRunningMinutes reaps a dead worker before the lease TTL', async () => {
+  // wave24 c1/c4 shape: the node is `running` with a live-looking reservation but
+  // the runtime has no active entry (the worker session ended silently). With the
+  // lease TTL alone this waits 30 minutes; an arm that sets orphanRunningMinutes
+  // gets it back within that bound instead of losing half its timebox.
+  const f = fixture({ routing: { orphanRunningMinutes: 5 } });
+  const base = Date.now();
+  f.replace({
+    status: 'running',
+    currentAttempt: 1,
+    attempts: [{ startedAt: base - 12 * 60_000, status: 'running' }],
+    timestamps: { createdAt: base - 12 * 60_000, startedAt: base - 12 * 60_000, lastActivityAt: base - 10 * 60_000 },
+    hostBudgetReservation: { reservationId: 'rsv-orphan', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'external-pending', effectStarted: true, createdAt: base - 12 * 60_000 },
+    resourcesHeld: { gpu: 1 },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.equal(outcomes[0]?.action, 'freed', JSON.stringify(outcomes));
+  assert.equal(f.node.status, 'failed');
+  assert.equal(f.node.error?.code, 'ghost_attempt');
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  assert.equal(f.node.attempts[0].stopReason, 'ghost');
+  await f.runtime.dispose();
+});
+
+test('a silent merge attempt is requeued, not failed, so its worktree merge survives', async () => {
+  const f = fixture({ routing: { orphanRunningMinutes: 5 }, node: { kind: 'merge' } });
+  const base = Date.now();
+  f.replace({
+    status: 'running',
+    currentAttempt: 1,
+    attempts: [{ startedAt: base - 30 * 60_000, status: 'running' }],
+    timestamps: { createdAt: base - 30 * 60_000, startedAt: base - 30 * 60_000, lastActivityAt: base - 20 * 60_000 },
+    hostBudgetReservation: { reservationId: 'rsv-merge-ghost', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'external-pending', effectStarted: true, createdAt: base - 30 * 60_000 },
+    resourcesHeld: { gpu: 1 },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.equal(outcomes[0]?.action, 'merge_requeued', JSON.stringify(outcomes));
+  assert.equal(f.node.status, 'planned', 'a merge ghost goes back to the queue');
+  assert.equal(f.node.error, undefined, 'no ghost_attempt failure is written for a merge');
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  assert.equal(f.node.attempts[0].stopReason, 'ghost');
+  await f.runtime.dispose();
+});
+
+test('without orphanRunningMinutes a 10-minute orphan still waits for the lease TTL', async () => {
+  const f = fixture();
+  const base = Date.now();
+  f.replace({
+    status: 'running',
+    currentAttempt: 1,
+    timestamps: { startedAt: base - 12 * 60_000, lastActivityAt: base - 10 * 60_000 },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.deepEqual(outcomes, [], 'the default lease TTL must not be tightened implicitly');
+  assert.equal(f.node.status, 'running');
+  await f.runtime.dispose();
+});
+
+test('a no-effect reservation with a live attempt is never swept', async () => {
+  const f = fixture();
+  await f.grant();
+  const base = Date.now();
+  const outcomes = await f.runtime.sweepGhostAttempts(base + 60 * 60_000);
+  assert.deepEqual(outcomes.filter((row) => row.action === 'no_effect_released'), [], 'live attempt must not be touched');
+  await f.runtime.dispose();
+});
+
 test('changing needs on a running node requeues it with the new resources', async () => {
   const f = fixture(); await f.grant();
   const result = await f.runtime.requeueWithNeeds('p', 'n', { gpu: 2 });
@@ -297,4 +438,155 @@ test('managed legacy preemption preserves beneficiary, appeal and causal event i
 test('actual runtime pump invokes common host-budget waiting admission even for sandbox nodes',async()=>{
  const f=fixture({node:{execution:{driver:'dsh',sandboxProfile:'pclab19'},resourceWait:{backend:'host-budget',retryAfter:0}}});let common=0;
  f.admission.pumpLeases=async()=>{common++;};await f.runtime.pumpLeases();assert.equal(common,1);assert.ok(!f.calls.includes('cluster.acquire'));
+});
+
+test('a failed node that kept its external-pending reservation is swept after the TTL', async () => {
+  // wave14 shape (j20r1n18): the attempt died, leaving external-pending on a
+  // failed node; snapshot() keeps counting it, node.retry answers
+  // host_budget_held and the single-slot arm freezes. Terminal nodes cannot own
+  // a lease, so the reaper releases it — status stays terminal.
+  const f = fixture();
+  const base = Date.now();
+  f.replace({
+    status: 'failed', currentAttempt: 1,
+    error: { stage: 'run', message: 'Host attempt terminated' },
+    claim: { decisionId: 'd1', broker: 'local-soft', leaseId: 'raw-1' },
+    admission: { id: 'a1' },
+    resourcesHeld: { gpu: 1 },
+    hostBudgetReservation: {
+      reservationId: 'rsv-term', brokerId: 'local-pool', requestId: 'req-1',
+      state: 'external-pending', effectStarted: true, forAttempt: 1, createdAt: base - 10 * 60_000,
+      bound: { brokerId: 'local-pool', leaseId: 'local-1' },
+    },
+    timestamps: { createdAt: base - 20 * 60_000, lastActivityAt: base - 10 * 60_000 },
+  });
+  const outcomes = await f.runtime.sweepGhostAttempts(base);
+  assert.equal(outcomes.filter((row) => row.action === 'terminal_released').length, 1, JSON.stringify(outcomes));
+  assert.ok(f.calls.includes('node/ownership_cleared'), f.calls.join(','));
+  assert.equal(f.node.hostBudgetReservation, undefined, 'stale terminal reservation cleared');
+  assert.equal(f.node.claim, undefined);
+  assert.equal(f.node.status, 'failed', 'the terminal status itself is preserved');
+  await f.runtime.dispose();
+});
+
+test('a fresh terminal reservation survives and a live one is never touched', async () => {
+  const f = fixture();
+  const base = Date.now();
+  f.replace({ status: 'failed', currentAttempt: 1, hostBudgetReservation: { state: 'external-pending', effectStarted: true, createdAt: base }, timestamps: { lastActivityAt: base } });
+  const early = await f.runtime.sweepGhostAttempts(base + 30_000);
+  assert.deepEqual(early.filter((row) => row.action === 'terminal_released'), [], 'fresh terminal reservation must survive');
+  assert.ok(f.node.hostBudgetReservation);
+  await f.runtime.dispose();
+});
+
+test('retry succeeds after a terminal reservation is swept', async () => {
+  const f = fixture();
+  const base = Date.now();
+  f.replace({
+    status: 'failed', currentAttempt: 1,
+    error: { stage: 'run', message: 'Host attempt terminated' },
+    resourcesHeld: { gpu: 1 },
+    hostBudgetReservation: { state: 'external-pending', effectStarted: true, createdAt: base - 10 * 60_000 },
+    timestamps: { lastActivityAt: base - 10 * 60_000 },
+  });
+  await assert.rejects(f.runtime.retry('p', 'n'), /held|budget|cleanup|unresolved/i);
+  await f.runtime.sweepGhostAttempts(base);
+  assert.equal(f.node.hostBudgetReservation, undefined);
+  const retried = await f.runtime.retry('p', 'n');
+  assert.equal(f.node.status, 'planned');
+  assert.equal(retried.routed, true);
+  await f.runtime.dispose();
+});
+
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const requestCount = (f) => f.calls.filter((x) => x === 'request').length;
+async function waitUntil(fn, timeoutMs = 2000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) { if (fn()) return true; await sleepMs(10); }
+  return false;
+}
+
+test('wave33: rate-limited run failure defers autoRetry (no inline re-request, retry after backoff)', async () => {
+  const f = fixture({ routing: { rateRetryBaseMs: 25 }, async finalize(f) { await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] }); return { released: true }; } });
+  await f.grant();
+  const afterStart = requestCount(f);
+  f.result.reject(Error('upstream 429: Rate limit reached for requests'));
+  await f.wait('finalize');
+  assert.equal(f.node.status, 'failed');
+  assert.ok(/rate limit/i.test(String(f.node.error?.message ?? '')));
+  // the immediate path must NOT re-request: the retry waits out the backoff
+  await sleepMs(5);
+  assert.equal(requestCount(f), afterStart, 'rate-limited retry must not fire inline');
+  // backoff (25ms base, 429 bump x2, jitter 0.8-1.2) then the deferred hostRetry fires
+  assert.ok(await waitUntil(() => requestCount(f) > afterStart), 'deferred retry must fire after backoff');
+  assert.equal(f.node.status, 'planned');
+  await f.runtime.dispose();
+});
+
+test('wave33: non-rate transient failure still retries immediately', async () => {
+  const f = fixture({ routing: { rateRetryBaseMs: 25 }, async finalize(f) { await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] }); return { released: true }; } });
+  await f.grant();
+  const afterStart = requestCount(f);
+  f.result.reject(Error('stream disconnected before completion'));
+  await f.wait('finalize');
+  assert.ok(await waitUntil(() => requestCount(f) > afterStart, 300), 'transient retry stays inline (no backoff)');
+  assert.equal(f.node.status, 'planned');
+  await f.runtime.dispose();
+});
+
+test('wave33: rate-limited failure never escalates via autoUpgrade', async () => {
+  const f = fixture({ routing: { autoUpgrade: true, maxAttempts: 2, rateRetryBaseMs: 25 }, async finalize(f) { await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] }); return { released: true }; } });
+  await f.grant();
+  const modelCalls = f.calls.filter((x) => x === 'model').length;
+  f.result.reject(Error('upstream 429: Rate limit reached for requests'));
+  await f.wait('finalize');
+  await sleepMs(5);
+  assert.equal(f.calls.filter((x) => x === 'model').length, modelCalls, 'no escalation while rate-limited');
+  await f.runtime.dispose();
+});
+
+test('wave15: a timeout with no checkpoint retries only when retryTimeoutWithoutCheckpoint is set', async () => {
+  const off = fixture({ node: { timeboxMs: 30 } });
+  await off.grant();
+  await sleepMs(40);
+  await off.runtime.tick();
+  assert.equal(off.node.status, 'failed', 'a zero-checkpoint timeout is not retried by default');
+  assert.ok(!off.calls.includes('request'), `no retry was asked for: ${off.calls.join(',')}`);
+  await off.runtime.dispose();
+
+  const clearReservation = async (f) => { await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] }); return { released: true }; };
+  const on = fixture({ node: { timeboxMs: 30 }, routing: { retryTimeoutWithoutCheckpoint: true, maxAttempts: 3 }, finalize: clearReservation });
+  await on.grant();
+  const before = requestCount(on);
+  await sleepMs(40);
+  await on.runtime.tick();
+  const okRetry = await waitUntil(() => requestCount(on) > before, 500);
+  assert.ok(okRetry, `the opt-in timeout retry must re-request: ${on.calls.join(',')}`);
+  assert.equal(on.node.status, 'planned');
+  await on.runtime.dispose();
+});
+
+test('wave23: silentWorkerMinutes ends an attempt that emits no activity', async () => {
+  const f = fixture({ routing: { silentWorkerMinutes: 1 }, node: { timeboxMs: 60 * 60_000 } });
+  await f.grant();
+  assert.equal(f.node.status, 'running');
+  const now = Date.now();
+  f.replace({ timestamps: { ...(f.node.timestamps ?? {}), lastActivityAt: now - 10 * 60_000 } });
+  const outcomes = await f.runtime.sweepGhostAttempts(now);
+  assert.ok(outcomes.some((o) => o.action === 'silent_worker_ended'), `expected silent_worker_ended: ${JSON.stringify(outcomes)}`);
+  await f.wait('finalize');
+  assert.equal(f.node.status, 'failed');
+  assert.match(String(f.node.error?.message ?? ''), /no activity/);
+  await f.runtime.dispose();
+});
+
+test('wave23: a silent worker inside the threshold is left alone', async () => {
+  const f = fixture({ routing: { silentWorkerMinutes: 30 }, node: { timeboxMs: 60 * 60_000 } });
+  await f.grant();
+  const now = Date.now();
+  f.replace({ timestamps: { ...(f.node.timestamps ?? {}), lastActivityAt: now - 5 * 60_000 } });
+  const outcomes = await f.runtime.sweepGhostAttempts(now);
+  assert.ok(!outcomes.some((o) => o.action === 'silent_worker_ended'));
+  assert.equal(f.node.status, 'running');
+  await f.runtime.dispose();
 });

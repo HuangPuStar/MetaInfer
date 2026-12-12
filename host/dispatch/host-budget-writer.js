@@ -6,7 +6,7 @@ const pinned = ['reservationId','projectId','nodeId','requestId','forAttempt','l
 
 export function createHostBudgetWriter({store,kernel}) {
   if (!kernel?.executor || typeof store.withProjectLock !== 'function') throw Error('Host budget writer requires kernel/project locking.');
-  return async function commitReservation({expected,reservation,event='node/host_budget_updated'}) {
+  return async function commitReservation({expected,reservation,event='node/host_budget_updated',forceTerminalRelease=false}) {
     if (!plain(expected) || (reservation !== null && !plain(reservation))) return reject('invalid_reservation','Explicit reservation or null is required.');
     const apply = async () => {
       const project=structuredClone(store.getProject(expected.projectId));
@@ -17,13 +17,20 @@ export function createHostBudgetWriter({store,kernel}) {
       if (!Number.isInteger(expected.nodeRev) || expected.nodeRev!==(node.rev??0)
         || expected.projectRev!==project.revision || expected.currentAttempt!==(node.currentAttempt??0)
         || expected.sessionId!==node.sessionId || (expected.reservationId??null)!==(old?.reservationId??null)) return reject('stale','Budget owner/revision changed.');
+      // wave14 (j20r1n18): forceTerminalRelease is set ONLY by the reaper's
+      // grace-expired terminal-reservation sweep — a failed/cancelled/completed
+      // node (e.g. failed + external-pending whose cleanup never verified) whose
+      // stale ownership would otherwise hold the slot forever. The normal path
+      // (no flag) still holds until cleanup is verified, so the durable-cleanup
+      // proof tests keep their safety guarantee.
+      const forceTerminal = forceTerminalRelease === true && (node.status === 'failed' || node.status === 'cancelled' || node.status === 'completed');
       if (reservation===null) {
         const operations=node.sandbox?.operations;
-        if (node.status==='running' || node.claim || node.admission || node.sandboxGate || node.resourcesHeld!==undefined
+        if (!forceTerminal && (node.status==='running' || node.claim || node.admission || node.sandboxGate || node.resourcesHeld!==undefined
           || (node.lease && !(node.lease.state==='released' && node.lease.verifiedClean===true))
           || node.termination?.verifiedClean===false || node.sandbox?.cancelRequested===true || node.dispatchHold?.reason==='sandbox_held'
           || (operations!==undefined && (!plain(operations) || Object.values(operations).some(op=>op?.state!=='completed')))
-          || (node.sandbox?.bindingId && (node.sandbox.verifiedClean!==true || !['released','noCapacity'].includes(node.sandbox.state)))) return reject('budget_held','Owner still holds work, admission or uncertainty.');
+          || (node.sandbox?.bindingId && (node.sandbox.verifiedClean!==true || !['released','noCapacity'].includes(node.sandbox.state))))) return reject('budget_held','Owner still holds work, admission or uncertainty.');
       } else {
         if (reservation.projectId!==project.id || reservation.nodeId!==node.id
           || typeof reservation.reservationId!=='string' || !reservation.reservationId
@@ -34,7 +41,7 @@ export function createHostBudgetWriter({store,kernel}) {
         if (old?.effectStarted===true && reservation.effectStarted!==true) return reject('budget_held','External-effect evidence is monotonic.');
       }
       const mutation={op:'node.update',nodeId:node.id,basis:node.rev??0,eventType:event,eventData:{reservationId:reservation?.reservationId??old?.reservationId??null,state:reservation?.state??'released'},
-        ...(reservation===null?{unset:['hostBudgetReservation']}:{set:{hostBudgetReservation:structuredClone(reservation)}})};
+        ...(reservation===null?{unset:['hostBudgetReservation', ...(forceTerminal ? ['admission', 'lease', 'resourcesHeld', 'sandboxGate', 'hostBudgetGate', 'resourceWait'] : [])]}:{set:{hostBudgetReservation:structuredClone(reservation)}})};
       const result=await store.withWritePermit(()=>kernel.executor.commitLocked(project.id,{
         actor:{kind:'system',id:'host-budget'},causeId:`budget:${reservation?.reservationId??old?.reservationId??node.id}`,
         expectedProjectRevision:project.revision,mutations:[mutation],

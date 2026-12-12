@@ -22,22 +22,24 @@ test('19 target identity and code pins are unchanged by the second site', () => 
 
 test('27 target is independent and exposes only physical cards 0-1', () => {
   const t = getSandboxTarget('pclab27');
-  assert.equal(CATALOG27_SHA256, '9a16f2a98196c7b5b51e70589c8f669ee7363ae37ddd584c91b1f46828f0d0e0');
+  assert.equal(CATALOG27_SHA256, '9faf3c63e69f9fef393dd2b362b25dc57cc7e92f0b3b48c61784ea18d224ae3f');
   assert.equal(t.profile, 'pclab27');
   assert.equal(t.sshAlias, 'pclab');
   assert.equal(t.remoteRoot, '/data/opensandbox-cluster-metainfer-20261111');
   assert.equal(t.python, '/data/opensandbox-cluster-metainfer-20261111/venv/bin/python');
   assert.deepEqual(t.devices, [
-    { render: '/dev/dri/renderD128', bdf: '0000:09:00.0' },
-    { render: '/dev/dri/renderD129', bdf: '0000:36:00.0' },
+    { render: '/dev/dri/renderD132', bdf: '0000:85:00.0' },
+    { render: '/dev/dri/renderD133', bdf: '0000:b5:00.0' },
+    { render: '/dev/dri/renderD134', bdf: '0000:d5:00.0' },
+    { render: '/dev/dri/renderD135', bdf: '0000:f5:00.0' },
   ]);
   assert.equal(t.mount.target, '/data');
   assert.equal(t.mount.uuid, '4768d52c-06ef-4f19-9286-c4e352502a52');
   assert.equal(t.image, 'sha256:94a6bd36f4d857c24d240e0d010ce07c922ec47ea711bce179a35bbdc266fc94');
-  assert.match(t.targetIdentity, /^[0-9a-f]{64}$/);
-  assert.match(t.identityLabel, /^t-[a-z2-7]{40,63}$/);
+  assert.equal(t.targetIdentity, '494096248bc46a757fc28c775aa02eee59ba4dfac92e5a70533788c8f395b377');
+  assert.equal(t.identityLabel, 't-jfajmjelyrvhk76crr3vvibo5zm3utp2zexfu4ctg6emr44vwn3q');
   assert.equal(t.codeSha256['bridge.py'], '5cfed6d84a7e2ddfa071eac6c91965c8e655e23760c6c8110b0ee1e0d9104176');
-  assert.equal(t.codeSha256['remote-runtime/target_config.py'], '1f3906a06fea16c81494c9d3ac2ea845a0daf1ed1c35961f289b73ef78b7f8bd');
+  assert.equal(t.codeSha256['remote-runtime/target_config.py'], '0653c27a622218c9804f13cb9ed66b3ccccc939ab6f4d4af1f68ab6402a2d2b8');
 });
 
 test('unknown profiles are rejected and both reviewed profiles are sandbox profiles', () => {

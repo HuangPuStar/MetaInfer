@@ -107,6 +107,9 @@ export function createExplainer({ store, projection = null, clock = Date.now }) 
     // per explain and only for the causes the window missed.
     const fullLog = { events: null };
     const findOutside = (id) => {
+      // Wave16: the event store indexes causeId, so this is an exact lookup
+      // instead of re-reading the whole project log on every missed hop.
+      if (typeof store.findEventByCause === 'function') return store.findEventByCause(projectId, id);
       if (typeof store.listEvents !== 'function') return null;
       if (fullLog.events === null) fullLog.events = store.listEvents(projectId, 0);
       return fullLog.events.find((event) => event?.data?.causeId === id)

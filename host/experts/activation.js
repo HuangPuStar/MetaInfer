@@ -92,13 +92,32 @@ export function expertProposes(template) {
 export function resolveRoster(project) {
   const hired = Array.isArray(project?.config?.experts) ? project.config.experts : [];
   const custom = Array.isArray(project?.config?.customExperts) ? project.config.customExperts : [];
+  const overrides = project?.config?.expertOverrides && typeof project.config.expertOverrides === 'object'
+    ? project.config.expertOverrides
+    : {};
   const roster = [];
   for (const row of hired) {
     if (!row || row.status !== 'active') continue;
     const id = typeof row.expertId === 'string' && row.expertId ? row.expertId : (typeof row.id === 'string' ? row.id : '');
     if (!id) continue;
-    const descriptor = custom.find((entry) => entry?.id === id) ?? getExpertDescriptor(id);
-    if (!descriptor) continue;
+    const base = custom.find((entry) => entry?.id === id) ?? getExpertDescriptor(id);
+    if (!base) continue;
+    // #39: expert_update / expert_hire --budget write config.expertOverrides, but
+    // the run path read only the catalog descriptor, so a 60 s catalog wall clock
+    // silently overrode every raised budget and expert runs died at 60 s. Merge
+    // the override here; the run timeout and prompts read the merged descriptor.
+    const override = overrides[id] && typeof overrides[id] === 'object' ? overrides[id] : null;
+    const descriptor = override ? {
+      ...base,
+      ...(typeof override.persona === 'string' && override.persona ? { persona: override.persona } : {}),
+      ...(Array.isArray(override.tools) ? { tools: override.tools } : {}),
+      ...(Array.isArray(override.triggers) ? { triggers: override.triggers } : {}),
+      ...(typeof override.level === 'string' && override.level ? { level: override.level } : {}),
+      ...(typeof override.mayVeto === 'boolean' ? { mayVeto: override.mayVeto } : {}),
+      ...(override.budget && typeof override.budget === 'object'
+        ? { budget: { ...(base.budget ?? {}), ...override.budget } }
+        : {}),
+    } : base;
     // Never invent a provider: catalog/relay installs register different ids, and
     // a hard-coded one makes every expert run fail with NO_ADAPTER. Inheriting
     // (null) resolves through the project role model / DSH default instead.

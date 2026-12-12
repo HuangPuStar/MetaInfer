@@ -286,6 +286,11 @@ export const PRESET_POLICIES = Object.freeze({
     allowed: Object.freeze([...READ, ...DAG]),
     note: 'the merge agent edits files in its worktree; the Host commits, so it needs no lab writes',
   }),
+  'lab-question': Object.freeze({
+    kind: 'expert',
+    allowed: Object.freeze([...READ, ...DAG]),
+    note: 'question agents only read the DAG, clusters and conversations through lab_explore',
+  }),
   'lab-dashboard': Object.freeze({
     kind: 'worker',
     allowed: Object.freeze([...READ, ...DAG, 'metrics', 'status_facts']),

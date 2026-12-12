@@ -110,6 +110,15 @@ export async function apply(ctx, config = {}) {
   const kernel = createKernel({ store, logger: ctx.logger });
   for (const project of store.listProjects()) kernel.load(project.id);
 
+  // wave16: events are NOT read at boot any more. The plugin used to declare
+  // `events` as a DSH per-record table (93k files parsed by storageDomain.open()
+  // on every activation) and to drain that table into archive segments in the
+  // BACKGROUND at startup — which still walked every project's history. Events
+  // now live in a per-project SQLite store opened on first use, with the old
+  // per-record files read on demand; nothing event-shaped happens here.
+  // Compaction of the legacy files is an explicit maintenance step
+  // (store.archiveEvents), never a boot side effect.
+
   // Lightweight cluster coordinator (optional, enabled by
   // ~/.dsh/metainfer-research-lab/cluster.json). Absent => local mode unchanged.
   const clusterConfigPath = path.join(

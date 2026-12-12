@@ -426,3 +426,44 @@ test('cancel while common effect marker is pending fences a late positive callba
  const entered=deferred(),done=deferred();const f=fixture({beforeEffects(){entered.resolve();return done.promise;}});const starting=f.runtime.start('p','n');
  await entered.promise;await f.runtime.terminate('p','n','cancel');done.resolve({ok:true});await starting;assert.equal(f.node.status,'cancelled');assert.ok(!f.calls.includes('worktree'));assert.ok(!f.calls.includes('prepare'));assert.ok(!f.calls.includes('agent'));
 });
+test('orphan sweep re-drives release for a terminal node left with an unclean binding', async () => {
+  let releaseCalls = 0, seen = null;
+  const dirty = { backend: 'opensandbox', profile: 'pclab19', bindingId: 'b1', attempt: 1, sessionId: 's1', state: 'ready', verifiedClean: false, operations: {} };
+  const terminal = { id: 'n', projectId: 'p', rev: 1, status: 'failed', currentAttempt: 1, sessionId: 's1',
+    execution: { driver: 'dsh', sandboxProfile: 'pclab19' }, needs: { gpu: 1 }, git: { branch: 'b', worktreePath: '/inert/n' },
+    resourcesHeld: true, dispatchHold: { code: 'CLEANUP_UNRESOLVED' }, sandboxGate: { code: 'CLEANUP_UNRESOLVED', retryable: true },
+    sandbox: clone(dirty), attempts: [{ attempt: 1, endedAt: 100000 }], timestamps: { updatedAt: 100000 } };
+  const f = fixture({ node: terminal, release(x) { releaseCalls++; seen = clone(x.node.sandbox); return { verifiedClean: true, binding: { ...clone(x.node.sandbox), state: 'released', verifiedClean: true, cancelRequested: false } }; } });
+  await f.runtime.sweepOrphanBindings(160000); // grace = 60s after terminalAt 100000
+  assert.equal(releaseCalls, 1, 'sweep must re-drive the backend release');
+  assert.equal(seen.state, 'ready');
+  assert.equal(f.node.sandbox.state, 'released');
+  assert.equal(f.node.sandbox.verifiedClean, true);
+  assert.equal(f.node.resourcesHeld, undefined);
+  assert.equal(f.node.dispatchHold, undefined);
+  assert.equal(f.node.sandboxGate, undefined);
+  assert.ok(f.commits.some(c => c.spec.mutations?.[0]?.eventType === 'node/sandbox_physically_clean'));
+  await f.runtime.sweepOrphanBindings(300000);
+  assert.equal(releaseCalls, 1, 'idempotent: clean terminal binding must not re-release');
+});
+test('orphan sweep honors the grace window and backs off on failing releases', async () => {
+  const dirty = { backend: 'opensandbox', profile: 'pclab19', bindingId: 'b1', attempt: 1, sessionId: 's1', state: 'ready', verifiedClean: false, operations: {} };
+  const base = () => ({ id: 'n', projectId: 'p', rev: 1, status: 'completed', currentAttempt: 1, sessionId: 's1', report: { success: true },
+    execution: { driver: 'dsh', sandboxProfile: 'pclab19' }, needs: { gpu: 1 }, git: { branch: 'b', worktreePath: '/inert/n' },
+    sandbox: clone(dirty), attempts: [{ attempt: 1, endedAt: 100000 }], timestamps: { completedAt: 100000, updatedAt: 100000 } });
+  let releaseCalls = 0;
+  const f = fixture({ node: base(), release() { releaseCalls++; return { verifiedClean: false, status: 202 }; } });
+  await f.runtime.sweepOrphanBindings(100500);
+  assert.equal(releaseCalls, 0, 'inside the grace window the sweep must wait');
+  await f.runtime.sweepOrphanBindings(200000);
+  assert.equal(releaseCalls, 1);
+  const rows = f.runtime.orphanBindings();
+  assert.equal(rows.length, 1); assert.equal(rows[0].fails, 1); assert.equal(rows[0].nextAt, 260000);
+  await f.runtime.sweepOrphanBindings(259000);
+  assert.equal(releaseCalls, 1, 'failing release must back off, not hammer the bridge');
+  await f.runtime.sweepOrphanBindings(261000);
+  assert.equal(releaseCalls, 2);
+  const f2 = fixture({ node: base(), release(x) { releaseCalls++; return { verifiedClean: true, binding: { ...clone(x.node.sandbox), state: 'released', verifiedClean: true } }; } });
+  await f2.runtime.sweepOrphanBindings(200000);
+  assert.equal(releaseCalls, 3); assert.equal(f2.runtime.orphanBindings().length, 0); assert.equal(f2.node.sandbox.verifiedClean, true);
+});

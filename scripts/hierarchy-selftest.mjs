@@ -56,7 +56,9 @@ check('Round 43: a deferred child changes the candidate structure key so an old 
 const orchestratorSource = readFileSync(new URL('../host/orchestrator.js', import.meta.url), 'utf8');
 const actorKindLiterals = [...orchestratorSource.matchAll(/\b(?:actor|resolvedBy|resolvedByActor|cancelledBy)\b[^\n]*?\bkind:\s*['"]([^'"]+)['"]/g)].map((match) => match[1]);
 const allKindLiterals = [...orchestratorSource.matchAll(/\bkind:\s*['"]([^'"]+)['"]/g)].map((match) => match[1]);
-const nonActorKindLiterals = new Set(['proposal', 'child_votes', 'merge']);
+// `lead_escalation` is a trigger kind recorded on the escalation record, not a
+// commit actor; the scan is a literal-level guard, so list it explicitly.
+const nonActorKindLiterals = new Set(['proposal', 'child_votes', 'merge', 'lead_escalation']);
 check('Round 44: every actor kind literal in orchestrator.js is accepted by the executor', actorKindLiterals.length > 0 && actorKindLiterals.every((kind) => EXECUTOR_ACTOR_KINDS.has(kind)), JSON.stringify(actorKindLiterals));
 check('Round 44: every kind literal in orchestrator.js is a declared actor or known non-actor kind', allKindLiterals.every((kind) => EXECUTOR_ACTOR_KINDS.has(kind) || nonActorKindLiterals.has(kind)), JSON.stringify({ allKindLiterals: [...new Set(allKindLiterals)], missing: [...new Set(allKindLiterals)].filter((kind) => !EXECUTOR_ACTOR_KINDS.has(kind) && !nonActorKindLiterals.has(kind)) }));
 check('Round 44: executor, policy and trace actor enums carry chief without drifting', EXECUTOR_ACTOR_KINDS.has('chief') && TRACE_ACTOR_KINDS.includes('chief') && Object.values(ACTOR_KIND).every((kind) => EXECUTOR_ACTOR_KINDS.has(kind)) && [...EXECUTOR_ACTOR_KINDS].every((kind) => TRACE_ACTOR_KINDS.includes(kind)), JSON.stringify({ executor: [...EXECUTOR_ACTOR_KINDS], policy: Object.values(ACTOR_KIND), trace: TRACE_ACTOR_KINDS }));
@@ -564,6 +566,21 @@ const prodCtx = {
       const promptProjectId = captureProjectId;
       const noProposalProbe = promptProjectId === 'round35-noreply-p';
       const resourceProbe = promptProjectId === 'round40-resource-p';
+      // Round 40/needs_required: the lead prompt carries the configured pool
+      // keys. A real model declares needs from that section; the stub does the
+      // same so pool-bearing fixtures are not rejected as needs_required.
+      const capabilitySection = (() => {
+        const marker = '# Resource capability\n';
+        const start = promptText.indexOf(marker);
+        if (start < 0) return '';
+        const rest = promptText.slice(start + marker.length);
+        const end = rest.search(/\n\n# /);
+        return end < 0 ? rest : rest.slice(0, end);
+      })();
+      const configuredKeys = (/Configured resource keys: ([^\n]+)/.exec(capabilitySection)?.[1] ?? 'none').trim();
+      const resourceNeeds = configuredKeys && configuredKeys !== 'none'
+        ? { needs: Object.fromEntries(configuredKeys.split(',').map((key) => key.trim()).filter(Boolean).map((key) => [key, 1])) }
+        : {};
       const structured = preset === 'lab-branch'
         ? { branchId: (timeboxProbe || round38Probe) ? timeboxBranchId : branchId, health: 'watch', verified: [], ruledOut: [], candidates: (timeboxProbe || round38Probe) ? [{ nodeId: timeboxBranchId, kind: 'optimization', title: 'timebox candidate' }] : [], escalate: true, reasonCodes: ['low_confidence'], evidence: [{ nodeId: (timeboxProbe || round38Probe) ? timeboxBranchId : branchId, field: 'report.summary', quote: 'done' }] }
         : preset === 'lab-lead'
@@ -593,12 +610,13 @@ const prodCtx = {
                     rationale: 'r',
                     timeboxMinutes: timeboxProbe ? 10 : 5,
                     candidateId: candidate.candidateId,
+                    ...resourceNeeds,
                     ...(resourceProbe ? { needs: ['gpu'] } : {}),
                   }))
-                : [{ parentId: leadParent, title: 'child', prompt: 'do child work', rationale: 'r', timeboxMinutes: 5, ...(resourceProbe ? { needs: ['gpu'] } : {}) }],
+                : [{ parentId: leadParent, title: 'child', prompt: 'do child work', rationale: 'r', timeboxMinutes: 5, ...resourceNeeds, ...(resourceProbe ? { needs: ['gpu'] } : {}) }],
             }
           : preset === 'lab-chief'
-            ? (captureProjectId === 'prod-p' && pendingNode
+            ? (pendingNode
               ? {
                   decision: 'keep',
                   reasonCode: 'low_confidence',
@@ -659,7 +677,7 @@ const prodRuns = store.listRuns(prodId);
 const branchProductionRun = prodRuns.find((run) => run.role === 'branch');
 const leadProductionRun = prodRuns.find((run) => run.role === 'lead');
 const chiefProductionRun = prodRuns.find((run) => run.role === 'chief');
-check('B11: production L0/L1/L2 are real activations, not labels', productionPresets.includes('lab-branch') && productionPresets.includes('lab-lead') && productionPresets.includes('lab-chief') && branchProductionRun?.budget?.maxQueries === 2 && branchProductionRun?.timeoutMs === 60_000 && leadProductionRun?.budget?.maxQueries === 4 && leadProductionRun?.timeoutMs === 60_000 && chiefProductionRun?.budget?.maxQueries === 8 && chiefProductionRun?.timeoutMs === 180_000, JSON.stringify({ productionPresets, budgets: prodRuns.map((run) => ({ role: run.role, budget: run.budget, timeoutMs: run.timeoutMs })) }));
+check('B11: production L0/L1/L2 are real activations, not labels (chief follows the fixture advisor budget: 60 s)', productionPresets.includes('lab-branch') && productionPresets.includes('lab-lead') && productionPresets.includes('lab-chief') && branchProductionRun?.budget?.maxQueries === 2 && branchProductionRun?.timeoutMs === 60_000 && leadProductionRun?.budget?.maxQueries === 4 && leadProductionRun?.timeoutMs === 60_000 && chiefProductionRun?.budget?.maxQueries === 8 && chiefProductionRun?.timeoutMs === 60_000, JSON.stringify({ productionPresets, budgets: prodRuns.map((run) => ({ role: run.role, budget: run.budget, timeoutMs: run.timeoutMs })) }));
 const chiefPromptText = chiefPromptCaptures.filter((row) => row.projectId === prodId).at(-1)?.prompt ?? '';
 check('Round 40: the chief prompt lists every allowed evidence field and the exact-literal rule',
   EVIDENCE_FIELDS.every((field) => chiefPromptText.includes(field))
@@ -1242,14 +1260,16 @@ const directKernel = await kernel.executor.commit(gateId, {
 });
 check('C14: direct project.update cannot bypass the migration parity gate', directMigrationError?.code === 'migration_gate_required' && directKernel.ok === false && directKernel.code === 'migration_gate_required', JSON.stringify({ directMigrationError: directMigrationError && { code: directMigrationError.code, message: directMigrationError.message }, directKernel }));
 
-// C14: staged migration switches, S14 parity gate and P1 no-switch.
+// C14: staged migration switches and the S14 parity gate. 127cf89 removed the
+// legacy cycle, so phase 1 no longer reports `legacy-cycle`/`p1NoSwitch`; the
+// only remaining stages are phase 2 (experts) and phase 3 (contest).
 const phase1 = service.migrationStatus(projectId);
 const noParity = await service.advanceMigration(projectId, { phase: 2 }, humanExec);
-check('C14: phase 2 refuses to advance without the S14 parity gate', noParity.ok === false && noParity.error?.code === 'parity_required' && phase1.switches.experts === 'legacy-cycle' && phase1.p1NoSwitch === true, JSON.stringify({ phase1, noParity }));
+check('C14: phase 2 refuses to advance without the S14 parity gate', noParity.ok === false && noParity.error?.code === 'parity_required' && phase1.phase === 1 && phase1.switches.experts === 'hierarchy', JSON.stringify({ phase1, noParity }));
 const phase2 = await service.advanceMigration(projectId, { phase: 2, parity: { ok: true, fixture: 's14', at: Date.now() } }, humanExec);
 const phase3 = await service.advanceMigration(projectId, { phase: 3, parity: { ok: true, fixture: 's14', at: Date.now() } }, humanExec);
 const skipped = await service.advanceMigration(projectId, { phase: 1, parity: { ok: true } }, humanExec);
-check('C14: phases advance one at a time with all three switches visible', phase2.ok === true && phase2.switches.experts === 'hierarchy' && phase3.ok === true && phase3.switches.contest === 'shadow' && skipped.ok === false && service.migrationStatus(projectId).staged.length === 3, JSON.stringify({ phase2, phase3, skipped, status: service.migrationStatus(projectId) }));
+check('C14: phases advance one at a time with all three switches visible', phase2.ok === true && phase2.switches.experts === 'hierarchy' && phase3.ok === true && phase3.switches.contest === 'shadow' && skipped.ok === false && service.migrationStatus(projectId).staged.length === 2, JSON.stringify({ phase2, phase3, skipped, status: service.migrationStatus(projectId) }));
 
 // B16 production Host surface: open/call/close resident session.
 const opened = service.openResidentSession(projectId, { expertId: 'lab-advisor' }, humanExec);

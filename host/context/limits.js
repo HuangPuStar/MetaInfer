@@ -6,6 +6,12 @@
  * The budget is charged per query with the bytes actually returned (estimated
  * to tokens at 3.5 bytes/token, a deliberately conservative ratio) plus a
  * wall-clock deadline. Exhaustion returns an actionable code, never a throw.
+ *
+ * The window is per exploration pass, not per process: `idleResetMs` re-grants
+ * it after a quiet gap. Without that, a long-lived operator/UI session (the
+ * DSH bridge is one) hits the 4-minute wall clock once and every later
+ * dag_query answers budget_exhausted/wall_clock for the rest of the session,
+ * even though the pass it bounded is long over.
  */
 
 const DEFAULT_TOKEN_ESTIMATE = (bytes) => Math.ceil(bytes / 3.5);
@@ -15,6 +21,7 @@ const DEFAULT_TOKEN_ESTIMATE = (bytes) => Math.ceil(bytes / 3.5);
  * @param {number} [options.maxQueries]
  * @param {number} [options.maxQueryTokens]
  * @param {number} [options.wallClockMs]
+ * @param {number} [options.idleResetMs] re-grant the window after this quiet gap
  * @param {() => number} [options.clock]
  * @param {(bytes: number) => number} [options.tokenEstimate]
  */
@@ -23,12 +30,21 @@ export function createExplorationBudget({
   maxQueries = 4,
   maxQueryTokens = 20_000,
   wallClockMs = 4 * 60 * 1000,
+  idleResetMs = 10 * 60 * 1000,
   clock = Date.now,
   tokenEstimate = DEFAULT_TOKEN_ESTIMATE,
 } = {}) {
-  const startedAt = clock();
-  const used = { queries: 0, tokens: 0, bytes: 0 };
+  let startedAt = clock();
+  let lastChargeAt = startedAt;
+  let used = { queries: 0, tokens: 0, bytes: 0 };
   let exhausted = null;
+
+  function reset() {
+    startedAt = clock();
+    lastChargeAt = startedAt;
+    used = { queries: 0, tokens: 0, bytes: 0 };
+    exhausted = null;
+  }
 
   /**
    * Charge one tool call.
@@ -38,8 +54,10 @@ export function createExplorationBudget({
   function charge(cost = {}) {
     const queries = Number.isFinite(cost.queries) && cost.queries > 0 ? cost.queries : 1;
     const bytes = Number.isFinite(cost.bytes) && cost.bytes > 0 ? cost.bytes : 0;
+    const now = clock();
+    if (idleResetMs > 0 && now - lastChargeAt >= idleResetMs) reset();
     if (exhausted) return fail(exhausted, 'the exploration budget is already exhausted');
-    const elapsedMs = Math.max(0, clock() - startedAt);
+    const elapsedMs = Math.max(0, now - startedAt);
     if (elapsedMs >= wallClockMs) {
       exhausted = 'wall_clock';
       return fail(exhausted, `exploration wall clock exhausted (${elapsedMs} ms of ${wallClockMs} ms)`);
@@ -57,6 +75,7 @@ export function createExplorationBudget({
     used.queries = nextQueries;
     used.tokens = nextTokens;
     used.bytes += bytes;
+    lastChargeAt = now;
     return { ok: true, used: { ...used, elapsedMs }, remaining: remaining(elapsedMs) };
   }
 

@@ -31,7 +31,7 @@ import { createExplorationBudget } from './context/limits.js';
 import { createLedgerReader } from './context/ledger.js';
 import { normalizePriority } from './kernel/priority.js';
 import { isNonBlockingSuccessor, runnableQueue, runnableSince } from './kernel/runnable.js';
-import { NEXT_STEPS, rejection, toActionable } from './kernel/errors.js';
+import { NEXT_STEPS, projectArgumentDiagnostics, rejection, toActionable } from './kernel/errors.js';
 import { PRIORITY_CLASSES, classBudgetOf } from './dispatch/reservation.js';
 import { DISPUTE_CLASS_MAP, DISPUTE_DEFAULT_ACTION, createDisputeRecord, disputeActorVerdict, disputeAuthorityVerdict, effectiveDispute, expireDisputeRecord, reopenDisputeRecord, resolveDisputeRecord } from './kernel/disputes.js';
 import { listNodeTraces, resolveNodeTracePath } from './profiler/node-traces.js';
@@ -216,6 +216,14 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     // L2-3: a reservation that shows no activity for this long gets a warning,
     // and twice this long without activity releases it. 0 disables the sweep.
     leaseTtlMinutes: integer(input.leaseTtlMinutes, 'config.leaseTtlMinutes', previous.leaseTtlMinutes ?? 30, 0, 1440),
+    // No-effect reservation sweep TTL (bound/reserved with effectStarted=false).
+    // Must be registered here: normalizeConfig builds the config key-by-key,
+    // so an unlisted key was silently dropped on every project.update (the
+    // j20r1n18 retest found TTL writes echoing None while the sweep stayed at
+    // the 5-minute default).
+    reservationNoEffectTtlMinutes: integer(input.reservationNoEffectTtlMinutes, 'config.reservationNoEffectTtlMinutes', previous.reservationNoEffectTtlMinutes ?? 5, 1, 1440),
+    // wave14: grace period before a terminal node's leaked reservation is swept.
+    terminalReservationTtlMinutes: integer(input.terminalReservationTtlMinutes, 'config.terminalReservationTtlMinutes', previous.terminalReservationTtlMinutes ?? 2, 0, 1440),
     // Multi-parent Join can silently merge only the first parent on some Git
     // versions; a project may forbid it entirely and use single-parent
     // successors with document-level synthesis instead.
@@ -397,6 +405,17 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       // project may opt out with routing.autoRetry=false.
       autoRetry: previous.routing?.autoRetry ?? true,
       maxAttempts: previous.routing?.maxAttempts ?? 2,
+      // wave15 (j20r1n18): opt-in retry for a timeout that committed nothing.
+      retryTimeoutWithoutCheckpoint: previous.routing?.retryTimeoutWithoutCheckpoint ?? false,
+      // wave23 (j20r1n18): a live worker can go silent for tens of minutes
+      // (no activity, no tokens, no error) while it still holds the only GPU
+      // slot. 0 disables the watchdog.
+      silentWorkerMinutes: previous.routing?.silentWorkerMinutes ?? 0,
+      // wave24/wave33 (j20r1n18): the ghost TTL and the rate-limit backoff are
+      // read by the reaper; without these entries the routing whitelist dropped
+      // the caller's value (0 = disabled / default base).
+      orphanRunningMinutes: previous.routing?.orphanRunningMinutes ?? 0,
+      rateRetryBaseMs: previous.routing?.rateRetryBaseMs ?? 0,
     };
     if (input.routing.advisorMaySelectModels !== undefined) {
       routing.advisorMaySelectModels = input.routing.advisorMaySelectModels === true;
@@ -407,8 +426,23 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     if (input.routing.autoRetry !== undefined) {
       routing.autoRetry = input.routing.autoRetry === true;
     }
+    if (input.routing.retryTimeoutWithoutCheckpoint !== undefined) {
+      routing.retryTimeoutWithoutCheckpoint = input.routing.retryTimeoutWithoutCheckpoint === true;
+    }
+    if (input.routing.silentWorkerMinutes !== undefined) {
+      routing.silentWorkerMinutes = integer(input.routing.silentWorkerMinutes, 'config.routing.silentWorkerMinutes', routing.silentWorkerMinutes, 0, 240);
+    }
+    if (input.routing.orphanRunningMinutes !== undefined) {
+      routing.orphanRunningMinutes = integer(input.routing.orphanRunningMinutes, 'config.routing.orphanRunningMinutes', routing.orphanRunningMinutes, 0, 1440);
+    }
+    if (input.routing.rateRetryBaseMs !== undefined) {
+      routing.rateRetryBaseMs = integer(input.routing.rateRetryBaseMs, 'config.routing.rateRetryBaseMs', routing.rateRetryBaseMs, 0, 600_000);
+    }
     if (input.routing.maxAttempts !== undefined) {
-      routing.maxAttempts = integer(input.routing.maxAttempts, 'config.routing.maxAttempts', routing.maxAttempts, 1, 3);
+      // wave21 (j20r1n18): 3 attempts is too few to keep a short-timebox arm alive --
+      // a 20-minute root that has no completed siblings gets attemptCap = max+2,
+      // so the schema cap must leave headroom for the "keep experimenting" mode.
+      routing.maxAttempts = integer(input.routing.maxAttempts, 'config.routing.maxAttempts', routing.maxAttempts, 1, 10);
     }
     config.routing = routing;
   }
@@ -488,6 +522,9 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       maxPendingProposals: previous.advisor?.maxPendingProposals ?? 20,
       timeoutSeconds: previous.advisor?.timeoutSeconds ?? 180,
       reviewers: previous.advisor?.reviewers ?? [],
+      ...(previous.advisor?.roleTimeouts && typeof previous.advisor.roleTimeouts === 'object'
+        ? { roleTimeouts: previous.advisor.roleTimeouts }
+        : {}),
     };
     if (input.advisor.maxProposalsPerPass !== undefined) {
       advisor.maxProposalsPerPass = integer(input.advisor.maxProposalsPerPass, 'config.advisor.maxProposalsPerPass', advisor.maxProposalsPerPass, 1, 10);
@@ -510,6 +547,20 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     }
     if (input.advisor.timeoutSeconds !== undefined) {
       advisor.timeoutSeconds = integer(input.advisor.timeoutSeconds, 'config.advisor.timeoutSeconds', advisor.timeoutSeconds, 30, 1800);
+    }
+    if (input.advisor.roleTimeouts !== undefined) {
+      const table = input.advisor.roleTimeouts;
+      if (!table || typeof table !== 'object' || Array.isArray(table)) {
+        throw new LabError('bad_request', 'config.advisor.roleTimeouts must be an object');
+      }
+      const roles = {};
+      for (const [role, raw] of Object.entries(table)) {
+        if (!['branch', 'lead', 'advisor', 'expert', 'chief'].includes(role)) {
+          throw new LabError('bad_request', `config.advisor.roleTimeouts.${role} is not a known role`);
+        }
+        roles[role] = integer(raw, `config.advisor.roleTimeouts.${role}`, null, 30, 1800);
+      }
+      advisor.roleTimeouts = roles;
     }
     if (input.advisor.reviewers !== undefined) {
       if (!Array.isArray(input.advisor.reviewers)) {
@@ -542,10 +593,12 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       idleCycleLimit: previous.auto?.idleCycleLimit ?? 3,
       debounceMs: previous.auto?.debounceMs ?? 1500,
       cooldownMs: previous.auto?.cooldownMs ?? 5000,
+      cycleTimeoutMs: previous.auto?.cycleTimeoutMs ?? 0,
       maxTokens: previous.auto?.maxTokens ?? 0,
       maxCostUsd: previous.auto?.maxCostUsd ?? 0,
     };
     if (input.auto.maxCycles !== undefined) auto.maxCycles = integer(input.auto.maxCycles, 'config.auto.maxCycles', auto.maxCycles, 1, 1000);
+    if (input.auto.cycleTimeoutMs !== undefined) auto.cycleTimeoutMs = integer(input.auto.cycleTimeoutMs, 'config.auto.cycleTimeoutMs', auto.cycleTimeoutMs, 60_000, 3_600_000);
     if (input.auto.maxWallClockMs !== undefined) auto.maxWallClockMs = integer(input.auto.maxWallClockMs, 'config.auto.maxWallClockMs', auto.maxWallClockMs, 60_000, 7 * 24 * 60 * 60 * 1000);
     if (input.auto.idleCycleLimit !== undefined) auto.idleCycleLimit = integer(input.auto.idleCycleLimit, 'config.auto.idleCycleLimit', auto.idleCycleLimit, 1, 20);
     if (input.auto.debounceMs !== undefined) auto.debounceMs = integer(input.auto.debounceMs, 'config.auto.debounceMs', auto.debounceMs, 0, 60_000);
@@ -598,6 +651,18 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     1,
     365,
   );
+  // wave32: a multi-parent join may either be handed to a worker session
+  // ('worker', the historical behaviour) or be written by the Host itself
+  // ('synthesize'), which removes the 20-minute wall clock and the extra slot
+  // from the join path entirely. 08 measured 1.7% join completion over 225
+  // attempts, almost all of it join sessions timing out.
+  if (input.scheduling?.joinMode !== undefined) {
+    const mode = String(input.scheduling.joinMode);
+    if (mode !== 'worker' && mode !== 'synthesize') {
+      throw new LabError('bad_request', "config.scheduling.joinMode must be 'worker' or 'synthesize'");
+    }
+    scheduling.joinMode = mode;
+  }
   config.scheduling = scheduling;
 
   // 5.4.2: retention is an explicit policy, not an implicit log rotation. The
@@ -715,9 +780,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   const budgets = new Map();
   const MAX_BUDGET_SESSIONS = 128;
   function requireProject(projectId) {
-    const project = typeof projectId === 'string' ? store.getProject(projectId) : undefined;
-    if (!project) throw new LabError('project_not_found', `unknown project: ${projectId}`, 404);
-    return project;
+    const project = typeof projectId === 'string' && projectId.trim() !== ''
+      ? store.getProject(projectId)
+      : undefined;
+    if (project) return project;
+    let candidates = [];
+    try { candidates = store.listProjects() ?? []; } catch { /* diagnostics stay best effort */ }
+    const diagnostic = projectArgumentDiagnostics(projectId, candidates);
+    throw new LabError(diagnostic.code, diagnostic.message, diagnostic.status);
   }
 
   /**
@@ -2135,9 +2205,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
                 },
               });
               updated += 1;
-              await store.appendEvent(project, 'dashboard/fallback_used', {
+              // G1: even a marker event goes through the kernel. The refresh
+              // already holds the project lock, so commitMutations takes the
+              // locked path (commitLocked behind a write permit).
+              await commitMutations(projectId, [{
+                op: 'event.record',
+                type: 'dashboard/fallback_used',
                 data: { widgetId: widget.id, reason: message },
-              });
+              }], { causeId: `dashboard:${projectId}:fallback:${widget.id}` });
               continue;
             } catch (fallbackError) {
               const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
@@ -2401,8 +2476,21 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       const page = store.pageEvents(projectId, { after: parsedAfter, limit: options.limit });
       return publicView({ events: page.events, next: store.maxEventSeq(projectId), page: { total: page.total, hasMore: page.hasMore, nextSeq: page.nextSeq }, _truncated: page.hasMore ? { shown: page.events.length, total: page.total } : null });
     }
-    const events = store.listEvents(projectId, parsedAfter);
-    return publicView({ events, next: store.maxEventSeq(projectId) });
+    // Wave16: no unbounded read. A caller that does not ask for a page still
+    // gets one (bounded) page, and `next` only advances to the last event that
+    // was actually returned so a truncated page cannot look complete.
+    const total = store.maxEventSeq(projectId);
+    // `after = 0` means "show me the log", not "read from the first event ever":
+    // a fresh panel wants the recent tail. Bounded either way.
+    const page = parsedAfter > 0
+      ? store.pageEvents(projectId, { after: parsedAfter, limit: 1000 })
+      : store.pageEvents(projectId, { after: Math.max(0, total - 1000), limit: 1000 });
+    return publicView({
+      events: page.events,
+      next: page.hasMore ? page.nextSeq : total,
+      page: { total, hasMore: page.hasMore, nextSeq: page.nextSeq, tail: parsedAfter <= 0 },
+      _truncated: page.events.length < total ? { shown: page.events.length, total } : null,
+    });
   }
 
   const OBSERVER_STALL_MS = 15 * 60_000;
@@ -2420,7 +2508,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   function observerSnapshot(projectId, { now = Date.now(), stallMs = OBSERVER_STALL_MS, starveMs = OBSERVER_STARVE_MS } = {}) {
     const project = requireProject(projectId);
     const nodes = store.listNodes(projectId);
-    const events = store.listEvents(projectId, Math.max(0, store.maxEventSeq(projectId) - 40));
+    const events = store.recentEvents(projectId, 40);
     const lastEventByNode = new Map();
     const progressEvents = new Set(['node/started', 'node/activity', 'node/resumed', 'turn/start', 'turn/end', 'assistant/message', 'tool/call', 'tool/use', 'tool/result', 'reasoning/message', 'step/start', 'step/end']);
     for (const event of events) {
@@ -2438,6 +2526,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         return { nodeId: node.id, title: node.title, idleMs: Math.max(0, now - last), lastActivityAt: last || null };
       })
       .filter((row) => row.idleMs >= stallMs);
+    const pools = project.config?.resourcePools ?? {};
+    const held = {};
+    for (const node of running) {
+      for (const [key, amount] of Object.entries(node.resourcesHeld ?? {})) held[key] = (held[key] ?? 0) + Number(amount || 0);
+    }
+    const freeSlots = Object.keys(pools).length > 0
+      ? Object.entries(pools).reduce((sum, [key, total]) => sum + Math.max(0, Number(total) - (held[key] ?? 0)), 0)
+      : Math.max(0, Number(project.config?.maxRunningNodes ?? 1) - running.length);
     const starving = runnableQueue(nodes, now)
       .map((node) => {
         const queuedAt = runnableSince(node) ?? 0;
@@ -2449,7 +2545,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
           queuedAt: queuedAt || null,
         };
       })
-      .filter((row) => row.waitingMs >= starveMs);
+      // A runnable node is only starving when there is a free slot to run it in.
+      // On a single-GPU arm every queued node crosses the threshold by design;
+      // reporting those as starvation floods the event log with false positives
+      // (wave25: 8-10 starving_node events per hour per arm with nothing wrong).
+      .filter((row) => freeSlots > 0 && row.waitingMs >= starveMs);
     const autoStatus = auto?.statusOf?.(projectId) ?? null;
     const pauseReason = autoStatus?.status === 'paused' ? (autoStatus.pauseReason || 'unknown') : null;
     const blockedBy = Array.isArray(autoStatus?.blockedBy) ? autoStatus.blockedBy : [];
@@ -2457,14 +2557,6 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const openDisputes = (Array.isArray(project.disputes) ? project.disputes : [])
       .map((record) => effectiveDispute(record, now))
       .filter((record) => record.status === 'pending');
-    const pools = project.config?.resourcePools ?? {};
-    const held = {};
-    for (const node of running) {
-      for (const [key, amount] of Object.entries(node.resourcesHeld ?? {})) held[key] = (held[key] ?? 0) + Number(amount || 0);
-    }
-    const freeSlots = Object.keys(pools).length > 0
-      ? Object.entries(pools).reduce((sum, [key, total]) => sum + Math.max(0, Number(total) - (held[key] ?? 0)), 0)
-      : Math.max(0, Number(project.config?.maxRunningNodes ?? 1) - running.length);
     const overload = queueOverloadState(nodes, freeSlots);
     if (!overload.overloaded) queueOverloadSince.delete(projectId);
     else if (!queueOverloadSince.has(projectId)) queueOverloadSince.set(projectId, now);
@@ -2577,7 +2669,9 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   /** Deterministic escalation write: one observer event per idle/starve/pause window. */
   async function escalateStalled(projectId, { now = Date.now() } = {}) {
     const snapshot = observerSnapshot(projectId, { now });
-    const events = store.listEvents(projectId, 0);
+    // Indexed: escalations are one-per-node-per-window, so a bounded tail is
+    // enough for the dedupe and no longer walks the whole history.
+    const events = store.queryEvents(projectId, { types: ['observer/escalation'], limit: 2_000, order: 'desc' });
     const escalated = [];
     const starving = [];
     const paused = [];
@@ -2751,12 +2845,17 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (target !== current && target !== current + 1) return rejection('invalid_migration_step', `migration must advance one phase at a time (current ${current})`);
     const parity = input.parity ?? project.config?.migration?.parity ?? null;
     if (target > 1 && parity?.ok !== true) return rejection('parity_required', 'S14 parity must pass before phase 2 or 3');
-    const currentExpertMode = project.config?.expertsMode ?? 'hierarchy';
+    // normalizeConfig coerces the removed `legacy-cycle` mode forward, so the
+    // switch this response reports has to be the coerced value — not the raw
+    // phase-1 config. Otherwise phase 2 stores `hierarchy` but answers
+    // `experts: "legacy-cycle"`.
+    const coerceExperts = (mode) => (mode === 'legacy-cycle' ? 'hierarchy' : mode);
+    const currentExpertMode = coerceExperts(project.config?.expertsMode ?? 'hierarchy');
     const requestedExperts = input.expertsMode ?? null;
     if (requestedExperts !== null && !['hierarchy', 'resident'].includes(requestedExperts)) {
       return rejection('bad_request', 'expertsMode must be hierarchy or resident');
     }
-    const expertsMode = requestedExperts ?? currentExpertMode;
+    const expertsMode = coerceExperts(requestedExperts ?? currentExpertMode);
     const requestedContest = input.contestMode ?? null;
     if (requestedContest !== null && !['off', 'shadow', 'consensus'].includes(requestedContest)) {
       return rejection('bad_request', 'contestMode must be off, shadow or consensus');
@@ -2841,6 +2940,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   async function updateProject(projectId, input) {
     return store.withProjectLock(projectId, async () => {
       const project = structuredClone(requireProject(projectId));
+      const warnings = [];
       let changed = false;
       if (input?.name !== undefined) {
         project.name = text(input.name, 'name', { required: true, max: 120 });
@@ -2852,6 +2952,20 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       }
       if (input?.config !== undefined) {
         const nextConfig = normalizeConfig(input.config, project.config);
+        // Unknown config keys are dropped by normalizeConfig; surface them so a
+        // caller can see its write was ignored instead of wondering why the
+        // setting never takes effect (j20r1n18's retest-channel request).
+        const knownTopLevel = new Set(['resourcePools', 'maxRunningNodes', 'maxNodes', 'maxDeferred', 'clusterPriority',
+          'nodeTimeoutMinutes', 'maxNodeTimeoutMinutes', 'leaseTtlMinutes', 'reservationNoEffectTtlMinutes',
+          'mergePolicy', 'diskPolicy', 'workerSandboxMode', 'execution', 'models', 'auto', 'advisor', 'routing', 'terminalReservationTtlMinutes',
+          'merge', 'disputes', 'disputeEscalationQuota', 'maxEscalationsPerEpoch', 'migration', 'reviewEpoch',
+          'defaultEffort', 'review', 'contest', 'copilot', 'dashboard', 'experts', 'highReview', 'chief',
+          'planner', 'scheduling', 'quotas', 'budgets', 'lease', 'timeoutMinutes', 'timeboxMinutes']);
+        const unknownConfigKeys = Object.keys(input.config ?? {})
+          .filter((key) => !knownTopLevel.has(key) && !(key in (project.config ?? {})));
+        if (unknownConfigKeys.length > 0) {
+          warnings.push(`unknown config keys dropped: ${unknownConfigKeys.join(', ')}`);
+        }
         if (input.config?.execution !== undefined) {
           for (const node of store.listNodes(projectId)) {
             if (!(holdsResources(node) || node.claim || node.admission || sandboxAdmissionBlock(node))) continue;
@@ -2872,7 +2986,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         brief: project.brief,
         config: project.config,
       }, { eventType: 'project/edited', eventData: { revision: (project.revision ?? 0) + 1 } });
-      return { project: requireProject(projectId), revision: result.revision };
+      return { project: requireProject(projectId), revision: result.revision, ...(warnings.length > 0 ? { warnings } : {}) };
     });
   }
 
@@ -2940,7 +3054,11 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       if (hasFieldEdits && node.status !== 'planned' && node.status !== 'proposed' && !extendingRunningTimebox) {
         throw new LabError('node_not_editable', 'only planned or proposed nodes can be edited (running nodes may extend timeboxMinutes)', 409);
       }
-      if (hasFieldEdits && (node.claim || node.admission || sandboxAdmissionBlock(node))) {
+      // The running timebox extension passed the guard above; a running node
+      // ALWAYS carries claim/admission, so without this exemption the second
+      // guard made every timebox extension on a running node a 409 (the wave10
+      // report: a too-short timebox could never be extended mid-run).
+      if (hasFieldEdits && !extendingRunningTimebox && (node.claim || node.admission || sandboxAdmissionBlock(node))) {
         throw new LabError('execution_in_use', 'execution fields are in use by a claimed, reserved or unresolved sandbox node', 409);
       }
       let changed = false;
@@ -3119,7 +3237,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const project = requireProject(projectId);
     const state = getState(projectId);
     const runs = listRuns(projectId, 20);
-    const events = store.listEvents(projectId, Math.max(0, (project.counters?.eventSeq ?? 0) - 40));
+    const events = store.recentEvents(projectId, 40);
     const autoState = auto ? auto.statusOf(projectId) : { status: 'off', pauseReason: null };
     const nodes = (state.nodes ?? []).map((node) => ({
       id: node.id,
@@ -5574,9 +5692,20 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     if (!orchestrator || typeof orchestrator.createMergeNode !== 'function') return { ok: true, projectId, created: [] };
     if (!git) return { ok: true, projectId, created: [] };
     const nodes = store.listNodes(projectId);
-    const existing = new Set(nodes
-      .filter((node) => node.kind === 'merge' && Array.isArray(node.parentIds))
-      .map((node) => [...node.parentIds].sort().join(',')));
+    const merges = nodes.filter((node) => node.kind === 'merge' && Array.isArray(node.parentIds));
+    const existing = new Set(merges.map((node) => [...node.parentIds].sort().join(',')));
+    // #21 (08): a duplicate join is not an identical set, it is an INCREASING set --
+    // siblings complete one by one, so {a,b} becomes {a,b,c} then {a,b,c,d}, and the
+    // exact-set check lets every increment through. Each duplicate holds a slot for a
+    // full timebox (08 saw >=12 copies on one arm; joins were 38% of all nodes with a
+    // 1.8% completion rate). Dedupe by lineage: one in-flight join per child set, and
+    // only when at least two children have never been joined.
+    const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+    const inFlight = merges.filter((node) => !TERMINAL.has(node.status));
+    const mergedChildren = new Set(merges.flatMap((node) => node.parentIds));
+    // A single-slot arm must never hold two joins at once; configurable for multi-GPU.
+    const maxActiveJoins = Number(project.config?.scheduling?.maxActiveJoins ?? 1);
+    if (inFlight.length >= Math.max(1, maxActiveJoins)) return { ok: true, projectId, created: [], skipped: 'join_in_flight' };
     const byParent = new Map();
     for (const node of nodes) {
       if (node.status !== 'completed' || !node.git?.headCommit) continue;
@@ -5590,6 +5719,8 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
       if (children.length < 2 || children.length > 4) continue;
       const ids = children.map((node) => node.id).sort();
       if (existing.has(ids.join(','))) continue;
+      // A child already covered by a live or finished join must not be joined again.
+      if (ids.filter((id) => !mergedChildren.has(id)).length < 2) continue;
       try {
         const result = await orchestrator.createMergeNode(projectId, {
           parentIds: ids,
@@ -5635,7 +5766,14 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
         cold: sessions.filter((row) => row.action === 'cold').length,
         prune: sessions.filter((row) => row.action === 'prune').length,
       },
-      events: { segments: segments.length, hotEvents: Math.max(0, store.maxEventSeq(projectId) - segments.reduce((sum, row) => sum + Number(row.count ?? row.events ?? 0), 0)) },
+      events: {
+        segments: segments.length,
+        // wave16: the "hot" part is no longer a DSH table slice; it is the
+        // per-project store plus the un-compacted legacy tail.
+        ...(typeof store.eventBounds === 'function'
+          ? ((bounds) => ({ total: bounds.total, legacy: Math.max(0, bounds.legacyTo - bounds.segTo), store: Math.max(0, bounds.total - Math.max(bounds.legacyTo, bounds.segTo)) }))(store.eventBounds(projectId))
+          : { hotEvents: Math.max(0, store.maxEventSeq(projectId) - segments.reduce((sum, row) => sum + Number(row.count ?? row.events ?? 0), 0)) }),
+      },
       destructive: false,
     });
   }
@@ -5667,7 +5805,7 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const project = requireProject(projectId);
     const nodes = store.listNodes(projectId);
     const runs = store.listRuns(projectId);
-    const recentEvents = store.listEvents(projectId, Math.max(0, (project.counters?.eventSeq ?? 0) - 200));
+    const recentEvents = store.recentEvents(projectId, 200);
     const experts = filterVisibleExperts(allExpertDescriptorsOf(project), actor).map((catalogDescriptor) => {
         const descriptor = effectiveExpertDescriptor(project, catalogDescriptor.id);
         const rosterRow = expertRosterRow(project, descriptor.id);
@@ -5856,8 +5994,13 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
     const requestedSeq = input.eventSeq === undefined || input.eventSeq === null
       ? null
       : Number(input.eventSeq);
-    const events = store.listEvents(projectId, 0);
-    const updates = events.filter((event) => event?.type === 'expert/updated' && event?.data?.expertId === expertId);
+    // Fast path: the indexed store. Only when the requested update is older than
+    // the migration boundary do we widen to the legacy log (an explicit action).
+    const narrow = (list) => list.filter((event) => event?.type === 'expert/updated' && event?.data?.expertId === expertId);
+    let updates = narrow(store.queryEvents(projectId, { types: ['expert/updated'], limit: 500, order: 'asc' }));
+    if (requestedSeq === null ? updates.length === 0 : !updates.some((event) => Number(event.seq) === requestedSeq)) {
+      updates = narrow(store.queryEvents(projectId, { types: ['expert/updated'], limit: 5_000, order: 'asc', includeLegacy: true }));
+    }
     const target = requestedSeq === null
       ? updates[updates.length - 1] ?? null
       : updates.find((event) => Number(event.seq) === requestedSeq) ?? null;
@@ -7147,9 +7290,8 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   function listRetrospectives(projectId, { limit = 20 } = {}) {
     const project = requireProject(projectId);
     const size = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.trunc(limit))) : 20;
-    const rows = store.listEvents(projectId)
-      .filter((event) => event.type === 'retrospective/generated')
-      .slice(-size)
+    const rows = store.queryEvents(projectId, { types: ['retrospective/generated'], limit: size, order: 'desc' })
+      .reverse()
       .map((event) => ({
         seq: event.seq,
         at: event.at,
@@ -7482,6 +7624,17 @@ export function createLabService({ ctx, store, git, runtime, transcript, orchest
   }
 
   async function agentTool(input, exec = null) {
+    // Aliases: models routinely pass project_id/node_id/run_id (snake_case from
+    // prose) or a display label in projectId. Accept the snake_case aliases
+    // explicitly (never silently drop them), then let requireProject() produce a
+    // diagnostic error for labels/typos instead of "unknown project: undefined".
+    if (input && typeof input === 'object') {
+      const aliased = { ...input };
+      for (const [alias, canonical] of [['project_id', 'projectId'], ['node_id', 'nodeId'], ['run_id', 'runId'], ['session_id', 'sessionId'], ['intent_id', 'intentId']]) {
+        if (aliased[canonical] == null && aliased[alias] != null) { aliased[canonical] = aliased[alias]; delete aliased[alias]; }
+      }
+      input = aliased;
+    }
     const action = input?.action;
     let actor;
     try {

@@ -137,3 +137,42 @@ test('config.models.roles is honored by update_project (flat alias and null dele
   );
   await store.close();
 });
+
+test('a merge gets its own short budget instead of inheriting a long parent', async () => {
+  // 08's field data: joins were 38% of nodes at a 1.8% completion rate, each burning a
+  // full 20-minute timebox. A join is a git operation with a model turn on top, so the
+  // budget is capped by scheduling.mergeTimeboxMinutes regardless of the parents.
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  const projectId = 'merge-budget-p';
+  await store.saveProject({
+    id: projectId, revision: 0, counters: { eventSeq: 0 },
+    config: { maxRunningNodes: 1, resourcePools: { gpu: 1 }, maxNodes: 20,
+              nodeTimeoutMinutes: 20, maxNodeTimeoutMinutes: 60 },
+    createdAt: 0, updatedAt: 0,
+  });
+  kernel.load(projectId);
+  const service = createLabService({
+    ctx: { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } },
+    store, kernel, git: null, runtime: null, transcript: null, orchestrator: null,
+    auto: null, cluster: null, clusterAdmin: null,
+  });
+  const { createOrchestrator } = await import('../host/orchestrator.js');
+  const orchestrator = createOrchestrator({
+    ctx: { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } },
+    store, kernel, git: null, runtime: null, cluster: null,
+  });
+  const project = store.getProject(projectId);
+  // a 60-minute parent still yields the 10-minute merge budget, not 60
+  assert.equal(orchestrator.mergeTimeboxMinutes(project, [{ timeboxMs: 60 * 60000 }]), 10);
+  // a parent shorter than the merge budget does not shrink it below the project default
+  assert.equal(orchestrator.mergeTimeboxMinutes(project, [{ timeboxMs: 2 * 60000 }]), 10);
+  // a project that asks for a longer merge gets it, still clamped by the schema
+  await store.saveProject({ ...project, config: { ...project.config,
+    scheduling: { mergeTimeboxMinutes: 30 } } });
+  kernel.load(projectId);
+  assert.equal(orchestrator.mergeTimeboxMinutes(store.getProject(projectId), [{ timeboxMs: 60 * 60000 }]), 30);
+  // an explicit per-node value still wins at the call site, not here
+  assert.equal(typeof service.createMergeNode, 'function');
+  await store.close();
+});

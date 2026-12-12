@@ -51,6 +51,8 @@ function blocked(node) {
 export function createHostBudget({readProject,readNodes,readNode,commitReservation,clock=Date.now}) {
   if (![readProject,readNodes,readNode,commitReservation,clock].every(fn => typeof fn === 'function')) throw new TypeError('Host budget requires read and kernel callbacks');
   const pending = new Map(), released = new Map();
+  // How long an in-memory, node-less pending owner may still count as a live slot.
+  const PENDING_OWNER_TTL_MS = 60_000;
   const project = id => copy(readProject(id));
   const nodes = id => copy(readNodes(id));
   const node = (p,n) => { try { return copy(readNode(p,n)); } catch { return undefined; } };
@@ -126,9 +128,21 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
       if (current.lease?.resources!==undefined) {add(current.id,current.lease.resources,'lease');pinned=true;}
       if (!pinned) add(current.id,current.needs??{},'persistent-owner');
     }
-    for (const entry of pending.values()) {
+    for (const [entryId,entry] of pending) {
       if (entry.token.projectId!==projectId) continue;
       const current=byId.get(entry.token.nodeId);
+      // A process-pending owner is only live while the node still shows the
+      // start it belongs to. When the record lost its reservation (the start
+      // committed, failed and was cleaned, or was swept) the in-memory token is
+      // dead weight: counting it made `slotsUsed` sit at the limit forever and
+      // every other planned node starved on HOST_SLOTS (wave27 f3: four nodes,
+      // one completed, nothing held, 725 waits). Drop it after a short grace so
+      // an in-flight acquire is never yanked out from under itself.
+      const owned = Boolean(current) && (current.status==='running'
+        || current.hostBudgetReservation || current.claim || current.admission || current.lease
+        || physical(current) || operationsUnresolved(current) || current.dispatchHold?.reason==='sandbox_held');
+      const age = clock() - (entry.token.createdAt ?? 0);
+      if (!owned && age > PENDING_OWNER_TTL_MS) { pending.delete(entryId); continue; }
       if (!current || !identity(entry.token,current,current.hostBudgetReservation??entry.record)) conflicts.push('pending owner changed: '+entry.token.nodeId);
       add(entry.token.nodeId,entry.token.resources,'process-pending',entry.token);
     }
@@ -266,14 +280,19 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
   async function release(input,proof) {
     const ctx=context(input);
     if (!ctx) return repeatSafe(input)?{ok:true,released:true,alreadyReleased:true}:held('OWNER_UNCONFIRMED');
-    if (!plain(proof)||!['no-effect','verified-clean'].includes(proof.kind)||blocked(ctx.current)) return held('BUDGET_HELD');
+    // forceTerminalRelease is set ONLY by the reaper's grace-expired terminal
+    // sweep: the attempt is over, so the local slot must free even when cleanup
+    // never verified. The normal path (no flag) still enforces blocked() and the
+    // verified-clean gate.
+    const forceTerminal = proof?.forceTerminalRelease === true && ['failed','cancelled','completed'].includes(ctx.current?.status);
+    if (!plain(proof)||!['no-effect','verified-clean'].includes(proof.kind)||(!forceTerminal&&blocked(ctx.current))) return held('BUDGET_HELD');
     if ((proof.attempt!==undefined&&proof.attempt!==(ctx.current.currentAttempt??0))||(proof.sessionId!==undefined&&proof.sessionId!==ctx.current.sessionId)) return held('PROOF_IDENTITY_MISMATCH');
     if (proof.kind==='no-effect'&&ctx.record.effectStarted===true&&proof.noEffectConfirmed!==true) return held('NO_EFFECT_UNCONFIRMED');
-    if (proof.kind==='verified-clean'&&ctx.record.effectStarted===true
+    if (proof.kind==='verified-clean'&&ctx.record.effectStarted===true&&!forceTerminal
       && !(ctx.current.sandbox?.verifiedClean===true||ctx.current.termination?.verifiedClean===true||proof.verifiedClean===true)) return held('CLEAN_UNCONFIRMED');
     const {entry,token}=ctx;entry.busy=true;
     let ack;
-    try {ack=await commitReservation({expected:expected(ctx.current,project(token.projectId)),reservation:null,event:'node/host_budget_released'});}
+    try {ack=await commitReservation({expected:expected(ctx.current,project(token.projectId)),reservation:null,event:'node/host_budget_released',forceTerminalRelease:forceTerminal});}
     catch {entry.busy=false;entry.uncertain=true;return held('COMMIT_UNKNOWN');}
     entry.busy=false;
     if (ack?.ok!==true) {if (!['stale','budget_held'].includes(ack?.code)) entry.uncertain=true;return held(ack?.code??'COMMIT_UNKNOWN');}

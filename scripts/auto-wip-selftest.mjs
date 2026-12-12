@@ -709,5 +709,21 @@ await test('Round 43b: a deadlock with an unrestorable blocker still pauses', as
   assert.equal(status.blockedBy.length, 1);
 });
 
+await test('wave24: an advisory expert timeout does not park the driver at paused:errors', async () => {
+  // Three expert timeouts in a row used to fill the generic breaker and pause the arm
+  // while every lead cycle had succeeded. Only planning roles may count.
+  const expertErrors = [{ created: [], started: [], errors: ['expert custom:x: expert run exceeded 120s (role=expert, timeoutMs=120000)'] }];
+  const { status } = await drive('p-expert-only', 0, { expertsMode: 'hierarchy' }, { started: 0, skipped: [] }, 0, expertErrors[0]);
+  assert.equal(status.errorStreak, 0, 'an expert failure must not increment errorStreak');
+  assert.equal(status.pauseReason, null, 'an expert failure must not pause the arm');
+});
+
+await test('wave24: a lead failure still trips the breaker', async () => {
+  const { status } = await drive('p-lead-fail', 0, { expertsMode: 'hierarchy' }, { started: 0, skipped: [] }, 0,
+    { created: [], started: [], errors: ['lead: lead run exceeded 90s (role=lead)'] });
+  assert.equal(status.errorStreak, 1, 'a lead failure is a planning failure and must count');
+});
+
 process.stdout.write(`${checks - failed}/${checks} auto WIP checks passed\n`);
 process.exit(failed === 0 ? 0 : 1);
+

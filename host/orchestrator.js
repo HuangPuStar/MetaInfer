@@ -260,9 +260,29 @@ export const ROLE_TIMEOUT_DEFAULTS = Object.freeze({
   branch: 60_000,
   lead: 90_000,
   advisor: DEFAULT_ADVISOR_TIMEOUT_SECONDS * 1000,
-  chief: 180_000,
+  // 08: 180 s was too tight for arbitration on a reasoning model (35 timeouts at
+  // ~181.5 s vs p90 completed 158.7 s over 48 h). 360 s keeps the separate-exception
+  // window but stops converting healthy-but-slow chief turns into breaker errors.
+  chief: 360_000,
+  // 08's Patch C: an expert run is a full model turn. A reasoning model cannot
+  // finish in 60 s, and an expert that times out silently contributes nothing while
+  // still burning the cycle. Keep 180 s as the floor and let a project raise it.
+  expert: 180_000,
 });
-const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'advisor', 'expert']);
+// 08: chief is the arbitration role and routinely needs >180 s on a reasoning
+// model (p90 completed 159 s, failures clustered at 181 s). Its own default is
+// 360 s (ROLE_TIMEOUT_DEFAULTS) and a project may raise it either through
+// `config.advisor.roleTimeouts.chief` or the shared advisor timeout below.
+const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'advisor', 'expert', 'chief']);
+/** Per-role override: config.advisor.roleTimeouts = { lead: 300, expert: 600 }. */
+function configuredRoleSeconds(project, role) {
+  const table = project?.config?.advisor?.roleTimeouts;
+  if (!table || typeof table !== 'object') return null;
+  const raw = table[role];
+  if (raw === undefined || raw === null || raw === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
 
 function configuredAdvisorSeconds(project) {
   const raw = project?.config?.advisor?.timeoutSeconds;
@@ -274,6 +294,8 @@ function configuredAdvisorSeconds(project) {
 export function roleTimeoutMs(project, role) {
   const fallback = ROLE_TIMEOUT_DEFAULTS[role] ?? ROLE_RUN_TIMEOUT_MS;
   if (!CONFIGURABLE_ROLE_TIMEOUTS.has(role)) return fallback;
+  const perRole = configuredRoleSeconds(project, role);
+  if (perRole !== null) return Math.max(30_000, Math.min(1_800_000, Math.round(perRole) * 1000));
   const configured = configuredAdvisorSeconds(project);
   if (configured === null) return fallback;
   return Math.max(30_000, Math.min(1_800_000, Math.round(configured) * 1000));
@@ -281,6 +303,7 @@ export function roleTimeoutMs(project, role) {
 
 function roleTimeoutSource(project, role) {
   if (!CONFIGURABLE_ROLE_TIMEOUTS.has(role)) return 'role-default';
+  if (configuredRoleSeconds(project, role) !== null) return 'config.advisor.roleTimeouts';
   return configuredAdvisorSeconds(project) !== null ? 'config.advisor.timeoutSeconds' : 'role-default';
 }
 
@@ -1135,6 +1158,63 @@ export function unreachableNodeReferences(proposal, nodes, parentIds) {
   return referenced.filter((id) => byId.has(id) && !reachable.has(id));
 }
 
+/**
+ * joinMode='synthesize' (wave32): the Host writes the merged record itself
+ * instead of handing the join to a worker session. Keeping the node shape in a
+ * pure function lets the shape be tested without a live store or git.
+ */
+export function buildSynthesizedMerge({
+  projectId, nodeId, title, prompt, successCriteria = '', parents, ids, taskType,
+  timeboxMinutes, worktreeRoot, now = Date.now(),
+}) {
+  const primary = parents[0];
+  const heads = parents.map((parent) => ({ nodeId: parent.id, headCommit: parent.git?.headCommit ?? null }));
+  const reportText = [
+    `Synthesized merge of ${ids.join(', ')} (Host-side, no worker session).`,
+    ...heads.map((row) => `- ${row.nodeId} at ${row.headCommit ?? 'unknown'}`),
+    'No file conflicts were resolved here: each parent branch already stands on its own commit.',
+    'Anything that needs a real three-way merge is left to the planner as a normal node.',
+  ].join('\n');
+  return {
+    id: nodeId,
+    projectId,
+    title,
+    prompt,
+    successCriteria,
+    status: 'completed',
+    kind: 'merge',
+    parentId: primary.id,
+    parentIds: ids,
+    createdBy: 'user',
+    createdByRunId: null,
+    execution: { profile: 'dsh', driver: 'dsh' },
+    taskType,
+    needs: {},
+    timeboxMs: timeboxMinutes * 60_000,
+    anchorSessionId: newSessionId(),
+    sessionId: newSessionId(),
+    deadlineAt: null,
+    attempts: [],
+    reportText,
+    report: null,
+    merge: {
+      primaryParentId: primary.id,
+      parentIds: ids,
+      state: 'synthesized',
+      conflictFiles: [],
+      prepared: heads,
+      synthesizedAt: now,
+    },
+    git: {
+      branch: `dshex/${projectId}/${nodeId}`,
+      worktreePath: path.join(worktreeRoot, nodeId),
+      baseCommit: primary.git.headCommit,
+      headCommit: primary.git.headCommit,
+    },
+    timestamps: { createdAt: now, lastActivityAt: now, plannedAt: now, runnableAt: now, startedAt: now, finishedAt: now, updatedAt: now },
+  };
+}
+
 export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }) {
   /**
    * Review claims (QA Q9): one expert at a time may propose a successor for one
@@ -1496,13 +1576,15 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     {
       const parentIds = Array.isArray(proposal?.parentIds) && proposal.parentIds.length > 0 ? proposal.parentIds : [parentId];
       const unreachable = unreachableNodeReferences(proposal, nodes, parentIds);
-      if (unreachable.length > 0) {
-        return {
-          ok: false,
-          code: 'unreachable_node_reference',
-          reason: `prompt references ${unreachable.join(', ')} but no proposed parent chain reaches it (parentId=${parentId}); re-wire the parent(s) so the referenced node is an ancestor`,
-        };
-      }
+      // Bug #47 (08 report, wave34 live): rejecting the whole proposal for a
+      // prose reference starved the auto driver — the lead cited a completed
+      // sibling in prose, every proposal bounced, and the arm parked in
+      // noProgress. The structured wiring (parentId/parentIds) is still hard
+      // validation; a prose mention is now a recorded warning on the node so
+      // reviewers can see the citation the wiring does not guarantee.
+      var referenceWarning = unreachable.length > 0
+        ? `prompt references ${unreachable.join(', ')} but no proposed parent chain reaches it (parentId=${parentId}); treat the citation as context, not a data dependency`
+        : null;
     }
     const parentsOf = (node) => (Array.isArray(node.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node.parentId ? [node.parentId] : []));
     const sourceNodeId = typeof candidate?.sourceNodeId === 'string' ? candidate.sourceNodeId : '';
@@ -1611,6 +1693,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       parent,
       replacesNodeId: replacingFailedSource ? replacementTarget : null,
       branchFromHistoricalState,
+      referenceWarning: referenceWarning ?? null,
       executionNote: execution.profileFallback
         ? { requestedProfile: execution.requestedProfile, usedProfile: execution.profile }
         : null,
@@ -1791,6 +1874,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       createdBy: meta.createdBy,
       createdByRunId: meta.runId ?? null,
       ...(meta.candidateId ? { candidateId: meta.candidateId } : {}),
+      ...(meta.referenceWarning ? { proposalWarnings: [meta.referenceWarning] } : {}),
       ...(meta.branchFromHistoricalState ? { branchFromHistoricalState: true } : {}),
       ...(spec.replacesNodeId ? { replacesNodeId: spec.replacesNodeId } : {}),
       ...(meta.reviewLevel ? { reviewLevel: meta.reviewLevel, ratifiedBy: null } : {}),
@@ -1853,12 +1937,26 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       });
     }
     if (meta.escalation) {
-      mutations.push({
-        op: 'project.update',
-        set: { reviewEscalations: [...(project.reviewEscalations ?? []), meta.escalation] },
-        eventType: 'review/escalated',
-        eventData: { leadId: meta.escalation.leadId, branchId: meta.escalation.branchId, codes: meta.escalation.codes, epoch: meta.escalation.epoch },
-      });
+      // wave22 (j20r1n18): the escalation predicates are state predicates, not
+      // events: while a branch keeps one low-confidence or conflicting node the
+      // same (branch, codes, epoch) tuple is recomputed on every lead cycle and
+      // was re-emitted with every created node. The chief's per-epoch review
+      // budget then ran out on duplicates and later escalations were silently
+      // dropped (node/high_review_unreviewed). Re-emitting the same tuple in one
+      // epoch carries no new information, so skip it.
+      const codesKey = [...(meta.escalation.codes ?? [])].sort().join(',');
+      const alreadyReported = (project.reviewEscalations ?? []).some((prior) => prior
+        && prior.branchId === meta.escalation.branchId
+        && prior.epoch === meta.escalation.epoch
+        && [...(prior.codes ?? [])].sort().join(',') === codesKey);
+      if (!alreadyReported) {
+        mutations.push({
+          op: 'project.update',
+          set: { reviewEscalations: [...(project.reviewEscalations ?? []), meta.escalation] },
+          eventType: 'review/escalated',
+          eventData: { leadId: meta.escalation.leadId, branchId: meta.escalation.branchId, codes: meta.escalation.codes, epoch: meta.escalation.epoch },
+        });
+      }
     }
     const consumption = candidateConsumptionMutation(project, meta, nodeId);
     if (consumption) mutations.push(consumption);
@@ -2122,9 +2220,12 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
           // B14: the L1 proposal is materialized immediately as p2. The old
           // `confirm` accept mode would hold it as proposed and never start the
           // ten-minute chief window.
+          const metaWithWarning = check.referenceWarning
+            ? { ...reviewMeta, referenceWarning: check.referenceWarning }
+            : reviewMeta;
           const node = !hierarchy && acceptMode === 'confirm'
-            ? await createProposed(project, check.parent, check.spec, { ...reviewMeta, expectedInfoGain: proposal.expectedInfoGain })
-            : await createChild(project, check.parent, check.spec, reviewMeta);
+            ? await createProposed(project, check.parent, check.spec, { ...metaWithWarning, expectedInfoGain: proposal.expectedInfoGain })
+            : await createChild(project, check.parent, check.spec, metaWithWarning);
           applied.createdNodeIds.push(node.id);
           applied.createdCandidates.push({ candidateId: selectedCandidate?.candidateId ?? null, nodeId: node.id, parentId: check.parent.id, replacesNodeId: check.replacesNodeId ?? null });
           result.status = 'created';
@@ -3108,6 +3209,26 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
   }
 
   /** Create a multi-parent merge node and freeze/seal every parent commit. */
+  /**
+   * 08's field data: joins were 38% of all nodes with a 1.8% completion rate, and every
+   * one of them burned its whole timebox. Inheriting the parents' budget made that worse
+   * on a 60-minute arm, so a merge gets a SHORT budget of its own
+   * (scheduling.mergeTimeboxMinutes, default 10) -- a join is a git operation with a model
+   * turn on top, not a second experiment. If a real conflict needs longer, raise the key.
+   */
+  function mergeTimeboxMinutes(project, parents) {
+    const bounds = nodeTimeboxBounds(project);
+    const inherited = (parents ?? [])
+      .map((parent) => Math.round(Number(parent?.timeboxMs ?? 0) / 60000)
+        || Number(parent?.timeboxMinutes ?? 0))
+      .filter((value) => Number.isInteger(value) && value > 0);
+    const inheritedMinutes = inherited.length > 0 ? Math.max(...inherited) : bounds.default;
+    const raw = Number(project?.config?.scheduling?.mergeTimeboxMinutes ?? 10);
+    const budget = Number.isFinite(raw) && raw > 0 ? raw : 10;
+    return Math.min(bounds.max, Math.max(bounds.min,
+      Math.min(budget, Math.max(bounds.default, inheritedMinutes))));
+  }
+
   async function createMergeNode(projectId, input) {
     if (requireProject(projectId).config?.mergePolicy?.allowed === false) {
       throw new LabError('merge_disabled',
@@ -3149,17 +3270,51 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       if (parents.some((parent) => !parent.git?.headCommit)) {
         throw new LabError('merge_parent_not_ready', 'all merge parents must have a commit', 409);
       }
+      // Duplicate join guard (wave9 report): two merge nodes with the SAME
+      // parent set were both created and both committed — the same merge done
+      // twice, each holding a worker slot. An identical live merge (any
+      // non-terminal status, or a completed one with the same parents) makes
+      // the new one duplicate work by definition.
+      const parentSet = [...ids].sort().join('+');
+      const duplicate = nodes.find((node) => node.kind === 'merge' && node.status !== 'cancelled' && node.status !== 'failed'
+        && Array.isArray(node.parentIds) && [...node.parentIds].sort().join('+') === parentSet);
+      if (duplicate) {
+        // A COMPLETED merge only blocks when nothing changed since: if any
+        // parent's headCommit moved past what that merge prepared, this is a
+        // legitimate re-merge of updated inputs, not duplicate work.
+        const prepared = Array.isArray(duplicate.merge?.prepared) ? duplicate.merge.prepared : [];
+        const parentsMoved = duplicate.status === 'completed' && prepared.length > 0
+          && parents.some((parent) => {
+            const prep = prepared.find((row) => row?.parentId === parent.id);
+            return prep?.headCommit && parent.git?.headCommit && prep.headCommit !== parent.git.headCommit;
+          });
+        if (!parentsMoved) {
+          throw new LabError('merge_duplicate',
+            `a merge with the same parents already exists: ${duplicate.id} (status=${duplicate.status}); cancel it first if a re-merge is intended, or let a parent advance before re-merging`,
+            409);
+        }
+      }
       if (nodes.length >= (project.config.maxNodes ?? 1024)) {
         throw new LabError('max_nodes', 'maxNodes reached for this project', 409);
       }
       const rawTitle = typeof input?.title === 'string' && input.title.trim()
         ? input.title
-        : `Merge: ${parents.map((parent) => parent.title).join(' ⊕ ')}`;
+        // 08 asked for a parent-set fingerprint in the title: two joins of the same
+        // parents are then obvious at a glance in the DAG instead of looking like
+        // legitimate parallel work.
+        : `Merge: ${parents.map((parent) => parent.title).join(' ⊕ ')} [${createHash('sha256')
+          .update(parents.map((parent) => parent.id).sort().join('|'))
+          .digest('hex').slice(0, 6)}]`;
       const title = clampNodeTitle(rawTitle);
       if (isBlank(title)) throw new LabError('bad_request', 'title is required', 400);
       const bounds = nodeTimeboxBounds(project);
+      // wave23 (j20r1n18): a merge inherits the project default timebox, so a
+      // 20-minute project produced 20-minute merges of 60-minute branches and
+      // every one of them timed out (kind='merge' is also exempt from
+      // maybeAutoRetry, so the branch stayed unmerged forever). Give the merge
+      // at least as much room as its longest parent, capped by the schema.
       const timeboxMinutes = input?.timeboxMinutes === undefined || input?.timeboxMinutes === null
-        ? bounds.default
+        ? mergeTimeboxMinutes(project, parents)
         : input.timeboxMinutes;
       if (!Number.isInteger(timeboxMinutes) || timeboxMinutes < bounds.min || timeboxMinutes > bounds.max) {
         throw new LabError('bad_request', `timeboxMinutes must be ${bounds.min}..${bounds.max} (got ${formatReceivedValue(timeboxMinutes)})`, 400);
@@ -3177,47 +3332,51 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       }
       const primary = parents[0];
       const nodeId = `n-${String(project.counters.nextNodeSeq).padStart(4, '0')}`;
-      const prompt = typeof input?.prompt === 'string' && input.prompt.trim().length >= 10
-        ? input.prompt.trim()
-        : [
-            `Merge the evidence of these parent experiments into one node: ${ids.join(', ')}.`,
-            'Resolve any conflicts, keep the strongest evidence from each branch, and produce a short',
-            'merged report plus any reusable notes or artifacts. Do not modify unrelated code.',
-          ].join('\n');
-      const node = {
-        id: nodeId,
-        projectId,
-        title,
-        prompt,
-        successCriteria: typeof input?.successCriteria === 'string' ? input.successCriteria.trim() : '',
-        status: 'planned',
-        kind: 'merge',
-        parentId: primary.id,
-        parentIds: ids,
-        createdBy: 'user',
-        createdByRunId: null,
-        ...(validatedModel ? { model: { ...cleanModelRef(validatedModel), source: 'user' } } : {}),
-        execution: { profile: 'dsh', driver: 'dsh' },
-        taskType: execution.taskType,
-        needs: {},
-        timeboxMs: timeboxMinutes * 60_000,
-        anchorSessionId: newSessionId(),
-        sessionId: newSessionId(),
-        deadlineAt: null,
-        merge: {
-          primaryParentId: primary.id,
-          parentIds: ids,
-          state: 'pending',
-          conflictFiles: [],
-        },
-        git: {
-          branch: `dshex/${projectId}/${nodeId}`,
-          worktreePath: path.join(project.repo.worktreeRoot, nodeId),
-          baseCommit: primary.git.headCommit,
-          headCommit: null,
-        },
-        timestamps: { createdAt: Date.now(), lastActivityAt: null },
-      };
+      // joinMode='synthesize' (wave31/32): a merge is bookkeeping, not a worker
+      // session. Multi-parent joins were being handed to a fresh DSH run with a
+      // 20-minute wall clock while six siblings competed for the same slot, so
+      // they timed out far more often than they merged (08: 1.7% completion over
+      // 225 joins). In this mode the Host writes the merged record itself and
+      // leaves real conflicts to the planner as ordinary nodes.
+      if (project.config?.scheduling?.joinMode === 'synthesize') {
+        const now = Date.now();
+        // The worker path builds its prompt inside the attempt; the synthesize
+        // path has no attempt, so derive one here (operator input or a default
+        // that names the parents). Without this the branch crashed with
+        // "prompt is not defined" (w38 live verification, first HTTP call).
+        const prompt = typeof input?.prompt === 'string' && input.prompt.trim()
+          ? input.prompt.trim().slice(0, 4000)
+          : `Join ${ids.join(' + ')}: Host-synthesized merge of completed parent branches (${parents.map((p) => p.id).join(', ')}). No worker session runs; conflicts are left to the planner.`;
+        const node = buildSynthesizedMerge({
+          projectId,
+          nodeId,
+          title,
+          prompt,
+          successCriteria: typeof input?.successCriteria === 'string' ? input.successCriteria.trim() : '',
+          parents,
+          ids,
+          taskType: execution.taskType,
+          timeboxMinutes,
+          worktreeRoot: project.repo.worktreeRoot,
+          now,
+        });
+        const counters = {
+          ...project.counters,
+          nextNodeSeq: (project.counters.nextNodeSeq ?? 2) + 1,
+          nodes: (project.counters.nodes ?? 0) + 1,
+        };
+        const result = await commitMutations(projectId, [{
+          op: 'node.create',
+          node,
+          counters,
+          eventType: 'node/synthesized',
+          eventData: { title: node.title, parentId: primary.id, parentIds: ids, kind: 'merge', state: 'synthesized' },
+        }], { causeId: `merge:${nodeId}` });
+        for (const parent of parents) {
+          await sealParent(project, parent, parent.git.headCommit);
+        }
+        return { node: store.getNode(projectId, nodeId), revision: result.revision, synthesized: true };
+      }
       const counters = {
         ...project.counters,
         nextNodeSeq: (project.counters.nextNodeSeq ?? 2) + 1,
@@ -3549,6 +3708,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     answerQuestionNow,
     createSuccessor,
     createMergeNode,
+    mergeTimeboxMinutes,
     approveProposal,
     rejectProposal,
     listRuns,

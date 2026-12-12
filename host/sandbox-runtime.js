@@ -22,6 +22,17 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
   check(kernel?.executor && store?.withProjectLock && store?.withWritePermit, 'Sandbox runtime requires the kernel and project lock.');
   const active = new Map();
   let disposed = false, ticking = false, pumping = false;
+  // Orphan-binding release sweep (P4, j20r1n08): a terminal node whose cleanup
+  // could not prove the container gone (bridge RPC error, CLEANUP_UNRESOLVED,
+  // or a reload that dropped the in-memory entry) used to be forgotten with an
+  // unclean binding — nothing ever re-drove the release, so the physical
+  // container kept running on its GPU card for hours (E0 n-0064 executed 40
+  // min past completion; E5 n-0086 kept running after the auto_stop cancel).
+  // Release is idempotent and owner-CASed, so the Host can re-drive it from
+  // the node's recorded binding alone.
+  const orphanRelease = new Map(); // key -> { nextAt, fails, lastError }
+  const ORPHAN_SCAN_MS = 30_000, ORPHAN_GRACE_MS = 60_000;
+  let orphanScanAt = -Infinity;
   const isSandbox = node => Boolean(backend.isSandbox(node));
   function snapshot(projectId, nodeId) {
     const project = clone(store.getProject(projectId)), node = clone(store.getNode(projectId, nodeId));
@@ -335,6 +346,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
     if (disposed || ticking) return;
     ticking = true;
     try {
+      if (clock() - orphanScanAt >= ORPHAN_SCAN_MS) { orphanScanAt = clock(); await sweepOrphanBindings(clock()); }
       for (const entry of [...active.values()]) {
         if (!['preparing', 'running', 'finishing'].includes(entry.phase)) continue;
         let current;
@@ -368,9 +380,56 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       }
     } finally { pumping = false; }
   }
+  async function sweepOrphanBindings(nowMs = clock()) {
+    for (const project of store.listProjects()) {
+      for (const stored of store.listNodes(project.id)) {
+        if (!isSandbox(stored) || !['completed', 'failed', 'cancelled'].includes(stored.status)) continue;
+        const binding = stored.sandbox;
+        if (!binding || (binding.state === 'released' && binding.verifiedClean === true)) continue;
+        // A newer attempt owns the container only if it replaced the binding — which the
+        // writer forbids while a binding is unclean — so a mismatch means another owner acts now.
+        if (binding.attempt !== stored.currentAttempt || binding.sessionId !== stored.sessionId) continue;
+        const key = keyOf(project.id, stored.id);
+        if (active.has(key)) continue; // an in-flight cleanup already owns this attempt
+        const terminalAt = Math.max(Number(stored.termination?.requestedAt ?? 0), Number(stored.timestamps?.completedAt ?? 0),
+          Number(stored.timestamps?.updatedAt ?? 0), ...(stored.attempts ?? []).map(row => Number(row.endedAt ?? 0)));
+        if (terminalAt !== 0 && nowMs - terminalAt < ORPHAN_GRACE_MS) continue;
+        const backoff = orphanRelease.get(key);
+        if (backoff && nowMs < backoff.nextAt) continue;
+        try {
+          const released = await backend.release(clone(project), clone(stored));
+          if (released?.verifiedClean !== true) throw new Error(String(released?.code ?? 'SANDBOX_RELEASE_UNCONFIRMED'));
+          await store.withProjectLock(project.id, async () => {
+            const current = snapshot(project.id, stored.id), next = clone(current.node);
+            if (!['completed', 'failed', 'cancelled'].includes(next.status) || active.has(key)
+              || next.sandbox?.bindingId !== binding.bindingId || next.sandbox?.attempt !== binding.attempt) return;
+            const proven = released.binding && released.binding.bindingId === binding.bindingId ? clone(released.binding) : clone(next.sandbox);
+            proven.state = 'released'; proven.verifiedClean = true; proven.cancelRequested = false;
+            const set = { deadlineAt: null, sandbox: proven };
+            const unset = ['resourcesHeld', 'dispatchHold', 'sandboxGate'];
+            if (next.termination && next.termination.verifiedClean !== true) set.termination = { ...next.termination, verifiedClean: true };
+            const result = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
+              actor: { kind: 'system', id: 'sandbox-runtime' }, causeId: `${stored.id}-a${next.currentAttempt ?? 0}`,
+              expectedProjectRevision: current.project.revision, basis: next.rev,
+              mutations: [{ op: 'node.update', nodeId: stored.id, set, unset, eventType: 'node/sandbox_physically_clean',
+                eventData: { reason: 'orphan binding release re-driven by the Host sweep', bindingId: binding.bindingId } }],
+            }));
+            if (result?.ok !== true) throw new Error(result?.message ?? 'Orphan cleanup commit rejected.');
+            orphanRelease.delete(key);
+          });
+        } catch (error) {
+          const fails = (backoff?.fails ?? 0) + 1;
+          orphanRelease.set(key, { nextAt: nowMs + Math.min(10 * 60_000, ORPHAN_SCAN_MS * 2 ** Math.min(fails, 5)), fails,
+            lastError: String(error?.message ?? error).slice(0, 300) });
+        }
+      }
+    }
+    if (orphanRelease.size > 64) for (const [k, row] of orphanRelease) if (row.nextAt < nowMs - 3600_000) orphanRelease.delete(k);
+  }
   async function dispose() {
     disposed = true;
     await Promise.all([...active.values()].map(entry => terminateEntry(entry, 'dispose').catch(() => {})));
   }
-  return { isSandbox, has: (projectId, nodeId) => active.has(keyOf(projectId, nodeId)), start, terminate, tick, pumpLeases, dispose };
+  return { isSandbox, has: (projectId, nodeId) => active.has(keyOf(projectId, nodeId)), start, terminate, tick, pumpLeases, dispose,
+    sweepOrphanBindings, orphanBindings: () => [...orphanRelease].map(([key, row]) => ({ key, ...row })) };
 }

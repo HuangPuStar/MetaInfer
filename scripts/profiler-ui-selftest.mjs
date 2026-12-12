@@ -165,6 +165,10 @@ globalThis.fetch = async (url, init = {}) => {
     else if (view === 'kernel') data = { detail: DETAIL, actions: ACTIONS };
     else if (view === 'prompt') data = { prompt: `PROMPT:${parsed.searchParams.get('action')}:${parsed.searchParams.get('kernel')}` };
 
+  } else if (parsed.pathname.endsWith('/operator/credential')) {
+    // Protected commands need a Host-issued operator credential; the fixture
+    // stands in for the browser-bootstrap endpoint.
+    data = { token: 'profiler-test-token', issuedAt: 1_700_000_000_000 };
   } else if (parsed.pathname.endsWith('/chat')) {
     data = { projectId: 'p1', messages: chatMessages };
   }

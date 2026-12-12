@@ -88,6 +88,19 @@ test('resolve preserves configured target and CPU inheritance',()=>{
   const inherited=execution.resolveExecutionProfile(project,{inheritExecution:REMOTE});
   assert.equal(inherited.sandboxProfile,'pclab19');
 });
+test('a child may name the inherited sandbox target when no profile declares it',()=>{
+  // Site-default roots (METAINFER_DEFAULT_SANDBOX) are not in execution.profiles.
+  const project={config:{execution:{profiles:{dsh:{driver:'dsh'},codex:{driver:'codex'}}}}};
+  const resolved=execution.resolveExecutionProfile(project,{executionProfile:'pclab19',inheritExecution:REMOTE});
+  assert.equal(resolved.profile,'pclab19');
+  assert.equal(resolved.sandboxProfile,'pclab19');
+  assert.equal(resolved.driver,'dsh');
+  assert.equal(resolved.profileFallback,false);
+  // The same name without a sandboxed parent is still unknown.
+  assert.throws(()=>execution.resolveExecutionProfile(project,{executionProfile:'pclab19'}),/unknown execution profile/);
+  // Without the inherited target the check above already rejected the name.
+  assert.throws(()=>execution.resolveExecutionProfile(project,{executionProfile:'pclab27',inheritExecution:REMOTE}),/unknown execution profile/);
+});
 test('sandbox inheritance rejects local selection and unknown suggestion fallback',()=>{
   for(const executionProfile of ['dsh','codex','default']) assert.throws(()=>execution.resolveExecutionProfile({config:CONFIG},{executionProfile,inheritExecution:REMOTE,fallbackToDefault:true}),/sandbox|inherit|isolation|profile/i);
 });
@@ -271,13 +284,11 @@ for(const status of ['queued','held','started']) test('actual mocked Step counts
   const result=await e.orchestrator.step('p','offline-test');
   assert.deepEqual(result.started,status==='started'?['n1']:[]); assert.deepEqual(e.roles,['scheduler']);
 });
-for(const acceptMode of ['confirm','auto']) test('actual mocked advisor '+acceptMode+' propagates isolated proposal/child',async()=>{
+test('the legacy advisor pass is retired: the review board is the hierarchy lead',async()=>{
   const parent=sandboxNode({status:'completed',git:{headCommit:'head',branch:'mock',worktreePath:'mock'},timestamps:{createdAt:1,sealedAt:1}});
-  const e=await env({nodes:[parent],roleOutputs:{advisor:{analysis:'mock',proposals:[{parentId:'n1',title:'isolated child',prompt:'No execution in this mock fixture.',needs:[],timeboxMinutes:1,decision:'propose'}]}}});
-  await e.kernel.executor.commit('p',{actor:human,mutations:[{op:'project.update',set:{config:{...copy(CONFIG),advisor:{...CONFIG.advisor,acceptMode}}}}]});
+  const e=await env({nodes:[parent]});
   await e.orchestrator.step('p','offline-test');
-  const children=e.store.listNodes('p').filter(n=>n.parentId==='n1');
-  assert.equal(children.length,1); assert.deepEqual(children[0].execution,REMOTE);
+  assert.equal(e.roles.includes('advisor'), false, 'no lab-advisor activation: hierarchy mode owns the review board');
 });
 
 

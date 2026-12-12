@@ -113,7 +113,7 @@ check('a settings save without pool edits does not demand pools', /config\.resou
 check('the running count opens a node dropdown', /rl-compact-running-toggle/.test(client) && /rl-running-menu/.test(client) && /onLocateNode/.test(client));
 
 check('a legacy project config write passes the migration gate', /legacyDefault/.test(read('host/kernel/mutations.js')) && /nextMigration\.phase === 2/.test(read('host/kernel/mutations.js')));
-check('the expert role timeout is configurable', /CONFIGURABLE_ROLE_TIMEOUTS = new Set\(\['branch', 'lead', 'advisor', 'expert'\]\)/.test(read('host/orchestrator.js')));
+check('the expert role timeout is configurable', /CONFIGURABLE_ROLE_TIMEOUTS = new Set\(\[[^\]]*'expert'[\s\S]*?\]\)/.test(read('host/orchestrator.js')));
 
 check('copilot sessions record their creation model', /controllerModel: resolveModelSelection\(ctx, project, null, 'controller'\)/.test(service) && /model: \{ provider: model\.provider, model: model\.model/.test(service));
 check('copilot_retune re-applies the controller model to live sessions', /copilot_retune/.test(service) && /retuneCopilotSessions/.test(service) && /copilot_retune/.test(read('host/agent-tool.js')) && /copilot_retune: 'write'/.test(read('host/kernel/policy.js')));
@@ -175,8 +175,43 @@ check('startNode retries a retryable held outcome once', /Caller-side double saf
 
 check('append-only conflicts resolve via the union driver in info/attributes', /ensureUnionMergeAttributes/.test(runtime) && /NOTES\.md merge=union/.test(runtime) && /results\/\* merge=union/.test(runtime));
 
-check('proposals referencing unreachable nodes are rejected at materialization', /unreachable_node_reference/.test(read('host/orchestrator.js')) && /export function unreachableNodeReferences/.test(read('host/orchestrator.js')));
+check("proposals referencing unreachable nodes are accepted with a warning (bug 47: prose citations must not starve the driver)", /referenceWarning/.test(read("host/orchestrator.js")) && /export function unreachableNodeReferences/.test(read("host/orchestrator.js")) && !/unreachable_node_reference/.test(read("host/orchestrator.js")));
 
 check('lead escalations dedup by fingerprint within an epoch', /escalationFingerprint/.test(read('host/orchestrator.js')) && /deduped: true/.test(read('host/orchestrator.js')) && /kind: 'lead_escalation'/.test(read('host/orchestrator.js')));
+
+check('bound no-effect reservations are swept after a TTL', /no_effect_released/.test(runtime) && /reservationNoEffectTtlMinutes/.test(runtime) && /bound\/reserved reservation with effectStarted=false/.test(runtime));
+check('the no-effect idle fallback uses reservation.createdAt', /staleReservation\.createdAt \?\? stored\.timestamps\?\.updatedAt/.test(runtime));
+
+check('the no-effect TTL key is registered in normalizeConfig', /reservationNoEffectTtlMinutes: integer/.test(service));
+check('unknown config keys surface as warnings instead of vanishing', /unknown config keys dropped/.test(service));
+check('a test-only fault injection can produce bound no-effect reservations', /METAINFER_FAULT === 'no-effect-after-bind'/.test(runtime) && /FAULT_INJECTED_NO_EFFECT/.test(runtime));
+
+check('a merge with the same parent set is rejected as duplicate', /merge_duplicate/.test(read('host/orchestrator.js')) && /parentsMoved/.test(read('host/orchestrator.js')));
+check('an unsupported project default effort downgrades to the nearest weaker gear', /GEAR_ORDER = \['off', 'minimal', 'low', 'medium', 'high', 'max'\]/.test(read('host/models.js')) && /rank\(gear\) <= requested/.test(read('host/models.js')));
+check('an effort downgrade is visible on the attempt and the started event', /effortFallbackFrom: selection\.effortFallbackFrom/.test(runtime) && /model_effort_fallback/.test(runtime));
+
+check('running timebox extension is exempt from execution_in_use', /!extendingRunningTimebox && \(node\.claim \|\| node\.admission/.test(service));
+check('a timeout with a checkpoint commit auto-retries', /stage === 'timeout'/.test(runtime) && /hasCheckpoint/.test(runtime) && /the whole arm as noProgress/.test(runtime));
+
+const storeSrc = read('host/store.js');
+check('boot only switches the panel for an explicit deep-link, not the persisted last route (默认进 MetaInfer fix)', /explicitBootRoute/.test(client) && /__persisted/.test(client));
+check('the hot event table default is small so storageDomain.open stays fast', /hotEvents: cfg\?\.kernel\?\.hotEvents \?\? 1_000/.test(storeSrc));
+// wave16 supersedes the hot-table model: events are no longer a DSH table, so
+// there is no activation drain and no lazily-indexed hot tail. The invariants
+// that replaced them: boot touches nothing event-shaped, and a page read is a
+// seq-range read across the three sources.
+check('boot never calls the event compaction (wave16)', /drainEvents/.test(read('index.js')) === false);
+check('the old per-record event table is no longer declared to DSH', (() => {
+  const declared = /export const DOMAIN_TABLE_NAMES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(storeSrc);
+  return Boolean(declared) && !/'events'/.test(declared[1]);
+})());
+check('pageEvents reads a seq range across segment, legacy JSON and the project store', /function pageEvents/.test(storeSrc) && /readEventRange\(projectId/.test(storeSrc) && /ensureEvents\(projectId\)/.test(storeSrc) === false);
+
+const budgetWriter = read('host/dispatch/host-budget-writer.js');
+const hostAdmission = read('host/dispatch/host-admission.js');
+const hostBudget = read('host/dispatch/host-budget.js');
+check('a grace-expired terminal reservation can be force-released without touching the normal cleanup gate (wave14)', /forceTerminalRelease/.test(budgetWriter) && /forceTerminalRelease/.test(hostBudget) && /releaseOrphanTerminal/.test(hostAdmission));
+check('the reaper sweeps terminal nodes that still hold a reservation past a TTL', /terminal_released/.test(runtime) && /terminalReservationTtlMinutes/.test(runtime));
+check('the terminal-reservation TTL is a registered config key', /terminalReservationTtlMinutes/.test(service));
 
 console.log(`\nfixes-20261125-selftest: ${checks} checks passed`);
