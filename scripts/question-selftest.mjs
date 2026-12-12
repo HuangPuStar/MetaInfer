@@ -116,6 +116,20 @@ check('attaching the same child twice is idempotent',
 let cycleError = null;
 try { await service.questionAttach(projectId, second.id, { childIds: [metaParent.id] }); } catch (error) { cycleError = error; }
 check('attaching cannot create a cycle', cycleError !== null && /cycle/.test(cycleError.message ?? ''), String(cycleError?.message));
+{
+  const { explore } = await import('../host/question-explore.js');
+  const parent = explore(store, projectId, { action: 'question_get', ids: [metaParent.id] }).questions[0];
+  check('question_get exposes children and parent',
+    parent.children.includes(clustered.id) && parent.parent === null && !parent.children.includes(second.id),
+    JSON.stringify(parent).slice(0, 500));
+  const tree = explore(store, projectId, { action: 'question_tree', id: metaParent.id, depth: 2 });
+  check('question_tree returns the conversation hierarchy below the parent',
+    tree.root.children.length === 1 && tree.root.children[0].id === clustered.id
+    && Array.isArray(tree.root.children[0].anchors.nodes),
+    JSON.stringify(tree).slice(0, 600));
+  const all = explore(store, projectId, { action: 'question_tree', depth: 2 });
+  check('question_tree without an id returns roots', Array.isArray(all.roots) && all.roots.some((row) => row.id === metaParent.id), JSON.stringify(all.roots.map((row) => row.id)));
+}
 
 // Prompt preview and one-shot overrides.
 const preview = await service.questionPreview(projectId, { text: 'what changed?', nodeIds: ['n-1'] });

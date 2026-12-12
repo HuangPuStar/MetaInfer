@@ -2053,6 +2053,8 @@
     "ws.thread.previewLoading": "正在生成提示词…",
     "ws.thread.previewCancel": "取消",
     "ws.thread.debugPrompt": "查看这条消息对应的提示词",
-    "ws.thread.previewSystem": "系统提示词（固定）"
+    "ws.thread.previewSystem": "系统提示词（固定）",
+    "ws.planes.copyId": "复制 ID",
+    "ws.planes.copiedId": "已复制 ✓"
   }
 }

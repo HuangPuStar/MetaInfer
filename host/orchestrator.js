@@ -3384,7 +3384,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         properties: {
           action: {
             type: 'string',
-            enum: ['node_get', 'node_search', 'node_expand', 'node_neighbors', 'cluster_list', 'cluster_get', 'commit_get', 'question_list', 'question_get', 'question_search'],
+            enum: ['node_get', 'node_search', 'node_expand', 'node_neighbors', 'cluster_list', 'cluster_get', 'commit_get', 'question_list', 'question_get', 'question_tree', 'question_search'],
             description: 'node_get/node_expand/cluster_get/commit_get/question_get accept batches (ids/commits); node_search and question_search are paginated.',
           },
           ids: { type: 'array', items: { type: 'string' }, description: 'Batch ids (<=50).' },

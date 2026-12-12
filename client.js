@@ -1620,6 +1620,8 @@ window.__ModuleLoader__.load({
       "ws.planes.collapse": "折叠",
       "ws.planes.commitNodes": "{count} 个节点",
       "ws.planes.controls3d": "WASD 移动摄像机 · 拖动鼠标：远景绕模型旋转，近景第一人称环视 · 单击选中 · 滚轮前后推进（可穿过平面）",
+      "ws.planes.copiedId": "已复制 ✓",
+      "ws.planes.copyId": "复制 ID",
       "ws.planes.createMeta": "针对所选提问新建对话",
       "ws.planes.dagLayer": "DAG 任务图",
       "ws.planes.drillIn": "下钻",
@@ -3673,6 +3675,8 @@ window.__ModuleLoader__.load({
       "ws.planes.collapse": "Collapse",
       "ws.planes.commitNodes": "{count} nodes",
       "ws.planes.controls3d": "WASD move the camera · drag: orbit the model from afar, first-person look when inside · click to select · wheel moves forward/back",
+      "ws.planes.copiedId": "Copied ✓",
+      "ws.planes.copyId": "Copy id",
       "ws.planes.createMeta": "Ask about the selected questions",
       "ws.planes.dagLayer": "DAG",
       "ws.planes.drillIn": "Drill in",
@@ -14840,6 +14844,7 @@ window.__ModuleLoader__.load({
               });
             },
             onPick: pickRailNode,
+            onCopyId: (id) => { void copyTextToClipboard(id); },
             onTreeMenu: (kind, id, x, y) => setLayerMenu({ kind: 'tree-' + kind, id, x, y }),
             onViewChange: changePlaneView,
           }),
@@ -14855,6 +14860,10 @@ window.__ModuleLoader__.load({
               ? [
                   h(LabButton, { key: 'tm-dag', label: t('ws.planes.showInDag'), variant: 'primary', testId: 'layer-menu-dag', onClick: () => {
                     showTreeInDag(layerMenu.kind === 'tree-family' ? 'family' : 'inquiry', layerMenu.id);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'tm-copy', label: t('ws.planes.copyId'), variant: 'ghost', testId: 'layer-menu-copy', onClick: () => {
+                    void copyTextToClipboard(String(layerMenu.id));
                     setLayerMenu(null);
                   } }),
                   h(LabButton, { key: 'tm-drill', label: t('ws.planes.drillIn'), variant: 'ghost', onClick: () => {
@@ -14877,6 +14886,10 @@ window.__ModuleLoader__.load({
                       pushPlaneEntry({ plane: 'family', family: target.path, inquiry: questionDrill });
                     }
                   } }),
+                  h(LabButton, { key: 'lm-copy', label: t('ws.planes.copyId'), variant: 'ghost', testId: 'layer-menu-copy', onClick: () => {
+                    void copyTextToClipboard([...selectedClusterIds].join('\n'));
+                    setLayerMenu(null);
+                  } }),
                   h(LabButton, { key: 'lm-expand', label: t('ws.planes.expandMembers'), variant: 'ghost', onClick: () => { setFamilyFocus(layerMenu.id); setLayerMenu(null); } }),
                   h(LabButton, { key: 'lm-members', label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => {
                     const tree = clusterTree(collections);
@@ -14897,6 +14910,10 @@ window.__ModuleLoader__.load({
                   h(LabButton, { key: 'lm-clear', label: t('ws.planes.clear'), variant: 'ghost', onClick: () => { setSelectedClusterIds(new Set()); setFamilyFocus(null); setLayerMenu(null); } }),
                 ]
               : [
+                  h(LabButton, { key: 'lm-copy-q', label: t('ws.planes.copyId'), variant: 'ghost', testId: 'layer-menu-copy', onClick: () => {
+                    void copyTextToClipboard([...selectedQuestionIds].join('\n'));
+                    setLayerMenu(null);
+                  } }),
                   h(LabButton, { key: 'lm-meta', label: t('ws.planes.askSelectedQuestions', { count: selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0 }), variant: 'primary', disabled: !(selectedQuestionIds instanceof Set) || selectedQuestionIds.size === 0, testId: 'layer-menu-meta', onClick: () => { setLayerMenu(null); createMetaQuestion(); } }),
                   h(LabButton, { key: 'lm-jump', label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
                     const row = asArray(questions).find((question) => firstString(question.id) === firstString(layerMenu.id));
@@ -16876,8 +16893,14 @@ window.__ModuleLoader__.load({
     }
 
     /** Collapsible directory tree for the layer stack (clusters, conversations). */
-    function LayerRail({ layer, familyPath, questionPath, collections, questions, highlightIds, view, t, onLayer, onPick, onTreeMenu, onViewChange }) {
+    function LayerRail({ layer, familyPath, questionPath, collections, questions, highlightIds, view, t, onLayer, onPick, onTreeMenu, onCopyId, onViewChange }) {
       const [collapsed, setCollapsed] = React.useState(() => new Set());
+      const [copiedId, setCopiedId] = React.useState(null);
+      const copyId = (id) => {
+        if (typeof onCopyId === 'function') onCopyId(id);
+        setCopiedId(id);
+        setTimeout(() => setCopiedId((current) => (current === id ? null : current)), 1200);
+      };
       const familyTree = clusterLevels(collections);
       const inquiryTree = questionTree(questions);
       const familyDepth = asArray(familyPath).length;
@@ -16918,7 +16941,13 @@ window.__ModuleLoader__.load({
                 if (kids.length > 0 && typeof onTreeMenu === 'function') onTreeMenu(kind, id, event.clientX ?? 0, event.clientY ?? 0);
               },
             }, h('span', { className: 'rl-rail-tree-name' }, label),
-              h('span', { className: 'rl-rail-tree-id', 'data-testid': 'rail-id-' + id }, id))),
+              h('button', {
+                type: 'button',
+                className: 'rl-rail-tree-id',
+                title: t('ws.planes.copyId'),
+                'data-testid': 'rail-copy-' + id,
+                onClick: () => copyId(id),
+              }, copiedId === id ? t('ws.planes.copiedId') : id))),
           ...(isCollapsed ? [] : kids.flatMap((childId) => renderNode(kind, childId, depth + 1))),
         ];
       };

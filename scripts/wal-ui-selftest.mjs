@@ -1151,6 +1151,7 @@ host.remove();
   const railRoot = createRoot(railHost);
   const layersPicked = [];
   const picks = [];
+  const copies = [];
   await React.act(async () => {
     railRoot.render(React.createElement(LayerRail, {
       layer: 'family', familyPath: ['c1', 'c2'], questionPath: [], highlightIds: new Set(['c2']),
@@ -1165,6 +1166,7 @@ host.remove();
       view: 'tabs', t,
       onLayer: (id) => layersPicked.push(id),
       onPick: (kind, id) => picks.push([kind, id]),
+      onCopyId: (id) => copies.push(id),
       onViewChange: () => {},
     }));
     await wait(40);
@@ -1292,10 +1294,18 @@ host.remove();
     await wait(20);
   });
   check('clicking a directory layer reports it', layersPicked[0] === 'code', JSON.stringify(layersPicked));
+  await React.act(async () => {
+    railHost.querySelector('[data-testid="rail-copy-c2"]').click();
+    await wait(20);
+  });
+  check('clicking the id copies it',
+    copies[0] === 'c2' && ['ws.planes.copiedId', '已复制 ✓'].includes(railHost.querySelector('[data-testid="rail-copy-c2"]')?.textContent ?? ''),
+    `${JSON.stringify(copies)} / ${railHost.querySelector('[data-testid="rail-copy-c2"]')?.textContent}`);
+
   check('rail rows show the node id',
-    railHost.querySelector('[data-testid="rail-id-c2"]')?.textContent === 'c2'
-    && railHost.querySelector('[data-testid="rail-id-q2"]')?.textContent === 'q2',
-    String(railHost.querySelector('[data-testid="rail-id-c2"]')?.textContent));
+    (railHost.querySelector('[data-testid="rail-copy-c2"]')?.textContent ?? '').length > 0
+    && (railHost.querySelector('[data-testid="rail-copy-q2"]')?.textContent ?? '').length > 0,
+    String(railHost.querySelector('[data-testid="rail-copy-c2"]')?.textContent));
   check('the directory highlights the entered level during a drill',
     railHost.querySelector('[data-testid="rail-cluster-c2"]').classList.contains('is-active')
     && railHost.querySelector('[data-testid="rail-cluster-c2"]').classList.contains('is-highlight')

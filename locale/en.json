@@ -2053,6 +2053,8 @@
     "ws.thread.previewLoading": "Building the prompt…",
     "ws.thread.previewCancel": "Cancel",
     "ws.thread.debugPrompt": "Show the prompt behind this message",
-    "ws.thread.previewSystem": "System prompt (fixed)"
+    "ws.thread.previewSystem": "System prompt (fixed)",
+    "ws.planes.copyId": "Copy id",
+    "ws.planes.copiedId": "Copied ✓"
   }
 }

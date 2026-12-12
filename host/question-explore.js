@@ -40,6 +40,49 @@ function parentIdsOf(node) {
   return Array.isArray(node?.parentIds) && node.parentIds.length > 0 ? node.parentIds.map(String) : (node?.parentId ? [String(node.parentId)] : []);
 }
 
+function questionIndex(store, projectId) {
+  const rows = store.listQuestions(projectId);
+  const byId = new Map(rows.map((row) => [String(row.id), row]));
+  const childrenOf = new Map();
+  const parentOf = new Map();
+  for (const row of rows) {
+    const refs = Array.isArray(row.anchors?.refs) ? row.anchors.refs.map(String) : [];
+    const parent = refs.find((ref) => byId.has(ref) && ref !== String(row.id));
+    if (parent === undefined) continue;
+    parentOf.set(String(row.id), parent);
+    const list = childrenOf.get(parent) ?? [];
+    list.push(String(row.id));
+    childrenOf.set(parent, list);
+  }
+  return { byId, childrenOf, parentOf };
+}
+
+function questionNode(index, id, depth, budget) {
+  const row = index.byId.get(String(id));
+  if (row === undefined) return null;
+  const node = {
+    id: row.id,
+    text: String(row.text ?? '').slice(0, 160),
+    status: row.status,
+    kind: row.kind ?? 'question',
+    parent: index.parentOf.get(String(id)) ?? null,
+    anchors: {
+      nodes: (row.anchors?.nodes ?? []).map(String).slice(0, MAX_IDS),
+      clusters: (row.anchors?.clusters ?? []).map(String).slice(0, MAX_IDS),
+    },
+    children: [],
+  };
+  budget.count += 1;
+  if (depth > 1) {
+    for (const childId of index.childrenOf.get(String(id)) ?? []) {
+      if (budget.count >= budget.max) { budget.truncated = true; break; }
+      const child = questionNode(index, childId, depth - 1, budget);
+      if (child !== null) node.children.push(child);
+    }
+  }
+  return node;
+}
+
 export function explore(store, projectId, args = {}) {
   const action = String(args.action ?? '');
   const ids = unique(args.ids ?? args.id ?? args.nodeIds).slice(0, MAX_IDS);
@@ -161,6 +204,7 @@ export function explore(store, projectId, args = {}) {
   }
 
   if (action === 'question_get') {
+    const hierarchy = questionIndex(store, projectId);
     const questionIds = unique(args.ids ?? args.id ?? args.questionId ?? args.questionIds).slice(0, MAX_IDS);
     const questions = [];
     const missing = [];
@@ -177,9 +221,31 @@ export function explore(store, projectId, args = {}) {
         },
         answer: row.answer?.text ? String(row.answer.text).slice(0, 600) : null,
         messages: (row.messages ?? []).slice(-6).map((message) => ({ role: message.role, text: String(message.text ?? '').slice(0, 400) })),
+        parent: hierarchy.parentOf.get(String(id)) ?? null,
+        children: (hierarchy.childrenOf.get(String(id)) ?? []).slice(0, MAX_IDS),
       });
     }
     return { action, questions, missing, truncated: questionIds.length >= MAX_IDS };
+  }
+
+  if (action === 'question_tree') {
+    const hierarchy = questionIndex(store, projectId);
+    const rootId = String(args.id ?? args.questionId ?? '');
+    const depth = Math.max(1, Math.min(4, Number.isFinite(Number(args.depth)) ? Number(args.depth) : 3));
+    const budget = { count: 0, max: Math.max(1, Math.min(80, Number.isFinite(Number(args.limit)) ? Number(args.limit) : 60)), truncated: false };
+    if (rootId !== '') {
+      const node = questionNode(hierarchy, rootId, depth, budget);
+      if (node === null) return { action, error: 'question not found', id: rootId };
+      return { action, depth, root: node, returned: budget.count, truncated: budget.truncated };
+    }
+    const roots = [];
+    for (const [id] of hierarchy.byId) {
+      if (hierarchy.parentOf.has(id)) continue;
+      if (budget.count >= budget.max) { budget.truncated = true; break; }
+      const node = questionNode(hierarchy, id, depth, budget);
+      if (node !== null) roots.push(node);
+    }
+    return { action, depth, roots, returned: budget.count, truncated: budget.truncated };
   }
 
   if (action === 'question_search') {
