@@ -161,6 +161,18 @@ check('a message can override its next prompt', messageOverridden.promptOverride
   check('question_get batches questions', questionsBatch.questions.length === 2, JSON.stringify(questionsBatch).slice(0, 160));
 }
 
+// Every conversation has a stable, unique id (observability).
+{
+  const ids = store.listQuestions(projectId).map((row) => String(row.id));
+  check('question ids are unique and prefixed',
+    ids.length > 0 && ids.every((id) => id.startsWith('q-')) && new Set(ids).size === ids.length,
+    JSON.stringify(ids.slice(0, 4)));
+  const clusterIds = store.listCollections(projectId).map((row) => String(row.id));
+  check('cluster ids are unique and prefixed',
+    clusterIds.every((id) => id.startsWith('col-')) && new Set(clusterIds).size === clusterIds.length,
+    JSON.stringify(clusterIds));
+}
+
 const open = await service.questionList(projectId, { status: 'open' });
 check('open questions are listed', open.questions.length === 4, String(open.questions.length));
 

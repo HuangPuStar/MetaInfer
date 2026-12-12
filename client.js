@@ -14849,8 +14849,8 @@ window.__ModuleLoader__.load({
             onMouseLeave: () => setLayerMenu(null),
           },
             h('div', { className: 'rl-layer-menu-title' }, layerMenu.kind === 'family'
-              ? t('ws.planes.selectedClusters', { count: selectedClusterIds.size })
-              : t('ws.planes.inquiryLayer')),
+              ? t('ws.planes.selectedClusters', { count: selectedClusterIds.size }) + ' · ' + String(layerMenu.id)
+              : t('ws.planes.inquiryLayer') + ' · ' + String(layerMenu.id)),
             layerMenu.kind === 'tree-family' || layerMenu.kind === 'tree-inquiry'
               ? [
                   h(LabButton, { key: 'tm-dag', label: t('ws.planes.showInDag'), variant: 'primary', testId: 'layer-menu-dag', onClick: () => {
@@ -16910,14 +16910,15 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: 'rl-rail-tree' + (active ? ' is-active' : '') + (highlighted ? ' is-highlight' : ''),
-              title: label,
+              title: label + ' · ' + id,
               'data-testid': 'rail-' + (kind === 'family' ? 'cluster' : 'question') + '-' + id,
               onClick: () => onPick(kind, id),
               onContextMenu: (event) => {
                 event.preventDefault?.();
                 if (kids.length > 0 && typeof onTreeMenu === 'function') onTreeMenu(kind, id, event.clientX ?? 0, event.clientY ?? 0);
               },
-            }, h('span', { className: 'rl-rail-tree-name' }, label))),
+            }, h('span', { className: 'rl-rail-tree-name' }, label),
+              h('span', { className: 'rl-rail-tree-id', 'data-testid': 'rail-id-' + id }, id))),
           ...(isCollapsed ? [] : kids.flatMap((childId) => renderNode(kind, childId, depth + 1))),
         ];
       };
@@ -17160,9 +17161,18 @@ window.__ModuleLoader__.load({
           ctx.lineWidth = highlighted ? 2.4 : (primary ? 1.4 : 0.7);
           ctx.strokeRect?.(x - w / 2, y - h / 2, w, h);
           ctx.fillStyle = palette.text;
-          ctx.font = Math.max(9, Math.min(13, 11 * Math.max(0.7, scale))) + 'px sans-serif';
+          const labelSize = Math.max(9, Math.min(13, 11 * Math.max(0.7, scale)));
+          ctx.font = labelSize + 'px sans-serif';
           const label = String(item.label ?? '').slice(0, 22);
-          ctx.fillText?.(label, x - w / 2 + 6, y + 4);
+          ctx.fillText?.(label, x - w / 2 + 6, h > 26 ? y - 2 : y + 4);
+          // Observability: every layer node shows its stable id.
+          if (h >= 10) {
+            const rawId = String(item.id ?? '');
+            const shownId = rawId.startsWith('node:') ? rawId.slice(5) : rawId;
+            ctx.fillStyle = palette.muted ?? '#9aa0a6';
+            ctx.font = Math.max(7, Math.min(10, 9 * Math.max(0.7, scale))) + 'px monospace';
+            ctx.fillText?.(shownId.slice(0, 26), x - w / 2 + 6, y + 12);
+          }
           ctx.globalAlpha = 1;
           byId.set(String(item.id), { item, x, y, w, h, alpha });
         };

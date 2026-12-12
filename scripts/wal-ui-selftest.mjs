@@ -1073,12 +1073,13 @@ host.remove();
   assert.equal(typeof LayerCanvas, 'function', 'LayerCanvas is exported');
   assert.equal(typeof LayerRail, 'function', 'LayerRail is exported');
   const originalCtx = window.HTMLCanvasElement.prototype.getContext;
+  const texts = [];
   window.HTMLCanvasElement.prototype.getContext = function getContext(kind) {
     if (kind !== '2d') return null;
     return {
       canvas: this, setTransform() {}, clearRect() {}, beginPath() {}, closePath() {},
       moveTo() {}, lineTo() {}, arc() {}, fill() {}, stroke() {},
-      fillRect() {}, strokeRect() {}, fillText() {}, measureText() { return { width: 10 }; },
+      fillRect() {}, strokeRect() {}, fillText(text) { texts.push(String(text)); }, measureText() { return { width: 10 }; },
       set fillStyle(value) {}, get fillStyle() { return '#000'; },
       set strokeStyle(value) {}, get strokeStyle() { return '#000'; },
       set lineWidth(value) {}, get lineWidth() { return 1; },
@@ -1136,6 +1137,7 @@ host.remove();
   });
   check('a double click drills into the card', focuses.length === 1 && focuses[0] === 'a2', JSON.stringify(focuses));
   check('a focused layer draws its children', String(surface.dataset.layerItems) === '2', surface.dataset.layerItems);
+  check('layer cards render their stable ids', texts.includes('a1') && texts.includes('a2'), JSON.stringify(texts.slice(0, 10)));
   check('the focused node is recorded', String(surface.dataset.layerFocus) === 'a', surface.dataset.layerFocus);
   await React.act(async () => {
     surface.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 500, clientY: 500, button: 0 }));
@@ -1290,6 +1292,10 @@ host.remove();
     await wait(20);
   });
   check('clicking a directory layer reports it', layersPicked[0] === 'code', JSON.stringify(layersPicked));
+  check('rail rows show the node id',
+    railHost.querySelector('[data-testid="rail-id-c2"]')?.textContent === 'c2'
+    && railHost.querySelector('[data-testid="rail-id-q2"]')?.textContent === 'q2',
+    String(railHost.querySelector('[data-testid="rail-id-c2"]')?.textContent));
   check('the directory highlights the entered level during a drill',
     railHost.querySelector('[data-testid="rail-cluster-c2"]').classList.contains('is-active')
     && railHost.querySelector('[data-testid="rail-cluster-c2"]').classList.contains('is-highlight')
