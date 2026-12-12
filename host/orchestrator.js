@@ -4,6 +4,7 @@
  * creation happen inside them.
  */
 import { buildQuestionTurnPrompt } from './answer-prompt.js';
+import { explore } from './question-explore.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { ROLE_PRESETS } from './role-presets.js';
 import { readFileSync } from 'node:fs';
@@ -3377,22 +3378,35 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     };
     return {
       name: 'lab_explore',
-      description: 'Read-only exploration of the MetaInfer Research Lab DAG: nodes, clusters, commits and conversations. Use ids from the turn as starting points.',
+      description: 'Read-only, batch-oriented exploration of the MetaInfer Research Lab DAG: nodes, clusters, commits and conversations. Prefer node_get{ids}, node_expand{ids,depth}, cluster_get{ids}, commit_get{commits}, question_get{ids} over one-id calls.',
       parameters: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
-            enum: ['node_get', 'node_search', 'node_neighbors', 'cluster_list', 'cluster_get', 'commit_get', 'question_list', 'question_get'],
+            enum: ['node_get', 'node_search', 'node_expand', 'node_neighbors', 'cluster_list', 'cluster_get', 'commit_get', 'question_list', 'question_get', 'question_search'],
+            description: 'node_get/node_expand/cluster_get/commit_get/question_get accept batches (ids/commits); node_search and question_search are paginated.',
           },
+          ids: { type: 'array', items: { type: 'string' }, description: 'Batch ids (<=50).' },
           id: { type: 'string' },
-          nodeId: { type: 'string' },
+          nodeIds: { type: 'array', items: { type: 'string' } },
+          clusterIds: { type: 'array', items: { type: 'string' } },
+          questionIds: { type: 'array', items: { type: 'string' } },
+          commits: { type: 'array', items: { type: 'string' } },
+          commit: { type: 'string' },
           clusterId: { type: 'string' },
           questionId: { type: 'string' },
-          commit: { type: 'string' },
           text: { type: 'string' },
+          query: { type: 'string' },
           status: { type: 'string' },
+          tag: { type: 'string' },
+          parentId: { type: 'string' },
+          depth: { type: 'number', description: 'node_expand depth, 1..2.' },
+          direction: { type: 'string', enum: ['both', 'up', 'down'] },
+          include: { type: 'string', enum: ['summary', 'report'] },
+          includeMembers: { type: 'boolean' },
           limit: { type: 'number' },
+          cursor: { type: 'number' },
         },
         required: ['action'],
         additionalProperties: false,
@@ -3408,62 +3422,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       },
       timeoutMs: 30_000,
       async execute(args) {
-        const action = String(args?.action ?? '');
-        const limit = Math.max(1, Math.min(50, Number.isFinite(Number(args?.limit)) ? Number(args.limit) : 20));
-        const id = String(args?.id ?? args?.nodeId ?? '');
-        if (action === 'node_get') {
-          return { result: JSON.stringify(summarizeNode(store.getNode(projectId, id))) };
-        }
-        if (action === 'node_neighbors') {
-          const node = store.getNode(projectId, id);
-          return { result: JSON.stringify({ id, parents: summarizeNode(node)?.parents ?? [], children: store.listNodes(projectId).filter((child) => (Array.isArray(child.parentIds) ? child.parentIds : [child.parentId]).filter(Boolean).includes(id)).map((child) => ({ id: child.id, title: child.title, status: child.status })) }) };
-        }
-        if (action === 'node_search') {
-          const text = String(args?.text ?? '').toLowerCase();
-          const status = String(args?.status ?? '');
-          const rows = store.listNodes(projectId)
-            .filter((node) => (status === '' || node.status === status) && (text === '' || String(node.title ?? '').toLowerCase().includes(text)))
-            .slice(0, limit)
-            .map((node) => ({ id: node.id, title: node.title, status: node.status }));
-          return { result: JSON.stringify({ count: rows.length, nodes: rows }) };
-        }
-        if (action === 'cluster_list') {
-          const rows = store.listCollections(projectId).slice(0, limit).map((row) => ({ id: row.id, name: row.name, members: Array.isArray(row.members) ? row.members.length : 0 }));
-          return { result: JSON.stringify({ count: rows.length, clusters: rows }) };
-        }
-        if (action === 'cluster_get') {
-          const row = store.getCollection(projectId, String(args?.clusterId ?? args?.id ?? ''));
-          if (row === undefined) return { result: JSON.stringify({ error: 'cluster not found' }) };
-          return { result: JSON.stringify({ id: row.id, name: row.name, members: (row.members ?? []).map((member) => ({ type: member.type, id: member.id })) }) };
-        }
-        if (action === 'commit_get') {
-          const commit = String(args?.commit ?? '');
-          const rows = store.listNodes(projectId)
-            .filter((node) => String(node.git?.headCommit ?? '') === commit)
-            .map((node) => ({ id: node.id, title: node.title, status: node.status }));
-          return { result: JSON.stringify({ commit, nodes: rows }) };
-        }
-        if (action === 'question_list') {
-          const status = String(args?.status ?? '');
-          const rows = store.listQuestions(projectId)
-            .filter((row) => status === '' || row.status === status)
-            .slice(0, limit)
-            .map((row) => ({ id: row.id, text: String(row.text ?? '').slice(0, 200), status: row.status }));
-          return { result: JSON.stringify({ count: rows.length, questions: rows }) };
-        }
-        if (action === 'question_get') {
-          const row = store.getQuestion(projectId, String(args?.questionId ?? args?.id ?? ''));
-          if (row === undefined) return { result: JSON.stringify({ error: 'question not found' }) };
-          return {
-            result: JSON.stringify({
-              id: row.id, text: row.text, status: row.status,
-              anchors: { nodes: row.anchors?.nodes ?? [], clusters: row.anchors?.clusters ?? [], refs: row.anchors?.refs ?? [] },
-              messages: (row.messages ?? []).slice(-8).map((message) => ({ role: message.role, text: String(message.text ?? '').slice(0, 800) })),
-              answer: row.answer?.text ?? null,
-            }),
-          };
-        }
-        return { result: JSON.stringify({ error: 'unknown action' }) };
+        return { result: JSON.stringify(explore(store, projectId, args ?? {})) };
       },
     };
   }

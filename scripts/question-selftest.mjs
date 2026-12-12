@@ -27,6 +27,8 @@ const projectId = 'q-p';
 await store.saveProject({ id: projectId, name: 'questions', mode: 'manual', config: {}, counters: {} });
 const base = { projectId, prompt: 'p', status: 'completed', timestamps: { createdAt: 1, updatedAt: 2 } };
 for (const id of ['n-1', 'n-2']) await store.saveNode(projectId, { ...base, id, title: id });
+await store.saveNode(projectId, { ...base, id: 'n-3', title: 'child of n-1', parentId: 'n-1' });
+await store.saveNode(projectId, { ...base, id: 'n-4', title: 'commit node', git: { headCommit: 'abc123' } });
 
 const service = createLabService({
   ctx: { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } },
@@ -75,6 +77,14 @@ check('a question can reference another question',
 
 // Clusters are first-class question anchors.
 const cluster = await service.createCollection(projectId, { name: 'TN candidates', by: 'human:operator' });
+{
+  const { explore } = await import('../host/question-explore.js');
+  const clusters = explore(store, projectId, { action: 'cluster_get', ids: [cluster.id], includeMembers: true });
+  check('cluster_get batches clusters and can include member summaries',
+    clusters.clusters[0]?.id === cluster.id && Array.isArray(clusters.clusters[0]?.nodes),
+    JSON.stringify(clusters).slice(0, 160));
+}
+
 const clustered = await service.questionAsk(projectId, {
   text: 'should the TN cluster be the new baseline?',
   nodeIds: ['n-1'],
@@ -125,6 +135,30 @@ check('a message can override its next prompt', messageOverridden.promptOverride
     turn.includes('n-1') && turn.includes('why did it fail?') && !turn.includes('report') && turn.split('\n').length < 12,
     String(turn).slice(0, 120));
   check('the system prompt teaches the exploration tool', QUESTION_SYSTEM_PROMPT.includes('lab_explore'));
+}
+
+// Batch exploration API: several ids and whole neighbourhoods per call.
+{
+  const { explore } = await import('../host/question-explore.js');
+  const two = explore(store, projectId, { action: 'node_get', ids: ['n-1', 'n-2', 'missing'], include: 'report' });
+  check('node_get batches ids and reports the missing ones',
+    two.nodes.length === 2 && two.missing.includes('missing') && two.nodes[0].id !== undefined,
+    JSON.stringify(two).slice(0, 160));
+  const search = explore(store, projectId, { action: 'node_search', limit: 1 });
+  check('node_search paginates with a cursor',
+    search.total >= 2 && search.returned === 1 && search.nextCursor === 1, JSON.stringify(search));
+  const page2 = explore(store, projectId, { action: 'node_search', limit: 1, cursor: 1 });
+  check('the cursor continues the page', page2.nodes[0]?.id !== search.nodes[0]?.id, JSON.stringify(page2));
+  const many = explore(store, projectId, { action: 'node_get', ids: Array.from({ length: 60 }, (_, index) => 'n-' + index) });
+  check('batches are capped at 50 ids', many.truncated === true, String(many.requested));
+  const expanded = explore(store, projectId, { action: 'node_expand', ids: ['n-1'], depth: 1 });
+  check('node_expand returns the neighbourhood in one call',
+    expanded.nodes.some((node) => node.id === 'n-3') && expanded.edges.some((edge) => edge.from === 'n-1' && edge.to === 'n-3'),
+    JSON.stringify(expanded).slice(0, 200));
+  const commits = explore(store, projectId, { action: 'commit_get', commits: ['abc123'] });
+  check('commit_get batches commits', commits.commits[0]?.nodes?.some((node) => node.id === 'n-4') === true, JSON.stringify(commits));
+  const questionsBatch = explore(store, projectId, { action: 'question_get', ids: [first.id, second.id] });
+  check('question_get batches questions', questionsBatch.questions.length === 2, JSON.stringify(questionsBatch).slice(0, 160));
 }
 
 const open = await service.questionList(projectId, { status: 'open' });
