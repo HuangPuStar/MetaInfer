@@ -38,7 +38,7 @@ async function fixture({ maxNodes = 2, nodes = [], started = 0, idleCycleLimit =
     orchestrator: { step: async () => ({ created: [], started: [], errors: [] }) },
     intervalMs: 60_000,
   });
-  for (const node of nodes) await store.saveNode(projectId, { projectId, ...node });
+  for (const node of nodes) await store.saveNode(projectId, { ...node, projectId });
   return { store, auto, projectId, calls };
 }
 
@@ -112,7 +112,7 @@ async function pausedFixture({ maxNodes = 1, nodes = [] } = {}) {
     orchestrator: { step: async () => ({ created: [], started: [], errors: [] }) },
     intervalMs: 60_000,
   });
-  for (const node of nodes) await store.saveNode(projectId, { projectId, ...node });
+  for (const node of nodes) await store.saveNode(projectId, { ...node, projectId });
   return { auto, store, projectId, box };
 }
 

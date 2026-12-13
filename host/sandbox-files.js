@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /** Bounded portable file exchange; no Host execution and no worker-selected root. */
 import { constants } from 'node:fs';
 import { lstat, realpath, open, readdir, mkdir, mkdtemp, rename, unlink, rmdir, rm } from 'node:fs/promises';
@@ -173,7 +174,7 @@ export async function restoreWorktreeFiles(worktree, payload, { guard = async ()
     return { files: files.map(({ path, size, sha256 }) => ({ path, size, sha256 })), totalBytes: payload.totalBytes, truncated: false };
   } catch (error) {
     let restored = error.code !== 'SANDBOX_RESTORE_UNKNOWN';
-    try { await assertWorktree(identity); await assertWorktree(stageIdentity); } catch { restored = false; }
+    try { await assertWorktree(identity); await assertWorktree(stageIdentity); } catch (fault) { reportFault('sandbox-files.restoreWorktreeFiles:176', fault); restored = false; }
     for (const item of installed.reverse()) {
       try {
         await parents(identity, item.path, false, [], directories); await assertWorktree(stageIdentity);
@@ -183,14 +184,14 @@ export async function restoreWorktreeFiles(worktree, payload, { guard = async ()
         await parents(identity, item.path, false, [], directories);
         check(same(item.after, await lstat(item.target)), 'SANDBOX_SCOPE', 'Rollback target changed');
         if (item.backup) await rename(item.backup, item.target); else await unlink(item.target);
-      } catch { restored = false; }
+      } catch (fault) { reportFault('sandbox-files.restoreWorktreeFiles:186', fault); restored = false; }
     }
     if (restored) {
       for (const dir of made.reverse()) {
         try {
           const relative = path.relative(identity.root, dir).split(path.sep).join('/') + '/placeholder';
           await parents(identity, relative, false, [], directories); await rmdir(dir); directories.delete(dir);
-        } catch { restored = false; break; }
+        } catch (fault) { reportFault('sandbox-files.restoreWorktreeFiles:193', fault); restored = false; break; }
       }
     }
     if (restored) removeStage = true;

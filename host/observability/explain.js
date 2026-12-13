@@ -1,3 +1,4 @@
+import { reportFault } from './faults.js';
 /**
  * Explainability (usability A1, observability B2).
  *
@@ -70,7 +71,8 @@ export function createExplainer({ store, projection = null, clock = Date.now }) 
     if (projection) {
       try {
         return projection.getNode(projectId, nodeId) ?? null;
-      } catch {
+      } catch (fault) {
+        reportFault('observability/explain.loadNode:73', fault);
         // projection not loaded: fall through to storage
       }
     }

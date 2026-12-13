@@ -50,7 +50,10 @@ export function createServerIntake({ service, provision, extract = extractDraft 
     const sender = assertServerSender(binding, item);
     const key = `${binding.actorId}:${binding.roomId}:${sender}`;
     const now = Date.now();
-    for (const [id, draft] of drafts) if (draft.expiresAt <= now) drafts.delete(id);
+    for (const [id, itemDraft] of drafts) {
+      // Never expire a partially provisioned draft that already created a project.
+      if (itemDraft.expiresAt <= now && !(itemDraft.projectId && !itemDraft.reply)) drafts.delete(id);
+    }
     const draft = drafts.get(key);
     const confirmation = text.match(/^确认创建\s+([a-f0-9]{8})$/i);
     if (confirmation) {
@@ -82,8 +85,10 @@ export function createServerIntake({ service, provision, extract = extractDraft 
     if (draft?.projectId && !draft.reply) return `项目 ${draft.projectId} 已创建，请先重发「确认创建 ${draft.code}」补齐项目群。`;
 
     const previous = draft?.reply ? {} : draft?.fields ?? {};
-    drafts.delete(key); // Never let an old approval code approve a revised draft.
     const result = await extract(text, previous);
+    // Invalidate any prior confirmation code only after extraction succeeds so
+    // transient API errors do not wipe the operator's in-progress draft.
+    drafts.delete(key);
     const fields = {};
     for (const name of Object.keys(FIELDS)) {
       const value = typeof result?.[name] === 'string' ? result[name].trim() : '';

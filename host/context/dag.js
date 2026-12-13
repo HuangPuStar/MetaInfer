@@ -107,8 +107,9 @@ export function queryDag({ nodes, filter = {}, select, limit = DEFAULT_QUERY_LIM
   const byId = new Map(nodes.map((node) => [node.id, node]));
 
   let pool = nodes;
-  if (Array.isArray(filter.status) && filter.status.length > 0) {
-    const allowed = new Set(filter.status);
+  const statuses = typeof filter.status === 'string' ? [filter.status] : filter.status;
+  if (Array.isArray(statuses) && statuses.length > 0) {
+    const allowed = new Set(statuses);
     pool = pool.filter((node) => allowed.has(node.status));
   }
   if (filter.parentId) pool = pool.filter((node) => parentsOf(node).includes(filter.parentId));
@@ -390,7 +391,8 @@ export function walkDag({ nodes, from, direction = 'down', depth = 3, limit = MA
     frontier = next;
     level += 1;
   }
-  if (frontier.length > 0) capped = true;
+  // Reaching the requested depth is not a discovery-limit failure.
+  // Only report truncation when a node or a byte budget really cut the result.
   const rows = [...seen].map((id) => projectRow(byId.get(id)));
   const reachable = Math.max(0, rows.length - 1);
   const boundedRows = rows.slice(0, maxNodes);
@@ -410,7 +412,7 @@ export function walkDag({ nodes, from, direction = 'down', depth = 3, limit = MA
       truncated: (pageLimited || limitHit || capped)
         ? {
             shown,
-            total: reachable,
+            total: rows.length,
             discovered: rows.length,
             reachable,
             reason: pageLimited ? 'bytes' : 'limit',

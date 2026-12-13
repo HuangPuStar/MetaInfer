@@ -87,6 +87,15 @@ export function createProjection({ store, strict = false, clock = Date.now }) {
     projects.delete(projectId);
   }
 
+  function isLoaded(projectId) {
+    return projects.has(projectId);
+  }
+
+  function reloadIfLoaded(projectId) {
+    if (!projects.has(projectId)) return null;
+    return load(projectId);
+  }
+
   /** Apply the events of one acknowledged commit (called by the executor). */
   function applyCommit(projectId, events) {
     const index = projects.get(projectId);
@@ -190,6 +199,10 @@ export function createProjection({ store, strict = false, clock = Date.now }) {
   function checkConsistency(projectId) {
     const index = indexFor(projectId);
     const diffs = [];
+    const storedProject = typeof store.getProject === 'function' ? store.getProject(projectId) : null;
+    if (storedProject && (index.revision ?? 0) !== (storedProject.revision ?? 0)) {
+      diffs.push(`project revision ${index.revision ?? 0} != ${storedProject.revision ?? 0}`);
+    }
     const stored = new Map(store.listNodes(projectId).map((node) => [node.id, node]));
     for (const [id, node] of stored) {
       const cached = index.byId.get(id);
@@ -205,6 +218,8 @@ export function createProjection({ store, strict = false, clock = Date.now }) {
   return {
     load,
     unload,
+    isLoaded,
+    reloadIfLoaded,
     applyCommit,
     getNode,
     syncNode,

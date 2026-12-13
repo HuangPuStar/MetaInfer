@@ -1,3 +1,4 @@
+import { candidates } from '../dispatch/device-policy.js';
 import { holdsResources } from '../sandbox-state.js';
 /**
  * Resource arithmetic shared by the auto driver and the Host status surface.
@@ -11,10 +12,13 @@ import { holdsResources } from '../sandbox-state.js';
 /** @param {object} project @param {object[]} nodes */
 export function capacityOf(project, nodes, cluster = null) {
   const running = nodes.filter((node) => node.status === 'running');
-  const occupied = nodes.filter(holdsResources);
+  // Count a pending admission and a terminal cleanup hold once each, just as
+  // the Host budget does. A display-only wait with no reservation is free.
+  const occupied = nodes.filter(n => holdsResources(n) || n.hostBudgetReservation || n.lease || n.admission || n.resourcesHeld);
   const held = {};
   for (const node of occupied) {
-    for (const [key, amount] of Object.entries(node.resourcesHeld ?? (node.sandbox ? node.needs : {}) ?? {})) {
+    for (const [key, amount] of Object.entries(node.resourcesHeld ?? node.hostBudgetReservation?.resources ?? node.admission?.resources ?? node.lease?.resources ?? node.needs ?? {})) {
+      if (key === 'machines') continue;
       held[key] = (held[key] ?? 0) + amount;
     }
   }
@@ -22,35 +26,26 @@ export function capacityOf(project, nodes, cluster = null) {
   for (const [key, total] of Object.entries(project.config?.resourcePools ?? {})) {
     free[key] = Math.max(0, total - (held[key] ?? 0));
   }
-  let canStart = occupied.length < (project.config?.maxRunningNodes ?? 4);
-  if (cluster?.enabled === true) {
+  const canStart = occupied.length < (project.config?.maxRunningNodes ?? 4);
+  const selected = project.config?.executionMode;
+  // Old projects with only isolated workers also do not consume coordinator slots.
+  const usesCluster = selected ? selected === 'cluster' : !nodes.length || nodes.some(n => !n.execution?.sandboxProfile);
+  if (selected === 'cluster' && !cluster?.enabled) free.gpu = 0;
+  if (usesCluster && cluster?.enabled === true) {
     const status = cluster.getStatus?.() ?? {};
     const gpuFree = Number(status.pools?.gpu?.free);
-    // Only the fleet's real device inventory is authoritative. With no device
-    // registered (e.g. a 27-style deployment whose GPUs live in the remote
-    // sandbox bridges, local fleet devices: []) the coordinator reports
-    // free=0/total=0, and overriding the project arithmetic with it made
-    // resource_status read free.gpu=0 while starts were in fact admitted and
-    // served by the bridges. Fall back to the project pools in that case.
-    const gpuDevices = Number(status.pools?.gpu?.total);
-    if (Number.isFinite(gpuFree) && Number.isFinite(gpuDevices) && gpuDevices > 0) free.gpu = gpuFree;
-    const quota = Math.max(0, Number(project.config?.resourcePools?.gpu ?? 0));
-    if (quota > 0) {
-      const heldGpu = occupied.reduce(
-        (sum, node) => sum + Math.max(0, Number(node.resourcesHeld?.gpu ?? 0)),
-        0,
-      );
-      if (heldGpu >= quota) canStart = false;
-      free.gpu = Math.min(free.gpu ?? quota, Math.max(0, quota - heldGpu));
-    }
+    if (Number.isFinite(gpuFree)) free.gpu = Math.min(free.gpu ?? 0, Math.max(0, gpuFree));
   }
+  const allowed = candidates(project.config?.devicePolicy);
+  if (allowed.length) free.gpu = Math.min(free.gpu ?? 0, Math.max(0, allowed.length - (held.gpu ?? 0)));
+  // GPU saturation never blocks a CPU-only request with a free worker slot.
   return { runningCount: running.length, occupiedCount: occupied.length, held, free, canStart };
 }
 
 /** @returns {boolean} whether this node's needs fit the free pools right now. */
 export function nodeFits(node, capacity) {
   if (!capacity.canStart) return false;
-  return Object.entries(node.needs ?? {}).every(([key, amount]) => (capacity.free?.[key] ?? 0) >= amount);
+  return Object.entries(node.needs ?? {}).every(([key, amount]) => key === 'machines' || (capacity.free?.[key] ?? 0) >= amount);
 }
 
 /** @returns {boolean} whether any of the candidates fits. */

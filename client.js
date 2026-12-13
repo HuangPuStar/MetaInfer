@@ -1,3 +1,4 @@
+// Generated from client-src/ and locale/ by node scripts/build-client.mjs. Do not edit this bundle directly.
 /**
  * MetaInfer Research Lab — Client half (M1: project wizard + DAG workspace).
  *
@@ -130,11 +131,11 @@ window.__ModuleLoader__.load({
       'node/messaged': 'log.type.node.messaged',
       'node/terminated': 'log.type.node.terminated',
       'node/sealed': 'log.type.node.sealed',
-      'node/resource_waiting': 'log.type.node.resource_waiting',
-      'node/resource_granted': 'log.type.node.resource_granted',
-      'node/resource_lost': 'log.type.node.resource_lost',
-      'node/escalated': 'log.type.node.escalated',
-      'node/model_changed': 'log.type.node.model_changed',
+      'node/resource_waiting': 'log.type.node/resource_waiting',
+      'node/resource_granted': 'log.type.node/resource_granted',
+      'node/resource_lost': 'log.type.node/resource_lost',
+      'node/escalated': 'log.type.node/escalated',
+      'node/model_changed': 'log.type.node/model_changed',
       'node/retried': 'log.type.node.retried',
       'cycle/started': 'log.type.cycle.started',
       'cycle/finished': 'log.type.cycle.finished',
@@ -149,8 +150,6 @@ window.__ModuleLoader__.load({
       'auto/resumed': 'log.type.auto.resumed',
       'auto/paused': 'log.type.auto.paused',
       'cycle/completed': 'log.type.cycle.completed',
-      'auto/started': 'log.type.auto.started',
-      'auto/stopped': 'log.type.auto.stopped',
       'project.created': 'log.type.project.created',
       'project.updated': 'log.type.project.updated',
       'node.created': 'log.type.node.created',
@@ -166,11 +165,11 @@ window.__ModuleLoader__.load({
       'auto.started': 'log.type.auto.started',
       'auto.stopped': 'log.type.auto.stopped',
       'node.sealed': 'log.type.node.sealed',
-      'node.resource_waiting': 'log.type.node.resource_waiting',
-      'node.resource_granted': 'log.type.node.resource_granted',
-      'node.resource_lost': 'log.type.node.resource_lost',
-      'node.escalated': 'log.type.node.escalated',
-      'node.model_changed': 'log.type.node.model_changed',
+      'node.resource_waiting': 'log.type.node/resource_waiting',
+      'node.resource_granted': 'log.type.node/resource_granted',
+      'node.resource_lost': 'log.type.node/resource_lost',
+      'node.escalated': 'log.type.node/escalated',
+      'node.model_changed': 'log.type.node/model_changed',
       'node.retried': 'log.type.node.retried',
       'cycle.started': 'log.type.cycle.started',
       'cycle.finished': 'log.type.cycle.finished',
@@ -265,6 +264,34 @@ window.__ModuleLoader__.load({
       "dashboard.title": "仪表盘",
       "dashboard.updatedAt": "最近更新",
       "dashboard.widgets": "Dashboard widgets",
+      "device.allowed": "允许使用的物理卡号",
+      "device.allowedHelp": "每个 GPU 任务只能从此列表分配。留空不限制候选卡。",
+      "device.capacity": "节点申请的 GPU 数超过了允许列表中的卡数。",
+      "device.changed": "此项目的物理卡限制已在别处更新。请重置表单，核对最新限制后再保存。",
+      "device.clear": "清空卡号限制",
+      "device.clusterLocal": "Cluster 仅支持单机 Local 放置下的物理卡限制。多机或 Fleet 请勿指定物理卡号。",
+      "device.count": "申请的 GPU 数必须与指定的物理卡数量一致，或选择 0 张卡仅使用 CPU。",
+      "device.exact": "指定使用的物理卡号",
+      "device.exactHelp": "每个 GPU 任务必须使用列出的全部卡，不会改用其他卡。",
+      "device.invalid": "每个列表最多 64 个物理卡号，须为 0–1023 的整数，以逗号分隔，不可重复或留空项。",
+      "device.legacy": "旧项目没有固定执行模式。要限制物理卡，请新建项目并选择执行模式。",
+      "device.poolsChanged": "项目资源池已在其他会话中更新。请重置后核对并重新保存。",
+      "device.sandboxUnsupported": "本站 OpenSandbox 暂不支持按物理卡号分配。申请卡数不保证分配到某张指定卡；需要指定卡时请更换支持该功能的执行模式。",
+      "device.subset": "指定卡号必须全部包含在允许列表中。",
+      "device.syntax": "输入 0–1023 的整数，用逗号分隔。这里填的是主机物理卡号，不是卡数或容器内编号。两项留空即不限制。CPU 任务不申请计算卡。",
+      "device.title": "物理计算卡限制（可选）",
+      "device.unsupported": "未获取到物理卡限制能力，暂时无法指定卡号。请检查 Host 版本及连接。",
+      "error.code.appeal_window_required": "仍在申诉窗口期内，暂时不能执行",
+      "error.code.chief_confirmation_required": "这项操作还需要 chief 确认",
+      "error.code.claim_evidence_required": "这项操作需要更多已验证证据才能执行",
+      "error.code.git_missing": "找不到 Git：请安装 Git，或让 DSH 在包含 git 的环境里启动",
+      "error.code.host_budget_held": "资源预算或清理还没结算完，暂时不能操作",
+      "error.code.human_confirmation_required": "这项操作需要人类确认，请在确认框中确认后重试",
+      "error.code.needs_increase_requires_readmission": "运行中只能缩减资源；增加资源需要重新准入（节点会重排）",
+      "error.code.needs_required": "该节点必须声明资源需求（needs），或标记为纯 CPU（cpuOnly）",
+      "error.code.node_not_editable": "该节点当前状态不允许编辑",
+      "error.code.node_sealed": "该节点已有子节点（已封存）",
+      "error.code.project_busy": "项目里还有运行中的节点，先停止再操作",
       "error.http": "请求失败（HTTP {status}）",
       "error.network": "无法连接 Host 服务",
       "error.nextStep": "下一步：{nextStep}",
@@ -520,6 +547,9 @@ window.__ModuleLoader__.load({
       "intake.creating": "创建中…",
       "intake.empty": "还没有消息。先描述你的项目目标、仓库路径和初始任务。",
       "intake.error": "对话失败",
+      "intake.execution.locked": "进入对话后，执行模式和卡数将固定。确认创建时会启动根节点。",
+      "intake.execution.mismatch": "草稿中的执行模式或卡数与所选配置不一致。请关闭后重新创建。",
+      "intake.execution.next": "下一步：描述项目",
       "intake.group.limits": "并发与资源",
       "intake.group.repo": "仓库",
       "intake.group.research": "研究设置",
@@ -528,12 +558,13 @@ window.__ModuleLoader__.load({
       "intake.help.brief": "研究目标 / 背景",
       "intake.help.initialPrompt": "根节点要执行的初始任务",
       "intake.help.name": "项目显示名称",
-      "intake.help.pools": "资源池，例如 {\"gpu\":4}",
+      "intake.help.pools": "GPU 数量，0 表示仅使用 CPU。以用户选择的资源配额为准。",
       "intake.help.repoPath": "本地 git 仓库绝对路径",
       "intake.help.timeout": "节点默认执行时限（分钟）",
-      "intake.intro": "用对话描述项目；助手按手工表单字段帮你补全，最后确认创建。未填写的字段使用默认值。",
+      "intake.intro": "用对话描述项目。请核对右侧配置，确认创建后将启动根节点。",
       "intake.missing": "还需填写",
-      "intake.placeholder": "例如：在 /home/sglang-das 上优化 Qwen3.8，先做正确性验证，4 张本地 GPU…",
+      "intake.pending": "项目「{name}」已创建，根节点尚未启动",
+      "intake.placeholder": "例如：在 /data/project 优化算子，先验证正确性，再测量性能。",
       "intake.preview": "当前配置",
       "intake.ready": "必填项已齐，可以创建",
       "intake.send": "发送",
@@ -543,18 +574,27 @@ window.__ModuleLoader__.load({
       "intl.locale": "zh-CN",
       "landing.clusterConfig": "集群设置",
       "landing.delete": "删除项目",
-      "landing.delete.body": "项目记录与节点数据将被删除。Git 分支与 tag 默认保留。",
+      "landing.delete.body": "将删除项目记录与节点数据。默认保留节点 worktree、本地 Git 分支和 tag。",
       "landing.delete.cancel": "取消",
       "landing.delete.close": "关闭删除确认",
-      "landing.delete.confirm": "删除项目",
+      "landing.delete.confirm": "确认删除项目",
+      "landing.delete.confirmRefs": "确认删除项目并清理本地文件与引用",
       "landing.delete.confirmTitle": "删除项目「{name}」？",
+      "landing.delete.deletedRefs": "已删除 {count} 个本地引用。",
+      "landing.delete.deletedWorktrees": "已删除 {count} 个节点 worktree。",
       "landing.delete.deleting": "正在删除…",
+      "landing.delete.dismiss": "关闭清理结果",
       "landing.delete.error": "删除项目失败",
       "landing.delete.error.project_busy": "项目仍有节点在运行，无法删除",
       "landing.delete.error.project_not_found": "项目不存在或已被删除",
+      "landing.delete.kept": "以下引用已保留：",
+      "landing.delete.result": "项目「{name}」已删除 · 本地 Git 清理结果",
+      "landing.delete.scope": "仅清理本项目节点创建的内容，不删除远端分支、远端 tag 或您的其他 Git 引用。",
+      "landing.delete.unknown": "未收到 Git 引用清理结果，请核对本地分支和 tag。",
       "landing.delete.warning": "此操作不可撤销。",
-      "landing.delete.refs": "同时删除 Git 分支与 tag（不可恢复）",
-      "landing.delete.worktrees": "同时删除节点 worktree（只删目录与检出）",
+      "landing.delete.warningRefs": "此操作不可撤销。请先备份需要保留的节点文件和提交。",
+      "landing.delete.warnings": "清理警告：",
+      "landing.delete.worktrees": "同时删除本项目节点的 worktree、本地 Git 分支和 tag",
       "landing.host.down": "Host 服务不可用",
       "landing.host.ready": "Host 服务就绪",
       "landing.host.version": "版本 {version}",
@@ -588,6 +628,7 @@ window.__ModuleLoader__.load({
       "log.type.node.messaged": "节点对话",
       "log.type.node.proposed": "节点提案",
       "log.type.node.rejected": "节点拒绝",
+      "log.type.node.retried": "节点重试",
       "log.type.node.sealed": "节点封存",
       "log.type.node.started": "节点启动",
       "log.type.node.terminated": "节点终止",
@@ -596,7 +637,6 @@ window.__ModuleLoader__.load({
       "log.type.node/resource_granted": "节点获得资源",
       "log.type.node/resource_lost": "节点资源丢失",
       "log.type.node/resource_waiting": "节点等待资源",
-      "log.type.node.retried": "节点重试",
       "log.type.project.created": "项目创建",
       "log.type.project.updated": "项目更新",
       "log.type.scheduler.finished": "调度器完成",
@@ -634,6 +674,26 @@ window.__ModuleLoader__.load({
       "wizard.creating": "正在创建…",
       "wizard.error": "创建项目失败",
       "wizard.error.noProject": "Host 未返回项目 id",
+      "wizard.execution.capacity": "项目 GPU 池总量",
+      "wizard.execution.cluster": "Cluster · 集群",
+      "wizard.execution.cluster.hint": "由协调器分配资源，适合共享计算卡。调度不等于容器隔离。",
+      "wizard.execution.clusterDisabled": "集群尚未启用。可以先创建项目或运行 CPU 任务；使用 GPU 前请先启用协调器。",
+      "wizard.execution.clusterEmpty": "协调器当前未登记 GPU。仍可配置项目并运行 CPU 任务。",
+      "wizard.execution.cpu": "0 表示仅使用 CPU，当前最多申请 {max} 张卡。",
+      "wizard.execution.fixed": "OpenSandbox 资源池最多 {pool} 张卡，单节点最多 {perNode} 张卡，固定租约最长 {minutes} 分钟。",
+      "wizard.execution.invalid": "请检查卡数和机器数。节点申请不能超过项目资源池或后端上限。",
+      "wizard.execution.local": "Local · 本地",
+      "wizard.execution.local.hint": "在 DSH 主机执行，适合本地调试。不提供容器隔离。",
+      "wizard.execution.machines": "仅 Cluster 可选。留空由协调器安排；填写 1–8 台，且不能超过节点申请的卡数。",
+      "wizard.execution.noSite": "当前站点未配置 OpenSandbox，暂不可选。",
+      "wizard.execution.nodeGpu": "根节点申请 GPU 数",
+      "wizard.execution.opensandbox": "OpenSandbox · 隔离沙箱",
+      "wizard.execution.opensandbox.hint": "在站点配置的隔离容器中运行实验。",
+      "wizard.execution.policy": "资源池是项目的总配额，节点按需申请。资源不足时不会自动切换执行后端。",
+      "wizard.execution.range": "请输入 {min} 至 {max} 之间的整数。",
+      "wizard.execution.reloadHost": "未获取到新版执行能力。请重载 MetaInfer Host 并刷新页面后，再新建项目或清理本地 Git 引用。",
+      "wizard.execution.site": "站点：{site}",
+      "wizard.execution.title": "执行模式",
       "wizard.git.install": "自动安装 Git",
       "wizard.git.installing": "正在安装 Git…",
       "wizard.initialPrompt": "根节点提示词",
@@ -652,7 +712,7 @@ window.__ModuleLoader__.load({
       "wizard.pool.value": "数量",
       "wizard.pools": "资源池",
       "wizard.pools.duplicate": "资源名不能重复",
-      "wizard.pools.hint": "键值对，例如 gpu: 1；调度器按资源池容量分配节点。",
+      "wizard.pools.hint": "可选：添加其他资源，如 cpu。卡数请在上方的执行模式中设置。",
       "wizard.pools.required": "至少需要一个有效的资源池",
       "wizard.repo.baseBranch": "基准分支",
       "wizard.repo.branches": "共 {count} 个分支",
@@ -748,6 +808,7 @@ window.__ModuleLoader__.load({
       "ws.audit.ledger.title": "假设账本",
       "ws.audit.openNode": "打开节点",
       "ws.audit.refresh": "刷新",
+      "ws.audit.tail": "事件记录仅显示最近 1000 条。",
       "ws.audit.title": "审计 · 争议",
       "ws.auto.budget.cycles": "最大 cycle 数：{count}",
       "ws.auto.budget.idle": "空转熔断：连续 {count} 轮无进展",
@@ -785,36 +846,30 @@ window.__ModuleLoader__.load({
       "ws.auto.tokens": "tokens {used}/{max}",
       "ws.auto.viewPending": "查看待确认",
       "ws.auto.waiting": "等待人工确认",
-      "ws.auto.waiting.generic": "等待中",
-      "ws.auto.waiting.capacityFull": "等待运行槽位释放",
-      "ws.auto.waiting.awaitingGpu": "等待 GPU 配额释放",
       "ws.auto.waiting.awaitingConfirmation": "等待人工确认提案",
+      "ws.auto.waiting.awaitingGpu": "等待 GPU 配额释放",
+      "ws.auto.waiting.capacityFull": "等待运行槽位释放",
+      "ws.auto.waiting.generic": "等待中",
       "ws.auto.waiting.quota_backoff": "配额退避中",
-      "error.code.human_confirmation_required": "这项操作需要人类确认，请在确认框中确认后重试",
-      "error.code.claim_evidence_required": "这项操作需要更多已验证证据才能执行",
-      "error.code.chief_confirmation_required": "这项操作还需要 chief 确认",
-      "error.code.appeal_window_required": "仍在申诉窗口期内，暂时不能执行",
-      "error.code.needs_required": "该节点必须声明资源需求（needs），或标记为纯 CPU（cpuOnly）",
-      "error.code.needs_increase_requires_readmission": "运行中只能缩减资源；增加资源需要重新准入（节点会重排）",
-      "error.code.node_not_editable": "该节点当前状态不允许编辑",
-      "error.code.git_missing": "找不到 Git：请安装 Git，或让 DSH 在包含 git 的环境里启动",
-      "error.code.project_busy": "项目里还有运行中的节点，先停止再操作",
-      "error.code.node_sealed": "该节点已有子节点（已封存）",
-      "error.code.host_budget_held": "资源预算或清理还没结算完，暂时不能操作",
       "ws.back": "← 项目列表",
       "ws.busy": "执行中…",
+      "ws.cancel.confirmBody": "这会中断当前尝试并释放它占用的资源，节点将记为已取消；已产生的提交会保留。确认终止吗？",
+      "ws.cancel.confirmLabel": "终止节点",
+      "ws.cancel.confirmTitle": "终止运行中的节点？",
+      "ws.cancel.queue": "取消排队",
+      "ws.cancel.queueBody": "确认取消此节点的排队请求？节点会标记为已取消。如果它已经启动，本次运行也会停止。",
       "ws.canvas.empty": "没有节点，检查项目状态后刷新。",
       "ws.canvas.fit": "适应画布",
       "ws.canvas.hint": "拖拽平移 · 滚轮缩放 · 点击节点查看详情",
-      "ws.canvas.searchPlaceholder": "搜索节点号 / 标题",
+      "ws.canvas.label": "实验 DAG 画布",
       "ws.canvas.searchGo": "定位",
       "ws.canvas.searchHint": "输入节点号（或标题片段）后回车定位；快捷键 / 或 Ctrl+F",
       "ws.canvas.searchHit": "已定位 {id}",
-      "ws.canvas.searchMiss": "没有匹配的节点",
       "ws.canvas.searchMatches": "命中 {count} 个（{index}/{count}）",
+      "ws.canvas.searchMiss": "没有匹配的节点",
       "ws.canvas.searchNext": "下一个匹配",
+      "ws.canvas.searchPlaceholder": "搜索节点号 / 标题",
       "ws.canvas.searchPrev": "上一个匹配",
-      "ws.canvas.label": "实验 DAG 画布",
       "ws.canvas.zoomIn": "放大",
       "ws.canvas.zoomOut": "缩小",
       "ws.card.remaining": "⏱ {time}",
@@ -1034,9 +1089,6 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveBody": "批准后节点进入待执行队列；若这是父节点的第一个子节点，父节点将被封存。",
       "ws.confirm.approveTitle": "批准该提案？",
       "ws.confirm.cancel": "取消",
-      "ws.cancel.confirmTitle": "终止运行中的节点？",
-      "ws.cancel.confirmBody": "这会中断当前尝试并释放它占用的资源，节点将记为已取消；已产生的提交会保留。确认终止吗？",
-      "ws.cancel.confirmLabel": "终止节点",
       "ws.confirm.close": "关闭确认",
       "ws.confirm.reject": "拒绝",
       "ws.confirm.rejectBody": "提案将被删除，父节点保持可继续对话。",
@@ -1058,23 +1110,23 @@ window.__ModuleLoader__.load({
       "ws.copilot.layoutProbeCopied": "布局链路已复制",
       "ws.copilot.layoutProbeFailed": "复制失败，请手动选取下方文本",
       "ws.copilot.layoutProbeHint": "点一下收集原生嵌入的布局链路，可直接粘贴反馈",
+      "ws.copilot.legacyOpenFailed": "这条旧会话无法在原生视图打开。",
+      "ws.copilot.legacyTag": "[旧]",
       "ws.copilot.loadError": "对话加载失败",
       "ws.copilot.loading": "正在准备原生 Copilot 会话…",
-      "ws.copilot.nativeTitle": "项目 Copilot（原生会话）",
-      "ws.copilot.newSession": "＋ 新会话",
-      "ws.copilot.model.label": "下一轮模型",
-      "ws.copilot.model.current": "当前会话模型",
-      "ws.copilot.model.unknown": "未知",
-      "ws.copilot.model.keep": "保持不变",
-      "ws.copilot.model.keepCurrent": "保持不变 · {model}",
-      "ws.copilot.model.switch": "切换 Copilot 模型",
-      "ws.copilot.model.save": "保存模型",
       "ws.copilot.model.created": "创建时的模型 · {model}",
       "ws.copilot.model.createdAt": "创建时",
+      "ws.copilot.model.current": "当前会话模型",
       "ws.copilot.model.invalid": "模型格式无效",
+      "ws.copilot.model.keep": "保持不变",
+      "ws.copilot.model.keepCurrent": "保持不变 · {model}",
+      "ws.copilot.model.label": "下一轮模型",
+      "ws.copilot.model.save": "保存模型",
+      "ws.copilot.model.switch": "切换 Copilot 模型",
+      "ws.copilot.model.unknown": "未知",
+      "ws.copilot.nativeTitle": "项目 Copilot（原生会话）",
+      "ws.copilot.newSession": "＋ 新会话",
       "ws.copilot.noSessions": "还没有私密会话",
-      "ws.copilot.legacyTag": "[旧]",
-      "ws.copilot.legacyOpenFailed": "这条旧会话无法在原生视图打开。",
       "ws.copilot.openNative": "在 DSH 原生窗口打开",
       "ws.copilot.openTrajectory": "在 DSH 中原生打开轨迹",
       "ws.copilot.pending": "Copilot 正在分析整个项目…",
@@ -1312,6 +1364,7 @@ window.__ModuleLoader__.load({
       "ws.inspector.completedAt": "完成",
       "ws.inspector.createdAt": "创建",
       "ws.inspector.createdBy": "创建者",
+      "ws.inspector.detailUnavailable": "完整节点详情加载失败。重新加载成功后才能编辑提示词和成功标准。",
       "ws.inspector.empty": "在画布或左栏选择一个节点。",
       "ws.inspector.error": "保存失败",
       "ws.inspector.errorLabel": "错误",
@@ -1344,6 +1397,27 @@ window.__ModuleLoader__.load({
       "ws.inspector.updatedAt": "更新",
       "ws.inspector.worktree": "worktree 路径",
       "ws.inspector.worktreeRoot": "worktree 根目录",
+      "ws.lineage.ancestors": "祖先链（根 → 父）",
+      "ws.lineage.attempts": "尝试",
+      "ws.lineage.busy": "生成中…",
+      "ws.lineage.children": "一级子节点",
+      "ws.lineage.counts": "祖先 {ancestors} · 一级子节点 {children}",
+      "ws.lineage.createdAt": "生成时间",
+      "ws.lineage.download": "下载血缘线报告",
+      "ws.lineage.duration": "用时",
+      "ws.lineage.empty": "没有可导出的血缘线",
+      "ws.lineage.error": "错误",
+      "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
+      "ws.lineage.preview": "预览血缘线",
+      "ws.lineage.previewHint": "在 MetaInfer 内直接预览血缘线报告（无需下载）",
+      "ws.lineage.previewTitle": "血缘线 · {id}",
+      "ws.lineage.project": "项目",
+      "ws.lineage.result": "运行结果",
+      "ws.lineage.self": "当前节点",
+      "ws.lineage.summary": "摘要",
+      "ws.lineage.timebox": "时间盒",
+      "ws.lineage.title": "节点血缘线 · {id}",
+      "ws.lineage.tokens": "tokens",
       "ws.loadError": "无法加载项目状态",
       "ws.loading": "正在加载项目状态…",
       "ws.loadingHint": "拉取 state / events 失败时会按 1.5s → 3s → 5s 退避重试。",
@@ -1362,27 +1436,6 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "创建合并节点",
       "ws.menu.detail": "打开详情窗口",
       "ws.menu.escalate": "升级模型重试",
-      "ws.lineage.title": "节点血缘线 · {id}",
-      "ws.lineage.project": "项目",
-      "ws.lineage.createdAt": "生成时间",
-      "ws.lineage.counts": "祖先 {ancestors} · 一级子节点 {children}",
-      "ws.lineage.ancestors": "祖先链（根 → 父）",
-      "ws.lineage.self": "当前节点",
-      "ws.lineage.children": "一级子节点",
-      "ws.lineage.timebox": "时间盒",
-      "ws.lineage.summary": "摘要",
-      "ws.lineage.result": "运行结果",
-      "ws.lineage.attempts": "尝试",
-      "ws.lineage.duration": "用时",
-      "ws.lineage.tokens": "tokens",
-      "ws.lineage.error": "错误",
-      "ws.lineage.download": "下载血缘线报告",
-      "ws.lineage.preview": "预览血缘线",
-      "ws.lineage.previewHint": "在 MetaInfer 内直接预览血缘线报告（无需下载）",
-      "ws.lineage.previewTitle": "血缘线 · {id}",
-      "ws.lineage.busy": "生成中…",
-      "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
-      "ws.lineage.empty": "没有可导出的血缘线",
       "ws.menu.files": "查看文件",
       "ws.menu.fit": "适应视图",
       "ws.menu.native": "打开原生会话",
@@ -1434,8 +1487,8 @@ window.__ModuleLoader__.load({
       "ws.merge.selected": "已选 {count}/{max}",
       "ws.merge.state.clean": "无冲突",
       "ws.merge.state.committed": "已提交",
-      "ws.merge.state.failed": "合并失败",
       "ws.merge.state.conflict": "存在冲突",
+      "ws.merge.state.failed": "合并失败",
       "ws.merge.state.pending": "待合并",
       "ws.merge.submit": "创建合并节点",
       "ws.merge.title": "合并状态",
@@ -1742,6 +1795,12 @@ window.__ModuleLoader__.load({
       "ws.settings.migration.target": "目标阶段",
       "ws.settings.migration.title": "迁移阶段",
       "ws.settings.model.advisor": "advisor",
+      "ws.settings.model.defaultEffort": "默认思考强度",
+      "ws.settings.model.defaultEffortHint": "所有未单独指定思考强度的角色都继承它，默认 max；模型不支持时会自动降级并在运行记录里注明",
+      "ws.settings.model.effort": "思考强度",
+      "ws.settings.model.effort.inherit": "跟随默认",
+      "ws.settings.model.effortDefaultSuffix": "（默认）",
+      "ws.settings.model.effortHint": "该角色使用所选模型的思考强度；留空表示跟随下面的默认思考强度",
       "ws.settings.model.model": "model",
       "ws.settings.model.provider": "provider",
       "ws.settings.model.scheduler": "scheduler",
@@ -1757,12 +1816,6 @@ window.__ModuleLoader__.load({
       "ws.settings.modelOption.tags": "标签（逗号分隔）",
       "ws.settings.modelOptions.hint": "定义可路由的模型档位；每项包含 id、provider、model 与价格（每百万 token）。",
       "ws.settings.models.hint": "留空使用 profile 默认模型（provider 与 model 需同时填写）；思考强度可以只选挡位、模型留空继承。",
-      "ws.settings.model.effort": "思考强度",
-      "ws.settings.model.effort.inherit": "跟随默认",
-"ws.settings.model.effortDefaultSuffix": "（默认）",
-            "ws.settings.model.effortHint": "该角色使用所选模型的思考强度；留空表示跟随下面的默认思考强度",
-      "ws.settings.model.defaultEffort": "默认思考强度",
-      "ws.settings.model.defaultEffortHint": "所有未单独指定思考强度的角色都继承它，默认 max；模型不支持时会自动降级并在运行记录里注明",
       "ws.settings.nodeTimeoutMinutes": "默认执行时限（分钟）",
       "ws.settings.pageHint": "项目配置、预算与模型、迁移开关都在这里集中管理；保存后立即生效。",
       "ws.settings.placement.catalog": "可用标签与 GPU 型号",
@@ -1889,6 +1942,7 @@ window.__ModuleLoader__.load({
       "ws.termination.title": "终止记录",
       "ws.termination.verifiedClean": "已验证无残留",
       "ws.termination.yes": "是",
+      "ws.trace.action.ask": "自由提问",
       "ws.trace.action.bound": "是否 compute / memory bound",
       "ws.trace.action.call-context": "完整代码调用上下文",
       "ws.trace.action.code-path": "为什么选中这个 kernel",
@@ -1906,6 +1960,7 @@ window.__ModuleLoader__.load({
       "ws.trace.chatEmpty": "还没有与这个 trace 相关的对话。",
       "ws.trace.chooseFile": "选择本地 trace",
       "ws.trace.close": "关闭 trace",
+      "ws.trace.compareBaseline": "基准",
       "ws.trace.compareBusy": "正在对比…",
       "ws.trace.compareClose": "关闭对比",
       "ws.trace.compareDelta": "Δ",
@@ -1930,6 +1985,7 @@ window.__ModuleLoader__.load({
       "ws.trace.kernels": "Kernel 聚合",
       "ws.trace.laneEmpty": "该视图范围内没有 span",
       "ws.trace.launch": "启动算子",
+      "ws.trace.launchDur": "单次耗时",
       "ws.trace.layout": "Grid / Block",
       "ws.trace.loading": "正在解析 trace…",
       "ws.trace.menu": "Kernel 操作",
@@ -1999,6 +2055,11 @@ window.__ModuleLoader__.load({
       "ws.usage.cacheWrite": "缓存写 {count}",
       "ws.usage.chip": "{count} tokens",
       "ws.usage.input": "输入 {count}",
+      "ws.usage.label.cacheRead": "缓存读",
+      "ws.usage.label.cacheWrite": "缓存写",
+      "ws.usage.label.input": "输入",
+      "ws.usage.label.output": "输出",
+      "ws.usage.label.total": "总计",
       "ws.usage.output": "输出 {count}",
       "ws.usage.title": "Token 用量",
       "ws.usage.total": "总计 {count}",
@@ -2112,6 +2173,34 @@ window.__ModuleLoader__.load({
       "dashboard.title": "Dashboard",
       "dashboard.updatedAt": "Last updated",
       "dashboard.widgets": "Dashboard widgets",
+      "device.allowed": "Allowed physical device IDs",
+      "device.allowedHelp": "GPU tasks can use only these devices. Leave empty to allow any available device.",
+      "device.capacity": "The requested GPU count exceeds the allowed device list.",
+      "device.changed": "Device restrictions changed elsewhere. Reset the form and review the latest policy before saving.",
+      "device.clear": "Clear device restrictions",
+      "device.clusterLocal": "Cluster device restrictions require single-machine local placement. They are unavailable for multiple machines or Fleet.",
+      "device.count": "Request exactly as many GPUs as the number of pinned IDs, or choose 0 for CPU only.",
+      "device.exact": "Exact physical device IDs",
+      "device.exactHelp": "Each GPU task must use all listed devices. No substitution is allowed.",
+      "device.invalid": "Use up to 64 unique, comma-separated integers from 0 to 1023 in each list. Empty entries are not allowed.",
+      "device.legacy": "This legacy project has no fixed execution mode. Create a project and select an execution mode to restrict physical devices.",
+      "device.poolsChanged": "Resource pools changed in another session. Reset and review the latest configuration before saving.",
+      "device.sandboxUnsupported": "This OpenSandbox site cannot select physical device IDs. A GPU count does not guarantee a particular card. Choose another supported mode if you need a specific device.",
+      "device.subset": "Every exact device ID must be on the allowed list.",
+      "device.syntax": "Enter comma-separated integers from 0 to 1023. Use host physical IDs, not GPU counts or container IDs. Leave both fields empty for no restriction. CPU tasks request no devices.",
+      "device.title": "Physical device restrictions (optional)",
+      "device.unsupported": "Device restrictions are unavailable. Check the Host version and connection.",
+      "error.code.appeal_window_required": "The appeal window is still open; the action cannot run yet",
+      "error.code.chief_confirmation_required": "This action still needs the chief confirmation",
+      "error.code.claim_evidence_required": "This action needs more verified evidence before it can run",
+      "error.code.git_missing": "Git was not found: install Git, or start DSH where git is on PATH",
+      "error.code.host_budget_held": "Budget or cleanup is still unresolved; the action is blocked",
+      "error.code.human_confirmation_required": "This action needs a human confirmation; confirm it in the dialog and retry",
+      "error.code.needs_increase_requires_readmission": "A running node can only shrink resources; an increase requires re-admission",
+      "error.code.needs_required": "This node must declare resource needs (or cpuOnly for a pure-CPU node)",
+      "error.code.node_not_editable": "This node cannot be edited in its current state",
+      "error.code.node_sealed": "This node already has children (sealed)",
+      "error.code.project_busy": "The project still has running nodes; stop them first",
       "error.http": "Request failed (HTTP {status})",
       "error.network": "Could not reach the Host service",
       "error.nextStep": "Next step: {nextStep}",
@@ -2367,6 +2456,9 @@ window.__ModuleLoader__.load({
       "intake.creating": "Creating…",
       "intake.empty": "No messages yet. Start with the project goal, repository path and initial task.",
       "intake.error": "Conversation failed",
+      "intake.execution.locked": "The backend and card counts are fixed for this conversation. Confirming creation starts the root node.",
+      "intake.execution.mismatch": "The draft no longer matches your backend or card selection. Close it and start again.",
+      "intake.execution.next": "Next: describe the project",
       "intake.group.limits": "Concurrency and resources",
       "intake.group.repo": "Repository",
       "intake.group.research": "Research setup",
@@ -2375,12 +2467,13 @@ window.__ModuleLoader__.load({
       "intake.help.brief": "Research goal / background",
       "intake.help.initialPrompt": "Initial task for the root node",
       "intake.help.name": "Project display name",
-      "intake.help.pools": "Resource pools, e.g. {\"gpu\":4}",
+      "intake.help.pools": "GPU count. 0 means CPU only. Use the resource limits selected by the user.",
       "intake.help.repoPath": "Absolute path to a local git repository",
       "intake.help.timeout": "Default node timebox in minutes",
-      "intake.intro": "Describe the project in conversation; the assistant fills the same fields as the manual form, and you confirm creation. Unfilled fields use defaults.",
+      "intake.intro": "Describe your project, then review the settings. Confirming creation starts the root node.",
       "intake.missing": "Still required",
-      "intake.placeholder": "e.g. optimize Qwen3.8 in /home/sglang-das, correctness first, four local GPUs…",
+      "intake.pending": "Project “{name}” created. The root node has not started.",
+      "intake.placeholder": "For example: optimize the operator in /data/project. Verify correctness before benchmarking.",
       "intake.preview": "Current form",
       "intake.ready": "Required fields complete; ready to create",
       "intake.send": "Send",
@@ -2390,18 +2483,27 @@ window.__ModuleLoader__.load({
       "intl.locale": "en-US",
       "landing.clusterConfig": "Cluster settings",
       "landing.delete": "Delete project",
-      "landing.delete.body": "The project record and node data are deleted. Git branches and tags are kept by default.",
+      "landing.delete.body": "The project record and node data will be deleted. Node worktrees, local Git branches and tags are kept by default.",
       "landing.delete.cancel": "Cancel",
       "landing.delete.close": "Close delete confirmation",
-      "landing.delete.confirm": "Delete project",
+      "landing.delete.confirm": "Confirm project deletion",
+      "landing.delete.confirmRefs": "Delete project and clean up local files and refs",
       "landing.delete.confirmTitle": "Delete project “{name}”?",
+      "landing.delete.deletedRefs": "Deleted local refs: {count}.",
+      "landing.delete.deletedWorktrees": "Node worktrees removed: {count}.",
       "landing.delete.deleting": "Deleting…",
+      "landing.delete.dismiss": "Dismiss cleanup report",
       "landing.delete.error": "Could not delete the project",
       "landing.delete.error.project_busy": "A node is still running in this project; it cannot be deleted",
       "landing.delete.error.project_not_found": "The project does not exist or was already deleted",
+      "landing.delete.kept": "Refs kept:",
+      "landing.delete.result": "Project “{name}” deleted · Local Git cleanup",
+      "landing.delete.scope": "Only items created by this project's nodes are eligible. Remote branches, remote tags and your other Git refs will not be deleted.",
+      "landing.delete.unknown": "No Git cleanup report was returned. Check your local branches and tags.",
       "landing.delete.warning": "This action cannot be undone.",
-      "landing.delete.refs": "Also delete the Git branches and tags (cannot be undone)",
-      "landing.delete.worktrees": "Also delete node worktrees (directories and checkouts only)",
+      "landing.delete.warningRefs": "This cannot be undone. Back up any node files and commits you want to keep first.",
+      "landing.delete.warnings": "Cleanup warnings:",
+      "landing.delete.worktrees": "Also delete this project's node worktrees, local Git branches and tags",
       "landing.host.down": "Host service unavailable",
       "landing.host.ready": "Host service ready",
       "landing.host.version": "version {version}",
@@ -2435,6 +2537,7 @@ window.__ModuleLoader__.load({
       "log.type.node.messaged": "node message",
       "log.type.node.proposed": "node proposed",
       "log.type.node.rejected": "node rejected",
+      "log.type.node.retried": "Node retried",
       "log.type.node.sealed": "node sealed",
       "log.type.node.started": "node started",
       "log.type.node.terminated": "node terminated",
@@ -2443,7 +2546,6 @@ window.__ModuleLoader__.load({
       "log.type.node/resource_granted": "Node got resources",
       "log.type.node/resource_lost": "Node lost resources",
       "log.type.node/resource_waiting": "Node waiting for resources",
-      "log.type.node.retried": "Node retried",
       "log.type.project.created": "project created",
       "log.type.project.updated": "project updated",
       "log.type.scheduler.finished": "scheduler finished",
@@ -2481,6 +2583,26 @@ window.__ModuleLoader__.load({
       "wizard.creating": "Creating…",
       "wizard.error": "Could not create the project",
       "wizard.error.noProject": "The Host did not return a project id",
+      "wizard.execution.capacity": "Project GPU pool size",
+      "wizard.execution.cluster": "Cluster",
+      "wizard.execution.cluster.hint": "Share cards through coordinator leases. Scheduling does not provide container isolation.",
+      "wizard.execution.clusterDisabled": "The cluster is disabled. You can still create projects and run CPU tasks. Enable the coordinator before requesting GPUs.",
+      "wizard.execution.clusterEmpty": "No GPUs are registered with the coordinator. You can still configure the project and run CPU tasks.",
+      "wizard.execution.cpu": "0 means CPU only. The current limit is {max} GPU(s).",
+      "wizard.execution.fixed": "OpenSandbox: up to {pool} GPUs per pool, {perNode} per node and {minutes} minutes per fixed lease.",
+      "wizard.execution.invalid": "Check the GPU and machine counts. A node must fit both the project pool and the backend limits.",
+      "wizard.execution.local": "Local",
+      "wizard.execution.local.hint": "Debug directly on the DSH host. No container isolation.",
+      "wizard.execution.machines": "Optional for Cluster only. Leave blank for coordinator placement, or specify 1–8 machines, not exceeding the requested GPUs.",
+      "wizard.execution.noSite": "OpenSandbox is unavailable because no site is configured.",
+      "wizard.execution.nodeGpu": "Root node GPUs",
+      "wizard.execution.opensandbox": "OpenSandbox",
+      "wizard.execution.opensandbox.hint": "Run experiments in isolated containers at the configured site.",
+      "wizard.execution.policy": "The pool sets the project quota. Each node requests what it needs. Insufficient capacity never switches the backend automatically.",
+      "wizard.execution.range": "Enter an integer from {min} to {max}.",
+      "wizard.execution.reloadHost": "Updated capabilities are unavailable. Reload the MetaInfer Host and refresh this page before creating a project or cleaning up local Git refs.",
+      "wizard.execution.site": "Site: {site}",
+      "wizard.execution.title": "Execution mode",
       "wizard.git.install": "Install Git automatically",
       "wizard.git.installing": "Installing Git…",
       "wizard.initialPrompt": "Root node prompt",
@@ -2499,7 +2621,7 @@ window.__ModuleLoader__.load({
       "wizard.pool.value": "Amount",
       "wizard.pools": "Resource pools",
       "wizard.pools.duplicate": "Resource names must be unique",
-      "wizard.pools.hint": "Key/value pairs, e.g. gpu: 1; the scheduler allocates nodes within pool capacity.",
+      "wizard.pools.hint": "Optional: add other resources such as cpu. Set card counts under Execution mode above.",
       "wizard.pools.required": "At least one valid resource pool is required",
       "wizard.repo.baseBranch": "Base branch",
       "wizard.repo.branches": "{count} branches",
@@ -2595,6 +2717,7 @@ window.__ModuleLoader__.load({
       "ws.audit.ledger.title": "Hypothesis ledger",
       "ws.audit.openNode": "Open node",
       "ws.audit.refresh": "Refresh",
+      "ws.audit.tail": "Only the latest 1,000 events are shown.",
       "ws.audit.title": "Audit · disputes",
       "ws.auto.budget.cycles": "Max cycles: {count}",
       "ws.auto.budget.idle": "Idle fuse: {count} consecutive cycles without progress",
@@ -2632,36 +2755,30 @@ window.__ModuleLoader__.load({
       "ws.auto.tokens": "tokens {used}/{max}",
       "ws.auto.viewPending": "View pending proposals",
       "ws.auto.waiting": "Waiting for approval",
-      "ws.auto.waiting.generic": "Waiting",
-      "ws.auto.waiting.capacityFull": "Waiting for a free run slot",
-      "ws.auto.waiting.awaitingGpu": "Waiting for GPU quota",
       "ws.auto.waiting.awaitingConfirmation": "Waiting for human confirmation",
+      "ws.auto.waiting.awaitingGpu": "Waiting for GPU quota",
+      "ws.auto.waiting.capacityFull": "Waiting for a free run slot",
+      "ws.auto.waiting.generic": "Waiting",
       "ws.auto.waiting.quota_backoff": "Quota backoff",
-      "error.code.human_confirmation_required": "This action needs a human confirmation; confirm it in the dialog and retry",
-      "error.code.claim_evidence_required": "This action needs more verified evidence before it can run",
-      "error.code.chief_confirmation_required": "This action still needs the chief confirmation",
-      "error.code.appeal_window_required": "The appeal window is still open; the action cannot run yet",
-      "error.code.needs_required": "This node must declare resource needs (or cpuOnly for a pure-CPU node)",
-      "error.code.needs_increase_requires_readmission": "A running node can only shrink resources; an increase requires re-admission",
-      "error.code.node_not_editable": "This node cannot be edited in its current state",
-      "error.code.git_missing": "Git was not found: install Git, or start DSH where git is on PATH",
-      "error.code.project_busy": "The project still has running nodes; stop them first",
-      "error.code.node_sealed": "This node already has children (sealed)",
-      "error.code.host_budget_held": "Budget or cleanup is still unresolved; the action is blocked",
       "ws.back": "← Projects",
       "ws.busy": "Working…",
+      "ws.cancel.confirmBody": "This interrupts the current attempt and releases its resources; the node is marked cancelled and any commits already made are kept. Stop it?",
+      "ws.cancel.confirmLabel": "Stop node",
+      "ws.cancel.confirmTitle": "Stop the running node?",
+      "ws.cancel.queue": "Cancel queued node",
+      "ws.cancel.queueBody": "Cancel this queued request? The node will be marked cancelled. If the node has already started, the current run will also stop.",
       "ws.canvas.empty": "No nodes — check the project state and refresh.",
       "ws.canvas.fit": "Fit",
       "ws.canvas.hint": "Drag to pan · scroll to zoom · click a node for details",
-      "ws.canvas.searchPlaceholder": "Search node id or title",
+      "ws.canvas.label": "experiment DAG canvas",
       "ws.canvas.searchGo": "Go",
       "ws.canvas.searchHint": "Type a node id (or part of a title) and press Enter; shortcut / or Ctrl+F",
       "ws.canvas.searchHit": "Located {id}",
-      "ws.canvas.searchMiss": "No matching node",
       "ws.canvas.searchMatches": "{count} matches ({index}/{count})",
+      "ws.canvas.searchMiss": "No matching node",
       "ws.canvas.searchNext": "Next match",
+      "ws.canvas.searchPlaceholder": "Search node id or title",
       "ws.canvas.searchPrev": "Previous match",
-      "ws.canvas.label": "experiment DAG canvas",
       "ws.canvas.zoomIn": "Zoom in",
       "ws.canvas.zoomOut": "Zoom out",
       "ws.card.remaining": "⏱ {time}",
@@ -2881,9 +2998,6 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveBody": "The node joins the planned queue; if it is the parent's first child the parent is sealed.",
       "ws.confirm.approveTitle": "Approve this proposal?",
       "ws.confirm.cancel": "Cancel",
-      "ws.cancel.confirmTitle": "Stop the running node?",
-      "ws.cancel.confirmBody": "This interrupts the current attempt and releases its resources; the node is marked cancelled and any commits already made are kept. Stop it?",
-      "ws.cancel.confirmLabel": "Stop node",
       "ws.confirm.close": "Close confirmation",
       "ws.confirm.reject": "Reject",
       "ws.confirm.rejectBody": "The proposal is deleted and the parent stays unsealed.",
@@ -2905,23 +3019,23 @@ window.__ModuleLoader__.load({
       "ws.copilot.layoutProbeCopied": "Layout chain copied",
       "ws.copilot.layoutProbeFailed": "Copy failed; select the text below manually",
       "ws.copilot.layoutProbeHint": "Collect the embedded native layout chain as text you can paste back",
-      "ws.copilot.loadError": "Could not load the conversation",
-      "ws.copilot.loading": "Preparing the native Copilot session…",
-      "ws.copilot.nativeTitle": "Project Copilot (native session)",
-      "ws.copilot.newSession": "＋ New session",
-      "ws.copilot.model.label": "Next-turn model",
-      "ws.copilot.model.current": "Current session model",
-      "ws.copilot.model.unknown": "unknown",
-      "ws.copilot.model.keep": "Keep current",
-      "ws.copilot.model.keepCurrent": "Keep current · {model}",
-      "ws.copilot.model.switch": "Switch Copilot model",
-      "ws.copilot.model.save": "Save model",
-      "ws.copilot.model.created": "Created with · {model}",
-      "ws.copilot.model.createdAt": "created",
-      "ws.copilot.model.invalid": "Invalid model",
-      "ws.copilot.noSessions": "No private session yet",
       "ws.copilot.legacyOpenFailed": "This legacy conversation could not be opened in the native view.",
       "ws.copilot.legacyTag": "[legacy]",
+      "ws.copilot.loadError": "Could not load the conversation",
+      "ws.copilot.loading": "Preparing the native Copilot session…",
+      "ws.copilot.model.created": "Created with · {model}",
+      "ws.copilot.model.createdAt": "created",
+      "ws.copilot.model.current": "Current session model",
+      "ws.copilot.model.invalid": "Invalid model",
+      "ws.copilot.model.keep": "Keep current",
+      "ws.copilot.model.keepCurrent": "Keep current · {model}",
+      "ws.copilot.model.label": "Next-turn model",
+      "ws.copilot.model.save": "Save model",
+      "ws.copilot.model.switch": "Switch Copilot model",
+      "ws.copilot.model.unknown": "unknown",
+      "ws.copilot.nativeTitle": "Project Copilot (native session)",
+      "ws.copilot.newSession": "＋ New session",
+      "ws.copilot.noSessions": "No private session yet",
       "ws.copilot.openNative": "Open in DSH native window",
       "ws.copilot.openTrajectory": "Open native trajectory in DSH",
       "ws.copilot.pending": "Copilot is analyzing the whole project…",
@@ -3159,6 +3273,7 @@ window.__ModuleLoader__.load({
       "ws.inspector.completedAt": "Completed",
       "ws.inspector.createdAt": "Created",
       "ws.inspector.createdBy": "Created by",
+      "ws.inspector.detailUnavailable": "Could not load full node details. Retry before editing the prompt or success criteria.",
       "ws.inspector.empty": "Select a node on the canvas or in the task list.",
       "ws.inspector.error": "Save failed",
       "ws.inspector.errorLabel": "Error",
@@ -3191,6 +3306,27 @@ window.__ModuleLoader__.load({
       "ws.inspector.updatedAt": "Updated",
       "ws.inspector.worktree": "Worktree path",
       "ws.inspector.worktreeRoot": "Worktree root",
+      "ws.lineage.ancestors": "Ancestor chain (root → parent)",
+      "ws.lineage.attempts": "attempts",
+      "ws.lineage.busy": "Building…",
+      "ws.lineage.children": "First-level children",
+      "ws.lineage.counts": "Ancestors {ancestors} · first-level children {children}",
+      "ws.lineage.createdAt": "Generated at",
+      "ws.lineage.download": "Download lineage report",
+      "ws.lineage.duration": "duration",
+      "ws.lineage.empty": "No lineage to export",
+      "ws.lineage.error": "Error",
+      "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
+      "ws.lineage.preview": "Preview lineage",
+      "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
+      "ws.lineage.previewTitle": "Lineage · {id}",
+      "ws.lineage.project": "Project",
+      "ws.lineage.result": "Result",
+      "ws.lineage.self": "Current node",
+      "ws.lineage.summary": "Summary",
+      "ws.lineage.timebox": "Timebox",
+      "ws.lineage.title": "Node lineage · {id}",
+      "ws.lineage.tokens": "tokens",
       "ws.loadError": "Could not load project state",
       "ws.loading": "Loading project state…",
       "ws.loadingHint": "state / events polls back off 1.5s → 3s → 5s while failing.",
@@ -3209,27 +3345,6 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "Create merge node",
       "ws.menu.detail": "Open details",
       "ws.menu.escalate": "Escalate model",
-      "ws.lineage.title": "Node lineage · {id}",
-      "ws.lineage.project": "Project",
-      "ws.lineage.createdAt": "Generated at",
-      "ws.lineage.counts": "Ancestors {ancestors} · first-level children {children}",
-      "ws.lineage.ancestors": "Ancestor chain (root → parent)",
-      "ws.lineage.self": "Current node",
-      "ws.lineage.children": "First-level children",
-      "ws.lineage.timebox": "Timebox",
-      "ws.lineage.summary": "Summary",
-      "ws.lineage.result": "Result",
-      "ws.lineage.attempts": "attempts",
-      "ws.lineage.duration": "duration",
-      "ws.lineage.tokens": "tokens",
-      "ws.lineage.error": "Error",
-      "ws.lineage.download": "Download lineage report",
-      "ws.lineage.preview": "Preview lineage",
-      "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
-      "ws.lineage.previewTitle": "Lineage · {id}",
-      "ws.lineage.busy": "Building…",
-      "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
-      "ws.lineage.empty": "No lineage to export",
       "ws.menu.files": "Browse files",
       "ws.menu.fit": "Fit view",
       "ws.menu.native": "Open native session",
@@ -3281,8 +3396,8 @@ window.__ModuleLoader__.load({
       "ws.merge.selected": "Selected {count}/{max}",
       "ws.merge.state.clean": "Clean",
       "ws.merge.state.committed": "Committed",
-      "ws.merge.state.failed": "Merge failed",
       "ws.merge.state.conflict": "Conflict",
+      "ws.merge.state.failed": "Merge failed",
       "ws.merge.state.pending": "Pending",
       "ws.merge.submit": "Create merge node",
       "ws.merge.title": "Merge state",
@@ -3589,6 +3704,12 @@ window.__ModuleLoader__.load({
       "ws.settings.migration.target": "Target phase",
       "ws.settings.migration.title": "Migration phase",
       "ws.settings.model.advisor": "advisor",
+      "ws.settings.model.defaultEffort": "Default thinking effort",
+      "ws.settings.model.defaultEffortHint": "Inherited by every role that does not pin its own effort; defaults to max and degrades with a note when the model does not support it",
+      "ws.settings.model.effort": "Thinking effort",
+      "ws.settings.model.effort.inherit": "Inherit default",
+      "ws.settings.model.effortDefaultSuffix": " (default)",
+      "ws.settings.model.effortHint": "Thinking strength for this role; empty inherits the default below",
       "ws.settings.model.model": "model",
       "ws.settings.model.provider": "provider",
       "ws.settings.model.scheduler": "scheduler",
@@ -3603,12 +3724,6 @@ window.__ModuleLoader__.load({
       "ws.settings.modelOption.remove": "Remove model option",
       "ws.settings.modelOption.tags": "tags (comma separated)",
       "ws.settings.modelOptions.hint": "Define routable model tiers: id, provider, model and prices per million tokens.",
-      "ws.settings.model.effort": "Thinking effort",
-      "ws.settings.model.effort.inherit": "Inherit default",
-      "ws.settings.model.effortHint": "Thinking strength for this role; empty inherits the default below",
-      "ws.settings.model.effortDefaultSuffix": " (default)",
-      "ws.settings.model.defaultEffort": "Default thinking effort",
-      "ws.settings.model.defaultEffortHint": "Inherited by every role that does not pin its own effort; defaults to max and degrades with a note when the model does not support it",
       "ws.settings.models.hint": "Leave blank to use the profile default (provider and model go together); the thinking effort can be pinned on its own while the model is inherited.",
       "ws.settings.nodeTimeoutMinutes": "Default node timebox (minutes)",
       "ws.settings.pageHint": "Project configuration, budgets, models and migration switches live here; changes apply on save.",
@@ -3736,6 +3851,7 @@ window.__ModuleLoader__.load({
       "ws.termination.title": "Termination record",
       "ws.termination.verifiedClean": "Verified clean",
       "ws.termination.yes": "yes",
+      "ws.trace.action.ask": "Ask a question",
       "ws.trace.action.bound": "Compute or memory bound?",
       "ws.trace.action.call-context": "Full code call context",
       "ws.trace.action.code-path": "Why was this kernel selected?",
@@ -3753,6 +3869,7 @@ window.__ModuleLoader__.load({
       "ws.trace.chatEmpty": "No conversation about this trace yet.",
       "ws.trace.chooseFile": "Choose local trace",
       "ws.trace.close": "Close trace",
+      "ws.trace.compareBaseline": "baseline",
       "ws.trace.compareBusy": "Comparing…",
       "ws.trace.compareClose": "Close comparison",
       "ws.trace.compareDelta": "Δ",
@@ -3777,6 +3894,7 @@ window.__ModuleLoader__.load({
       "ws.trace.kernels": "Kernel aggregates",
       "ws.trace.laneEmpty": "No spans in this view window",
       "ws.trace.launch": "Launch op",
+      "ws.trace.launchDur": "Launch duration",
       "ws.trace.layout": "Grid / Block",
       "ws.trace.loading": "Parsing trace…",
       "ws.trace.menu": "Kernel actions",
@@ -3846,6 +3964,11 @@ window.__ModuleLoader__.load({
       "ws.usage.cacheWrite": "cache write {count}",
       "ws.usage.chip": "{count} tokens",
       "ws.usage.input": "input {count}",
+      "ws.usage.label.cacheRead": "Cache read",
+      "ws.usage.label.cacheWrite": "Cache write",
+      "ws.usage.label.input": "Input",
+      "ws.usage.label.output": "Output",
+      "ws.usage.label.total": "Total",
       "ws.usage.output": "output {count}",
       "ws.usage.title": "Token usage",
       "ws.usage.total": "total {count}",
@@ -3926,6 +4049,14 @@ window.__ModuleLoader__.load({
       '.rl-hint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
       '.rl-error-text { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }',
       '.rl-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }',
+      '.rl-device-policy { display: grid; gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--dsw-alias-border-l1); }',
+      '.rl-device-policy .rl-btn { justify-self: start; }',
+      '.rl-execution-choice { display: flex; align-items: flex-start; gap: 8px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); padding: 10px; cursor: pointer; min-width: 0; }',
+      '.rl-execution-choice[data-selected="true"] { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-execution-choice input { margin: 3px 0 0; accent-color: var(--dsw-alias-brand-primary); flex: none; }',
+      '.rl-execution-choice .rl-hint { display: block; margin: 4px 0 0; }',
+      '.rl-cleanup-report { flex: none; max-height: 35vh; overflow: auto; padding: 12px 16px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size: 13px; overflow-wrap: anywhere; }',
+      '.rl-cleanup-report p { margin: 4px 0; white-space: pre-wrap; }',
       '.rl-form-row { display: flex; align-items: flex-end; gap: 8px; }',
       '.rl-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }',
       '.rl-files-actions { display: flex; margin: 8px 0; }',
@@ -4252,7 +4383,7 @@ window.__ModuleLoader__.load({
       '.rl-dag-menu-sub { position: absolute; z-index: 21; min-width: 190px; }',
       '.rl-dag-menu-sub-flip { left: auto; right: 100%; }',
       '.rl-rail-window-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
-      '.rl-node-windows { position: absolute; inset: 0; z-index: 30; pointer-events: none; }',
+      '.rl-node-windows { position: absolute; inset: 0; z-index: 20; pointer-events: none; }',
       '.rl-node-window { position: absolute; display: flex; flex-direction: column; min-width: 320px; max-width: calc(100% - 16px); border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(10px); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); pointer-events: auto; overflow: hidden; }',
       '.rl-wal-detail-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; min-height: 0; }',
       '.rl-history-window .rl-node-window-panel { padding: 12px; }',
@@ -4413,8 +4544,8 @@ window.__ModuleLoader__.load({
       '.rl-step-banner-ok { color: var(--dsw-alias-state-success-primary); }',
       '.rl-sealed-banner { box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 17px; }',
       '.rl-lock-badge { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
-      '.rl-overlay-layer { position: absolute; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; padding: clamp(10px, 3vw, 24px); background: var(--dsw-alias-bg-mask-2, transparent); pointer-events: auto; }',
-      '.rl-overlay-layer-drawer-above { z-index: 8; }',
+      '.rl-overlay-layer { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: clamp(10px, 3vw, 24px); background: var(--dsw-alias-bg-mask-2, transparent); pointer-events: auto; }',
+      '.rl-overlay-layer-drawer-above { z-index: 42; }',
       '.rl-modal { box-sizing: border-box; display: flex; flex-direction: column; width: min(760px, 100%); max-height: 100%; min-height: 0; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 20px; }',
       '.rl-modal-wide { width: min(880px, 100%); }',
       '.rl-modal-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 12px 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
@@ -4475,8 +4606,8 @@ window.__ModuleLoader__.load({
       '.rl-need-row > .rl-input { flex: 1 1 auto; }',
       '.rl-need-row > .rl-input[type=number] { flex: 0 0 96px; }',
       '.rl-modal-note { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 17px; }',
-      '.rl-overlay-layer-top { z-index: 9; }',
-      '.rl-overlay-layer-confirm { z-index: 10; }',
+      '.rl-overlay-layer-top { z-index: 44; }',
+      '.rl-overlay-layer-confirm { z-index: 46; }',
       '.rl-modal-narrow { width: min(480px, 100%); }',
       '.rl-confirm-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
       '.rl-auto-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
@@ -4817,6 +4948,27 @@ window.__ModuleLoader__.load({
     ].join('\n');
     // #endregion
 
+    /**
+     * Best-effort fallbacks still leave a breadcrumb without dumping prompts,
+     * credentials, project identifiers, input text, paths, stacks or server bodies.
+     * Scopes are static strings at call sites. Retain only a bounded time cache.
+     */
+    const clientFaultTimes = new Map();
+    const clientFaultTypes = new Set([
+      'AbortError', 'Error', 'LabRequestError', 'NetworkError', 'NotAllowedError',
+      'QuotaExceededError', 'RangeError', 'SecurityError', 'SyntaxError', 'TypeError',
+    ]);
+    function reportClientFault(scope, error) {
+      if (isAbortError(error)) return;
+      const type = clientFaultTypes.has(error?.name) ? error.name : 'Error';
+      const id = `${scope}:${type}`;
+      const now = Date.now();
+      if (now - (clientFaultTimes.get(id) ?? -Infinity) < 60000) return;
+      clientFaultTimes.set(id, now);
+      if (clientFaultTimes.size > 128) clientFaultTimes.delete(clientFaultTimes.keys().next().value);
+      globalThis.console?.warn?.('[MetaInfer]', scope, type);
+    }
+
     // #region Host API client
     /** Error carrying the Host error-envelope code (or a transport code). */
     class LabRequestError extends Error {
@@ -4857,7 +5009,8 @@ window.__ModuleLoader__.load({
     function operatorLocation() {
       try {
         return globalThis.location ?? (globalThis.window && globalThis.window.location) ?? null;
-      } catch {
+      } catch (error) {
+        reportClientFault('operator.location', error);
         return null;
       }
     }
@@ -4866,7 +5019,7 @@ window.__ModuleLoader__.load({
     function reloadOperatorPage() {
       const location = operatorLocation();
       if (location === null || typeof location.reload !== 'function') return;
-      try { location.reload(); } catch { /* the banner remains visible */ }
+      try { location.reload(); } catch (error) { reportClientFault('operator.reload', error); }
     }
 
     function emitOperatorCredentialEvent(type) {
@@ -4875,7 +5028,7 @@ window.__ModuleLoader__.load({
         : (typeof globalThis.dispatchEvent === 'function' ? globalThis : null);
       const Ctor = (globalThis.window && globalThis.window.CustomEvent) || globalThis.CustomEvent;
       if (target === null || typeof Ctor !== 'function') return;
-      try { target.dispatchEvent(new Ctor(type)); } catch { /* UI state is best effort */ }
+      try { target.dispatchEvent(new Ctor(type)); } catch (error) { reportClientFault('operator.credentialEvent', error); }
     }
 
     function setOperatorCredential(credential) {
@@ -4932,7 +5085,7 @@ window.__ModuleLoader__.load({
         target?.addEventListener(OPERATOR_READY_EVENT, onReady);
         target?.addEventListener(OPERATOR_ISSUE_EVENT, onIssue);
         setReady(operatorCredentialReady && operatorToken() !== '');
-        void acquireOperatorCredential(t).catch(() => {});
+        void acquireOperatorCredential(t).catch(error => reportClientFault('operator.credentialBootstrap', error));
         return () => {
           target?.removeEventListener(OPERATOR_READY_EVENT, onReady);
           target?.removeEventListener(OPERATOR_ISSUE_EVENT, onIssue);
@@ -5070,7 +5223,8 @@ window.__ModuleLoader__.load({
       let startAt = Infinity;
       let endAt = -Infinity;
       let pages = 0;
-      let lastEventCount = 0;
+      let nodesDone = false;
+      let eventsDone = false;
       let truncated = null;
       while (pages < maxPages) {
         let url = ROUTES.replay + '?projectId=' + encodeURIComponent(projectId)
@@ -5086,26 +5240,42 @@ window.__ModuleLoader__.load({
         const pageEnd = Number(data?.endAt);
         if (Number.isFinite(pageStart)) startAt = Math.min(startAt, pageStart);
         if (Number.isFinite(pageEnd)) endAt = Math.max(endAt, pageEnd);
-        for (const node of Array.isArray(data?.nodes) ? data?.nodes : []) {
-          if (node && typeof node?.id === 'string') nodes.set(node?.id, node);
+        // Nodes and events have independent cursors. Never restart the node
+        // stream at page one just because more event pages are available.
+        if (!nodesDone) {
+          for (const node of Array.isArray(data?.nodes) ? data.nodes : []) {
+            if (node && typeof node.id === 'string') nodes.set(node.id, node);
+          }
+          for (const edge of Array.isArray(data?.edges) ? data.edges : []) {
+            if (!edge || typeof edge.from !== 'string' || typeof edge.to !== 'string') continue;
+            edges.set(edge.from + '\u0000' + edge.to, edge);
+          }
+          cursor = typeof data?.nextNodeCursor === 'string' && data.nextNodeCursor ? data.nextNodeCursor : null;
+          nodesDone = cursor === null;
         }
-        for (const edge of Array.isArray(data?.edges) ? data?.edges : []) {
-          if (!edge || typeof edge.from !== 'string' || typeof edge.to !== 'string') continue;
-          edges.set(edge.from + '\u0000' + edge.to, edge);
+        if (!eventsDone) {
+          const pageEvents = Array.isArray(data?.events) ? data.events : [];
+          let lastSeq = afterSeq;
+          for (const event of pageEvents) {
+            if (!event || !Number.isFinite(Number(event.seq))) continue;
+            events.set(Number(event.seq), event);
+            lastSeq = Math.max(lastSeq, Number(event.seq));
+          }
+          // The store may cap or underfill a page. Only the Host knows whether
+          // another page exists. Keep an older-Host fallback for linked upgrades.
+          const more = typeof data?.eventHasMore === 'boolean'
+            ? data.eventHasMore
+            : pageEvents.length >= Math.min(eventLimit, 1000);
+          const nextSeq = Math.max(lastSeq, Number(data?.nextSeq) || 0);
+          if (more && nextSeq <= afterSeq) {
+            truncated = { pages, nodes: !nodesDone, events: true };
+            break;
+          }
+          afterSeq = nextSeq;
+          eventsDone = !more;
         }
-        const pageEvents = Array.isArray(data?.events) ? data?.events : [];
-        lastEventCount = pageEvents.length;
-        for (const event of pageEvents) {
-          if (event && Number.isFinite(Number(event?.seq))) events.set(Number(event?.seq), event);
-        }
-        const nextSeq = Number(data?.nextSeq);
-        if (Number.isFinite(nextSeq)) afterSeq = Math.max(afterSeq, nextSeq);
-        const nextCursor = typeof data?.nextNodeCursor === 'string' && data?.nextNodeCursor ? data?.nextNodeCursor : null;
-        cursor = nextCursor;
-        const nodesDone = nextCursor === null;
-        const eventsDone = pageEvents.length < eventLimit;
         if (nodesDone && eventsDone) break;
-        if (pages === maxPages) truncated = { pages: maxPages, nodes: nextCursor !== null, events: !eventsDone };
+        if (pages === maxPages) truncated = { pages, nodes: !nodesDone, events: !eventsDone };
       }
       return {
         projectId,
@@ -5128,7 +5298,8 @@ window.__ModuleLoader__.load({
         if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length;
         if (typeof Buffer !== 'undefined') return Buffer.byteLength(text, 'utf8');
         return text.length;
-      } catch {
+      } catch (error) {
+        reportClientFault('payload.byteCount', error);
         return 0;
       }
     }
@@ -5280,17 +5451,15 @@ window.__ModuleLoader__.load({
       fetchChanges(projectId, revision, signal, t) {
         return requestJson('api/metainfer-research-lab/changes?projectId=' + encodeURIComponent(projectId) + '&revision=' + encodeURIComponent(String(revision)), { signal }, t);
       },
-      fetchEvents(projectId, after, signal, t, limit) {
-        const cursor = typeof after === 'number' && Number.isFinite(after) ? after : 0;
-        // `cursor` is the first unseen seq. Send one before it so a Host that
-        // treats `after` as exclusive cannot skip an event; the hook filters
-        // duplicates, so an inclusive Host is safe too.
-        const afterParam = cursor > 0 ? cursor - 1 : 0;
+      fetchEvents(projectId, after, signal, t, limit, tail = false) {
+        // `after` is exclusive; page.nextSeq is the last scanned event, not
+        // the first unseen one. Only the initial view requests a recent tail.
+        const afterParam = Number.isFinite(after) && after > 0 ? after : 0;
         const limitParam = Number.isFinite(Number(limit)) && Number(limit) > 0
           ? '&limit=' + encodeURIComponent(String(Math.trunc(Number(limit))))
           : '';
         return requestJson(
-          ROUTES.events + '?projectId=' + encodeURIComponent(projectId) + '&after=' + encodeURIComponent(String(afterParam)) + limitParam,
+          ROUTES.events + '?projectId=' + encodeURIComponent(projectId) + '&after=' + encodeURIComponent(String(afterParam)) + limitParam + (tail ? '&tail=1' : ''),
           { signal },
           t,
         );
@@ -5348,11 +5517,31 @@ window.__ModuleLoader__.load({
         const headers = { accept: 'application/json' };
         const operator = operatorToken();
         if (operator !== '') headers['x-metainfer-operator'] = operator;
-        return fetch(ROUTES.trace + '?traceId=' + encodeURIComponent(traceId) + '&view=bytes', { headers }).then((response) => {
+        return fetch(ROUTES.trace + '?traceId=' + encodeURIComponent(traceId) + '&view=bytes', { headers }).then(async (response) => {
           if (!response || response.ok === false) {
             throw new LabRequestError('trace_bytes_unavailable', t('ws.trace.perfetto.unavailable'), response?.status);
           }
-          return response.arrayBuffer();
+          const disposition = typeof response.headers?.get === 'function' ? String(response.headers.get('content-disposition') || '') : '';
+          const buffer = await response.arrayBuffer();
+          if (disposition === '' && buffer && buffer.byteLength > 0 && buffer.byteLength < 65536) {
+            try {
+              const decoded = new TextDecoder().decode(buffer);
+              if (decoded.trimStart().startsWith('{')) {
+                const payload = JSON.parse(decoded);
+                if (payload && payload.ok === false && payload.error) {
+                  throw new LabRequestError(
+                    firstString(payload.error.code, 'trace_bytes_unavailable'),
+                    firstString(payload.error.message, t('ws.trace.perfetto.unavailable')),
+                    response?.status,
+                  );
+                }
+              }
+            } catch (parseErr) {
+              reportClientFault('payload.parse', parseErr);
+              if (parseErr instanceof LabRequestError) throw parseErr;
+            }
+          }
+          return buffer;
         });
       },
       traceBytesUrl(traceId) {
@@ -5717,10 +5906,10 @@ window.__ModuleLoader__.load({
      * @param {{status: string, childCount?: number, sealed?: boolean, isMerge?: boolean}} input
      * @returns {string[]} action ids in menu order
      */
-    function nodeActionsOf({ status, childCount = 0, sealed = false, isMerge = false } = {}) {
+    function nodeActionsOf({ status, childCount = 0, sealed = false, isMerge = false, queued = false } = {}) {
       const leaf = childCount === 0;
       const actions = ['detail', 'child', 'files', 'trace', 'native'];
-      if (status === 'planned') actions.push('start');
+      if (status === 'planned') actions.push(queued ? 'cancel' : 'start');
       if (status === 'running') {
         actions.push('cancel');
         if (isMerge) actions.push('continue');
@@ -5762,12 +5951,14 @@ window.__ModuleLoader__.load({
             if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) record = parsed;
           }
         } catch (error) {
+          reportClientFault('navigation.viewRead', error);
           record = {};
         }
         record.view = preferred;
         localStorage.setItem(key, JSON.stringify(record));
         return true;
       } catch (error) {
+        reportClientFault('navigation.viewWrite', error);
         return false;
       }
     }
@@ -5803,6 +5994,7 @@ window.__ModuleLoader__.load({
           tab: normalizeLabTab(record.tab),
         };
       } catch (error) {
+        reportClientFault('navigation.read', error);
         return null;
       }
     }
@@ -5821,6 +6013,7 @@ window.__ModuleLoader__.load({
         }));
         return true;
       } catch (error) {
+        reportClientFault('navigation.persist', error);
         return false;
       }
     }
@@ -5828,6 +6021,7 @@ window.__ModuleLoader__.load({
       try {
         if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.removeItem(LAB_ROUTE_STORAGE_KEY);
       } catch (error) {
+        reportClientFault('navigation.clear', error);
         // A disabled storage backend simply means no cross-refresh fallback.
       }
     }
@@ -5838,12 +6032,14 @@ window.__ModuleLoader__.load({
       try {
         search = location !== null && typeof location.search === 'string' ? location.search : '';
       } catch (error) {
+        reportClientFault('navigation.location', error);
         search = '';
       }
       let params = null;
       try {
         params = new URLSearchParams(search);
       } catch (error) {
+        reportClientFault('navigation.query', error);
         params = null;
       }
       return {
@@ -5891,6 +6087,7 @@ window.__ModuleLoader__.load({
         if (replace === true) history.replaceState(state, '', next);
         else history.pushState(state, '', next);
       } catch (error) {
+        reportClientFault('navigation.history', error);
         // A shell without History API still gets in-memory navigation.
       }
     }
@@ -5918,6 +6115,7 @@ window.__ModuleLoader__.load({
         try {
           listener();
         } catch (error) {
+          reportClientFault('navigation.notify', error);
           // listeners are UI-only
         }
       }
@@ -6007,6 +6205,7 @@ window.__ModuleLoader__.load({
         try {
           selectPanel(PANEL_ID);
         } catch (error) {
+          reportClientFault('navigation.restore', error);
           return false;
         }
       }
@@ -6054,6 +6253,7 @@ window.__ModuleLoader__.load({
       try {
         return new Intl.NumberFormat('en-US').format(Math.max(0, Math.round(numeric)));
       } catch (error) {
+        reportClientFault('usage.format', error);
         return String(Math.round(numeric));
       }
     }
@@ -6295,7 +6495,12 @@ window.__ModuleLoader__.load({
           name: firstString(provider.name) || firstString(provider.id),
           models: asArray(provider.models)
             .filter((model) => model !== null && typeof model === 'object')
-            .map((model) => ({ id: firstString(model.id), name: firstString(model.name) || firstString(model.id) }))
+            .map((model) => ({
+              id: firstString(model.id),
+              name: firstString(model.name) || firstString(model.id),
+              efforts: stringListOf(model.efforts),
+              defaultEffort: firstString(model.defaultEffort),
+            }))
             .filter((model) => model.id !== ''),
         }))
         .filter((provider) => provider.id !== '');
@@ -6329,6 +6534,7 @@ window.__ModuleLoader__.load({
         allowlist: stringListOf(record?.allowlist),
       };
     }
+
     function clusterOf(snapshot) {
       const cluster = asObject(asObject(snapshot).cluster);
       return cluster !== null && Object.keys(cluster).length > 0 ? cluster : null;
@@ -6862,6 +7068,7 @@ window.__ModuleLoader__.load({
           return true;
         }
       } catch (error) {
+        reportClientFault('cluster.statusUrl', error);
         return false;
       }
       return false;
@@ -7083,6 +7290,7 @@ window.__ModuleLoader__.load({
           try {
             out.push(JSON.stringify(item));
           } catch (error) {
+            reportClientFault('report.entry', error);
             /* non-serializable entry: skip */
           }
         }
@@ -7155,6 +7363,7 @@ window.__ModuleLoader__.load({
       try {
         return new Intl.DateTimeFormat(t('intl.locale'), { dateStyle: 'short', timeStyle: 'short' }).format(new Date(numeric));
       } catch (error) {
+        reportClientFault('dates.format', error);
         return t('common.none');
       }
     }
@@ -7169,6 +7378,7 @@ window.__ModuleLoader__.load({
           hour12: false,
         }).format(new Date(numeric));
       } catch (error) {
+        reportClientFault('dates.relative', error);
         return '--:--:--';
       }
     }
@@ -7614,6 +7824,7 @@ window.__ModuleLoader__.load({
             try {
               health = await api.health(controller.signal, t);
             } catch (error) {
+              reportClientFault('projects.health', error);
               if (isAbortError(error)) throw error;
             }
             if (!alive) return;
@@ -7678,8 +7889,9 @@ window.__ModuleLoader__.load({
       const [events, setEvents] = React.useState([]);
       const [offline, setOffline] = React.useState(null);
       const revisionRef = React.useRef(null);
-      const eventsNextRef = React.useRef(0);
-      /** Highest event seq already shown; Host `next` may be last-seq or last+1. */
+      // null means the first request should start at the newest page.
+      const eventsNextRef = React.useRef(null);
+      /** Highest event seq already shown; `next` is the global maximum only. */
       const lastEventSeqRef = React.useRef(0);
       const stateBackoffRef = React.useRef(0);
       const eventsBackoffRef = React.useRef(0);
@@ -7691,7 +7903,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         let alive = true;
         revisionRef.current = null;
-        eventsNextRef.current = 0;
+        eventsNextRef.current = null;
         lastEventSeqRef.current = 0;
         stateBackoffRef.current = 0;
         eventsBackoffRef.current = 0;
@@ -7841,10 +8053,9 @@ window.__ModuleLoader__.load({
           const controller = new AbortController();
           flights.events = controller;
           try {
-            // First poll only needs the recent tail (the dashboard shows 150);
-            // later polls are incremental from the cursor.
-            const data = await api.fetchEvents(projectId, eventsNextRef.current, controller.signal, t, eventsNextRef.current === 0 ? 200 : undefined);
-            if (!alive) return;
+            const after = eventsNextRef.current;
+            const data = await api.fetchEvents(projectId, after ?? 0, controller.signal, t, MAX_LOG_EVENTS, after === null);
+            if (!alive || controller.signal.aborted || flights.events !== controller) return;
             flights.events = null;
             const payload = asObject(data);
             const incoming = asArray(payload?.events).filter((event) => event !== null && typeof event === 'object');
@@ -7866,11 +8077,13 @@ window.__ModuleLoader__.load({
                 return merged.length > MAX_LOG_EVENTS ? merged.slice(merged.length - MAX_LOG_EVENTS) : merged;
               });
             }
-            const next = finiteNumber(payload?.next);
-            if (next !== null) eventsNextRef.current = next;
+            const page = asObject(payload.page);
+            const next = Math.max(highest, finiteNumber(page.nextSeq) ?? 0, after ?? 0);
+            eventsNextRef.current = next;
+            const catchUp = page.hasMore === true && next > (after ?? 0);
             eventsBackoffRef.current = 0;
             clearFailure('events');
-            schedule('events', POLL_EVENTS_MS, pollEvents);
+            schedule('events', catchUp ? 0 : POLL_EVENTS_MS, pollEvents);
           } catch (error) {
             if (!alive || isAbortError(error)) return;
             flights.events = null;
@@ -7952,37 +8165,43 @@ window.__ModuleLoader__.load({
        * bounded fetch. The Host keeps `nextCursor` instead of silently loading
        * the whole DAG; the workspace banner exposes this explicitly.
        */
+      const loadMoreProjectRef = React.useRef(projectId);
+      loadMoreProjectRef.current = projectId;
       const loadMore = React.useCallback(async () => {
         const current = snapshotRef.current;
         if (current === null || typeof current !== 'object' || !current.nextCursor || current.loadingMore) return;
         const cursor = current.nextCursor;
+        const targetProjectId = projectId;
         setSnapshot((previous) => ({ ...previous, loadingMore: true }));
         try {
-          const page = await api.fetchState(projectId, null, undefined, t, cursor, 1000);
+          const page = await api.fetchState(targetProjectId, null, undefined, t, cursor, 1000);
+          if (loadMoreProjectRef.current !== targetProjectId) return;
           if (page === null || typeof page !== 'object' || page.unchanged === true) {
             setSnapshot((previous) => ({ ...previous, loadingMore: false }));
             return;
           }
-          const merged = normalizeState({
-            ...page,
-            nodes: [...(Array.isArray(current.nodes) ? current.nodes : []), ...(Array.isArray(page.nodes) ? page.nodes : [])],
-            edges: [...(Array.isArray(current.edges) ? current.edges : []), ...(Array.isArray(page.edges) ? page.edges : [])],
+          setSnapshot((previous) => {
+            if (previous.nextCursor !== cursor) return { ...previous, loadingMore: false };
+            const merged = normalizeState({
+              ...page,
+              nodes: [...(Array.isArray(previous.nodes) ? previous.nodes : []), ...(Array.isArray(page.nodes) ? page.nodes : [])],
+              edges: [...(Array.isArray(previous.edges) ? previous.edges : []), ...(Array.isArray(page.edges) ? page.edges : [])],
+            });
+            const total = Number(page?._truncated?.nodes?.total) || merged.nodes.length;
+            const truncated = page?._truncated && typeof page._truncated === 'object'
+              ? { ...page._truncated, nodes: { shown: merged.nodes.length, total } }
+              : null;
+            return {
+              ...previous,
+              nodes: merged.nodes,
+              edges: merged.edges,
+              nextCursor: merged.nextCursor,
+              truncated,
+              loadingMore: false,
+            };
           });
-          const total = Number(page?._truncated?.nodes?.total) || merged.nodes.length;
-          const truncated = page?._truncated && typeof page._truncated === 'object'
-            ? { ...page._truncated, nodes: { shown: merged.nodes.length, total } }
-            : null;
-          setSnapshot((previous) => previous.nextCursor === cursor
-            ? {
-                ...previous,
-                nodes: merged.nodes,
-                edges: merged.edges,
-                nextCursor: merged.nextCursor,
-                truncated,
-                loadingMore: false,
-              }
-            : { ...previous, loadingMore: false });
         } catch (error) {
+          if (loadMoreProjectRef.current !== targetProjectId || isAbortError(error)) return;
           setSnapshot((previous) => ({ ...previous, loadingMore: false, error: describeError(error, t) }));
         }
       }, [projectId, t]);
@@ -8257,11 +8476,11 @@ window.__ModuleLoader__.load({
         let cancelled = false;
         setManaged(false);
         fetch(ROUTES.filesInfo + '?path=' + encodeURIComponent(target))
-          .then((response) => response?.json().catch(() => null))
+          .then((response) => response?.json().catch(error => { reportClientFault('document.probeDecode', error); return null; }))
           .then((payload) => {
             if (!cancelled) setManaged(Boolean(payload && payload?.ok === true && payload?.data && payload?.data.managed === true));
           })
-          .catch(() => { if (!cancelled) setManaged(false); });
+          .catch(error => { reportClientFault('document.probe', error); if (!cancelled) setManaged(false); });
         return () => { cancelled = true; };
       }, [target]);
       if (target === '' || !managed) return null;
@@ -8273,9 +8492,10 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(ROUTES.filesDownload + '?path=' + encodeURIComponent(target));
           const contentType = response?.headers.get('content-type') || '';
-          if (contentType.indexOf('application/json') >= 0) {
+          const disposition = (response?.headers.get('content-disposition') || '').toLowerCase();
+          if (contentType.indexOf('application/json') >= 0 && (!response?.ok || !disposition.startsWith('attachment'))) {
             let payload = null;
-            try { payload = await response?.json(); } catch { payload = null; }
+            try { payload = await response?.json(); } catch (error) { reportClientFault('document.downloadDecode', error); payload = null; }
             throw new Error(payload?.error?.message || t('ws.files.downloadError'));
           }
           if (!response?.ok) throw new Error(t('ws.files.downloadError'));
@@ -9182,7 +9402,27 @@ window.__ModuleLoader__.load({
     }
     // #endregion
 
-    function LandingScreen({ t, onOpenProject }) {
+    // Owned by the page, not a project modal: the result survives navigation
+    // back to the project list, and never offers a second destructive submission.
+
+    function CleanupReport({ report, onDismiss, t }) {
+      if (!report) return null;
+      const refs = report.gitRefs;
+      const deleted = asArray(refs?.deleted);
+      const kept = asArray(refs?.kept);
+      const warnings = asArray(refs?.warnings);
+      const incomplete = !refs || kept.length > 0 || warnings.length > 0;
+      return h('div', { className: 'rl-cleanup-report', role: incomplete ? 'alert' : 'status' },
+        h('div', { className: 'rl-card-head' },
+          h('strong', null, t('landing.delete.result', { name: report.name })),
+          h(LabButton, { label: '✕', title: t('landing.delete.dismiss'), ariaLabel: t('landing.delete.dismiss'), variant: 'ghost', onClick: onDismiss })),
+        h('p', null, t('landing.delete.deletedWorktrees', { count: finiteNumber(report.worktreesRemoved) ?? '—' })),
+        !refs ? h('p', null, t('landing.delete.unknown')) : h('p', null, t('landing.delete.deletedRefs', { count: deleted.length })),
+        kept.length > 0 ? h('p', null, t('landing.delete.kept') + '\n' + kept.join('\n')) : null,
+        warnings.length > 0 ? h('p', { className: 'rl-delete-warning' }, t('landing.delete.warnings') + '\n' + warnings.join('\n')) : null);
+    }
+
+    function LandingScreen({ t, onOpenProject, onCleanup }) {
       const { state, retry, removeProject } = useProjectsData(t);
       const [clusterConfigOpen, setClusterConfigOpen] = React.useState(false);
       const [createOpen, setCreateOpen] = React.useState(false);
@@ -9214,7 +9454,7 @@ window.__ModuleLoader__.load({
         setDeleteTarget(null);
         setDeleteError('');
       }, [deleteBusy]);
-      const confirmDelete = React.useCallback(async (removeWorktrees, removeGitRefs) => {
+      const confirmDelete = React.useCallback(async (removeWorktrees) => {
         const target = deleteTarget;
         if (target === null) return;
         const id = projectIdOf(target);
@@ -9222,11 +9462,12 @@ window.__ModuleLoader__.load({
         setDeleteBusy(true);
         setDeleteError('');
         try {
-          await api.command(
-            { type: 'project.delete', projectId: id, removeWorktrees: removeWorktrees === true, removeGitRefs: removeGitRefs === true, humanConfirmed: true },
+          const result = await api.command(
+            { type: 'project.delete', projectId: id, removeWorktrees: removeWorktrees === true, removeGitRefs: removeWorktrees === true, humanConfirmed: true },
             undefined,
             t,
           );
+          if (removeWorktrees) onCleanup?.({ name: projectNameOf(target) || id, worktreesRemoved: result?.worktreesRemoved, gitRefs: result?.gitRefs });
           removeProject(id);
           setDeleteTarget(null);
         } catch (error) {
@@ -9235,7 +9476,7 @@ window.__ModuleLoader__.load({
         } finally {
           setDeleteBusy(false);
         }
-      }, [deleteTarget, removeProject, t]);
+      }, [deleteTarget, removeProject, onCleanup, t]);
 
       return h(
         'section',
@@ -9311,8 +9552,9 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'rl-modal-body' },
-                  h(CreateProjectWizard, {
+                  state.phase === 'loading' && !state.health ? h('span', { role: 'status' }, t('common.loading')) : h(CreateProjectWizard, {
                     t,
+                    capabilities: state.health?.executionModes,
                     embedded: true,
                     onCreated: (projectId) => {
                       setCreateOpen(false);
@@ -9323,9 +9565,10 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
-        intakeOpen
+        intakeOpen && (state.phase !== 'loading' || state.health)
           ? h(IntakeModal, {
               t,
+              capabilities: state.health?.executionModes,
               onClose: () => setIntakeOpen(false),
               onCreated: (projectId) => {
                 setIntakeOpen(false);
@@ -9352,6 +9595,8 @@ window.__ModuleLoader__.load({
           : null,
         deleteTarget !== null
           ? h(DeleteProjectDialog, {
+              canClean: supportsExecutionModes(state.health?.executionModes),
+              checkingHost: state.phase === 'loading' && !state.health,
               projectName: projectNameOf(deleteTarget) || projectIdOf(deleteTarget) || t('common.unknown'),
               busy: deleteBusy,
               error: deleteError,
@@ -9481,6 +9726,92 @@ window.__ModuleLoader__.load({
     }
     // #endregion
 
+    /** Physical IDs are Host indices, not pool sizes or container-local ordinals. */
+    function devicePolicyDraft(policy) {
+      const text = value => Array.isArray(value) ? value.join(', ') : '';
+      return {
+        allowedPhysicalDevicesInput: text(policy?.allowedPhysicalDevices),
+        physicalDevicesInput: text(policy?.physicalDevices),
+      };
+    }
+
+    function parseDeviceList(raw) {
+      const value = String(raw ?? '').trim();
+      if (!value) return [];
+      const parts = value.split(/[,，]/).map(item => item.trim());
+      if (parts.length > 64 || parts.some(part => !/^\d{1,4}$/.test(part) || Number(part) > 1023)) return null;
+      const ids = parts.map(Number);
+      return new Set(ids).size === ids.length ? ids.sort((a, b) => a - b) : null;
+    }
+
+    function deviceBackendIssue(mode, capabilities) {
+      if (!EXECUTION_MODES.includes(mode)) return 'device.legacy';
+      if (capabilities?.devicePolicy !== true) return 'device.unsupported';
+      if (mode === 'opensandbox' && capabilities.sandboxDeviceSelection !== true) return 'device.sandboxUnsupported';
+      if (mode === 'cluster' && capabilities.clusterPlacementMode === 'fleet') return 'device.clusterLocal';
+      return '';
+    }
+
+    function deviceDemandIssue(policy, gpu, machines) {
+      if (!policy || !gpu) return '';
+      if (Number(machines) > 1) return 'device.clusterLocal';
+      if (policy.physicalDevices?.length && policy.physicalDevices.length !== gpu) return 'device.count';
+      if (policy.allowedPhysicalDevices?.length && gpu > policy.allowedPhysicalDevices.length) return 'device.capacity';
+      return '';
+    }
+
+    /** Invalid input is never normalized to an unrestricted policy. */
+    function readDevicePolicy(values, capabilities) {
+      const allowed = parseDeviceList(values.allowedPhysicalDevicesInput);
+      const exact = parseDeviceList(values.physicalDevicesInput);
+      if (!allowed || !exact) return { issue: 'device.invalid' };
+      if (!allowed.length && !exact.length) return { policy: null };
+      const backend = deviceBackendIssue(values.executionMode, capabilities);
+      if (backend) return { issue: backend };
+      if (allowed.length && exact.some(id => !allowed.includes(id))) return { issue: 'device.subset' };
+      if (Number(values.machines) > 1) return { issue: 'device.clusterLocal' };
+      const policy = {
+        ...(allowed.length ? { allowedPhysicalDevices: allowed } : {}),
+        ...(exact.length ? { physicalDevices: exact } : {}),
+      };
+      const issue = deviceDemandIssue(policy, values.nodeGpu, values.machines);
+      return issue ? { issue } : { policy };
+    }
+
+    function DevicePolicyFields({ values, capabilities, onChange, disabled = false, t }) {
+      const issue = deviceBackendIssue(values.executionMode, capabilities);
+      const result = readDevicePolicy(values, capabilities);
+      const hasInput = !!(values.allowedPhysicalDevicesInput || values.physicalDevicesInput);
+      const field = (id, key, hint) => h(LabField, { label: t(key), hint: t(hint) },
+        h(LabInput, {
+          type: 'text', value: values[id] ?? '', ariaLabel: t(key), disabled: disabled || !!issue,
+          onChange: event => onChange({ [id]: event.target.value }),
+        }));
+      return h('div', { className: 'rl-device-policy', role: 'group', 'aria-label': t('device.title') },
+        h('h4', { className: 'rl-section-title' }, t('device.title')),
+        issue ? h('p', { className: 'rl-hint', role: 'status' }, t(issue)) : null,
+        !issue || hasInput ? h('div', { className: 'rl-form-grid' },
+          field('allowedPhysicalDevicesInput', 'device.allowed', 'device.allowedHelp'),
+          field('physicalDevicesInput', 'device.exact', 'device.exactHelp')) : null,
+        !issue ? h('p', { className: 'rl-hint' }, t('device.syntax')) : null,
+        values.executionMode === 'cluster' && !issue ? h('p', { className: 'rl-hint' }, t('device.clusterLocal')) : null,
+        result.issue && result.issue !== issue ? h('p', { role: 'alert', className: 'rl-error-text' }, t(result.issue)) : null,
+        hasInput && EXECUTION_MODES.includes(values.executionMode) && capabilities?.devicePolicy === true
+          ? h(LabButton, { label: t('device.clear'), variant: 'ghost', disabled,
+            onClick: () => onChange(devicePolicyDraft(null)) }) : null);
+    }
+
+    function DevicePolicySummary({ policy, t }) {
+      if (!policy) return null;
+      return h('div', { className: 'rl-field' },
+        policy.allowedPhysicalDevices?.length ? h(LabInfoRow, {
+          label: t('device.allowed'), value: policy.allowedPhysicalDevices.join(', '), mono: true,
+        }) : null,
+        policy.physicalDevices?.length ? h(LabInfoRow, {
+          label: t('device.exact'), value: policy.physicalDevices.join(', '), mono: true,
+        }) : null);
+    }
+
     // #region create-project wizard
     /**
      * Canonical new-project form metadata. The manual wizard and the
@@ -9488,20 +9819,118 @@ window.__ModuleLoader__.load({
      * intake flow sends this schema to the Host so the conversation adapts to
      * the same form (including fields added here later).
      */
-    function projectFormSchema(t) {
+    const EXECUTION_MODES = ['local', 'cluster', 'opensandbox'];
+    const DEFAULT_EXECUTION_MODE = 'opensandbox';
+    function executionLimits(mode, capabilities) {
+      if (mode !== 'opensandbox') return { pool: 64, perNode: 64, minutes: 1440 };
+      const limit = (raw, fallback, min) => Number.isSafeInteger(raw) && raw >= min ? raw : fallback;
+      return {
+        pool: limit(capabilities?.sandboxPool, 6, 0),
+        perNode: limit(capabilities?.sandboxMaxPerNode, 4, 0),
+        minutes: limit(capabilities?.sandboxMaxMinutes, 118, 1),
+      };
+    }
+    function newExecution(capabilities) {
+      const mode = capabilities?.defaultMode;
+      return { executionMode: EXECUTION_MODES.includes(mode) ? mode : DEFAULT_EXECUTION_MODE, gpuCapacity: 0, nodeGpu: 0, ...devicePolicyDraft(null) };
+    }
+    function executionOptions(t) {
+      return EXECUTION_MODES.map((value) => ({ value, label: t('wizard.execution.' + value) }));
+    }
+    function machineCountValid(value, gpu) {
+      return value === undefined || value === '' || (Number.isSafeInteger(value) && value >= 1 && value <= Math.min(8, gpu));
+    }
+    function supportsExecutionModes(capabilities) {
+      return !!capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities);
+    }
+    function sandboxUnavailable(capabilities) {
+      return supportsExecutionModes(capabilities) && Object.prototype.hasOwnProperty.call(capabilities, 'sandboxProfile')
+        && !firstString(capabilities.sandboxProfile).trim();
+    }
+    function executionSelectionValid(values, capabilities) {
+      if (!supportsExecutionModes(capabilities)) return false;
+      const { executionMode, gpuCapacity, nodeGpu, machines } = values;
+      if (executionMode === 'opensandbox' && sandboxUnavailable(capabilities)) return false;
+      const limits = executionLimits(executionMode, capabilities);
+      return EXECUTION_MODES.includes(executionMode)
+        && Number.isSafeInteger(gpuCapacity) && gpuCapacity >= 0 && gpuCapacity <= limits.pool
+        && Number.isSafeInteger(nodeGpu) && nodeGpu >= 0 && nodeGpu <= Math.min(gpuCapacity, limits.perNode)
+        && (executionMode !== 'cluster' || machineCountValid(machines, nodeGpu))
+        && !readDevicePolicy(values, capabilities).issue;
+    }
+    function sandboxHint(t, capabilities) {
+      const site = firstString(capabilities?.sandboxProfile);
+      return (site ? t('wizard.execution.site', { site }) + ' · ' : '')
+        + t('wizard.execution.fixed', executionLimits('opensandbox', capabilities));
+    }
+    function ExecutionChoice({ values, onChange, disabled, capabilities, t }) {
+      const mode = values.executionMode;
+      const limits = executionLimits(mode, capabilities);
+      const nodeMax = Math.min(limits.perNode, Math.max(0, Number(values.gpuCapacity) || 0));
+      const countField = (id, label, min, max, hint) => h(LabField, { label, hint },
+        h(LabInput, {
+          type: 'number', min, max, step: 1, value: values[id] ?? '', ariaLabel: label, disabled,
+          onChange: (event) => {
+            const raw = event.target.value;
+            onChange({ [id]: raw === '' ? '' : Number(raw), ...(id === 'nodeGpu' && raw !== '' && Number(raw) === 0 ? { machines: '' } : {}) });
+          },
+        }));
+      return h('div', { className: 'rl-section' },
+        h('h3', { className: 'rl-section-title' }, t('wizard.execution.title')),
+        h('div', { className: 'rl-form-grid', role: 'radiogroup', 'aria-label': t('wizard.execution.title') },
+          executionOptions(t).map((option) => h('label', {
+            key: option.value, className: 'rl-execution-choice', 'data-selected': mode === option.value,
+          },
+          h('input', { type: 'radio', name: 'metainfer-execution-mode', value: option.value,
+            disabled: disabled || (option.value === 'opensandbox' && sandboxUnavailable(capabilities)),
+            checked: mode === option.value, onChange: () => onChange({ executionMode: option.value }) }),
+          h('span', null, h('strong', { className: 'rl-label' }, option.label),
+            h('span', { className: 'rl-hint' }, option.value === 'opensandbox' && sandboxUnavailable(capabilities)
+              ? t('wizard.execution.noSite') : t('wizard.execution.' + option.value + '.hint')))))),
+        h('p', { className: 'rl-hint' }, t('wizard.execution.policy')),
+        mode === 'cluster' && (capabilities?.clusterEnabled === false || capabilities?.clusterGpuTotal === 0)
+          ? h('p', { className: 'rl-hint', role: 'status' }, t(capabilities.clusterEnabled === false
+            ? 'wizard.execution.clusterDisabled' : 'wizard.execution.clusterEmpty')) : null,
+        h('div', { className: 'rl-form-grid' },
+          countField('gpuCapacity', t('wizard.execution.capacity'), 0, limits.pool, t('wizard.execution.range', { min: 0, max: limits.pool })),
+          countField('nodeGpu', t('wizard.execution.nodeGpu'), 0, nodeMax, t('wizard.execution.cpu', { max: nodeMax })),
+          mode === 'cluster' && (values.nodeGpu > 0 || values.machines)
+            ? countField('machines', t('ws.needs.machines'), 1, Math.min(8, Number(values.nodeGpu) || 0), t('wizard.execution.machines')) : null),
+        mode === 'opensandbox' && !sandboxUnavailable(capabilities) ? h('p', { className: 'rl-hint' }, sandboxHint(t, capabilities)) : null,
+        h(DevicePolicyFields, { values, capabilities, onChange, disabled, t }),
+        !supportsExecutionModes(capabilities)
+          ? h('p', { className: 'rl-error-text', role: 'alert' }, t('wizard.execution.reloadHost'))
+          : !executionSelectionValid(values, capabilities) && !readDevicePolicy(values, capabilities).issue
+            ? h('p', { className: 'rl-error-text', role: 'alert' }, t(mode === 'opensandbox' && sandboxUnavailable(capabilities)
+              ? 'wizard.execution.noSite' : 'wizard.execution.invalid')) : null);
+    }
+
+    function projectFormSchema(t, selection = newExecution(), lockSelection = false, capabilities = null) {
+      const { executionMode, gpuCapacity, nodeGpu, machines } = selection;
+      const sandbox = executionMode === 'opensandbox';
+      const limits = executionLimits(executionMode, capabilities);
+      // Intake is a Host-side draft. Constrain its schema to the human's explicit
+      // selection so an assistant cannot replace the backend or request more cards.
+      const options = executionOptions(t).filter((item) => !lockSelection || item.value === executionMode);
       return {
         version: 1,
         fields: [
+          { id: 'executionMode', path: 'config.executionMode', type: 'select', options, label: t('wizard.execution.title'), help: t('wizard.execution.policy'), required: true, group: 'limits', default: executionMode },
+          { id: 'gpuCapacity', path: 'config.resourcePools.gpu', type: 'number', label: t('wizard.execution.capacity'), help: t('intake.help.pools'), required: true, group: 'limits', min: lockSelection ? gpuCapacity : 0, max: lockSelection ? gpuCapacity : limits.pool, default: gpuCapacity },
+          { id: 'nodeGpu', path: 'needs.gpu', type: 'number', label: t('wizard.execution.nodeGpu'), help: t('intake.help.pools'), required: true, group: 'limits', min: lockSelection ? nodeGpu : 0, max: lockSelection ? nodeGpu : Math.min(gpuCapacity, limits.perNode), default: nodeGpu },
+          ...(executionMode === 'cluster' && machines !== undefined && machines !== '' ? [{
+            id: 'machines', path: 'needs.machines', type: 'number', label: t('ws.needs.machines'), help: t('wizard.execution.machines'),
+            required: false, group: 'limits', min: lockSelection ? machines : 1, max: lockSelection ? machines : Math.min(8, nodeGpu), default: machines,
+          }] : []),
           { id: 'repoPath', path: 'repoPath', type: 'text', label: t('wizard.repoPath'), help: t('intake.help.repoPath'), required: true, group: 'repo', default: '' },
           { id: 'baseBranch', path: 'baseBranch', type: 'text', label: t('wizard.repo.baseBranch'), help: t('intake.help.baseBranch'), required: false, group: 'repo', default: '' },
           { id: 'name', path: 'name', type: 'text', label: t('wizard.name'), help: t('intake.help.name'), required: true, group: 'research', default: '' },
           { id: 'brief', path: 'brief', type: 'textarea', label: t('wizard.brief'), help: t('intake.help.brief'), required: true, group: 'research', rows: 3, default: '' },
           { id: 'initialPrompt', path: 'initialPrompt', type: 'textarea', label: t('wizard.initialPrompt'), help: t('intake.help.initialPrompt'), required: true, group: 'research', rows: 4, default: '' },
-          { id: 'resourcePools', path: 'config.resourcePools', type: 'pools', label: t('wizard.pools'), help: t('intake.help.pools'), required: true, group: 'limits', default: { gpu: 1 } },
           { id: 'maxRunningNodes', path: 'config.maxRunningNodes', type: 'number', label: t('wizard.maxRunningNodes'), help: '', required: false, group: 'limits', min: 1, max: 64, default: 4 },
           { id: 'maxNodes', path: 'config.maxNodes', type: 'number', label: t('wizard.maxNodes'), help: '', required: false, group: 'limits', min: 1, max: 20000, default: 60 },
-          { id: 'nodeTimeoutMinutes', path: 'config.nodeTimeoutMinutes', type: 'number', label: t('wizard.nodeTimeoutMinutes'), help: t('intake.help.timeout'), required: false, group: 'timeouts', min: 1, max: 1440, default: 10 },
-          { id: 'maxNodeTimeoutMinutes', path: 'config.maxNodeTimeoutMinutes', type: 'number', label: t('wizard.maxNodeTimeoutMinutes'), help: '', required: false, group: 'timeouts', min: 1, max: 1440, default: 240 },
+          { id: 'nodeTimeoutMinutes', path: 'config.nodeTimeoutMinutes', type: 'number', label: t('wizard.nodeTimeoutMinutes'), help: t('intake.help.timeout'), required: false, group: 'timeouts', min: 1, max: limits.minutes, default: 10 },
+          { id: 'maxNodeTimeoutMinutes', path: 'config.maxNodeTimeoutMinutes', type: 'number', label: t('wizard.maxNodeTimeoutMinutes'), help: '', required: false, group: 'timeouts', min: 1, max: limits.minutes, default: sandbox ? limits.minutes : 240 },
         ],
       };
     }
@@ -9542,10 +9971,10 @@ window.__ModuleLoader__.load({
      * Two-section wizard: validate the Git repository (GET /repo) and collect the
      * research setup, then POST one project and open its workspace.
      */
-    function CreateProjectWizard({ t, onCreated, embedded = false }) {
-      const formSchema = React.useMemo(() => projectFormSchema(t), [t]);
-      const formDefaults = React.useMemo(() => projectFormDefaults(formSchema), [formSchema]);
-      const [values, setValues] = React.useState(() => projectFormDefaults(formSchema));
+    function CreateProjectWizard({ t, onCreated, embedded = false, capabilities }) {
+      const [values, setValues] = React.useState(() => projectFormDefaults(projectFormSchema(t, newExecution(capabilities), false, capabilities)));
+      const formSchema = projectFormSchema(t, values, false, capabilities);
+      const formDefaults = projectFormDefaults(formSchema);
       const [repoPhase, setRepoPhase] = React.useState('idle');
       const [repoInfo, setRepoInfo] = React.useState(null);
       const [repoError, setRepoError] = React.useState('');
@@ -9554,12 +9983,7 @@ window.__ModuleLoader__.load({
       const [repoNeedsCredential, setRepoNeedsCredential] = React.useState(false);
       const [gitInstallPhase, setGitInstallPhase] = React.useState('idle');
       const [nameTouched, setNameTouched] = React.useState(false);
-      const [pools, setPools] = React.useState(() => {
-        const initial = formDefaults.resourcePools && typeof formDefaults.resourcePools === 'object'
-          ? formDefaults.resourcePools
-          : { gpu: 1 };
-        return Object.entries(initial).map(([key, value], index) => ({ id: 'pool-' + (index + 1), key, value: String(value) }));
-      });
+      const [pools, setPools] = React.useState([]); // Optional non-accelerator resources only.
       const [createPhase, setCreatePhase] = React.useState('idle');
       const [createError, setCreateError] = React.useState('');
       const poolSeqRef = React.useRef(1);
@@ -9659,15 +10083,15 @@ window.__ModuleLoader__.load({
       };
       /** Validate pool rows into a `{key: amount}` map. */
       const collectPools = () => {
-        const resourcePools = {};
+        const resourcePools = { gpu: values.gpuCapacity };
         for (const pool of pools) {
-          const key = String(pool.key === undefined || pool.key === null ? '' : pool.key).trim();
-          const amount = parseInteger(pool.value, 0);
-          if (!key || amount <= 0) return { error: t('wizard.pools.required') };
+          const key = String(pool.key ?? '').trim();
+          const amount = finiteNumber(pool.value);
+          if (key === 'machines') return { error: t('wizard.execution.machines') };
+          if (!/^[a-z][a-z0-9_-]{0,31}$/.test(key) || !Number.isSafeInteger(amount) || amount <= 0) return { error: t('wizard.pools.required') };
           if (Object.prototype.hasOwnProperty.call(resourcePools, key)) return { error: t('wizard.pools.duplicate') };
           resourcePools[key] = amount;
         }
-        if (Object.keys(resourcePools).length === 0) return { error: t('wizard.pools.required') };
         return { value: resourcePools };
       };
 
@@ -9689,6 +10113,23 @@ window.__ModuleLoader__.load({
           setCreateError(t('wizard.required.prompt'));
           return;
         }
+        if (!executionSelectionValid(values, capabilities)) {
+          setCreateError(t('wizard.execution.invalid'));
+          return;
+        }
+        const numericValues = {};
+        for (const field of formSchema.fields.filter((item) => item.type === 'number')) {
+          const amount = finiteNumber(values[field.id]);
+          if (!Number.isSafeInteger(amount) || amount < field.min || amount > field.max) {
+            setCreateError(field.label + ': ' + t('wizard.execution.range', { min: field.min, max: field.max }));
+            return;
+          }
+          numericValues[field.id] = amount;
+        }
+        if (numericValues.nodeTimeoutMinutes > numericValues.maxNodeTimeoutMinutes) {
+          setCreateError(t('ws.inspector.timebox.invalid', { max: numericValues.maxNodeTimeoutMinutes }));
+          return;
+        }
         const collected = collectPools();
         if (collected.error) {
           setCreateError(collected.error);
@@ -9700,10 +10141,12 @@ window.__ModuleLoader__.load({
         createAbortRef.current = controller;
         try {
           const payload = projectFormPayload(formSchema, values, {
+            ...numericValues,
             repoPath: repoInfo.repoRoot || String(values.repoPath || '').trim(),
             baseBranch: values.baseBranch || repoInfo.defaultBranch,
-            resourcePools: collected.value,
           });
+          payload.config.resourcePools = collected.value;
+          payload.config.devicePolicy = readDevicePolicy(values, capabilities).policy;
           const response = await api.createProject(payload, controller.signal, t);
           const record = asObject(response);
           const project = record?.project !== null && typeof record?.project === 'object' ? record?.project : null;
@@ -9770,7 +10213,7 @@ window.__ModuleLoader__.load({
       const researchFields = formSchema.fields.filter((field) => field.group === 'research');
       const researchGridFields = researchFields.filter((field) => field.type !== 'textarea');
       const researchTextFields = researchFields.filter((field) => field.type === 'textarea');
-      const limitNumberFields = formSchema.fields.filter((field) => field.group === 'limits' && field.type === 'number');
+      const limitNumberFields = formSchema.fields.filter((field) => ['maxRunningNodes', 'maxNodes'].includes(field.id));
       const timeoutFields = formSchema.fields.filter((field) => field.group === 'timeouts');
 
       return h(
@@ -9784,6 +10227,20 @@ window.__ModuleLoader__.load({
               h('h2', { className: 'rl-card-title' }, t('wizard.title')),
               h('span', { className: 'rl-card-meta' }, t('wizard.section.repo')),
             ),
+        h(ExecutionChoice, {
+          values, capabilities, disabled: creating, t,
+          onChange: (patch) => {
+            setCreateError('');
+            setValues((previous) => {
+              const next = { ...previous, ...patch };
+              if (next.executionMode !== 'cluster') delete next.machines;
+              if (patch.executionMode && previous.maxNodeTimeoutMinutes === formDefaults.maxNodeTimeoutMinutes) {
+                next.maxNodeTimeoutMinutes = patch.executionMode === 'opensandbox' ? executionLimits(patch.executionMode, capabilities).minutes : 240;
+              }
+              return next;
+            });
+          },
+        }),
         h('p', { className: 'rl-hint' }, t('wizard.intro')),
 
         h(
@@ -9837,7 +10294,7 @@ window.__ModuleLoader__.load({
                           setRepoPhase('idle');
                           setRepoError('');
                           setRepoHint('');
-                        }).catch(() => {});
+                        }).catch(error => reportClientFault('project.retryCredential', error));
                       },
                     })
                   : null,
@@ -9945,7 +10402,7 @@ window.__ModuleLoader__.load({
           h(LabButton, {
             label: creating ? t('wizard.creating') : t('wizard.create'),
             variant: 'primary',
-            disabled: creating,
+            disabled: creating || !executionSelectionValid(values, capabilities),
             onClick: create,
           }),
         ),
@@ -9958,10 +10415,33 @@ window.__ModuleLoader__.load({
      * derived from the same form metadata as the manual wizard; the human sees
      * the current values and clicks confirm to create the project.
      */
-    function IntakeModal({ t, onClose, onCreated }) {
+    function IntakeModal({ t, onClose, onCreated, capabilities }) {
+      const [selection, setSelection] = React.useState(() => newExecution(capabilities));
+      const [started, setStarted] = React.useState(false);
+      if (started) return h(IntakeConversation, { selection, capabilities, t, onClose, onCreated });
+      const choose = (patch) => setSelection((previous) => {
+        const next = { ...previous, ...patch };
+        if (next.executionMode !== 'cluster' || next.machines === '') delete next.machines;
+        return next;
+      });
+      return h('div', { className: 'rl-overlay-layer rl-overlay-layer-top' },
+        h('div', { className: 'rl-modal rl-modal-wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('intake.title') },
+          h('div', { className: 'rl-modal-head' },
+            h('h2', { className: 'rl-modal-title' }, t('intake.title')),
+            h(LabButton, { label: '✕', variant: 'ghost', title: t('intake.close'), onClick: onClose })),
+          h('div', { className: 'rl-modal-body' },
+            h(ExecutionChoice, { values: selection, capabilities, onChange: choose, t }),
+            h('p', { className: 'rl-hint' }, t('intake.execution.locked'))),
+          h('div', { className: 'rl-modal-foot' },
+            h(LabButton, { label: t('common.cancel'), variant: 'ghost', onClick: onClose }),
+            h(LabButton, { label: t('intake.execution.next'), variant: 'primary', disabled: !executionSelectionValid(selection, capabilities), onClick: () => setStarted(true) }))));
+    }
+
+    function IntakeConversation({ selection, capabilities, t, onClose, onCreated }) {
       const [phase, setPhase] = React.useState('starting');
       const [intakeId, setIntakeId] = React.useState('');
-      const [schema, setSchema] = React.useState(() => projectFormSchema(t));
+      const [initialSchema] = React.useState(() => projectFormSchema(t, selection, true, capabilities));
+      const [schema, setSchema] = React.useState(initialSchema);
       const [values, setValues] = React.useState({});
       const [missing, setMissing] = React.useState([]);
       const [messages, setMessages] = React.useState([]);
@@ -9971,13 +10451,14 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('');
       const [createError, setCreateError] = React.useState('');
       const createdRef = React.useRef(false);
+      const [createdPending, setCreatedPending] = React.useState(null);
       const bottomRef = React.useRef(null);
 
       React.useEffect(() => {
         let alive = true;
         (async () => {
           try {
-            const data = await api.command({ type: 'project.intake_start', schema: projectFormSchema(t) }, undefined, t);
+            const data = await api.command({ type: 'project.intake_start', schema: initialSchema }, undefined, t);
             if (!alive) return;
             const record = asObject(data);
             setIntakeId(firstString(record?.intakeId));
@@ -9998,13 +10479,13 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         const node = bottomRef.current;
         if (node !== null && node !== undefined && typeof node?.scrollIntoView === 'function') {
-          try { node?.scrollIntoView({ block: 'end' }); } catch { /* ignore */ }
+          try { node?.scrollIntoView({ block: 'end' }); } catch (error) { reportClientFault('intake.scroll', error); }
         }
       }, [messages, busy]);
 
       const close = () => {
         if (intakeId !== '' && createdRef.current !== true) {
-          api.command({ type: 'project.intake_discard', intakeId }, undefined, t).catch(() => {});
+          api.command({ type: 'project.intake_discard', intakeId }, undefined, t).catch(error => reportClientFault('intake.discard', error));
         }
         onClose();
       };
@@ -10029,12 +10510,19 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const policySelection = readDevicePolicy(selection, capabilities);
+      const selectionMatches = executionSelectionValid(values, capabilities) && !policySelection.issue
+        && ['executionMode', 'gpuCapacity', 'nodeGpu', 'machines'].every((id) => values[id] === selection[id]);
       const confirm = async () => {
-        if (intakeId === '' || creating || busy || missing.length > 0) return;
+        if (intakeId === '' || creating || busy || missing.length > 0 || !selectionMatches) return;
         setCreating(true);
         setCreateError('');
         try {
-          const data = await api.command({ type: 'project.intake_confirm', intakeId, start: true }, undefined, t);
+          const data = await api.command({
+            type: 'project.intake_confirm', intakeId, start: true,
+            config: { executionMode: selection.executionMode, resourcePools: { gpu: selection.gpuCapacity }, devicePolicy: policySelection.policy },
+            needs: { gpu: selection.nodeGpu, ...(selection.machines ? { machines: selection.machines } : {}) },
+          }, undefined, t);
           const record = asObject(data);
           const project = asObject(record?.project);
           const createdId = projectIdOf(project) || firstString(record?.projectId);
@@ -10044,6 +10532,13 @@ window.__ModuleLoader__.load({
             return;
           }
           createdRef.current = true;
+          if (record.started === false) {
+            const wait = record.rootNode?.resourceWait ?? record.resourceWait;
+            const reason = firstString(record.startError?.message, record.startError, wait?.reason, wait?.code,
+              record.startOutcome?.message, record.startOutcome?.code, t('common.unknown'));
+            setCreatedPending({ id: createdId, name: projectNameOf(project) || createdId, reason });
+            return;
+          }
           onCreated(createdId);
         } catch (confirmError) {
           setCreateError(describeError(confirmError, t));
@@ -10051,6 +10546,15 @@ window.__ModuleLoader__.load({
         }
       };
 
+      if (createdPending) {
+        return h('div', { className: 'rl-overlay-layer rl-overlay-layer-top' },
+          h('div', { className: 'rl-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('intake.title') },
+            h('div', { className: 'rl-modal-head' }, h('h2', { className: 'rl-modal-title' }, t('intake.pending', { name: createdPending.name }))),
+            h('div', { className: 'rl-modal-body' },
+              h('p', { role: 'alert', className: 'rl-modal-note', style: { overflowWrap: 'anywhere' } }, createdPending.reason)),
+            h('div', { className: 'rl-modal-foot' },
+              h(LabButton, { label: t('landing.projects.open'), variant: 'primary', onClick: () => onCreated(createdPending.id) }))));
+      }
       const formatValue = (field) => {
         const value = values[field.id];
         if (value === undefined || value === null || value === '') return '—';
@@ -10087,6 +10591,7 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'rl-modal-body' },
             h('p', { className: 'rl-hint' }, t('intake.intro')),
+            phase === 'ready' && !selectionMatches ? h('p', { role: 'alert', className: 'rl-error-text' }, t('intake.execution.mismatch')) : null,
             h(
               'div',
               { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(250px, 340px)', gap: '14px', alignItems: 'start' } },
@@ -10134,6 +10639,7 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'rl-section' },
                 h('h3', { className: 'rl-section-title' }, t('intake.preview')),
+                h(DevicePolicySummary, { policy: policySelection.policy, t }),
                 phase === 'starting' ? h('p', { className: 'rl-hint' }, t('intake.starting')) : null,
                 missing.length > 0
                   ? h('p', { className: 'rl-hint' }, t('intake.missing') + ': ' + missing.map((item) => firstString(asObject(item).label) || firstString(asObject(item).id)).join(', '))
@@ -10156,7 +10662,7 @@ window.__ModuleLoader__.load({
                   h(LabButton, {
                     label: creating ? t('intake.creating') : t('intake.confirm'),
                     variant: 'primary',
-                    disabled: creating || busy || missing.length > 0 || intakeId === '',
+                    disabled: creating || busy || !selectionMatches || missing.length > 0 || intakeId === '',
                     onClick: confirm,
                   }),
                 ),
@@ -10347,7 +10853,7 @@ window.__ModuleLoader__.load({
       if (itemType === 'web_search') return 'web_search · ' + firstString(item?.query);
       if (itemType === 'todo_list') return 'todo_list · ' + asArray(item?.items).length + ' items';
       if (itemType === 'error') return 'error · ' + firstString(item?.message);
-      try { return type + ' · ' + JSON.stringify(data).slice(0, 1200); } catch { return type; }
+      try { return type + ' · ' + JSON.stringify(data).slice(0, 1200); } catch (error) { reportClientFault('sessions.preview', error); return type; }
     }
 
     /**
@@ -10495,6 +11001,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Project-level dashboard: natural-language spec plus scheduled/generated metrics. */
+
     /** Minimal dependency-free SVG line chart for a dashboard widget. */
     function DashboardChart({ series, t }) {
       const list = asArray(series).filter((item) => asArray(asObject(item).points).length > 0);
@@ -10633,6 +11140,13 @@ window.__ModuleLoader__.load({
     function DashboardWidget({ widget, widgets, events, onLayout, onConfigure, t }) {
       const [dragging, setDragging] = React.useState(null);
       const [resizing, setResizing] = React.useState(null);
+      const pointerCleanupRef = React.useRef(null);
+      React.useEffect(() => () => {
+        if (typeof pointerCleanupRef.current === 'function') {
+          pointerCleanupRef.current();
+          pointerCleanupRef.current = null;
+        }
+      }, []);
       const targets = dashTargets(widgets ?? [], widget.id);
       const layout = asObject(widget.layout);
       const x = Number.isFinite(Number(layout.x)) ? Number(layout.x) : 16;
@@ -10660,15 +11174,27 @@ window.__ModuleLoader__.load({
         const move = (moveEvent) => {
           setDragging(snappedPosition(moveEvent.clientX, moveEvent.clientY));
         };
-        const up = (upEvent) => {
+        const cleanup = () => {
           document.removeEventListener('pointermove', move);
           document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', cancel);
+          if (pointerCleanupRef.current === cleanup) pointerCleanupRef.current = null;
+        };
+        const cancel = () => {
+          cleanup();
+          setDragging(null);
+        };
+        const up = (upEvent) => {
+          cleanup();
           const next = { ...snappedPosition(upEvent.clientX, upEvent.clientY), w, h: height };
           setDragging(null);
           onLayout(widget.id, next);
         };
+        if (typeof pointerCleanupRef.current === 'function') pointerCleanupRef.current();
+        pointerCleanupRef.current = cleanup;
         document.addEventListener('pointermove', move);
         document.addEventListener('pointerup', up, { once: true });
+        document.addEventListener('pointercancel', cancel, { once: true });
       };
       const onResizePointerDown = (event) => {
         if (event?.button !== undefined && event?.button !== 0) return;
@@ -10691,15 +11217,27 @@ window.__ModuleLoader__.load({
         const move = (moveEvent) => {
           setResizing(snappedSize(moveEvent.clientX, moveEvent.clientY));
         };
-        const up = (upEvent) => {
+        const cleanup = () => {
           document.removeEventListener('pointermove', move);
           document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', cancel);
+          if (pointerCleanupRef.current === cleanup) pointerCleanupRef.current = null;
+        };
+        const cancel = () => {
+          cleanup();
+          setResizing(null);
+        };
+        const up = (upEvent) => {
+          cleanup();
           const next = { x, y, ...snappedSize(upEvent.clientX, upEvent.clientY) };
           setResizing(null);
           onLayout(widget.id, next, 'resize');
         };
+        if (typeof pointerCleanupRef.current === 'function') pointerCleanupRef.current();
+        pointerCleanupRef.current = cleanup;
         document.addEventListener('pointermove', move);
         document.addEventListener('pointerup', up, { once: true });
+        document.addEventListener('pointercancel', cancel, { once: true });
       };
       const position = dragging ?? { x, y };
       const width = resizing?.w ?? w;
@@ -10820,14 +11358,16 @@ window.__ModuleLoader__.load({
       const [dismissedFailureAt, setDismissedFailureAt] = React.useState(0);
       const canvasRef = React.useRef(null);
       const [configWidget, setConfigWidget] = React.useState(null);
-      const load = React.useCallback(async () => {
+      const load = React.useCallback(async (signal) => {
         try {
-          const data = await api.fetchDashboard(projectId, undefined, t);
+          const data = await api.fetchDashboard(projectId, signal, t);
+          if (signal?.aborted) return false;
           setDashboard(data);
           setWidgets(asArray(data?.widgets));
           setError('');
           return true;
         } catch (reason) {
+          if (signal?.aborted || isAbortError(reason)) return false;
           setError(describeError(reason, t));
           // This GET may mutate server state. A rejected operation must wait
           // for explicit user recovery, not an automatic polling replay.
@@ -10838,13 +11378,14 @@ window.__ModuleLoader__.load({
         if (!open) return undefined;
         let cancelled = false;
         let timer = null;
+        const controller = new AbortController();
         const tick = async () => {
-          if (cancelled) return;
-          const loaded = await load();
-          if (!cancelled && loaded) timer = setTimeout(tick, 5000);
+          if (cancelled || controller.signal.aborted) return;
+          const loaded = await load(controller.signal);
+          if (!cancelled && !controller.signal.aborted && loaded) timer = setTimeout(tick, 5000);
         };
         void tick();
-        return () => { cancelled = true; if (timer !== null) clearTimeout(timer); };
+        return () => { cancelled = true; controller.abort(); if (timer !== null) clearTimeout(timer); };
       }, [open, load]);
       const refresh = async () => {
         if (busy !== '') return;
@@ -11079,7 +11620,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-wal-detail-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
       }, h(
         'div',
         { className: 'rl-wal-detail-body' },
@@ -11169,16 +11710,20 @@ window.__ModuleLoader__.load({
       const [limit, setLimit] = React.useState(50);
       const [state, setState] = React.useState({ phase: 'idle', rows: [], cursor: null, hasMore: false, latestSeq: 0, error: '' });
       const aliveRef = React.useRef(true);
-      React.useEffect(() => () => { aliveRef.current = false; }, []);
+      React.useEffect(() => {
+        aliveRef.current = true;
+        return () => { aliveRef.current = false; };
+      }, []);
 
       const load = React.useCallback(async (options = {}) => {
         const query = {
-          fromSeq: Number(fromSeq) || 0,
+          fromSeq: options.fromSeq === undefined ? (Number(fromSeq) || 0) : options.fromSeq,
           toSeq: options.toSeq === undefined ? (Number(toSeq) || undefined) : options.toSeq,
           nodeId,
           kinds,
           limit,
           cursor: options.cursor === undefined ? null : options.cursor,
+          ...(options.order ? { order: options.order } : {}),
         };
         setState((previous) => ({ ...previous, phase: 'loading', error: '' }));
         try {
@@ -11240,11 +11785,11 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'rl-wal-form' },
           h(LabField, { label: t('ws.wal.fromSeq') },
-            h('input', { className: 'rl-input', value: fromSeq, onInput: (event) => setFromSeq(event.target.value), inputMode: 'numeric' })),
+            h('input', { className: 'rl-input', value: fromSeq, onChange: (event) => setFromSeq(event.target.value), onInput: (event) => setFromSeq(event.target.value), inputMode: 'numeric' })),
           h(LabField, { label: t('ws.wal.toSeq') },
-            h('input', { className: 'rl-input', value: toSeq, onInput: (event) => setToSeq(event.target.value), inputMode: 'numeric', placeholder: t('ws.wal.toSeqPlaceholder') })),
+            h('input', { className: 'rl-input', value: toSeq, onChange: (event) => setToSeq(event.target.value), onInput: (event) => setToSeq(event.target.value), inputMode: 'numeric', placeholder: t('ws.wal.toSeqPlaceholder') })),
           h(LabField, { label: t('ws.wal.nodeId') },
-            h('input', { className: 'rl-input', value: nodeId, onInput: (event) => setNodeId(event.target.value), placeholder: 'n-0001' })),
+            h('input', { className: 'rl-input', value: nodeId, onChange: (event) => setNodeId(event.target.value), onInput: (event) => setNodeId(event.target.value), placeholder: 'n-0001' })),
           h(LabField, { label: t('ws.wal.limit') },
             h(LabSelect, {
               value: String(limit),
@@ -11268,7 +11813,7 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'rl-wal-actions' },
           h(LabButton, { label: t('ws.wal.query'), variant: 'primary', onClick: () => { void load({ cursor: null }); } }),
-          h(LabButton, { label: t('ws.wal.latest'), onClick: () => { void load({ cursor: null, toSeq: '' }); } }),
+          h(LabButton, { label: t('ws.wal.latest'), onClick: () => { setFromSeq('0'); setToSeq(''); void load({ cursor: null, fromSeq: 0, toSeq: undefined, order: 'desc' }); } }),
           h(LabButton, { label: t('ws.wal.nextPage'), disabled: state.hasMore !== true, onClick: () => { void load({ cursor: state.cursor }); } }),
           h('span', { className: 'rl-hint' }, t('ws.wal.statusLine', { latest: state.latestSeq, count: rows.length }))),
         state.phase === 'error' ? h('p', { className: 'rl-error-text', role: 'alert' }, state.error) : null,
@@ -11348,7 +11893,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-history-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
       }, active === 'wal' ? walPanel : replayPanel);
     }
 
@@ -11721,7 +12266,7 @@ window.__ModuleLoader__.load({
       const load = React.useCallback(async (signal) => {
         setSnapshot((previous) => ({ ...previous, loading: true, error: '' }));
         try {
-          const data = await api.fetchEvents(projectId, 0, signal, t, 2000);
+          const data = await api.fetchEvents(projectId, 0, signal, t, 1000, true);
           if (signal?.aborted) return;
           setSnapshot({ loading: false, events: asArray(asObject(data).events), error: '' });
         } catch (reason) {
@@ -11734,7 +12279,7 @@ window.__ModuleLoader__.load({
         return () => controller.abort();
       }, [load]);
 
-      const events = asArray(snapshot.events).slice(-2000);
+      const events = asArray(snapshot.events).slice(-1000);
       const ledger = ledgerEntriesOf(events);
       const resolved = events
         .filter((event) => event?.type === 'node/high_review_resolved')
@@ -11763,7 +12308,7 @@ window.__ModuleLoader__.load({
         h('header', { className: 'rl-experts-head' },
           h('div', null,
             h('h2', { className: 'rl-page-title' }, t('ws.audit.title')),
-            h('p', { className: 'rl-page-subtitle' }, t('ws.audit.hint'))),
+            h('p', { className: 'rl-page-subtitle' }, t('ws.audit.hint') + ' ' + t('ws.audit.tail'))),
           h('div', { className: 'rl-experts-stats' },
             h('span', { className: 'rl-chip' }, t('ws.audit.ledger.counts', { open: ledger.open.length, confirmed: ledger.confirmed.length, ruledOut: ledger.ruledOut.length })),
             h(LabButton, { label: snapshot.loading ? t('common.loading') : t('ws.audit.refresh'), variant: 'ghost', disabled: snapshot.loading, onClick: () => void load(undefined) }))),
@@ -11815,6 +12360,7 @@ window.__ModuleLoader__.load({
      * several can stay open so two nodes can be compared. The header drags, the
      * corner resizes, the first button minimises to just the title bar.
      */
+
     /**
      * Shared floating-window shell.
      *
@@ -11842,7 +12388,7 @@ window.__ModuleLoader__.load({
         if (target && typeof target.closest === 'function' && target.closest('button') !== null) return;
         dragRef.current = { x: event.clientX ?? 0, y: event.clientY ?? 0, gx: box.x, gy: box.y };
         setBusy(true);
-        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch (error) { reportClientFault('window.dragCapture', error); }
       };
       const drag = (event) => {
         const start = dragRef.current;
@@ -11858,14 +12404,14 @@ window.__ModuleLoader__.load({
         setBusy(false);
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        } catch { /* ignore */ }
+        } catch (error) { reportClientFault('window.dragRelease', error); }
       };
       const beginResize = (event) => {
         if (event?.button !== 0) return;
         event?.stopPropagation?.();
         resizeRef.current = { x: event.clientX ?? 0, y: event.clientY ?? 0, w: box.w, h: box.h };
         setBusy(true);
-        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch (error) { reportClientFault('window.resizeCapture', error); }
       };
       const resize = (event) => {
         const start = resizeRef.current;
@@ -11881,7 +12427,7 @@ window.__ModuleLoader__.load({
         setBusy(false);
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        } catch { /* ignore */ }
+        } catch (error) { reportClientFault('window.resizeRelease', error); }
       };
 
       const tabList = Array.isArray(tabs) ? tabs : [];
@@ -11979,7 +12525,7 @@ window.__ModuleLoader__.load({
       }, typeof inspector === 'function' ? inspector(tab) : null);
     }
 
-    function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeChange, onBack, openNativeSession, openNativeFiles, retainCopilotSession, SessionProvider, renderFactorySlot, t }) {
+    function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeChange, onBack, onCleanup, openNativeSession, openNativeFiles, retainCopilotSession, SessionProvider, renderFactorySlot, t }) {
       // Copilot 打开时它几乎盖满工作区：暂停被遮挡区域的轮询，避免两套界面互相刷新。
       const copilotPauseRef = React.useRef(false);
       const { snapshot, events, offline, refresh, retry, reload, loadMore, applyAutoResult, applyCommandResult } = useProjectWorkspace(projectId, t, { pausedRef: copilotPauseRef });
@@ -12006,16 +12552,14 @@ window.__ModuleLoader__.load({
       // One z counter for every floating surface: raising any window (detail, list,
       // history, WAL record) wins over the others, whatever its type.
       const floatZRef = React.useRef(40);
-      const nextFloatZ = () => { floatZRef.current += 1; return floatZRef.current; };
+      const nextFloatZ = React.useCallback(() => { floatZRef.current += 1; return floatZRef.current; }, []);
       const [historyBox, setHistoryBox] = React.useState({ x: 180, y: 96, w: 820, h: 560, min: false, z: 26 });
       const [walDetailBox, setWalDetailBox] = React.useState({ x: 240, y: 120, w: 640, h: 500, min: false, z: 28 });
       const [railBox, setRailBox] = React.useState({ x: 12, y: 64, w: 320, h: 460, min: false, z: 24 });
-      const windowZRef = React.useRef(20);
       const openNodeWindow = React.useCallback((nodeId) => {
         const id = firstString(nodeId);
         if (id === '') return;
-        windowZRef.current += 1;
-        const z = windowZRef.current;
+        const z = nextFloatZ();
         setNodeWindows((previous) => {
           if (previous.some((entry) => entry.nodeId === id)) {
             return previous.map((entry) => (entry.nodeId === id ? { ...entry, min: false, z } : entry));
@@ -12023,7 +12567,7 @@ window.__ModuleLoader__.load({
           const offset = 40 + (previous.length % 6) * 28;
           return [...previous, { nodeId: id, x: 96 + offset, y: 72 + offset, w: 560, h: 520, min: false, z }];
         });
-      }, []);
+      }, [nextFloatZ]);
       const updateNodeWindow = React.useCallback((nodeId, patch) => {
         setNodeWindows((previous) => previous.map((entry) => (entry.nodeId === nodeId ? { ...entry, ...patch } : entry)));
       }, []);
@@ -12031,12 +12575,11 @@ window.__ModuleLoader__.load({
         setNodeWindows((previous) => previous.filter((entry) => entry.nodeId !== nodeId));
       }, []);
       const raiseNodeWindow = React.useCallback((nodeId) => {
-        windowZRef.current += 1;
-        const z = windowZRef.current;
+        const z = nextFloatZ();
         // Raising must not expand a collapsed window: a single click would then undo
         // the collapse the operator just made. Only z changes here.
         setNodeWindows((previous) => previous.map((entry) => (entry.nodeId === nodeId ? { ...entry, z } : entry)));
-      }, []);
+      }, [nextFloatZ]);
       const [mountedTabs, setMountedTabs] = React.useState(() => new Set([activeTab]));
       const selectTab = typeof onSelectTab === 'function' ? onSelectTab : () => {};
       const noteNode = typeof onNodeChange === 'function' ? onNodeChange : () => {};
@@ -12097,6 +12640,7 @@ window.__ModuleLoader__.load({
         try {
           return typeof localStorage !== 'undefined' && localStorage !== null && localStorage.getItem('dsh.metainfer.copilot.' + projectId) === '1';
         } catch (error) {
+          reportClientFault('copilot.preferenceRead', error);
           return false;
         }
       });
@@ -12110,6 +12654,24 @@ window.__ModuleLoader__.load({
       const nodes = snapshot?.nodes;
       const edges = snapshot?.edges;
       const project = snapshot?.project;
+      const mode = projectConfig(project).executionMode;
+      const [executionModes, setExecutionModes] = React.useState(undefined);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        api.health(controller.signal, t)
+          .then((health) => { if (!controller.signal.aborted) setExecutionModes(health?.executionModes ?? null); })
+          .catch(error => { reportClientFault('workspace.executionModes', error); if (!controller.signal.aborted) setExecutionModes(null); });
+        return () => controller.abort();
+      }, [projectId, t]);
+      // View metadata only. Never merge site capability hints into project.config.
+      const editorProject = React.useMemo(() => {
+        if (!project) return project;
+        const pinned = projectConfig(project).executionSandboxProfile;
+        const hints = mode === 'opensandbox' && pinned && pinned !== executionModes?.sandboxProfile
+          ? { ...executionModes, sandboxProfile: pinned, sandboxPool: undefined, sandboxDeviceSelection: false }
+          : executionModes;
+        return { ...project, executionModes: hints };
+      }, [project, mode, executionModes]);
       const layout = React.useMemo(() => computeLayout(nodes, edges), [nodes, edges]);
       const runningNodes = React.useMemo(
         () => nodes
@@ -12130,6 +12692,8 @@ window.__ModuleLoader__.load({
       );
       const autoState = snapshot?.auto;
       const autoStatus = autoStatusOf(autoState);
+      // Keep ref synchronized on render so useNow immediately reflects copilotOpen.
+      copilotPauseRef.current = copilotOpen;
       // Copilot 打开时暂停倒计时刷新，关闭后自动恢复。
       const now = useNow(!copilotPauseRef.current && (runningCount > 0 || autoStatus === 'running'));
       const modelCatalog = useModelCatalog(projectId, t);
@@ -12181,6 +12745,10 @@ window.__ModuleLoader__.load({
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
           if (event?.key !== 'Escape') return;
+          if (cancelRequest !== null) {
+            setCancelRequest(null);
+            return;
+          }
           if (confirmRequest !== null) {
             setConfirmRequest(null);
             return;
@@ -12240,7 +12808,7 @@ window.__ModuleLoader__.load({
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
-      }, [continueNodeId, successorOpen, runsOpen, confirmRequest, autoConfirmOpen, deleteOpen, projectMenuOpen, mergeCreateOpen, finishMergeNodeId, pushOpen, clusterOpen, clusterConfigOpen, replayOpen, copilotOpen]);
+      }, [continueNodeId, successorOpen, runsOpen, cancelRequest, confirmRequest, autoConfirmOpen, deleteOpen, projectMenuOpen, mergeCreateOpen, finishMergeNodeId, pushOpen, clusterOpen, clusterConfigOpen, replayOpen, copilotOpen]);
 
       React.useEffect(() => {
         if (confirmRequest === null) return;
@@ -12261,26 +12829,6 @@ window.__ModuleLoader__.load({
         return null;
       }, [nodes, selectedId]);
 
-      // The state list is an index: it keeps prompts/reports capped. The
-      // inspector needs the full record, so load it once per selection.
-      const [fullNode, setFullNode] = React.useState(null);
-      React.useEffect(() => {
-        let cancelled = false;
-        setFullNode(null);
-        if (selectedId === null) return undefined;
-        const summary = selectedNode;
-        if (summary === null) return undefined;
-        const needsFull = summary.lean === true || summary.promptComplete === false || summary.reportAvailable === true;
-        if (!needsFull) {
-          setFullNode(summary);
-          return undefined;
-        }
-        api.fetchNode(projectId, selectedId, undefined, t)
-          .then((data) => { if (!cancelled) setFullNode(data?.node ?? data ?? summary); })
-          .catch(() => { if (!cancelled) setFullNode(summary); });
-        return () => { cancelled = true; };
-      }, [projectId, selectedId, selectedNode === null ? null : nodeIdOf(selectedNode)]); // eslint-disable-line react-hooks/exhaustive-deps
-
       const continueNode = React.useMemo(() => {
         if (continueNodeId === null) return null;
         for (const node of nodes) if (nodeIdOf(node) === continueNodeId) return node;
@@ -12293,22 +12841,25 @@ window.__ModuleLoader__.load({
         return null;
       }, [nodes, successorNodeId]);
 
-      const saveNode = React.useCallback(async (patch) => {
-        if (selectedNode === null) return { ok: false, error: t('ws.inspector.error') };
+      const saveNode = React.useCallback(async (targetNodeId, patch) => {
+        const resolvedId = typeof targetNodeId === 'string' && targetNodeId !== ''
+          ? targetNodeId
+          : (selectedNode !== null ? nodeIdOf(selectedNode) : '');
+        const resolvedPatch = typeof targetNodeId === 'string' ? patch : targetNodeId;
+        if (resolvedId === '') return { ok: false, error: t('ws.inspector.error') };
         try {
           const data = await api.command(
-            { type: 'node.edit', projectId, nodeId: nodeIdOf(selectedNode), ...patch },
+            { type: 'node.edit', projectId, nodeId: resolvedId, ...resolvedPatch },
             undefined,
             t,
           );
           applyCommandResult(data);
-          if (data !== null && typeof data === 'object' && data?.node !== null && typeof data?.node === 'object') setFullNode(data?.node);
           return { ok: true };
         } catch (error) {
           if (isAbortError(error)) return { ok: false, error: t('error.unknown') };
           return { ok: false, error: describeError(error, t) };
         }
-      }, [applyCommandResult, projectId, selectedNode, t]);
+      }, [applyCommandResult, projectId, selectedId, selectedNode, t]);
 
       /** Run one node command once at a time; errors surface in a dismissible banner. */
       const runNodeCommand = React.useCallback(async (type, nodeId, extra) => {
@@ -12347,7 +12898,7 @@ window.__ModuleLoader__.load({
           const status = target !== null ? nodeStatusOf(target) : null;
           if (status !== null && status !== 'completed' && status !== 'failed' && status !== 'cancelled') {
             setSelectedId(nodeId);
-            setCancelRequest({ nodeId });
+            setCancelRequest({ nodeId, queued: status === 'planned' && nodeResourceWaitOf(target) !== null });
             return;
           }
         }
@@ -12418,7 +12969,7 @@ window.__ModuleLoader__.load({
               localStorage.setItem('dsh.metainfer.copilot.' + projectId, next ? '1' : '0');
             }
           } catch (error) {
-            // persistence is best-effort
+            reportClientFault('copilot.preferenceWrite', error);
           }
           return next;
         });
@@ -12430,7 +12981,7 @@ window.__ModuleLoader__.load({
             localStorage.setItem('dsh.metainfer.copilot.' + projectId, '0');
           }
         } catch (error) {
-          // persistence is best-effort
+          reportClientFault('copilot.preferenceWrite', error);
         }
       }, [projectId]);
       const sendContinue = React.useCallback(async (text) => {
@@ -12467,6 +13018,7 @@ window.__ModuleLoader__.load({
               needs: payload?.needs,
               successCriteria: payload?.successCriteria,
               timeboxMinutes: payload?.timeboxMinutes,
+              ...(payload?.model !== undefined ? { model: payload.model } : {}),
             },
             undefined,
             t,
@@ -12600,16 +13152,17 @@ window.__ModuleLoader__.load({
         setDeleteOpen(false);
         setDeleteError('');
       }, [deleteBusy]);
-      const confirmDeleteProject = React.useCallback(async (removeWorktrees, removeGitRefs) => {
+      const confirmDeleteProject = React.useCallback(async (removeWorktrees) => {
         if (deleteBusy) return;
         setDeleteBusy(true);
         setDeleteError('');
         try {
-          await api.command(
-            { type: 'project.delete', projectId, removeWorktrees: removeWorktrees === true, removeGitRefs: removeGitRefs === true, humanConfirmed: true },
+          const result = await api.command(
+            { type: 'project.delete', projectId, removeWorktrees: removeWorktrees === true, removeGitRefs: removeWorktrees === true, humanConfirmed: true },
             undefined,
             t,
           );
+          if (removeWorktrees) onCleanup?.({ name: projectNameOf(project) || projectId, worktreesRemoved: result?.worktreesRemoved, gitRefs: result?.gitRefs });
           setDeleteOpen(false);
           onBack();
         } catch (error) {
@@ -12618,7 +13171,7 @@ window.__ModuleLoader__.load({
         } finally {
           setDeleteBusy(false);
         }
-      }, [deleteBusy, onBack, projectId, t]);
+      }, [deleteBusy, onBack, onCleanup, project, projectId, t]);
 
       /** Save the project settings draft through `project.update {config}`. */
       const saveProjectConfig = React.useCallback(async (config) => {
@@ -12652,6 +13205,7 @@ window.__ModuleLoader__.load({
               title: payload?.title,
               prompt: payload?.prompt,
               timeboxMinutes: payload?.timeboxMinutes,
+              ...(payload?.model !== undefined ? { model: payload.model } : {}),
             },
             undefined,
             t,
@@ -12778,6 +13332,10 @@ window.__ModuleLoader__.load({
         () => (replayOpen && replayData !== null ? replaySnapshot(replayData, replayAt) : null),
         [replayOpen, replayData, replayAt],
       );
+      const displayLayout = React.useMemo(
+        () => (replayView !== null ? computeLayout(replayView.nodes, replayView.edges) : layout),
+        [replayView, layout],
+      );
 
       let body;
       if (snapshot?.phase === 'ready') {
@@ -12799,7 +13357,7 @@ window.__ModuleLoader__.load({
           },
             nodes: displayNodes,
             edges: displayEdges,
-            layout,
+            layout: displayLayout,
             selectedId,
             now: displayNow,
             busyKey,
@@ -12841,7 +13399,7 @@ window.__ModuleLoader__.load({
           mountedTabs.has('dag') ? body : null),
         h(ProjectTabPanel, { key: 'observability', tab: 'observability', active: activeTab === 'observability' },
           mountedTabs.has('observability')
-            ? h(ObservabilityDrawer, { projectId, embedded: true, t })
+            ? h(ObservabilityDrawer, { projectId, embedded: true, active: activeTab === 'observability' && !copilotOpen, t })
             : null),
         h(ProjectTabPanel, { key: 'experts', tab: 'experts', active: activeTab === 'experts' },
           mountedTabs.has('experts')
@@ -12861,7 +13419,7 @@ window.__ModuleLoader__.load({
         h(ProjectTabPanel, { key: 'settings', tab: 'settings', active: activeTab === 'settings' },
           mountedTabs.has('settings')
             ? h(SettingsTab, {
-                project,
+                project: editorProject,
                 projectId,
                 cluster: snapshot?.cluster,
                 catalogProviders: modelProviders,
@@ -12892,14 +13450,13 @@ window.__ModuleLoader__.load({
           onSelect: setSelectedId,
           open: railOpen,
           geometry: railBox,
-          onGeometry: (patch) => setRailBox((previous) => ({ ...previous, ...patch })),
+          onGeometry: (patch) => setRailBox((previous) => ({ ...previous, ...patch, z: patch?.z ?? nextFloatZ() })),
           onClose: () => setRailOpen(false),
           t,
         }),
         nodeWindows.map((entry) => {
-          const target = nodes.find((row) => nodeIdOf(row) === entry.nodeId) ?? null;
-          if (target === null) return null;
-          const detailNode = fullNode !== null && nodeIdOf(fullNode) === entry.nodeId ? fullNode : target;
+          const detailNode = nodes.find((row) => nodeIdOf(row) === entry.nodeId) ?? null;
+          if (detailNode === null) return null;
           return h(NodeDetailWindow, {
             key: 'window-' + entry.nodeId,
             geometry: {
@@ -12917,13 +13474,13 @@ window.__ModuleLoader__.load({
             onClose: () => closeNodeWindow(entry.nodeId),
             onFocus: () => raiseNodeWindow(entry.nodeId),
             inspector: (tab) => h(NodeInspector, {
-              project,
+              project: editorProject,
               nodes,
               edges: Array.isArray(edges) ? edges : [],
               node: detailNode,
               now,
               busyKey,
-              onSave: saveNode,
+              onSave: (patch) => saveNode(entry.nodeId, patch),
               onAction: handleNodeAction,
               onOpenSession: openSessionNative,
               onOpenFiles: openNodeFiles,
@@ -13097,7 +13654,7 @@ window.__ModuleLoader__.load({
           : null,
         successorOpen && successorParent !== null
           ? h(SuccessorModal, {
-              project,
+              project: editorProject,
               parent: successorParent,
               onClose: closeSuccessor,
               onSubmit: submitSuccessor,
@@ -13116,7 +13673,7 @@ window.__ModuleLoader__.load({
           : null,
         mergeCreateOpen
           ? h(MergeCreateModal, {
-              project,
+              project: editorProject,
               nodes,
               initialNodeId: mergeCreateSeed,
               onClose: closeMergeCreate,
@@ -13151,6 +13708,7 @@ window.__ModuleLoader__.load({
           : null,
         deleteOpen
           ? h(DeleteProjectDialog, {
+              canClean: supportsExecutionModes(executionModes), checkingHost: executionModes === undefined,
               projectName: projectNameOf(project) || t('ws.project.unknown'),
               busy: deleteBusy,
               error: deleteError,
@@ -13188,9 +13746,9 @@ window.__ModuleLoader__.load({
           : null,
         cancelRequest !== null
           ? h(ConfirmDialog, {
-              title: t('ws.cancel.confirmTitle'),
-              body: t('ws.cancel.confirmBody'),
-              confirmLabel: t('ws.cancel.confirmLabel'),
+              title: t(cancelRequest.queued ? 'ws.cancel.queue' : 'ws.cancel.confirmTitle'),
+              body: t(cancelRequest.queued ? 'ws.cancel.queueBody' : 'ws.cancel.confirmBody'),
+              confirmLabel: t(cancelRequest.queued ? 'ws.cancel.queue' : 'ws.cancel.confirmLabel'),
               danger: true,
               onConfirm: confirmCancelRunning,
               onCancel: dismissCancelRunning,
@@ -13273,6 +13831,7 @@ window.__ModuleLoader__.load({
               .map((entry) => ({
                 id: firstString(entry?.id),
                 title: firstString(entry?.title) || firstString(entry?.id),
+                model: entry?.model !== null && typeof entry?.model === 'object' ? entry.model : null,
                 // Legacy root sessions stay listed and are opened natively; new
                 // private children are the ones embedded in the drawer.
                 legacy: entry?.private === false,
@@ -13322,6 +13881,7 @@ window.__ModuleLoader__.load({
             try {
               current.release();
             } catch (error) {
+              reportClientFault('copilot.release', error);
               // release is best-effort
             }
           }
@@ -13391,7 +13951,7 @@ window.__ModuleLoader__.load({
         const current = firstString(nextModelKey);
         if (current !== '' && !seen.has(current) && current !== creation) choices.push({ value: current, label: current });
         return choices;
-      }, [modelCatalogProviders, creationModel, nextModelKey, t]);
+      }, [modelCatalogProviders, controllerModel, creationModel, nextModelKey, t]);
       const saveCopilotModel = async () => {
         const key = firstString(nextModelKey);
         if (key === '' || modelSaving) return;
@@ -13410,7 +13970,7 @@ window.__ModuleLoader__.load({
             config: { models: { roles }, migration: config.migration },
           }, undefined, t);
           // Apply the new controller model to every live Copilot session now.
-          await api.command({ type: 'project.command', projectId, action: 'copilot_retune' }, undefined, t).catch(() => null);
+          await api.command({ type: 'project.copilot_retune', projectId }, undefined, t).catch(error => { reportClientFault('copilot.retune', error); return null; });
           setControllerModel({ provider, model });
           setNextModelKey('');
           setAttempt((value) => value + 1);
@@ -13494,9 +14054,10 @@ window.__ModuleLoader__.load({
           ].join('\n');
           setProbe(text);
           if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            navigator.clipboard.writeText(text).catch(() => {});
+            navigator.clipboard.writeText(text).catch(error => reportClientFault('copilot.clipboard', error));
           }
         } catch (error) {
+          reportClientFault('copilot.clipboard', error);
           setProbe('probe failed: ' + describeError(error, t));
         }
       };
@@ -13717,7 +14278,7 @@ window.__ModuleLoader__.load({
       onSelectTab,
       replayOpen,
       onOpenHistory,
-  historyOpen,
+      historyOpen,
       onAutoStart,
       onAutoStop,
       onAutoResume,
@@ -13963,7 +14524,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-rail-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 100000 }); },
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
       }, h(
         'div',
         { className: 'rl-rail-window-body' },
@@ -14025,6 +14586,7 @@ window.__ModuleLoader__.load({
      * not have) — the caller then falls back to a full `state` fetch rather
      * than inventing nodes. Kept pure and source-extracted for the UI test.
      */
+
     // #region apply-change-delta
     function nodeIdOfLocal(node) {
       return node !== null && typeof node === 'object' && typeof node?.id === 'string' ? node?.id : '';
@@ -14034,16 +14596,34 @@ window.__ModuleLoader__.load({
       if (delta === null || typeof delta !== 'object' || delta.full === true) return null;
       const removed = Array.isArray(delta.removed) ? delta.removed : [];
       const changed = Array.isArray(delta.changed) ? delta.changed : [];
+      // A revision bump with no node rows came from a project-level mutation
+      // (config, auto state, resources, proposals); fetch full state instead.
+      if (removed.length === 0 && changed.length === 0) return null;
       const nodes = Array.isArray(snapshot?.nodes) ? snapshot?.nodes : [];
       const index = new Map();
       for (const node of nodes) index.set(nodeIdOfLocal(node), node);
       for (const id of removed) if (!index.has(id)) return null;
+      const terminalStatuses = new Set(['completed', 'failed', 'cancelled', 'conflict']);
       for (const row of changed) {
         if (row === null || typeof row !== 'object') return null;
         const id = row?.id;
         if (typeof id !== 'string' || id === '') return null;
-        if (!index.has(id) && row?.kind !== 'created') return null;
+        const existing = index.get(id);
+        if (!existing && row?.kind !== 'created') return null;
+        // Terminal transitions carry reports/errors/git/resource releases that
+        // the lightweight index delta omits; fall back to full state fetch.
+        if (typeof row.status === 'string' && terminalStatuses.has(row.status) && existing?.status !== row.status) {
+          return null;
+        }
       }
+      const normalizeDeltaPriority = (prior, patchPriority) => {
+        if (patchPriority === undefined) return prior;
+        if (typeof patchPriority === 'string') {
+          const base = prior !== null && typeof prior === 'object' && !Array.isArray(prior) ? prior : {};
+          return { ...base, class: patchPriority };
+        }
+        return patchPriority;
+      };
       const removedSet = new Set(removed);
       const changedMap = new Map(changed.filter((row) => row && typeof row?.id === 'string').map((row) => [row?.id, row]));
       const nextNodes = [];
@@ -14058,7 +14638,7 @@ window.__ModuleLoader__.load({
           status: typeof patch.status === 'string' ? patch.status : node?.status,
           rev: Number.isFinite(patch.rev) ? patch.rev : node?.rev,
           title: typeof patch.title === 'string' ? patch.title : node?.title,
-          priority: patch.priority !== undefined ? patch.priority : node?.priority,
+          priority: normalizeDeltaPriority(node?.priority, patch.priority),
           timestamps: { ...(node?.timestamps ?? {}), ...(Number.isFinite(patch.updatedAt) ? { updatedAt: patch.updatedAt } : {}) },
           _delta: true,
         });
@@ -14067,9 +14647,20 @@ window.__ModuleLoader__.load({
       // append only when the row carries enough to render (title/status).
       for (const row of changedMap.values()) {
         if (row?.kind !== 'created' || typeof row?.title !== 'string' || typeof row?.status !== 'string') return null;
-        nextNodes.push({ id: row?.id, title: row?.title, status: row?.status, rev: row?.rev, priority: row?.priority, timestamps: { updatedAt: row?.updatedAt }, _delta: true });
+        nextNodes.push({
+          id: row?.id,
+          title: row?.title,
+          status: row?.status,
+          rev: row?.rev,
+          priority: normalizeDeltaPriority(undefined, row?.priority),
+          timestamps: { updatedAt: row?.updatedAt },
+          _delta: true,
+        });
       }
-      return { ...snapshot, nodes: nextNodes };
+      const nextEdges = removedSet.size > 0 && Array.isArray(snapshot.edges)
+        ? snapshot.edges.filter((edge) => !removedSet.has(edge?.from) && !removedSet.has(edge?.to))
+        : snapshot.edges;
+      return { ...snapshot, nodes: nextNodes, ...(nextEdges !== undefined ? { edges: nextEdges } : {}) };
     }
     // #endregion apply-change-delta
 
@@ -14482,8 +15073,12 @@ window.__ModuleLoader__.load({
       const zoomTimerRef = React.useRef(null);
       React.useEffect(() => () => {
         if (zoomTimerRef.current !== null) { clearTimeout(zoomTimerRef.current); zoomTimerRef.current = null; }
+        if (frameRef.current !== 0) {
+          const cancel = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
+          cancel(frameRef.current);
+          frameRef.current = 0;
+        }
       }, []);
-      const [hoverId, setHoverId] = React.useState(null);
       // Node search: '#' jumps here, Enter selects + centers, the painter draws a
       // dashed ring around the hit so a large DAG is navigable without scrolling.
       const searchRef = React.useRef(null);
@@ -14679,6 +15274,14 @@ window.__ModuleLoader__.load({
           const target = event?.target;
           const typing = target && typeof target.closest === 'function'
             && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
+          if (event.key === 'Escape' && searchRef.current !== null && document.activeElement === searchRef.current) {
+            setSearchQuery('');
+            setSearchHitId(null);
+            setSearchNote('');
+            searchRef.current.blur();
+            return;
+          }
+          if (typing) return;
           if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'f') {
             if (searchRef.current === null) return;
             event.preventDefault();
@@ -14686,18 +15289,11 @@ window.__ModuleLoader__.load({
             searchRef.current.select?.();
             return;
           }
-          if (typing) return;
           if (event.key === '/' || event.key === '#') {
             if (searchRef.current === null) return;
             event.preventDefault();
             searchRef.current.focus();
             return;
-          }
-          if (event.key === 'Escape' && searchRef.current !== null && document.activeElement === searchRef.current) {
-            setSearchQuery('');
-            setSearchHitId(null);
-            setSearchNote('');
-            searchRef.current.blur();
           }
         };
         window.addEventListener('keydown', onKey);
@@ -14711,7 +15307,7 @@ window.__ModuleLoader__.load({
         fit();
       }, [fit, safeLayout.width, safeLayout.height]);
 
-      React.useEffect(() => { schedule(); }, [scene, selectedId, now, busyKey, schedule]);
+      React.useEffect(() => { schedule(); }, [scene, selectedId, schedule]);
 
       // Repaint when the shell switches theme: the palette is read from tokens at
       // paint time, so an unobserved class change would leave stale colours.
@@ -14792,7 +15388,7 @@ window.__ModuleLoader__.load({
         if (event?.button !== 0) return;
         dragRef.current = { startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
         movedRef.current = 0;
-        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch (error) { reportClientFault('canvas.dragCapture', error); }
       };
       const onPointerMove = (event) => {
         const drag = dragRef.current;
@@ -14808,7 +15404,6 @@ window.__ModuleLoader__.load({
         const id = hit === null ? null : hit.id;
         if (id !== viewRef.current.hoverId) {
           viewRef.current.hoverId = id;
-          setHoverId(id);
           schedule();
         }
       };
@@ -14817,7 +15412,7 @@ window.__ModuleLoader__.load({
         dragRef.current = null;
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        } catch { /* ignore */ }
+        } catch (error) { reportClientFault('canvas.dragRelease', error); }
       };
       const onClick = (event) => {
         if (movedRef.current > 4) { movedRef.current = 0; return; }
@@ -14833,15 +15428,15 @@ window.__ModuleLoader__.load({
       const closeMenu = React.useCallback(() => { setMenu(null); setOpenSubmenuKey(null); }, []);
       React.useEffect(() => {
       if (menu === null) return undefined;
-      const onDocPointer = () => setMenu(null);
-      const onDocKey = (event) => { if (event.key === 'Escape') setMenu(null); };
+      const onDocPointer = () => closeMenu();
+      const onDocKey = (event) => { if (event.key === 'Escape') closeMenu(); };
       document.addEventListener('pointerdown', onDocPointer);
       document.addEventListener('keydown', onDocKey);
       return () => {
         document.removeEventListener('pointerdown', onDocPointer);
         document.removeEventListener('keydown', onDocKey);
       };
-      }, [menu]);
+      }, [menu, closeMenu]);
 
         const onContextMenu = (event) => {
         if (typeof event?.preventDefault === 'function') event.preventDefault();
@@ -14871,7 +15466,8 @@ window.__ModuleLoader__.load({
         const sealed = node === null ? false : nodeSealedFlagOf(node);
         const isMerge = node === null ? false : nodeIsMergeOf(node);
         const currentPriority = node === null ? '' : nodePriorityClassOf(node);
-        const actions = nodeActionsOf({ status, childCount, sealed, isMerge });
+        const queued = status === 'planned' && nodeResourceWaitOf(node) !== null;
+        const actions = nodeActionsOf({ status, childCount, sealed, isMerge, queued });
 
         const builders = {
           child: () => ({ label: t('ws.menu.createChild'), run: () => onSuccessor(nodeId) }),
@@ -14880,7 +15476,7 @@ window.__ModuleLoader__.load({
           trace: () => ({ label: t('ws.menu.trace'), run: () => onOpenTrace(nodeId) }),
           native: () => ({ label: t('ws.menu.native'), run: () => onOpenNative(nodeId, 'trajectory') }),
           start: () => ({ label: t('ws.menu.start'), run: () => onNodeAction('node.start', nodeId) }),
-          cancel: () => ({ label: t('ws.menu.cancel'), run: () => onNodeAction('node.cancel', nodeId) }),
+          cancel: () => ({ label: t(queued ? 'ws.cancel.queue' : 'ws.menu.cancel'), run: () => onNodeAction('node.cancel', nodeId) }),
           continue: () => ({ label: t('ws.menu.continue'), run: () => onContinue(nodeId) }),
           merge: () => ({ label: t('ws.menu.createMerge'), run: () => { if (typeof onOpenMergeCreate === 'function') onOpenMergeCreate(nodeId); } }),
           approve: () => ({ label: t('ws.menu.approve'), run: () => onProposalAction('approve', nodeId) }),
@@ -14932,8 +15528,8 @@ window.__ModuleLoader__.load({
           onContextMenu: (event) => { event?.preventDefault?.(); event?.stopPropagation?.(); },
         },
         headLabel === '' ? null : h('div', { className: 'rl-dag-menu-head' }, headLabel),
-        items.map((item) => {
-          if (item?.kind === 'separator') return h('div', { key: 'sep-' + depth + '-' + Math.random().toString(36).slice(2, 7), className: 'rl-dag-menu-sep' });
+        items.map((item, itemIndex) => {
+          if (item?.kind === 'separator') return h('div', { key: 'sep-' + depth + '-' + String(item.key ?? itemIndex), className: 'rl-dag-menu-sep' });
           const children = Array.isArray(item.children) ? item.children : [];
           const open = children.length > 0 && openSubmenuKey === item.key;
           return h('div', { key: 'wrap-' + item.key, className: 'rl-dag-menu-wrap' },
@@ -15103,7 +15699,9 @@ window.__ModuleLoader__.load({
       const wait = nodeResourceWaitOf(node);
       const blocked = busy || wait !== null;
       const actions = [];
-      if (status === 'planned') {
+      if (status === 'planned' && wait !== null) {
+        actions.push({ key: 'cancel', label: t('ws.cancel.queue'), run: () => onNodeAction('node.cancel', id) });
+      } else if (status === 'planned') {
         actions.push({ key: 'start', label: t('ws.action.start'), run: () => onNodeAction('node.start', id) });
       } else if (status === 'running') {
         actions.push({ key: 'cancel', label: t('ws.action.cancel'), run: () => onNodeAction('node.cancel', id) });
@@ -15193,8 +15791,8 @@ window.__ModuleLoader__.load({
                     key: action.key,
                     type: 'button',
                     className: 'rl-node-action',
-                    disabled: blocked,
-                    title: blocked && wait !== null ? t('ws.cluster.waitHint') : action.label,
+                    disabled: action.key === 'cancel' ? busy : blocked,
+                    title: action.key !== 'cancel' && wait !== null ? t('ws.cluster.waitHint') : action.label,
                     onClick: (event) => {
                       event?.stopPropagation();
                       action.run();
@@ -15250,22 +15848,32 @@ window.__ModuleLoader__.load({
     function ExplainPanel({ projectId, nodeId, t }) {
       const [open, setOpen] = React.useState(false);
       const [state, setState] = React.useState({ status: 'idle', data: null, error: '' });
+      const abortRef = React.useRef(null);
       const load = React.useCallback(async () => {
+        if (abortRef.current) abortRef.current.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
         setState({ status: 'loading', data: null, error: '' });
         try {
-          const result = await api.fetchExplain(projectId, nodeId);
+          const result = await api.fetchExplain(projectId, nodeId, controller.signal, t);
+          if (controller.signal.aborted) return;
           if (result === null || typeof result !== 'object' || result?.ok === false) {
             throw new Error(result !== null && typeof result === 'object' && typeof result?.message === 'string' ? result?.message : t('ws.explain.error'));
           }
           setState({ status: 'ready', data: result, error: '' });
         } catch (error) {
-          setState({ status: 'error', data: null, error: error instanceof Error ? error.message : String(error) });
+          if (controller.signal.aborted || isAbortError(error)) return;
+          setState({ status: 'error', data: null, error: describeError(error, t) });
         }
       }, [projectId, nodeId, t]);
       React.useEffect(() => {
+        if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
         setOpen(false);
         setState({ status: 'idle', data: null, error: '' });
-      }, [nodeId]);
+        return () => {
+          if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
+        };
+      }, [projectId, nodeId]);
       const chain = state.data !== null && Array.isArray(state.data.causeChain) ? state.data.causeChain : [];
       const events = state.data !== null && Array.isArray(state.data.events) ? state.data.events : [];
       return h(
@@ -15367,8 +15975,40 @@ window.__ModuleLoader__.load({
       return out;
     }
 
-    function NodeInspector({ project, nodes, edges = [], node, now, busyKey, onSave, onAction, onOpenSession, onOpenFiles, onContinue, onSuccessor, onProposalAction, onOpenRun, onRetryRequest, onOpenMergeCreate, onFinishMerge, onEscalate, modelOptions, modelProviders, clusterEnabled, section = null, t }) {
-      const nodeKey = node === null ? '' : nodeIdOf(node);
+    function hasPromptBody(node) {
+      return node?.lean !== true && node?.promptComplete !== false && typeof node?.prompt === 'string'
+        && (finiteNumber(node.promptChars) ?? 0) <= node.prompt.length;
+    }
+
+    function NodeInspector({ project, nodes, edges = [], node: summary, now, busyKey, onSave, onAction, onOpenSession, onOpenFiles, onContinue, onSuccessor, onProposalAction, onOpenRun, onRetryRequest, onOpenMergeCreate, onFinishMerge, onEscalate, modelOptions, modelProviders, clusterEnabled, section = null, t }) {
+      // A separate fetch per open window avoids replacing another node's full
+      // prompt with its 400-character index row when selection changes.
+      const projectId = projectIdOf(project);
+      const nodeKey = nodeIdOf(summary);
+      const needsFull = !!summary && (!hasPromptBody(summary) || summary.reportAvailable === true);
+      const [detail, setDetail] = React.useState(null);
+      const [retryDetail, setRetryDetail] = React.useState(0);
+      const detailKey = `${projectId}:${nodeKey}:${summary?.rev ?? summary?.timestamps?.updatedAt ?? ''}:${summary?.status}:${retryDetail}`;
+      React.useEffect(() => {
+        if (!needsFull || !nodeKey || !projectId) return undefined;
+        const controller = new AbortController();
+        api.fetchNode(projectId, nodeKey, controller.signal, t)
+          .then((data) => {
+            if (controller.signal.aborted) return;
+            const full = data?.node ?? data;
+            if (nodeIdOf(full) !== nodeKey || (full?.projectId && full.projectId !== projectId) || !hasPromptBody(full)
+              || (summary.rev != null && full.rev != null && full.rev < summary.rev)) {
+              setDetail({ key: detailKey, failed: true });
+              return;
+            }
+            setDetail({ key: detailKey, node: full });
+          })
+          .catch(error => { reportClientFault('inspector.detail', error); if (!controller.signal.aborted) setDetail({ key: detailKey, failed: true }); });
+        return () => controller.abort();
+      }, [projectId, nodeKey, detailKey, needsFull, t]);
+      const currentDetail = needsFull && detail?.key === detailKey ? detail : null;
+      const node = currentDetail?.node ?? summary;
+      const completePrompt = hasPromptBody(node) && (!needsFull || !!currentDetail?.node);
       const [lineageBusy, setLineageBusy] = React.useState(false);
       const [lineageError, setLineageError] = React.useState('');
       const [lineagePreview, setLineagePreview] = React.useState(null);
@@ -15395,7 +16035,7 @@ window.__ModuleLoader__.load({
         } finally {
           setLineageBusy(false);
         }
-      }, [node, nodes, project, lineageBusy, t]);
+      }, [node, nodes, edges, project, lineageBusy, t]);
       const openLineagePreview = React.useCallback(() => {
         if (node === null) return;
         try {
@@ -15416,7 +16056,12 @@ window.__ModuleLoader__.load({
       const [saveError, setSaveError] = React.useState('');
       const [modelDraft, setModelDraft] = React.useState(null);
 
+      const nodeHydrationKey = node === null ? '' : `${nodeKey}:${completePrompt ? 'full' : 'partial'}:${node.rev ?? node.timestamps?.updatedAt ?? ''}`;
+      const [hydratedKey, setHydratedKey] = React.useState('');
+      const syncedBaselineRef = React.useRef({ key: '', prompt: '', criteria: '', timebox: '' });
+
       React.useEffect(() => {
+        setHydratedKey(completePrompt ? nodeHydrationKey : '');
         if (node === null) {
           setPromptDraft('');
           setCriteriaDraft('');
@@ -15424,15 +16069,30 @@ window.__ModuleLoader__.load({
           setModelDraft(null);
           setSaved(false);
           setSaveError('');
+          syncedBaselineRef.current = { key: '', prompt: '', criteria: '', timebox: '' };
           return;
         }
-        setModelDraft(nodeModelOf(node));
-        setPromptDraft(nodePromptOf(node));
-        setCriteriaDraft(nodeSuccessCriteriaOf(node));
-        setTimeboxDraft(String(nodeTimeboxMinutesOf(node, project)));
-        setSaved(false);
-        setSaveError('');
-      }, [nodeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+        const baseline = syncedBaselineRef.current;
+        const switchedNode = baseline.key !== nodeKey;
+        const nextPrompt = completePrompt ? nodePromptOf(node) : (switchedNode ? '' : baseline.prompt);
+        const nextCriteria = completePrompt ? nodeSuccessCriteriaOf(node) : (switchedNode ? '' : baseline.criteria);
+        const nextTimebox = String(nodeTimeboxMinutesOf(node, project));
+        if (switchedNode) {
+          setModelDraft(nodeModelOf(node));
+          setPromptDraft(nextPrompt);
+          setCriteriaDraft(nextCriteria);
+          setTimeboxDraft(nextTimebox);
+          setSaved(false);
+          setSaveError('');
+        } else {
+          // Capture the previous baseline before the batched updates run.
+          if (completePrompt && !baseline.complete) setModelDraft(nodeModelOf(node));
+          setPromptDraft((prev) => (prev === baseline.prompt ? nextPrompt : prev));
+          setCriteriaDraft((prev) => (prev === baseline.criteria ? nextCriteria : prev));
+          setTimeboxDraft((prev) => (prev === baseline.timebox ? nextTimebox : prev));
+        }
+        syncedBaselineRef.current = { key: nodeKey, complete: completePrompt, prompt: nextPrompt, criteria: nextCriteria, timebox: nextTimebox };
+      }, [nodeKey, nodeHydrationKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
       if (node === null) {
         return h(
@@ -15445,7 +16105,8 @@ window.__ModuleLoader__.load({
 
       const status = nodeStatusOf(node);
       const editable = status === 'planned' || status === 'proposed';
-      const maxMinutes = Math.round(projectMaxTimeoutMinutes(project));
+      const maxMinutes = Math.min(Math.round(projectMaxTimeoutMinutes(project)),
+        executionLimits(projectConfig(project).executionMode, project?.executionModes).minutes);
       const timestamps = nodeTimestampsOf(node);
       const createdBy = nodeCreatedByOf(node);
       const createdByLabel = createdBy === ''
@@ -15484,17 +16145,23 @@ window.__ModuleLoader__.load({
       const waiting = wait !== null;
       const blocked = busy || waiting;
 
+      const promptEditable = editable && completePrompt && hydratedKey === nodeHydrationKey;
+      const promptChanged = promptDraft.trim() !== nodePromptOf(node).trim();
+      const criteriaChanged = criteriaDraft.trim() !== nodeSuccessCriteriaOf(node).trim();
       const savePrompt = async () => {
-        if (!editable || savingField !== '') return;
+        if (!promptEditable || savingField !== '' || (!promptChanged && !criteriaChanged)) return;
         const prompt = promptDraft.trim();
-        if (!prompt) {
+        if (promptChanged && !prompt) {
           setSaveError(t('ws.inspector.promptRequired'));
           setSaved(false);
           return;
         }
         setSavingField('prompt');
         setSaveError('');
-        const result = await onSave({ prompt, successCriteria: criteriaDraft.trim() });
+        const result = await onSave({
+          ...(promptChanged ? { prompt } : {}),
+          ...(criteriaChanged ? { successCriteria: criteriaDraft.trim() } : {}),
+        });
         setSavingField('');
         if (result?.ok) {
           setSaved(true);
@@ -15504,7 +16171,7 @@ window.__ModuleLoader__.load({
         }
       };
       const saveModel = async () => {
-        if (!editable || savingField !== '') return;
+        if (!promptEditable || savingField !== '') return;
         setSavingField('model');
         setSaveError('');
         const payload = modelPayloadOf(modelDraft);
@@ -15523,7 +16190,7 @@ window.__ModuleLoader__.load({
         }
       };
       const saveTimebox = async () => {
-        if (!editable || savingField !== '') return;
+        if (!promptEditable || savingField !== '') return;
         const minutes = parseInteger(timeboxDraft, 0);
         if (minutes < 1 || minutes > maxMinutes) {
           setSaveError(t('ws.inspector.timebox.invalid', { max: maxMinutes }));
@@ -15558,7 +16225,7 @@ window.__ModuleLoader__.load({
                 ? h(LabInfoRow, { label: t('ws.model.source'), value: t(modelSourceLabelKeyOf(resolvedModelSource)) })
                 : null,
               editable
-                ? h(ModelPicker, { model: modelDraft, onChange: setModelDraft, modelOptions, modelProviders, disabled: savingField !== '', t })
+                ? h(ModelPicker, { model: modelDraft, onChange: setModelDraft, modelOptions, modelProviders, disabled: !promptEditable || savingField !== '', t })
                 : null,
               editable
                 ? h(
@@ -15566,7 +16233,7 @@ window.__ModuleLoader__.load({
                     { className: 'rl-form-actions' },
                     h(LabButton, {
                       label: savingField === 'model' ? t('ws.settings.saving') : t('ws.inspector.saveModel'),
-                      disabled: savingField !== '',
+                      disabled: !promptEditable || savingField !== '',
                       onClick: saveModel,
                     }),
                   )
@@ -15587,6 +16254,10 @@ window.__ModuleLoader__.load({
               firstString(wait.machineId) ? h(LabInfoRow, { label: t('ws.cluster.machine'), value: firstString(wait.machineId), mono: true }) : null,
               h('p', { className: 'rl-hint' }, t('ws.cluster.waitHint')),
               clusterEnabled === true ? h('p', { className: 'rl-hint' }, t('ws.cluster.waitSchedulerHint')) : null,
+              status === 'planned' ? h(LabButton, {
+                label: t('ws.cancel.queue'), variant: 'ghost', disabled: busy,
+                onClick: () => onAction('node.cancel', nodeKeyId),
+              }) : null,
             )
           : null,
         lease !== null
@@ -15743,12 +16414,17 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'rl-section' },
           h('h3', { className: 'rl-section-title' }, t('ws.inspector.prompt')),
+          !completePrompt ? h('div', { className: 'rl-form-row' },
+            currentDetail?.failed
+              ? h('span', { role: 'alert', className: 'rl-error-text' }, t('ws.inspector.detailUnavailable'))
+              : h('span', { role: 'status', className: 'rl-hint' }, t('common.loading')),
+            currentDetail?.failed ? h(LabButton, { variant: 'ghost', label: t('common.retry'), onClick: () => setRetryDetail((value) => value + 1) }) : null) : null,
           h(LabTextarea, {
             value: promptDraft,
             placeholder: t('ws.inspector.prompt.placeholder'),
             ariaLabel: t('ws.inspector.prompt'),
             rows: 5,
-            disabled: !editable,
+            disabled: !promptEditable,
             onChange: (event) => {
               setPromptDraft(event?.target.value);
               setSaved(false);
@@ -15762,7 +16438,7 @@ window.__ModuleLoader__.load({
             placeholder: t('ws.inspector.successCriteria.placeholder'),
             ariaLabel: t('ws.inspector.successCriteria'),
             rows: 3,
-            disabled: !editable,
+            disabled: !promptEditable,
             onChange: (event) => {
               setCriteriaDraft(event?.target.value);
               setSaved(false);
@@ -15775,7 +16451,7 @@ window.__ModuleLoader__.load({
             h(LabButton, {
               label: savingField === 'prompt' ? t('ws.inspector.saving') : t('ws.inspector.savePrompt'),
               variant: 'primary',
-              disabled: !editable || savingField !== '',
+              disabled: !promptEditable || savingField !== '' || (!promptChanged && !criteriaChanged),
               onClick: savePrompt,
             }),
           ),
@@ -15801,7 +16477,7 @@ window.__ModuleLoader__.load({
             }),
             h(LabButton, {
               label: savingField === 'timebox' ? t('ws.inspector.saving') : t('ws.inspector.saveTimebox'),
-              disabled: !editable || savingField !== '',
+              disabled: !promptEditable || savingField !== '',
               onClick: saveTimebox,
             }),
           ),
@@ -15812,14 +16488,14 @@ window.__ModuleLoader__.load({
           ? h(
               'div',
               { className: 'rl-section' },
-              h(NeedsEditor, {
-                key: 'needs-' + nodeKeyId,
+              promptEditable && node.lean !== true ? h(NeedsEditor, {
+                key: 'needs-' + nodeHydrationKey,
                 node,
                 project,
                 busy,
                 onSave: (needs) => onSave({ needs }),
                 t,
-              }),
+              }) : h('p', { className: 'rl-hint' }, t(currentDetail?.failed ? 'ws.inspector.detailUnavailable' : 'common.loading')),
             )
           : null,
 
@@ -15977,11 +16653,12 @@ window.__ModuleLoader__.load({
 
     /** In-app preview of the lineage report (no download needed). */
     function LineageModal({ open, report, geometry, onGeometry, onClose, onDownload, busy, t }) {
+      const reportText = open === true && report !== null ? report.text : '';
+      const content = React.useMemo(() => (reportText ? renderMarkdownBlocks(reportText) : null), [reportText]);
       if (open !== true || report === null) return null;
       const box = geometry !== null && typeof geometry === 'object'
         ? geometry
         : { x: 220, y: 96, w: 720, h: 560 };
-      const content = React.useMemo(() => renderMarkdownBlocks(report.text), [report.text]);
       return h(FloatWindow, {
         geometry: box,
         zIndex: box.z ?? 34,
@@ -16171,6 +16848,7 @@ window.__ModuleLoader__.load({
           record?.error,
         ]);
       } catch (error) {
+        reportClientFault('report.serialize', error);
         return String(record?.seq) + ':' + String(record?.kind);
       }
     }
@@ -16194,6 +16872,7 @@ window.__ModuleLoader__.load({
       try {
         return JSON.stringify(value, null, 2);
       } catch (error) {
+        reportClientFault('report.format', error);
         return String(value);
       }
     }
@@ -16871,12 +17550,12 @@ window.__ModuleLoader__.load({
         else setSuccess('');
       };
       const openDashboard = () => {
-        if (dashboardUrl === '' || (payload !== null && payload?.config.dashboard === false)) {
+        if (dashboardUrl === '' || (payload !== null && payload?.config.dashboard === false) || !/^https?:\/\//i.test(dashboardUrl)) {
           setError(t('ws.clusterConfig.dashboardUnavailable'));
           return;
         }
         try {
-          if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(dashboardUrl, '_blank');
+          if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(dashboardUrl, '_blank', 'noopener,noreferrer');
           else setError(t('ws.clusterConfig.dashboardUnavailable'));
         } catch (openError) {
           setError(t('ws.clusterConfig.dashboardUnavailable'));
@@ -17443,7 +18122,7 @@ window.__ModuleLoader__.load({
                         'div',
                         { key: firstString(machine.machineId) || 'fleet-' + index, className: 'rl-cluster-card' },
                         h('p', { className: 'rl-cluster-line rl-cluster-mono' }, t('ws.cluster.fleet.machine') + ': ' + (firstString(machine.machineId) || '—')),
-                        h('p', { className: 'rl-cluster-line' }, t('ws.cluster.fleet.ssh') + ': ' + (firstString(machine.sshHost) || '—') + (firstString(machine.sshUser) ? '@' + firstString(machine.sshUser) : '')),
+                        h('p', { className: 'rl-cluster-line' }, t('ws.cluster.fleet.ssh') + ': ' + (firstString(machine.sshHost) ? ((firstString(machine.sshUser) ? firstString(machine.sshUser) + '@' : '') + firstString(machine.sshHost)) : '—')),
                         h('p', { className: 'rl-cluster-line' }, t('ws.cluster.fleet.container') + ': ' + firstString(container.runtime) + (firstString(container.name) ? ' / ' + firstString(container.name) : '')),
                         h('p', { className: 'rl-cluster-line' }, t('ws.cluster.fleet.devices')),
                         deviceList(devices),
@@ -17553,14 +18232,14 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-report-section' },
         title ? h('h4', { className: 'rl-report-section-title' }, title) : null,
-        h(LabInfoRow, { label: t('ws.usage.total'), value: formatTokenCount(usageTotalOf(record)) }),
-        h(LabInfoRow, { label: t('ws.usage.input'), value: formatTokenCount(record?.inputTokens) }),
-        h(LabInfoRow, { label: t('ws.usage.output'), value: formatTokenCount(record?.outputTokens) }),
+        h(LabInfoRow, { label: t('ws.usage.label.total'), value: formatTokenCount(usageTotalOf(record)) }),
+        h(LabInfoRow, { label: t('ws.usage.label.input'), value: formatTokenCount(record?.inputTokens) }),
+        h(LabInfoRow, { label: t('ws.usage.label.output'), value: formatTokenCount(record?.outputTokens) }),
         finiteNumber(record?.cacheReadTokens) !== null
-          ? h(LabInfoRow, { label: t('ws.usage.cacheRead'), value: formatTokenCount(record?.cacheReadTokens) })
+          ? h(LabInfoRow, { label: t('ws.usage.label.cacheRead'), value: formatTokenCount(record?.cacheReadTokens) })
           : null,
         finiteNumber(record?.cacheWriteTokens) !== null
-          ? h(LabInfoRow, { label: t('ws.usage.cacheWrite'), value: formatTokenCount(record?.cacheWriteTokens) })
+          ? h(LabInfoRow, { label: t('ws.usage.label.cacheWrite'), value: formatTokenCount(record?.cacheWriteTokens) })
           : null,
       );
     }
@@ -17648,7 +18327,8 @@ window.__ModuleLoader__.load({
       const [submitting, setSubmitting] = React.useState(false);
       const [error, setError] = React.useState('');
       const [model, setModel] = React.useState(null);
-      const maxMinutes = Math.round(projectMaxTimeoutMinutes(project));
+      const maxMinutes = Math.min(Math.round(projectMaxTimeoutMinutes(project)),
+        executionLimits(projectConfig(project).executionMode, project?.executionModes).minutes);
       const toggle = (id) => {
         setError('');
         setSelected((previous) => {
@@ -17900,9 +18580,9 @@ window.__ModuleLoader__.load({
     }
 
     /** Delete-project confirmation with the optional worktree removal checkbox. */
-    function DeleteProjectDialog({ projectName, busy, error, onConfirm, onCancel, t }) {
+    function DeleteProjectDialog({ projectName, busy, error, onConfirm, onCancel, canClean = false, checkingHost = false, t }) {
       const [removeWorktrees, setRemoveWorktrees] = React.useState(false);
-      const [removeGitRefs, setRemoveGitRefs] = React.useState(false);
+      const submitBlocked = busy === true || (removeWorktrees && !canClean);
       React.useEffect(() => {
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
@@ -17933,23 +18613,14 @@ window.__ModuleLoader__.load({
               h('input', {
                 type: 'checkbox',
                 checked: removeWorktrees,
-                disabled: busy === true,
-                onChange: (event) => setRemoveWorktrees(event?.target.checked === true),
+                disabled: busy === true || (!canClean && !removeWorktrees),
+                onChange: (event) => setRemoveWorktrees(canClean && event?.target.checked === true),
               }),
               h('span', null, t('landing.delete.worktrees')),
             ),
-            h(
-              'label',
-              { className: 'rl-delete-option' },
-              h('input', {
-                type: 'checkbox',
-                checked: removeGitRefs,
-                disabled: busy === true,
-                onChange: (event) => setRemoveGitRefs(event?.target.checked === true),
-              }),
-              h('span', null, t('landing.delete.refs')),
-            ),
-            h('p', { className: 'rl-delete-warning' }, t('landing.delete.warning')),
+            !canClean ? h('p', { className: 'rl-hint', role: 'status' }, t(checkingHost ? 'common.loading' : 'wizard.execution.reloadHost')) : null,
+            h('p', { className: 'rl-hint' }, t('landing.delete.scope')),
+            h('p', { className: 'rl-delete-warning', 'aria-live': 'polite' }, t(removeWorktrees ? 'landing.delete.warningRefs' : 'landing.delete.warning')),
             error ? h('p', { className: 'rl-error-text', role: 'alert' }, t('landing.delete.error') + ': ' + error) : null,
           ),
           h(
@@ -17957,10 +18628,10 @@ window.__ModuleLoader__.load({
             { className: 'rl-modal-foot' },
             h(LabButton, { label: t('landing.delete.cancel'), variant: 'ghost', disabled: busy === true, onClick: onCancel }),
             h(LabButton, {
-              label: busy === true ? t('landing.delete.deleting') : t('landing.delete.confirm'),
+              label: busy === true ? t('landing.delete.deleting') : t(removeWorktrees ? 'landing.delete.confirmRefs' : 'landing.delete.confirm'),
               variant: 'ghost',
-              disabled: busy === true,
-              onClick: () => onConfirm(removeWorktrees, removeGitRefs),
+              disabled: submitBlocked,
+              onClick: () => { if (!submitBlocked) onConfirm(removeWorktrees); },
             }),
           ),
         ),
@@ -18135,6 +18806,42 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function nodePoolKeys(project) {
+      const config = projectConfig(project);
+      const keys = Object.keys(asObject(config.resourcePools)).filter((key) => key !== 'machines');
+      // Older projects have no explicit mode. Preserve their fleet controls.
+      if ((!config.executionMode || config.executionMode === 'cluster') && Number(config.resourcePools?.gpu) > 0) keys.push('machines');
+      return keys;
+    }
+    function gpuLimitOf(project) {
+      const config = projectConfig(project);
+      const limits = executionLimits(config.executionMode, project?.executionModes);
+      return Math.min(limits.pool, limits.perNode, Math.max(0, Number(config.resourcePools?.gpu) || 0));
+    }
+    function nodeResourceMax(key, project, rows) {
+      if (key === 'gpu') return gpuLimitOf(project);
+      if (key === 'machines') return Math.min(8, Number(rows.find((row) => row.key === 'gpu')?.value) || 0);
+      return projectConfig(project).resourcePools?.[key];
+    }
+    function collectNodeNeeds(rows, project, t) {
+      const needs = {};
+      for (const row of rows) {
+        const key = String(row?.key ?? '').trim();
+        if (key === 'machines' && row.value === '') continue;
+        const amount = finiteNumber(row?.value);
+        if (!key || !Number.isSafeInteger(amount) || amount < 0) return { error: t('ws.inspector.needsInvalid') };
+        if (key === 'gpu' && amount > gpuLimitOf(project)) return { error: t('wizard.execution.range', { min: 0, max: gpuLimitOf(project) }) };
+        if (Object.prototype.hasOwnProperty.call(needs, key)) return { error: t('wizard.pools.duplicate') };
+        needs[key] = amount;
+      }
+      if (needs.machines !== undefined && (!nodePoolKeys(project).includes('machines') || !machineCountValid(needs.machines, needs.gpu ?? 0))) {
+        return { error: t('wizard.execution.machines') };
+      }
+      const issue = deviceDemandIssue(projectConfig(project).devicePolicy, needs.gpu, needs.machines);
+      if (issue) return { error: t(issue) };
+      return { needs };
+    }
+
     /** Key-value editor for node?.needs (planned/proposed nodes). */
     function NeedsEditor({ node, project, busy, onSave, t }) {
       const [rows, setRows] = React.useState(() =>
@@ -18142,10 +18849,9 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = React.useState(false);
       const [error, setError] = React.useState('');
       const seqRef = React.useRef(rows.length);
-      const poolKeys = Object.keys(projectConfig(project).resourcePools);
-      const baseKeyChoices = poolKeys.concat(['machines']);
+      const poolKeys = nodePoolKeys(project);
       const keyChoicesFor = (currentKey) => {
-        const values = baseKeyChoices.slice();
+        const values = poolKeys.slice();
         const current = String(currentKey === undefined || currentKey === null ? '' : currentKey).trim();
         if (current !== '' && values.indexOf(current) < 0) values.push(current);
         return values.map((key) => ({ value: key, label: key === 'machines' ? t('ws.needs.machines') : key }));
@@ -18156,28 +18862,20 @@ window.__ModuleLoader__.load({
       };
       const add = () => {
         seqRef.current += 1;
-        setRows((previous) => previous.concat([{ id: 'needs-' + seqRef.current, key: '', value: '1' }]));
+        setRows((previous) => {
+          const used = new Set(previous.map((row) => String(row?.key ?? '').trim()).filter(Boolean));
+          const defaultKey = poolKeys.find((k) => !used.has(k)) ?? poolKeys[0];
+          if (!defaultKey) return previous;
+          return previous.concat([{ id: 'needs-' + seqRef.current, key: defaultKey, value: defaultKey === 'gpu' ? '0' : defaultKey === 'machines' ? '' : '1' }]);
+        });
       };
       const remove = (id) => {
         setRows((previous) => previous.filter((row) => row?.id !== id));
       };
       const save = async () => {
         if (saving || busy) return;
-        const needs = {};
-        for (const row of rows) {
-          const key = String(row?.key === undefined || row?.key === null ? '' : row?.key).trim();
-          if (!key) continue;
-          const amount = parseInteger(row?.value, 0);
-          if (amount <= 0) {
-            setError(t('ws.inspector.needsInvalid'));
-            return;
-          }
-          if (Object.prototype.hasOwnProperty.call(needs, key)) {
-            setError(t('wizard.pools.duplicate'));
-            return;
-          }
-          needs[key] = amount;
-        }
+        const { needs, error: invalid } = collectNodeNeeds(rows, project, t);
+        if (invalid) { setError(invalid); return; }
         setSaving(true);
         setError('');
         const result = await onSave(needs);
@@ -18190,6 +18888,7 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-field' },
         h('span', { className: 'rl-label' }, t('ws.inspector.needs')),
+        h(DevicePolicySummary, { policy: projectConfig(project).devicePolicy, t }),
         rows.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.inspector.noNeeds')) : null,
         rows.map((row) =>
           h(
@@ -18204,6 +18903,7 @@ window.__ModuleLoader__.load({
             h(LabInput, {
               type: 'number',
               value: row?.value,
+              min: row.key === 'machines' ? 1 : 0, step: 1, max: nodeResourceMax(row.key, project, rows),
               ariaLabel: t('wizard.pool.value'),
               onChange: (event) => update(row?.id, 'value', event?.target.value),
             }),
@@ -18222,7 +18922,7 @@ window.__ModuleLoader__.load({
             disabled: saving || busy === true,
             onClick: save,
           })),
-        h('p', { className: 'rl-hint' }, t('ws.fleet.needsHint')),
+        h('p', { className: 'rl-hint' }, t('wizard.execution.policy')),
         error ? h('p', { className: 'rl-error-text', role: 'alert' }, error) : null,
       );
     }
@@ -18237,13 +18937,24 @@ window.__ModuleLoader__.load({
       const prompts = configPromptsOf(project);
       const defaults = asObject(promptDefaults);
       const promptValueOf = (key) => firstString(prompts[key]) || firstString(defaults[key]);
-      const modelOf = (role) => ({ provider: firstString(asObject(models[role]).provider), model: firstString(asObject(models[role]).model) });
+      const modelOf = (role) => {
+        const roleCfg = asObject(asObject(models.roles)[role] ?? models[role]);
+        return {
+          provider: firstString(roleCfg.provider),
+          model: firstString(roleCfg.model),
+          reasoningEffort: firstString(roleCfg.reasoningEffort),
+        };
+      };
       const worker = modelOf('worker');
       const advisorModel = modelOf('advisor');
       const schedulerModel = modelOf('scheduler');
       const poolKeys = Object.keys(pools);
       const routing = projectRoutingOf(project);
       return {
+        ...devicePolicyDraft(config.devicePolicy),
+        devicePolicyBaseline: devicePolicyDraft(config.devicePolicy),
+        poolsBaseline: { ...pools },
+        attemptsBaseline: String(routing.maxAttempts),
         acceptMode: advisor.acceptMode === 'confirm' ? 'confirm' : 'auto',
         maxProposalsPerPass: String(numberOr(advisor.maxProposalsPerPass, 3)),
         maxPendingProposals: String(numberOr(advisor.maxPendingProposals, 20)),
@@ -18278,9 +18989,7 @@ window.__ModuleLoader__.load({
           model: firstString(reviewer.model),
           reasoningEffort: firstString(reviewer.reasoningEffort),
         })),
-        pools: poolKeys.length > 0
-          ? poolKeys.map((key, index) => ({ id: 'settings-pool-' + index, key, value: String(numberOr(pools[key], 0)) }))
-          : [{ id: 'settings-pool-default', key: 'gpu', value: '1' }],
+        pools: poolKeys.map((key, index) => ({ id: 'settings-pool-' + index, key, value: String(numberOr(pools[key], 0)) })),
         workerProvider: worker.provider,
         workerModel: worker.model,
         workerEffort: firstString(worker.reasoningEffort),
@@ -18298,7 +19007,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Build the partial project config sent by `project.update`. */
-    function settingsConfigFromDraft(draft, project, promptDefaults) {
+    function settingsConfigFromDraft(draft, project, promptDefaults, t) {
       const config = projectConfig(project);
       const advisor = Object.assign({}, asObject(config.advisor));
       const auto = Object.assign({}, asObject(config.auto));
@@ -18321,8 +19030,12 @@ window.__ModuleLoader__.load({
       const routing = {
         advisorMaySelectModels: draft.advisorMaySelectModels === true,
         autoUpgrade: draft.autoUpgrade === true,
-        maxAttempts: Math.max(1, Math.min(3, parseInteger(draft.routingMaxAttempts, 2))),
       };
+      if (draft.attemptsBaseline !== draft.routingMaxAttempts) {
+        const attempts = Number(draft.routingMaxAttempts);
+        if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > 10) throw new Error(t('ws.settings.invalid'));
+        routing.maxAttempts = attempts;
+      }
       const modelOptions = [];
       for (const row of asArray(draft.modelOptions)) {
         const provider = String(row?.provider === undefined || row?.provider === null ? '' : row?.provider).trim();
@@ -18335,7 +19048,7 @@ window.__ModuleLoader__.load({
         const priceIn = Number(row?.priceIn);
         const priceOut = Number(row?.priceOut);
         if (!Number.isFinite(priceIn) || priceIn < 0 || !Number.isFinite(priceOut) || priceOut < 0) {
-          throw new Error(t('ws.settings.invalid'));
+          throw new Error(typeof t === 'function' ? t('ws.settings.invalid') : 'Invalid settings');
         }
         modelOptions.push(Object.assign(
           { provider, model },
@@ -18365,15 +19078,23 @@ window.__ModuleLoader__.load({
       const pools = {};
       for (const row of draft.pools) {
         const key = String(row?.key === undefined || row?.key === null ? '' : row?.key).trim();
-        const amount = parseInteger(row?.value, 0);
-        if (!key || amount <= 0) continue;
+        const amount = finiteNumber(row?.value);
+        if (!key || !Number.isSafeInteger(amount) || amount < 0) throw new Error(t('ws.settings.invalid'));
+        if (Object.prototype.hasOwnProperty.call(pools, key)) throw new Error(t('wizard.pools.duplicate'));
+        if (config.resourcePools?.[key] !== amount) {
+          if (key === 'machines') throw new Error(t('wizard.execution.machines'));
+          const max = executionLimits(config.executionMode, project?.executionModes).pool;
+          if (key === 'gpu' && amount > max) throw new Error(t('wizard.execution.range', { min: 0, max }));
+        }
         pools[key] = amount;
       }
       // A10: a stale settings tab must not erase a pool added elsewhere (the
       // report saw a custom d1pair pool disappear on the next save). Only send
       // resourcePools when the edited rows actually differ from the project.
       const poolsFingerprint = (value) => JSON.stringify(Object.keys(value ?? {}).sort().map((key) => [key, Number(value[key] ?? 0)]));
-      const poolsChanged = poolsFingerprint(pools) !== poolsFingerprint(projectConfig(project).resourcePools);
+      const originalPools = poolsFingerprint(draft.poolsBaseline ?? config.resourcePools);
+      const poolsChanged = poolsFingerprint(pools) !== originalPools;
+      if (poolsChanged && originalPools !== poolsFingerprint(config.resourcePools)) throw new Error(t('device.poolsChanged'));
       // The Host reads config.models.roles[role]; the legacy flat
       // config.models[role] is only a pre-refactor alias. Writing only the flat
       // key was silently dropped by the Host role projection, which is why a
@@ -18404,7 +19125,22 @@ window.__ModuleLoader__.load({
       setPrompt('workerPrefix', draft.workerPrefix);
       setPrompt('advisor', draft.advisorPrompt);
       setPrompt('scheduler', draft.schedulerPrompt);
+      // Compare against what was originally displayed, not against a newly
+      // polled project. An unrelated settings save must not undo another edit.
+      const initial = draft.devicePolicyBaseline;
+      const policyChanged = initial && Object.keys(initial).some(key => draft[key] !== initial[key]);
+      let devicePolicy;
+      if (policyChanged) {
+        const current = devicePolicyDraft(config.devicePolicy);
+        if (Object.keys(initial).some(key => initial[key] !== current[key])) throw new Error(t('device.changed'));
+        if (!EXECUTION_MODES.includes(config.executionMode)) throw new Error(t('device.legacy'));
+        if (project?.executionModes?.devicePolicy !== true) throw new Error(t('device.unsupported'));
+        const parsed = readDevicePolicy({ ...draft, executionMode: config.executionMode }, project.executionModes);
+        if (parsed.issue) throw new Error(t(parsed.issue));
+        devicePolicy = parsed.policy;
+      }
       return {
+        ...(policyChanged ? { devicePolicy } : {}),
         ...(poolsChanged ? { resourcePools: pools } : {}),
         maxRunningNodes: Math.max(1, parseInteger(draft.maxRunningNodes, 4)),
         maxNodes: Math.max(1, parseInteger(draft.maxNodes, 60)),
@@ -18421,12 +19157,13 @@ window.__ModuleLoader__.load({
     }
 
     /** The settings entry point only links to pages; configuration lives in tabs. */
+
     /** Project settings page body (advisor/auto budgets/limits/pools/models/prompts). */
     function SettingsModal({ project, projectId, cluster, catalogProviders, catalogOptions = [], promptDefaults, promptPlaceholders, onSave, onSavePlacementPolicy, t }) {
       const [draft, setDraft] = React.useState(() => settingsDraftOf(project, promptDefaults));
       const [saving, setSaving] = React.useState(false);
       const [error, setError] = React.useState('');
-      const poolSeqRef = React.useRef(1);
+      const poolSeqRef = React.useRef(draft.pools.length);
       const reviewerSeqRef = React.useRef(asArray(draft.reviewers).length);
       const initialPlacement = placementPolicyOf(project);
       const [placementText, setPlacementText] = React.useState(initialPlacement.text);
@@ -18584,16 +19321,29 @@ window.__ModuleLoader__.load({
         }));
       };
       const reset = () => {
-        setDraft(settingsDraftOf(project, promptDefaults));
+        const next = settingsDraftOf(project, promptDefaults);
+        poolSeqRef.current = next.pools.length;
+        setDraft(next);
         setError('');
       };
       const save = async () => {
         if (saving) return;
-        const config = settingsConfigFromDraft(draft, project, promptDefaults);
+        let config;
+        try {
+          config = settingsConfigFromDraft(draft, project, promptDefaults, t);
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : t('ws.settings.invalid'));
+          return;
+        }
         // resourcePools is omitted when the pool rows were not edited, so an
         // unchanged save must not demand them here (the Host keeps the old value).
         if (config.resourcePools !== undefined && Object.keys(config.resourcePools).length === 0) {
           setError(t('wizard.pools.required'));
+          return;
+        }
+        if (projectConfig(project).executionMode === 'opensandbox' && config.maxNodeTimeoutMinutes > executionLimits('opensandbox', project?.executionModes).minutes
+          && (config.maxNodeTimeoutMinutes !== projectMaxTimeoutMinutes(project) || config.nodeTimeoutMinutes !== projectDefaultTimeoutMinutes(project))) {
+          setError(sandboxHint(t, project?.executionModes));
           return;
         }
         if (config.nodeTimeoutMinutes > config.maxNodeTimeoutMinutes) {
@@ -18611,7 +19361,14 @@ window.__ModuleLoader__.load({
         const result = await onSave(config);
         setSaving(false);
         if (result !== null && result !== undefined && result?.ok === true) {
-          // Settings is a page, not a modal: a successful save stays in place.
+          // Reset the dirty baseline only after a confirmed write, preserving
+          // any fields the user did not submit.
+          if (config.resourcePools) setDraft(previous => ({ ...previous, poolsBaseline: { ...config.resourcePools } }));
+          if (config.routing?.maxAttempts) setDraft(previous => ({ ...previous, attemptsBaseline: String(config.routing.maxAttempts) }));
+          if (Object.prototype.hasOwnProperty.call(config, 'devicePolicy')) {
+            const saved = devicePolicyDraft(config.devicePolicy);
+            setDraft(previous => ({ ...previous, ...saved, devicePolicyBaseline: saved }));
+          }
         } else {
           setError((result && result?.error) || t('ws.settings.error'));
         }
@@ -18646,8 +19403,12 @@ window.__ModuleLoader__.load({
             ariaLabel: t('ws.settings.model.' + role) + ' ' + t('ws.settings.model.provider'),
             options: providerChoicesOf(catalogProviders, provider, t),
             onChange: (event) => {
-              setField(providerKey, event?.target.value);
-              setField(modelKey, '');
+              const nextProvider = String(event?.target?.value ?? '');
+              setField(providerKey, nextProvider);
+              const nextChoices = nextProvider !== ''
+                ? modelChoicesOf(catalogProviders, nextProvider, '', t).filter((c) => c && c.value !== '')
+                : [];
+              setField(modelKey, nextChoices.length > 0 ? nextChoices[0].value : '');
               if (effortKey) setField(effortKey, '');
             },
           }),
@@ -18905,7 +19666,7 @@ window.__ModuleLoader__.load({
               h(LabField, { label: t('ws.settings.maxAttempts') },
                 h(LabInput, {
                   type: 'number',
-                  value: draft.routingMaxAttempts,
+                  value: draft.routingMaxAttempts, min: 1, max: 10, step: 1,
                   ariaLabel: t('ws.settings.maxAttempts'),
                   onChange: (event) => setField('routingMaxAttempts', event?.target.value),
                 })),
@@ -19022,6 +19783,10 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'rl-settings-section' },
               h('h3', { className: 'rl-settings-section-title' }, t('ws.settings.section.pools')),
+              EXECUTION_MODES.includes(projectConfig(project).executionMode)
+                ? h(LabInfoRow, { label: t('wizard.execution.title'), value: t('wizard.execution.' + projectConfig(project).executionMode) }) : null,
+              h('p', { className: 'rl-hint' }, t('wizard.execution.policy')),
+              projectConfig(project).executionMode === 'opensandbox' ? h('p', { className: 'rl-hint' }, sandboxHint(t, project?.executionModes)) : null,
               h(
                 'div',
                 { className: 'rl-successor-needs' },
@@ -19038,12 +19803,18 @@ window.__ModuleLoader__.load({
                     h(LabInput, {
                       type: 'number',
                       value: row?.value,
+                      min: 0, step: 1, max: row.key === 'gpu' ? executionLimits(projectConfig(project).executionMode, project?.executionModes).pool : undefined,
                       ariaLabel: t('wizard.pool.value'),
                       onChange: (event) => setPool(row?.id, 'value', event?.target.value),
                     }),
                     h(LabButton, { label: '✕', variant: 'ghost', title: t('wizard.pool.remove'), onClick: () => removePool(row?.id) }),
                   )),
               ),
+              h(DevicePolicyFields, {
+                values: { ...draft, executionMode: projectConfig(project).executionMode },
+                capabilities: project?.executionModes, disabled: saving, t,
+                onChange: patch => { setDraft(previous => ({ ...previous, ...patch })); setError(''); },
+              }),
               h('p', { className: 'rl-hint' }, t('ws.settings.pools.hint')),
               h('div', { className: 'rl-form-actions' }, h(LabButton, { label: t('wizard.pool.add'), variant: 'ghost', onClick: addPool })),
             ),
@@ -19252,7 +20023,6 @@ window.__ModuleLoader__.load({
         ),
       );
     }
-
 
     /** Migration phase 2/3 controls: explicit S14 parity acknowledgement. */
     function MigrationPanel({ project, projectId, reload, t }) {
@@ -19690,6 +20460,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Successor dialog: creates one planned child from the parent HEAD and seals it. */
+
     /** Catalog-backed model selector: provider/model selects (no free text) + effort. */
     function ModelPicker({ model, onChange, modelOptions, modelProviders, disabled, t }) {
       const record = asObject(model);
@@ -19806,7 +20577,8 @@ window.__ModuleLoader__.load({
     function SuccessorModal({ project, parent, onClose, onSubmit, modelOptions, modelProviders, t }) {
       const parentId = nodeIdOf(parent);
       const parentTitle = nodeTitleOf(parent, t);
-      const parentNeeds = nodeNeedsEntries(parent);
+      const parentNeeds = nodeNeedsEntries(parent).filter(({ key }) =>
+        !projectConfig(project).executionMode || (key !== 'gpu' && key !== 'machines'));
       const [title, setTitle] = React.useState('');
       const [prompt, setPrompt] = React.useState('');
       const [criteria, setCriteria] = React.useState('');
@@ -19820,14 +20592,21 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState('');
       const [model, setModel] = React.useState(null);
       const needSeqRef = React.useRef(needs.length);
-      const maxMinutes = Math.round(projectMaxTimeoutMinutes(project));
+      const maxMinutes = Math.min(Math.round(projectMaxTimeoutMinutes(project)),
+        executionLimits(projectConfig(project).executionMode, project?.executionModes).minutes);
 
       const updateNeed = (id, field, value) => {
         setNeeds((previous) => previous.map((need) => (need.id === id ? { ...need, [field]: value } : need)));
       };
+      const poolKeys = nodePoolKeys(project);
       const addNeed = () => {
         needSeqRef.current += 1;
-        setNeeds((previous) => previous.concat([{ id: 'need-' + needSeqRef.current, key: '', value: '1' }]));
+        setNeeds((previous) => {
+          const used = new Set(previous.map((need) => String(need?.key ?? '').trim()).filter(Boolean));
+          const defaultKey = poolKeys.find((k) => !used.has(k)) ?? poolKeys[0];
+          if (!defaultKey) return previous;
+          return previous.concat([{ id: 'need-' + needSeqRef.current, key: defaultKey, value: defaultKey === 'gpu' ? '0' : defaultKey === 'machines' ? '' : '1' }]);
+        });
       };
       const removeNeed = (id) => {
         setNeeds((previous) => previous.filter((need) => need.id !== id));
@@ -19852,18 +20631,8 @@ window.__ModuleLoader__.load({
           setError(t('ws.inspector.timebox.invalid', { max: maxMinutes }));
           return;
         }
-        const needsMap = {};
-        for (const need of needs) {
-          const key = String(need.key === undefined || need.key === null ? '' : need.key).trim();
-          if (!key) continue;
-          const amount = parseInteger(need.value, 0);
-          if (amount <= 0) continue;
-          if (Object.prototype.hasOwnProperty.call(needsMap, key)) {
-            setError(t('wizard.pools.duplicate'));
-            return;
-          }
-          needsMap[key] = amount;
-        }
+        const { needs: needsMap, error: invalid } = collectNodeNeeds(needs, project, t);
+        if (invalid) { setError(invalid); return; }
         const modelPayload = modelPayloadOf(model);
         setSubmitting(true);
         setError('');
@@ -19956,8 +20725,7 @@ window.__ModuleLoader__.load({
                     'div',
                     { key: need.id, className: 'rl-need-row' },
                     (() => {
-                      const poolKeys = Object.keys(projectConfig(project).resourcePools);
-                      const values = poolKeys.concat(['machines']);
+                      const values = poolKeys.slice();
                       const current = String(need.key === undefined || need.key === null ? '' : need.key).trim();
                       if (current !== '' && values.indexOf(current) < 0) values.push(current);
                       return h(LabSelect, {
@@ -19970,19 +20738,20 @@ window.__ModuleLoader__.load({
                     h(LabInput, {
                       type: 'number',
                       value: need.value,
+                      min: need.key === 'machines' ? 1 : 0, step: 1, max: nodeResourceMax(need.key, project, needs),
                       ariaLabel: t('ws.successor.needValue'),
                       onChange: (event) => updateNeed(need.id, 'value', event?.target.value),
                     }),
                     h(LabButton, { label: '✕', variant: 'ghost', title: t('ws.successor.removeNeed'), onClick: () => removeNeed(need.id) }),
                   )),
               ),
-              Object.keys(projectConfig(project).resourcePools).length === 0
+              poolKeys.length === 0
                 ? h('p', { className: 'rl-hint' }, t('ws.needs.noPools'))
                 : null,
               h('div', { className: 'rl-form-actions' }, h(LabButton, {
                 label: t('ws.successor.addNeed'),
                 variant: 'ghost',
-                disabled: Object.keys(projectConfig(project).resourcePools).length === 0,
+                disabled: poolKeys.length === 0,
                 onClick: addNeed,
               })),
             ),
@@ -20125,7 +20894,7 @@ window.__ModuleLoader__.load({
         if (busy) return;
         setBusy(true);
         try { await acquireOperatorCredential(t); }
-        catch { /* the localised banner remains; reads stay available */ }
+        catch (error) { reportClientFault('operator.refresh', error); }
         finally { setBusy(false); }
       };
       if (ready) return null;
@@ -20306,12 +21075,16 @@ window.__ModuleLoader__.load({
       const frameRef = React.useRef(null);
       const pingRef = React.useRef(null);
       const timerRef = React.useRef(null);
+      const chatTimerRef = React.useRef(null);
+      const kernelsSeqRef = React.useRef(0);
+      const selectKernelSeqRef = React.useRef(0);
 
       React.useEffect(() => {
         aliveRef.current = true;
         return () => {
           aliveRef.current = false;
           if (timerRef.current !== null) clearTimeout(timerRef.current);
+          if (chatTimerRef.current !== null) clearTimeout(chatTimerRef.current);
           if (pingRef.current !== null) clearInterval(pingRef.current);
         };
       }, []);
@@ -20321,17 +21094,26 @@ window.__ModuleLoader__.load({
         return frame === null || frame === undefined ? null : frame.contentWindow;
       }, []);
 
+      const expectedPerfettoOrigin = React.useCallback((originKind) => {
+        if (originKind === 'local') {
+          const locOrigin = typeof window !== 'undefined' ? window.location?.origin : '';
+          return typeof locOrigin === 'string' && locOrigin !== '' && locOrigin !== 'null' ? locOrigin : '*';
+        }
+        return TRACE_PERFETTO_ORIGIN;
+      }, []);
+
       const postPerfetto = React.useCallback((payload, transfer) => {
         const target = perfettoWindow();
         if (target === null) return false;
+        const targetOrigin = expectedPerfettoOrigin(perfetto.origin);
         try {
-          if (Array.isArray(transfer) && transfer.length > 0) target.postMessage(payload, '*', transfer);
-          else target.postMessage(payload, '*');
+          if (Array.isArray(transfer) && transfer.length > 0) target.postMessage(payload, targetOrigin, transfer);
+          else target.postMessage(payload, targetOrigin);
           return true;
         } catch (reason) {
           return false;
         }
-      }, [perfettoWindow]);
+      }, [perfettoWindow, expectedPerfettoOrigin, perfetto.origin]);
 
       // PING/PONG: the Perfetto message channel is not buffered, so the trace
       // can only be posted after the UI answers PONG.
@@ -20342,9 +21124,11 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (active === false || typeof window === 'undefined') return undefined;
         const origin = perfetto.origin;
+        const allowedOrigin = expectedPerfettoOrigin(origin);
         const onMessage = (event) => {
           const target = perfettoWindow();
           if (target === null || event.source !== target) return;
+          if (allowedOrigin !== '*' && typeof event.origin === 'string' && event.origin !== '' && event.origin !== allowedOrigin) return;
           if (event.data === 'PONG') {
             if (pingRef.current !== null) clearInterval(pingRef.current);
             pingRef.current = null;
@@ -20461,30 +21245,31 @@ window.__ModuleLoader__.load({
       }, [traceId, perfetto.state, summary, postPerfetto, tr]);
 
       const loadKernels = React.useCallback(async (id, sortKey, query) => {
+        const seq = kernelsSeqRef.current + 1;
+        kernelsSeqRef.current = seq;
         try {
           const data = await api.fetchTrace(id, 'kernels', { sort: sortKey, q: query, limit: 200 }, tr);
-          if (!aliveRef.current) return;
+          if (!aliveRef.current || kernelsSeqRef.current !== seq) return;
           setKernels({
             rows: asArray(asObject(data).rows),
             matched: numberOr(asObject(data).matched, 0),
             total: numberOr(asObject(data).total, 0),
           });
         } catch (reason) {
-          if (!isAbortError(reason)) setActionError(describeError(reason, tr));
+          if (kernelsSeqRef.current === seq && !isAbortError(reason)) setActionError(describeError(reason, tr));
         }
       }, [tr]);
 
       React.useEffect(() => {
         if (phase !== 'ready' || traceId === '') return undefined;
-        void loadKernels(traceId, sort, '');
-        return undefined;
-      }, [phase, traceId, loadKernels]);
-
-      React.useEffect(() => {
-        if (traceId === '') return undefined;
-        const handle = setTimeout(() => { void loadKernels(traceId, sort, search); }, 150);
+        const delay = search === '' ? 0 : 150;
+        if (delay === 0) {
+          void loadKernels(traceId, sort, '');
+          return undefined;
+        }
+        const handle = setTimeout(() => { void loadKernels(traceId, sort, search); }, delay);
         return () => clearTimeout(handle);
-      }, [search, sort, traceId, loadKernels]);
+      }, [phase, search, sort, traceId, loadKernels]);
 
       const openTrace = async (payload) => {
         setPhase('loading');
@@ -20516,8 +21301,19 @@ window.__ModuleLoader__.load({
           return;
         }
         try {
-          const text = await file.text();
-          await openTrace({ content: text, name: firstString(file.name) || 'uploaded-trace.json' });
+          const displayName = firstString(file.name) || 'uploaded-trace.json';
+          if (displayName.toLowerCase().endsWith('.gz')) {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            let binary = '';
+            const chunk = 0x8000;
+            for (let offset = 0; offset < bytes.length; offset += chunk) {
+              binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+            }
+            await openTrace({ encoding: 'gzip-base64', contentBase64: btoa(binary), name: displayName });
+          } else {
+            const text = await file.text();
+            await openTrace({ content: text, name: displayName });
+          }
         } catch (reason) {
           setActionError(describeError(reason, tr));
         } finally {
@@ -20544,19 +21340,21 @@ window.__ModuleLoader__.load({
 
       const selectKernel = async (kernelIndex, openDetail) => {
         if (!Number.isInteger(kernelIndex) || traceId === '') return;
+        const seq = selectKernelSeqRef.current + 1;
+        selectKernelSeqRef.current = seq;
         setBusy('kernel');
         setActionError('');
         try {
           const data = await api.fetchTrace(traceId, 'kernel', { kernel: kernelIndex }, tr);
-          if (!aliveRef.current) return;
+          if (!aliveRef.current || selectKernelSeqRef.current !== seq) return;
           const payload = asObject(data);
           setSelected({ index: kernelIndex, detail: asObject(payload.detail), actions: asArray(payload.actions) });
           setShowDetail(openDetail === true);
           revealInPerfetto(payload.detail);
         } catch (reason) {
-          setActionError(describeError(reason, tr));
+          if (selectKernelSeqRef.current === seq) setActionError(describeError(reason, tr));
         } finally {
-          setBusy('');
+          if (selectKernelSeqRef.current === seq) setBusy('');
         }
       };
 
@@ -20565,7 +21363,10 @@ window.__ModuleLoader__.load({
       const pollChat = async (before) => {
         for (let attempt = 0; attempt < TRACE_CHAT_TRIES; attempt += 1) {
           if (!aliveRef.current) return;
-          await new Promise((resolve) => { timerRef.current = setTimeout(resolve, TRACE_CHAT_POLL_MS); });
+          await new Promise((resolve) => {
+            if (chatTimerRef.current !== null) clearTimeout(chatTimerRef.current);
+            chatTimerRef.current = setTimeout(() => { chatTimerRef.current = null; resolve(); }, TRACE_CHAT_POLL_MS);
+          });
           if (!aliveRef.current) return;
           try {
             const data = await api.fetchChat(projectId, undefined, tr);
@@ -20597,13 +21398,23 @@ window.__ModuleLoader__.load({
             kernel: selected.index,
             question,
           }, tr);
-          const before = asArray(chat).length;
           const command = await api.command({ type: 'project.chat', projectId, text: asObject(promptData).prompt }, undefined, tr);
           if (!aliveRef.current) return;
           const messages = asArray(asObject(command).messages);
           if (messages.length > 0) setChat(messages);
           setQuestion('');
-          await pollChat(before);
+          let lastUserIdx = -1;
+          for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
+            if (asObject(messages[idx]).role === 'user') { lastUserIdx = idx; break; }
+          }
+          const alreadyAnswered = lastUserIdx >= 0
+            && messages.slice(lastUserIdx + 1).some((entry) => asObject(entry).role !== 'user');
+          if (alreadyAnswered) {
+            setNotice('');
+          } else {
+            const before = messages.length > 0 ? messages.length : asArray(chat).length;
+            await pollChat(before);
+          }
         } catch (reason) {
           setNotice('');
           setActionError(describeError(reason, tr));
@@ -20841,15 +21652,16 @@ window.__ModuleLoader__.load({
           h('div', { className: 'rl-trace-compare-totals' },
             h('span', { className: 'rl-hint' }, tr('ws.trace.compareTotal')),
             totals.map((total, index) => h('span', { key: 'total-' + index, className: 'rl-trace-chip' },
-              firstString(total.name) + (index === 0 ? ' (基准)' : '') + ' · ' + formatTraceMicros(numberOr(total.totalKernelUs, 0))
-              + (index === 0 ? '' : ' · ' + formatDeltaPct(numberOr(total.deltaPct, 0)))))),
+              firstString(total.name) + (index === 0 ? ` (${tr('ws.trace.compareBaseline')})` : '') + ' · ' + formatTraceMicros(numberOr(total.totalKernelUs, 0))
+              + (index === 0 ? '' : ' · ' + (total.deltaPct === null || total.deltaPct === undefined ? '—' : formatDeltaPct(numberOr(total.deltaPct, 0))))))),
           h('div', { className: 'rl-trace-compare-table-wrap' },
             h('table', { className: 'rl-trace-compare-table' },
               h('thead', null,
                 h('tr', null,
                   h('th', null, tr('ws.trace.compareKernel')),
                   columns.map((column, index) => h('th', { key: 'col-' + index }, firstString(column.name) || firstString(column.traceId))),
-                  h('th', null, tr('ws.trace.compareDelta')))),
+                  columns.slice(1).map((column, index) => h('th', { key: 'delta-head-' + index },
+                    columns.length === 2 ? tr('ws.trace.compareDelta') : `${tr('ws.trace.compareDelta')} ${firstString(column.name) || firstString(column.traceId)}`)))),
               h('tbody', null,
                 rows.map((row, rowIndex) => {
                   const cells = asArray(row.perTrace);
@@ -20860,7 +21672,11 @@ window.__ModuleLoader__.load({
                       key: 'cell-' + index,
                       className: index === numberOr(row.fastest, -1) ? 'rl-trace-compare-fast' : '',
                     }, formatTraceMicros(numberOr(asObject(cell).sumUs, 0)))),
-                    h('td', null, cells.length > 1 ? formatDeltaPct(numberOr(deltas[1], 0)) : '—'));
+                    columns.slice(1).map((_, deltaIndex) => {
+                      const rawDelta = deltas[deltaIndex + 1];
+                      return h('td', { key: 'delta-' + deltaIndex },
+                        rawDelta === null || rawDelta === undefined ? '—' : formatDeltaPct(numberOr(rawDelta, 0)));
+                    }));
                 })))), 
           compare.truncated === true ? h('p', { className: 'rl-hint' }, tr('ws.trace.compareTruncated', { count: numberOr(compare.rowCount, 0) })) : null);
       })();
@@ -21005,10 +21821,10 @@ window.__ModuleLoader__.load({
               h('div', { className: 'rl-section' },
                 h('span', { className: 'rl-section-title', title: firstString(kernelRow.name) }, firstString(kernelRow.shortName)),
                 h(LabInfoRow, { label: tr('ws.trace.device'), value: tr('ws.trace.deviceStream', { device: numberOr(kernelRow.device, 0), stream: numberOr(kernelRow.stream, 0) }) }),
-                h(LabInfoRow, { label: tr('ws.trace.sort.max'), value: formatTraceMicros(kernelRow.dur) }),
+                h(LabInfoRow, { label: tr('ws.trace.launchDur'), value: formatTraceMicros(kernelRow.dur) }),
                 h(LabInfoRow, { label: tr('ws.trace.aggregate'), value: tr('ws.trace.sort.count') + ' ' + String(numberOr(aggregate.count, 0)) + ' · ' + tr('ws.trace.sort.sum') + ' ' + formatTraceMicros(aggregate.sumUs) + ' · p99 ' + formatTraceMicros(aggregate.p99Us) }),
                 h(LabInfoRow, { label: tr('ws.trace.layout'), value: (Array.isArray(kernelRow.grid) ? 'grid [' + kernelRow.grid.join('x') + '] ' : '') + (Array.isArray(kernelRow.block) ? 'block [' + kernelRow.block.join('x') + ']' : '') || '—' }),
-                h(LabInfoRow, { label: tr('ws.trace.launch'), value: firstString(asObject(kernelRow.launchOp).name, '—') }),
+                h(LabInfoRow, { label: tr('ws.trace.launch'), value: firstString(asObject(selected.detail).launchOp?.name || asObject(kernelRow.launchOp).name, '—') }),
                 h(LabInfoRow, { label: tr('ws.trace.inputs'), value: formatTraceShape(asObject(selected.detail).inputs?.dims) }),
                 h(LabInfoRow, { label: tr('ws.trace.dtypes'), value: asArray(asObject(selected.detail).dtypes).length > 0 ? asArray(asObject(selected.detail).dtypes).join(', ') : '—' })),
               asArray(asObject(selected.detail).stack).length > 0
@@ -21039,7 +21855,15 @@ window.__ModuleLoader__.load({
                       type: 'button',
                       className: 'rl-btn' + (isNode ? ' rl-btn-primary' : ''),
                       disabled: busy !== '',
-                      onClick: () => { if (isNode) setNodeDialog({ action: id }); else void dispatchAction(id); },
+                      onClick: () => {
+                        if (isNode) { setNodeDialog({ action: id }); return; }
+                        if (id === 'ask' && question.trim() === '') {
+                          const input = typeof document !== 'undefined' ? document.querySelector('.rl-trace-ask input') : null;
+                          if (input && typeof input.focus === 'function') input.focus();
+                          return;
+                        }
+                        void dispatchAction(id);
+                      },
                     }, tr('ws.trace.action.' + id));
                   })),
                 h('div', { className: 'rl-trace-ask' },
@@ -21139,8 +21963,8 @@ window.__ModuleLoader__.load({
         return { error };
       }
 
-      componentDidCatch(error, info) {
-        console.error('[metainfer-research-lab] panel crashed:', error, info);
+      componentDidCatch(error) {
+        reportClientFault('panel.render', error);
       }
 
       render() {
@@ -21167,7 +21991,8 @@ window.__ModuleLoader__.load({
       try {
         const text = JSON.stringify(value, null, 2);
         return text.length > max ? text.slice(0, max) + '\n…' : text;
-      } catch {
+      } catch (error) {
+        reportClientFault('observer.preview', error);
         return String(value);
       }
     }
@@ -21190,7 +22015,7 @@ window.__ModuleLoader__.load({
       return firstString(asObject(asObject(node).priority).class) || 'p2';
     }
 
-    function DispatchQueuePanel({ projectId, t }) {
+    function DispatchQueuePanel({ projectId, active = true, t }) {
       const [snapshot, setSnapshot] = React.useState({ loading: true, state: null, facts: null, metrics: null, budgets: null, error: '', failed: {} });
       // Q5: pruned/deferred nodes stay in the DAG for restoration, but are not
       // part of the executable queue. Default to hiding them, with an explicit
@@ -21220,16 +22045,33 @@ window.__ModuleLoader__.load({
         setSnapshot({ loading: false, state, facts, metrics, budgets, failed, error });
       }, [projectId, t]);
       React.useEffect(() => {
+        if (active === false) return undefined;
         const controller = new AbortController();
         let timer = null;
+        const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
         const tick = async () => {
           if (controller.signal.aborted) return;
-          await load(controller.signal);
+          if (!isHidden()) await load(controller.signal);
           if (!controller.signal.aborted) timer = setTimeout(tick, 4000);
         };
+        const onVis = () => {
+          if (!isHidden() && !controller.signal.aborted) {
+            if (timer !== null) { clearTimeout(timer); timer = null; }
+            void tick();
+          }
+        };
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVis);
+        }
         void tick();
-        return () => { controller.abort(); if (timer !== null) clearTimeout(timer); };
-      }, [load]);
+        return () => {
+          controller.abort();
+          if (timer !== null) clearTimeout(timer);
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVis);
+          }
+        };
+      }, [active, load]);
       const nodes = asArray(asObject(snapshot.state).nodes);
       const running = nodes.filter((node) => node?.status === 'running');
       const queued = nodes.filter((node) => node?.status === 'planned' || node?.status === 'proposed' || node?.status === 'deferred');
@@ -21367,7 +22209,7 @@ window.__ModuleLoader__.load({
         setLoading(true);
         setError('');
         try {
-          const data = await api.fetchEvents(projectId, 0, signal, t);
+          const data = await api.fetchEvents(projectId, 0, signal, t, 150, true);
           if (!signal?.aborted) { setEvents(asArray(asObject(data).events)); setError(''); }
         } catch (reason) {
           if (!signal?.aborted && !isAbortError(reason)) setError(describeError(reason, t));
@@ -21523,6 +22365,7 @@ window.__ModuleLoader__.load({
     // ---- top-level expert management ----------------------------------------
     // The server owns the enumerable catalogs (GET /experts); these helpers only
     // choose how to render them. No tool/trigger/level list is duplicated here.
+
     const EXPERT_EDIT_LEVELS = Object.freeze(['branch', 'lead', 'chief']);
     const EXPERT_LIFECYCLE_STATES = Object.freeze(['catalog', 'active', 'draining', 'retired']);
 
@@ -21911,7 +22754,7 @@ window.__ModuleLoader__.load({
             },
           }, undefined, t);
           await load(undefined);
-          setNotice(t('ws.experts.created', { id: firstString(createDraft.id) }));
+          setNotice(t('ws.experts.create.created', { id: firstString(createDraft.id) }));
           closeCreate();
         } catch (reasonValue) {
           if (!isAbortError(reasonValue)) setError(describeError(reasonValue, t) || t('ws.experts.create.error.save'));
@@ -22439,7 +23282,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ObserverPanel({ projectId, t }) {
+    function ObserverPanel({ projectId, active = true, t }) {
       const [snapshot, setSnapshot] = React.useState({ loading: true, observer: {}, events: [], error: '', live: false });
       const loadObserver = React.useCallback(async (signal) => {
         const data = await api.fetchObserver(projectId, signal, t);
@@ -22453,12 +23296,16 @@ window.__ModuleLoader__.load({
         return () => controller.abort();
       }, [loadObserver, t]);
       React.useEffect(() => {
-        if (snapshot.live !== true) return undefined;
+        if (active === false || snapshot.live !== true) return undefined;
         const controller = new AbortController();
         let cancelled = false;
         const loop = async () => {
           let cursor = Number(asObject(snapshot.observer).cursor) || 0;
           while (!cancelled) {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+              continue;
+            }
             try {
               const page = asObject(await api.waitForEvents(projectId, controller.signal, t, cursor, 60_000));
               if (cancelled) return;
@@ -22472,16 +23319,15 @@ window.__ModuleLoader__.load({
               }));
               await loadObserver(controller.signal);
             } catch (reason) {
-              if (!cancelled && !isAbortError(reason)) {
-                setSnapshot((previous) => ({ ...previous, live: false, error: describeError(reason, t) }));
-                return;
-              }
+              if (cancelled || isAbortError(reason)) return;
+              setSnapshot((previous) => ({ ...previous, live: false, error: describeError(reason, t) }));
+              return;
             }
           }
         };
         void loop();
         return () => { cancelled = true; controller.abort(); };
-      }, [snapshot.live, projectId, t, loadObserver]);
+      }, [active, snapshot.live, projectId, t, loadObserver]);
       const observer = asObject(snapshot.observer);
       const running = asArray(observer.running);
       const stalled = asArray(observer.stalled);
@@ -22532,7 +23378,7 @@ window.__ModuleLoader__.load({
         const controller = new AbortController();
         Promise.allSettled([
           api.fetchRuns(projectId, controller.signal, t),
-          api.fetchEvents(projectId, 0, controller.signal, t),
+          api.fetchEvents(projectId, 0, controller.signal, t, MAX_LOG_EVENTS, true),
           api.fetchObserver(projectId, controller.signal, t),
         ]).then((results) => {
           if (controller.signal.aborted) return;
@@ -22597,11 +23443,11 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ObservabilityDrawer({ projectId, onClose, embedded = false, t }) {
+    function ObservabilityDrawer({ projectId, onClose, embedded = false, active: drawerActive = true, t }) {
       const [tab, setTab] = React.useState('queue');
       const tabs = [
-        { id: 'queue', labelKey: 'ws.obs.tab.queue', render: () => h(DispatchQueuePanel, { projectId, t }) },
-        { id: 'observer', labelKey: 'ws.obs.tab.observer', render: () => h(ObserverPanel, { projectId, t }) },
+        { id: 'queue', labelKey: 'ws.obs.tab.queue', render: () => h(DispatchQueuePanel, { projectId, active: drawerActive, t }) },
+        { id: 'observer', labelKey: 'ws.obs.tab.observer', render: () => h(ObserverPanel, { projectId, active: drawerActive, t }) },
         { id: 'failures', labelKey: 'ws.obs.tab.failures', render: () => h(FailureClusterPanel, { projectId, t }) },
         { id: 'timeline', labelKey: 'ws.obs.tab.timeline', render: () => h(EventTimelinePanel, { projectId, t }) },
         { id: 'claims', labelKey: 'ws.obs.tab.claims', render: () => h(ClaimEvidencePanel, { projectId, t }) },
@@ -22646,6 +23492,7 @@ window.__ModuleLoader__.load({
       const retainCopilotSession = typeof props.retainCopilotSession === 'function' ? props.retainCopilotSession : null;
       const SessionProvider = typeof props.SessionProvider === 'function' ? props.SessionProvider : null;
       const renderFactorySlot = typeof props.renderFactorySlot === 'function' ? props.renderFactorySlot : null;
+      const [cleanupReport, setCleanupReport] = React.useState(null);
       const [activeProjectId, setActiveProjectId] = React.useState(() => labNavigation.projectId || null);
       const [activeTab, setActiveTab] = React.useState(() => labNavigation.tab);
       const [deepLinkNodeId, setDeepLinkNodeId] = React.useState(() => labNavigation.nodeId);
@@ -22721,8 +23568,9 @@ window.__ModuleLoader__.load({
         MetainferLabErrorBoundary,
         { t },
         activeProjectId === null
-          ? h(LandingScreen, { key: 'landing', t, onOpenProject: openProject })
+          ? h(LandingScreen, { key: 'landing', t, onOpenProject: openProject, onCleanup: setCleanupReport })
           : h(WorkspaceScreen, {
+              onCleanup: setCleanupReport,
               key: activeProjectId,
               projectId: activeProjectId,
               initialNodeId: deepLinkNodeId,
@@ -22742,6 +23590,7 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-operator-shell' },
         h(OperatorCredentialBanner, { t }),
+        h(CleanupReport, { report: cleanupReport, onDismiss: () => setCleanupReport(null), t }),
         h('div', { className: 'rl-operator-main' }, page),
       );
     }
@@ -22855,7 +23704,7 @@ window.__ModuleLoader__.load({
         );
         const t = ctx.locale.bind(NS);
         // Late activation/reapply cannot rely on an old page-injection snapshot.
-        void acquireOperatorCredential(t).catch(() => {});
+        void acquireOperatorCredential(t).catch(error => reportClientFault('operator.credentialBootstrap', error));
         const openNativeSession = buildNativeOpener(ctx);
         /** Open a node worktree in DSH's native file sidebar (files + document preview plugins). */
         const openNativeFiles = (sessionId, context) => {
@@ -22871,7 +23720,8 @@ window.__ModuleLoader__.load({
               if (ctx.sidebarRight && typeof ctx.sidebarRight.openTabIn === 'function') {
                 ctx.sidebarRight.openTabIn(firstString(sessionId), 'files', { revealIfOpened: true });
               }
-            } catch {
+            } catch (error) {
+              reportClientFault('shell.openFiles', error);
               // The native session still opened; a shell without the files tab
               // simply keeps the conversation visible.
             }
@@ -22897,6 +23747,7 @@ window.__ModuleLoader__.load({
             const reference = ctx.sessions.retain(target, { source: 'controllerOperation' });
             return reference !== undefined && reference !== null ? reference : null;
           } catch (error) {
+            reportClientFault('shell.retainSession', error);
             return null;
           }
         };
@@ -22918,6 +23769,7 @@ window.__ModuleLoader__.load({
             try {
               ctx.layout.selectPanel(PANEL_ID);
             } catch (error) {
+              reportClientFault('shell.selectPanel', error);
               if (bootAttempts < 20 && typeof setTimeout === 'function') setTimeout(selectBootPanel, 50);
             }
           };
@@ -22931,7 +23783,7 @@ window.__ModuleLoader__.load({
               ctx.layout.selectPanel(PANEL_ID);
             }
           } catch (error) {
-            // keep the overlay silent if the shell rejects the panel switch
+            reportClientFault('shell.returnToLab', error);
           }
         };
         ctx.slots.inject('shell.overlay', () =>
@@ -23038,6 +23890,7 @@ window.__ModuleLoader__.load({
         OperatorCredentialBanner,
       };
       exported.__testing = {
+        readDevicePolicy, parseDeviceList, deviceDemandIssue, devicePolicyDraft, settingsDraftOf, settingsConfigFromDraft,
         LAB_ROUTE_STORAGE_KEY,
         readBootLabRoute,
         restoreBootLabRoute,

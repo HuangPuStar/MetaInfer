@@ -160,15 +160,25 @@ function readNumbers(args, keys) {
   return null;
 }
 
+function normalizeId(value) {
+  const number = finite(value);
+  if (number !== null) return number;
+  if (typeof value === 'string') {
+    const clean = value.trim();
+    if (clean !== '') return clean.slice(0, 80);
+  }
+  return null;
+}
+
 /** Lane label lookup from `ph: "M"` process/thread metadata. */
 function readMetadata(event, processes, threads) {
   if (event?.ph !== 'M' || typeof event?.name !== 'string') return;
-  const pid = finite(event.pid);
+  const pid = normalizeId(event.pid);
   if (pid === null) return;
   const args = event.args && typeof event.args === 'object' ? event.args : {};
   if (event.name === 'process_name' && typeof args.name === 'string') processes.set(pid, trimmed(args.name, 80));
   if (event.name === 'thread_name' && typeof args.name === 'string') {
-    const tid = finite(event.tid);
+    const tid = normalizeId(event.tid);
     if (tid !== null) threads.set(`${pid}:${tid}`, trimmed(args.name, 80));
   }
 }
@@ -228,8 +238,8 @@ export function buildTraceIndex(input) {
     const cat = typeof event.cat === 'string' ? event.cat : '';
     const name = typeof event.name === 'string' ? event.name : '';
     const end = ts + dur;
-    const pid = finite(event.pid);
-    const tid = finite(event.tid);
+    const pid = normalizeId(event.pid);
+    const tid = normalizeId(event.tid);
     const args = event.args && typeof event.args === 'object' ? event.args : null;
 
     if (KERNEL_CATS.has(cat) || (cat === '' && /_kernel|gemm|conv|elementwise/i.test(name))) {
@@ -272,6 +282,7 @@ export function buildTraceIndex(input) {
         pid,
         tid,
         correlation: readCorrelation(args),
+        externalId: readExternalId(args),
         grid: readGrid(args),
         block: readBlock(args),
         registers: readNumbers(args, ['registers per thread', 'registers', 'Registers Per Thread']),
@@ -297,6 +308,7 @@ export function buildTraceIndex(input) {
         continue;
       }
       const externalId = readExternalId(args);
+      const correlation = RUNTIME_CATS.has(cat) ? finite(args?.correlation) : null;
       ops.push({
         index: ops.length,
         name: trimmed(name === '' ? cat : name, TRACE_LIMITS.maxNameChars),
@@ -307,6 +319,7 @@ export function buildTraceIndex(input) {
         pid,
         tid,
         externalId,
+        correlation,
         inputs: readInputs(args),
         source: readSource(args),
         parentIndex: null,
@@ -342,15 +355,49 @@ export function buildTraceIndex(input) {
     }
   }
 
-  // Kernel -> launching CPU op through the correlation/External id pair.
+  // Kernel -> launching CPU op:
+  // 1) In real torch.profiler/Kineto traces, GPU kernels carry PyTorch's
+  //    `External id` alongside CUPTI's `correlation`, while `cpu_op` spans carry
+  //    `External id` and `cuda_runtime` spans bridge `correlation` <-> `External id`.
+  //    Prefer direct `externalId`, then `cuda_runtime` correlation bridge, and
+  //    finally fall back to `correlation` in `opByExternalId` for synthetic traces.
   const opByExternalId = new Map();
+  const runtimeByCorrelation = new Map();
   for (const op of ops) {
+    if (op.correlation !== null && RUNTIME_CATS.has(op.category) && !runtimeByCorrelation.has(op.correlation)) {
+      runtimeByCorrelation.set(op.correlation, op);
+    }
     if (op.externalId === null) continue;
-    if (!opByExternalId.has(op.externalId)) opByExternalId.set(op.externalId, op);
+    const existing = opByExternalId.get(op.externalId);
+    // Prefer a real `cpu_op` over a `cuda_runtime` wrapper when both share an External id.
+    if (!existing || (RUNTIME_CATS.has(existing.category) && !RUNTIME_CATS.has(op.category))) {
+      opByExternalId.set(op.externalId, op);
+    }
   }
+  const enclosingCpuOp = (runtimeOp) => {
+    let cursor = runtimeOp;
+    let guard = 0;
+    while (cursor && guard < 32) {
+      guard += 1;
+      if (!RUNTIME_CATS.has(cursor.category)) return cursor;
+      cursor = cursor.parentIndex === null ? null : ops[cursor.parentIndex];
+    }
+    return runtimeOp;
+  };
   for (const kernel of kernels) {
-    if (kernel.correlation === null) continue;
-    const op = opByExternalId.get(kernel.correlation);
+    let op = null;
+    if (kernel.externalId !== null) {
+      op = opByExternalId.get(kernel.externalId) ?? null;
+    }
+    if (!op && kernel.correlation !== null) {
+      const rt = runtimeByCorrelation.get(kernel.correlation) ?? null;
+      if (rt) {
+        op = (rt.externalId !== null ? opByExternalId.get(rt.externalId) : null) ?? enclosingCpuOp(rt);
+      }
+    }
+    if (!op && kernel.correlation !== null && kernel.externalId === null) {
+      op = opByExternalId.get(kernel.correlation) ?? null;
+    }
     if (!op) continue;
     kernel.opIndex = op.index;
     kernel.opName = op.name;
@@ -497,7 +544,8 @@ export function aggregateKernels(index) {
     };
   });
   const totalKernelUs = index.kernels.reduce((sum, kernel) => sum + kernel.dur, 0);
-  const aggregates = { rows, families, totalKernelUs };
+  const byNameMap = new Map(rows.map((row) => [row.name, row]));
+  const aggregates = { rows, byName: byNameMap, families, totalKernelUs };
   index.__aggregates = aggregates;
   return aggregates;
 }
@@ -609,9 +657,7 @@ function neighbourhood(index, kernel) {
   const next = after.map(shape);
   for (let i = 0; i < prev.length; i += 1) {
     const neighbour = lane[position - 1 - i];
-    const farther = i + 1 < before.length ? lane[position - 2 - i] : null;
-    prev[i].gapUs = kernel.ts - (neighbour.ts + neighbour.dur);
-    if (farther) prev[i].gapUs = Math.max(0, prev[i].gapUs);
+    prev[i].gapUs = Math.max(0, kernel.ts - (neighbour.ts + neighbour.dur));
   }
   for (let i = 0; i < next.length; i += 1) {
     const neighbour = lane[position + 1 + i];
@@ -625,8 +671,8 @@ export function kernelDetail(index, kernelIndex) {
   const numeric = Number(kernelIndex);
   const kernel = Number.isInteger(numeric) && numeric >= 0 ? index.kernels[numeric] : null;
   if (!kernel) return null;
-  const { rows } = aggregateKernels(index);
-  const aggregate = rows.find((row) => row.name === kernel.name) ?? null;
+  const { rows, byName } = aggregateKernels(index);
+  const aggregate = byName?.get(kernel.name) ?? rows.find((row) => row.name === kernel.name) ?? null;
   const op = kernel.opIndex === null ? null : index.ops[kernel.opIndex];
   const stack = op ? opChain(index, op) : [];
   const inputs = op?.inputs ?? stack.map((entry) => entry.inputs).filter(Boolean).pop() ?? null;

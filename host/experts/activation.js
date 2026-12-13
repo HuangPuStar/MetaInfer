@@ -14,6 +14,7 @@
  */
 
 import { getExpertDescriptor } from './registry.js';
+import { isNonBlockingSuccessor, isRunnableNode } from '../kernel/runnable.js';
 
 /** Hard cap of experts woken per planning cycle. */
 export const EXPERT_ACTIVATION_CAP = 2;
@@ -110,6 +111,7 @@ export function resolveRoster(project) {
     const descriptor = override ? {
       ...base,
       ...(typeof override.persona === 'string' && override.persona ? { persona: override.persona } : {}),
+      ...(override.model && typeof override.model === 'object' ? { model: { ...override.model } } : {}),
       ...(Array.isArray(override.tools) ? { tools: override.tools } : {}),
       ...(Array.isArray(override.triggers) ? { triggers: override.triggers } : {}),
       ...(typeof override.level === 'string' && override.level ? { level: override.level } : {}),
@@ -134,15 +136,16 @@ export function resolveRoster(project) {
  * Deterministic and cheap: no model call decides whether a trigger fired.
  * @param {{project: object, nodes: object[], cycle: object}} input
  */
-export function firedTriggers({ project, nodes, cycle }) {
+export function firedTriggers({ project, nodes, cycle, now = Date.now() }) {
   const fired = new Set();
   const parentIds = new Set();
   for (const node of nodes) {
+    if (!node || node.archivedAt || isNonBlockingSuccessor(node)) continue;
     const ids = Array.isArray(node.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node.parentId ? [node.parentId] : []);
     for (const id of ids) parentIds.add(id);
   }
   const completed = nodes
-    .filter((node) => node.status === 'completed')
+    .filter((node) => node && !node.archivedAt && node.status === 'completed')
     .sort((a, b) => (Number(b.timestamps?.completedAt ?? b.timestamps?.lastActivityAt ?? 0))
       - (Number(a.timestamps?.completedAt ?? a.timestamps?.lastActivityAt ?? 0)));
   const leaves = completed.filter((node) => !parentIds.has(node.id));
@@ -151,7 +154,9 @@ export function firedTriggers({ project, nodes, cycle }) {
   // completed node — not just a leaf. A fully chained graph (every completed
   // node already has a child) must still be able to open a new branch.
   if (completed.length > 0) fired.add('node.completed');
-  const inFlight = nodes.filter((node) => node.status === 'running' || node.status === 'planned').length;
+  // Low-water tracks real running work plus runnable planned nodes; deferred,
+  // held, cancelled or archived nodes must not mask an empty runnable queue.
+  const inFlight = nodes.filter((node) => node && !node.archivedAt && (node.status === 'running' || isRunnableNode(node, now))).length;
   if (inFlight < 2) fired.add('low_water');
   if (leaves.some((node) => (node.review?.reviewedHeadCommit ?? null) !== (node.git?.headCommit ?? null))) {
     fired.add('review.requested');
@@ -208,7 +213,13 @@ const clip = (text, max) => {
  * @param {{project: object, expert: object, leaves: object[], fired: Set<string>, maxProposals: number}} input
  */
 export function buildExpertPrompt({ project, expert, leaves, fired, maxProposals = 2 }) {
-  const focus = leaves.slice(-6).map((node) => ({
+  const orderedLeaves = Array.isArray(leaves)
+    ? [...leaves].sort((a, b) => (
+      Number(b?.timestamps?.completedAt ?? b?.timestamps?.lastActivityAt ?? b?.timestamps?.createdAt ?? 0)
+      - Number(a?.timestamps?.completedAt ?? a?.timestamps?.lastActivityAt ?? a?.timestamps?.createdAt ?? 0)
+    ))
+    : [];
+  const focus = orderedLeaves.slice(0, 6).map((node) => ({
     id: node.id,
     title: clip(node.title, 120),
     headCommit: node.git?.headCommit ?? null,

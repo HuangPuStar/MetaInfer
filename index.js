@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openStore, unmigratedLegacyDomain } from './host/store.js';
 import { createGitEngine } from './host/git-engine.js';
-import { createLabService } from './host/lab-service.js';
+import { createLabService, LAB_VERSION } from './host/lab-service.js';
 import { createRuntime } from './host/runtime.js';
 import { createTranscriptReader } from './host/transcript.js';
 import { createOrchestrator } from './host/orchestrator.js';
@@ -24,7 +24,7 @@ import { registerMcp } from './host/mcp.js';
 import { createWebotsBridge, defaultTablePath as defaultWebotsTablePath } from './host/webots-bridge.js';
 import { ensureTrajectoryBackend } from './host/trajectory-backend.js';
 import { reconcileRunningNodes, reconcileRunningRuns } from './host/reconcile.js';
-import { createGcRunner } from './host/gc.js';
+import { classifyGcTrigger, createGcRunner, isSandboxNode } from './host/gc.js';
 import { createAutoController } from './host/auto.js';
 import { createClusterAdmin } from './host/cluster.js';
 import { createKernel } from './host/kernel/instance.js';
@@ -32,10 +32,15 @@ import { createDispatchOnce } from './host/dispatch/dispatch-once.js';
 import { usageBySourceOf } from './host/kernel/priority.js';
 import { createOperatorAuthority } from './host/operator-token.js';
 import { createLocalPoolBroker, createClusterBroker, createSandboxAdmissionBroker } from './host/dispatch/brokers.js';
+import { createFleetVerifier } from './host/fleet-cleanup.js';
+import { createDeviceLedger } from './host/dispatch/physical-devices.js';
+import { createDeviceWorker, DEVICE_PRESET } from './host/dispatch/device-worker.js';
+import { installFaultLogger, reportFault } from './host/observability/faults.js';
 import { createHostBudget } from './host/dispatch/host-budget.js';
 import { createHostBudgetWriter } from './host/dispatch/host-budget-writer.js';
 import { createBudgetBroker } from './host/dispatch/budget-broker.js';
 import { createHostAdmission } from './host/dispatch/host-admission.js';
+import { requestForProject, isAutoGenerationCurrent } from './host/dispatch/project-request.js';
 import { createSandboxBackend } from './host/sandbox-backend.js';
 import { createBindingWriter } from './host/sandbox-binding.js';
 import { createSandboxWorkerPolicy, SANDBOX_PRESET } from './host/sandbox-worker.js';
@@ -68,7 +73,8 @@ async function writeActivationMarker(version) {
       path.join(dir, 'activation.json'),
       `${JSON.stringify({ plugin: 'dsh-metainfer-research-lab', version, pid: process.pid, at: new Date().toISOString() }, null, 2)}\n`,
     );
-  } catch {
+  } catch (fault) {
+    reportFault('index.writeActivationMarker:76', fault);
     // The marker is diagnostic only; never block activation.
   }
 }
@@ -76,7 +82,8 @@ async function writeActivationMarker(version) {
 function readCtxConfig(ctx) {
   try {
     return ctx.config ?? {};
-  } catch {
+  } catch (fault) {
+    reportFault('index.readCtxConfig:84', fault);
     return {};
   }
 }
@@ -85,6 +92,7 @@ export async function apply(ctx, config = {}) {
   // Fail plugin boot, not the L1 lead stage, when a model-facing schema uses
   // a keyword the provider's structured-output subset rejects.
   assertModelSchemas();
+  ctx.effect(() => installFaultLogger(ctx.logger), 'metainfer: fault diagnostics');
   // Registry settlement can await this Host's Loader. Never resolve inside
   // our own activation; validate executable references on admitted starts.
   let activationComplete = false;
@@ -142,6 +150,20 @@ export async function apply(ctx, config = {}) {
   const readNode = (projectId, nodeId) => {
     const node = store.getNode(projectId, nodeId); return node ? structuredClone(node) : null;
   };
+  const deviceLedger = createDeviceLedger({ readOwners: () => store.listProjects().flatMap(project =>
+    store.listNodes(project.id, {includeArchived:true}).flatMap(node => {
+      if (node.lease?.physicalDevices) return [node.lease];
+      if (!node.sandbox || node.sandbox.verifiedClean === true) return [];
+      const physicalDevices = (node.sandbox.renders ?? []).map(name => Number(name.match(/renderD(\d+)$/)?.[1]) - 128);
+      return [{physicalDevices}];
+    })) });
+  const deviceWorker = createDeviceWorker({ctx, git, ledger:deviceLedger, readOwner: sessionId => {
+    const owners = store.listProjects().flatMap(project => store.listNodes(project.id)
+      .filter(node => node.sessionId === sessionId && node.lease?.devicePolicy)
+      .map(node => ({project, node})));
+    return owners.length === 1 ? owners[0] : null;
+  }});
+  ctx.effect(() => () => deviceWorker.dispose(), 'metainfer: device worker scope');
   const commitBinding = createBindingWriter({ store, kernel });
   const sandboxBackend = createSandboxBackend({ ctx, readNode, commitBinding });
   const sandboxPolicy = createSandboxWorkerPolicy({ ctx, backend: sandboxBackend, commitBinding,
@@ -156,22 +178,53 @@ export async function apply(ctx, config = {}) {
     readProject: projectId => structuredClone(store.getProject(projectId)),
     readNodes: projectId => structuredClone(store.listNodes(projectId)),
     commitReservation: createHostBudgetWriter({ store, kernel }) });
+  // A queued request is not a lease. Expose its identity without creating
+  // another owner; only the budget broker can promote it to a grant.
+  async function onQueued({ req, token, answer }) {
+    await store.withProjectLock(req.projectId, async () => {
+      const project = store.getProject(req.projectId);
+      const node = readNode(req.projectId, req.nodeId);
+      const record = node?.hostBudgetReservation;
+      if (!project || node?.status !== 'planned' || record?.state !== 'external-pending'
+        || record.reservationId !== token.reservationId || record.requestId !== req.requestId
+        || node.resourceWait?.requestId === req.requestId || !isAutoGenerationCurrent(project, req.autoGeneration)) return;
+      const resourceWait = { backend: 'cluster', requestId: req.requestId, since: Date.now(),
+        autoGeneration: req.autoGeneration ?? null, position: answer.position ?? null,
+        reason: answer.reason ?? 'waiting-for-gpu', amount: req.amount, machines: req.machines, placement: req.placement };
+      const result = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
+        actor: { kind: 'system', id: 'host-admission' }, expectedProjectRevision: project.revision,
+        mutations: [{ op: 'node.update', nodeId: node.id, basis: node.rev ?? 0, set: { resourceWait }, eventType: 'node/resource_wait' }],
+      }));
+      if (!result.ok) ctx.logger?.warn?.(`cluster queue projection: ${result.code}`);
+    });
+  }
+  const wrapBroker = raw => createBudgetBroker({ raw, budget: hostBudget, readNode, readProject: id => store.getProject(id), onQueued });
   const brokerInitializations = new Map();
   async function brokersFor(projectId) {
-    if (brokerMaps.has(projectId)) return brokerMaps.get(projectId);
+    if (brokerMaps.has(projectId)) {
+      const existing = brokerMaps.get(projectId);
+      // Reconcile cluster broker membership when cluster mode is toggled at runtime.
+      if (cluster?.enabled === true && !existing.has('cluster')) {
+        existing.set('cluster', wrapBroker(createClusterBroker({ cluster, deviceLedger })));
+      } else if (cluster?.enabled !== true && existing.has('cluster')) {
+        const clusterBroker = existing.get('cluster');
+        if (!clusterBroker || clusterBroker.size === 0) existing.delete('cluster');
+      }
+      return existing;
+    }
     if (brokerInitializations.has(projectId)) return brokerInitializations.get(projectId);
     const building = (async () => {
       const limits = () => ({ maxRunningNodes: store.getProject(projectId)?.config?.maxRunningNodes ?? Infinity,
         resourcePools: store.getProject(projectId)?.config?.resourcePools ?? {} });
-      const raw = [createLocalPoolBroker({ limits }), createSandboxAdmissionBroker({ readNode, limits })];
-      if (cluster?.enabled === true) raw.push(createClusterBroker({ cluster }));
-      const map = new Map(raw.map(broker => [broker.id, createBudgetBroker({ raw: broker, budget: hostBudget, readNode })]));
+      const raw = [createLocalPoolBroker({ limits, deviceLedger }), createSandboxAdmissionBroker({ readNode, limits })];
+      if (cluster?.enabled === true) raw.push(createClusterBroker({ cluster, deviceLedger }));
+      const map = new Map(raw.map(broker => [broker.id, wrapBroker(broker)]));
       // Cold uncertainty remains in the durable budget. Never recreate an external lease.
       for (const node of store.listNodes(projectId)) {
         const lease = node.admission;
         if (lease?.broker === 'sandbox-admission' && node.hostBudgetReservation) {
           try { await map.get(lease.broker).adopt(lease); }
-          catch { ctx.logger?.warn?.(`sandbox admission remains held for ${projectId}/${node.id}`); }
+          catch (fault) { reportFault('index.building:225', fault); ctx.logger?.warn?.(`sandbox admission remains held for ${projectId}/${node.id}`); }
         }
       }
       brokerMaps.set(projectId, map); return map;
@@ -179,7 +232,12 @@ export async function apply(ctx, config = {}) {
     brokerInitializations.set(projectId, building);
     try { return await building; } finally { brokerInitializations.delete(projectId); }
   }
-  const hostAdmission = createHostAdmission({ store, kernel, budget: hostBudget, brokersFor,
+  function forgetProject(projectId) {
+    brokerMaps.delete(projectId);
+    brokerInitializations.delete(projectId);
+  }
+  const hostAdmission = createHostAdmission({ store, kernel, budget: hostBudget, brokersFor, cluster, deviceLedger, drainDevice:deviceWorker.drainDevice,
+    confirmRemoteCleanup: createFleetVerifier({ctx, cluster, readNode}),
     start: (projectId, nodeId, options) => runtime.start(projectId, nodeId, options) });
 
   async function dispatchOnce(projectId, options = {}) {
@@ -193,9 +251,10 @@ export async function apply(ctx, config = {}) {
       executor: kernel.executor,
       projection: kernel.projection,
       brokers,
+      requestFor: (pid, node) => requestForProject(store.getProject(pid), node, cluster, options),
       brokerIdFor: request => hostAdmission.brokerIdFor(request, brokers),
       launcher: {
-        start: (pid, nodeId, opts) => runtime.start(pid, nodeId, opts),
+        start: (pid, nodeId, opts) => runtime.start(pid, nodeId, { ...opts, autoGeneration: options.autoGeneration }),
         preempt: (pid, nodeId, opts) => runtime.preempt(pid, nodeId, opts),
       },
       maxStarts: options.maxStarts ?? 8,
@@ -214,9 +273,13 @@ export async function apply(ctx, config = {}) {
   // The auto tick must run the same housekeeping as the explicit dispatch_once
   // tool (timeout defaults, rotation, observer escalation), not raw dispatch.
   // `service` is assigned below; early lifecycle calls fall back to raw.
-  const autoDispatch = async (projectId, options = {}) => (service
-    ? service.dispatchOnce(projectId, { ...options, includeStatus: false })
-    : dispatchOnce(projectId, options));
+  const autoDispatch = async (projectId, options = {}) => {
+    const project = store.getProject(projectId);
+    const autoGeneration = options.autoGeneration ?? project?.autoState?.startedAt ?? 0;
+    if (!isAutoGenerationCurrent(project, autoGeneration)) return { started: 0, startedNodeIds: [], skipped: [] };
+    const opts = { ...options, autoGeneration, includeStatus: false };
+    return service ? service.dispatchOnce(projectId, opts) : dispatchOnce(projectId, opts);
+  };
 
   const runtimeCore = createRuntime({
     ctx,
@@ -227,29 +290,32 @@ export async function apply(ctx, config = {}) {
       // Wake the auto driver explicitly: a capacity-waiting driver otherwise
       // only recovers on the 30 s re-check, and any other waiting reason never
       // re-evaluated a freed slot at all (the wave6 silent-death report).
-      try { auto?.notifyChange(projectId); } catch { /* advisory */ }
-      if (node?.execution?.sandboxProfile || node?.sandbox?.backend === 'opensandbox') {
+      try { auto?.notifyChange(projectId); } catch (fault) { reportFault('index.runtimeCore:291', fault); /* advisory */ }
+      if (isSandboxNode(node)) {
         // A container result must never launch a Host-shell GC/followup in manual mode.
-        if (store.getProject(projectId)?.mode === 'auto') autoDispatch(projectId, { maxStarts: 4 }).catch(() => {});
+        if (store.getProject(projectId)?.mode === 'auto') autoDispatch(projectId, { maxStarts: 4 }).catch(fault => reportFault('index.runtimeCore:294', fault));
         return;
       }
-      gcRunner?.run(projectId, nodeId, termination).catch(() => {});
+      // GC postmortem runs for abnormal terminations (timeout, stall, resource_lost)
+      // AND ordinary failed worker attempts (e.g. hostFinish stopReason:error where
+      // termination is null), never for completed/cancelled/deliberate stops or
+      // sandbox nodes.
+      const gcDecision = classifyGcTrigger(node, termination);
+      if (gcDecision.shouldRun) {
+        gcRunner?.run(projectId, nodeId, gcDecision.termination).catch(fault => reportFault('index.runtimeCore:303', fault));
+      }
       // Backfill immediately instead of waiting for the next 2 s tick — but
       // only for auto-mode projects. The sandbox branch above already gates on
       // mode; an unconditional dispatch here raced a manual startNode on the
       // just-created successor and failed it with STALE_NO_WRITE (the
       // plugin-smoke regression reported against 3ab7b6e).
-      if (store.getProject(projectId)?.mode === 'auto') autoDispatch(projectId, { maxStarts: 4 }).catch(() => {});
+      if (store.getProject(projectId)?.mode === 'auto') autoDispatch(projectId, { maxStarts: 4 }).catch(fault => reportFault('index.runtimeCore:310', fault));
     },
     cluster,
     kernel,
     sandboxFactory: createSandboxRuntime,
     sandboxBackend,
     hostAdmission,
-    sandboxAdmission: { request: hostAdmission.request, verify: hostAdmission.verify,
-      beforeEffects: hostAdmission.beforeEffects,
-      release: (projectId, lease) => hostAdmission.release(projectId, lease.nodeId, lease),
-      finalize: (projectId, nodeId) => hostAdmission.finalize(projectId, nodeId) },
   });
   const runtime = { ...runtimeCore, async start(projectId, nodeId, options) {
     if (!activationComplete) throw Object.assign(new Error('Host activation is not settled; no Agent may start'), { code: 'HOST_ACTIVATION_PENDING' });
@@ -258,6 +324,8 @@ export async function apply(ctx, config = {}) {
     const node = readNode(projectId, nodeId);
     if (node && (Object.hasOwn(node.execution ?? {}, 'sandboxProfile') || node.sandbox?.backend === 'opensandbox' || node.admission?.profile || node.sandboxGate)) {
       await assertRolePresets(ctx.agentPresets, { sandboxWorker: SANDBOX_PRESET });
+    } else if (store.getProject(projectId)?.config?.devicePolicy) {
+      await assertRolePresets(ctx.agentPresets, { deviceWorker: DEVICE_PRESET });
     }
     if (!activationComplete) throw Object.assign(new Error('Host activation is not settled; no Agent may start'), { code: 'HOST_ACTIVATION_PENDING' });
     return runtimeCore.start(projectId, nodeId, options);
@@ -278,16 +346,17 @@ export async function apply(ctx, config = {}) {
     cluster,
     clusterAdmin,
     kernel,
+    forgetProject,
     dispatchOnce,
     operatorAuthority,
-    version: '0.11.0',
+    version: LAB_VERSION,
   });
 
   // Publish the Host service for future phases (routes and agent tools share it).
   ctx.provide('metainferLab', service);
 
   ctx.effect(
-    () => () => store.close().catch(() => {}),
+    () => () => store.close().catch(fault => reportFault('index.apply:357', fault)),
     'metainfer-research-lab: storage domain',
   );
 
@@ -328,7 +397,7 @@ export async function apply(ctx, config = {}) {
     ctx.effect(
       () => () => {
         if (trajectoryBackend.owned && trajectoryBackend.process) {
-          try { trajectoryBackend.process.kill('SIGTERM'); } catch { /* already gone */ }
+          try { trajectoryBackend.process.kill('SIGTERM'); } catch (fault) { reportFault('index.apply:398', fault); /* already gone */ }
         }
       },
       'metainfer-research-lab: trajectory backend lifecycle',
@@ -367,14 +436,15 @@ export async function apply(ctx, config = {}) {
 
   ctx.effect(() => {
     const timer = setInterval(() => {
-      runtime.tick().catch(() => {});
+      runtime.tick().catch(error => reportFault('runtime.watchdog',error));
     }, 1000);
+    timer.unref?.();
     return () => clearInterval(timer);
   }, 'metainfer-research-lab: timeout watchdog');
 
   ctx.effect(
     () => ctx.on('session/event', (session, event) => {
-      runtime.onSessionEvent(session, event).catch(() => {});
+      runtime.onSessionEvent(session, event).catch(fault => reportFault('index.apply:445', fault));
     }),
     'metainfer-research-lab: session events',
   );
@@ -415,7 +485,7 @@ export async function apply(ctx, config = {}) {
   );
 
   ctx.logger?.info?.(`metainfer-research-lab: cluster mode=${clusterInfo.mode} enabled=${Boolean(clusterInfo.enabled)}`);
-  await writeActivationMarker('0.11.0');
+  await writeActivationMarker(LAB_VERSION);
   ctx.logger?.info?.(`metainfer-research-lab: M4 host ready (reconciled ${reconciled.length} running node(s))`);
   activationComplete = true;
 }

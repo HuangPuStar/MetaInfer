@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /**
  * M4 auto mode: periodically drives manual Step cycles while the project is in
  * auto mode, with budgets, idle/error breakers, and a `waiting` state for the
@@ -43,7 +44,7 @@ function nextLocalMidnight(now = Date.now()) {
 /** Quota exhaustion is a pause-until-reset signal, not a generic error. */
 function quotaFailureOf(code, text) {
   if (String(code ?? '') === 'provider_quota_exhausted') return true;
-  return /(insufficient_quota|quota[_ ]?exhausted|quota exceeded|额度已用尽|余额不足|402)/i.test(String(text ?? ''));
+  return /(insufficient_quota|quota[_ ]?exhausted|quota exceeded|额度已用尽|余额不足|\b402\s+payment\s+required\b|(?:https?(?:\/\d(?:\.\d)?)?\s+|status(?:\s*code)?[\s:=]+|code[\s:=]+|error[\s:(\[]+|\blead:\s*|\()402\b|^\s*402\s*$)/i.test(String(text ?? ''));
 }
 
 const THROTTLE_RETRY_FALLBACK_MS = 60_000;
@@ -201,9 +202,10 @@ export function maxPlannedInFlightOf(project, capacity) {
  */
 export function createAutoController({ store, kernel, orchestrator, cluster, dispatchOnce = null, intervalMs = 2000 }) {
   const states = new Map();
-  const busy = new Set();
+  const busy = new Map(); // projectId -> { token, promise }
   const planners = new Map();
   let timer = null;
+  let disposed = false;
 
   /**
    * Planner trigger per project (QA Q7): plan when the remaining runnable work
@@ -340,6 +342,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
   }
 
   async function saveEvent(project, type, data) {
+    if (disposed) return;
     if (!kernel?.executor) throw new LabError('unavailable', 'auto controller requires kernel.executor', 503);
     const state = stateOf(project.id);
     const result = await kernel.executor.commit(project.id, {
@@ -416,8 +419,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     // 12h ablation window got its cycles and startedAt wiped on every
     // auto_start, so "12h" reports were actually the sum of several windows
     // (the j20r1n08 report's #3). Keep cumulative cycles and a restart record;
-    // the wall-clock window restarts, the ledger does not.
-    state.cyclesTotal = (state.cyclesTotal ?? 0) + (state.cycles ?? 0);
+    // the wall-clock window restarts, the ledger does not. (`cyclesTotal` is
+    // already incremented on every completed cycle, so do not add `cycles` again.)
+    state.cyclesTotal = Number.isFinite(state.cyclesTotal) ? state.cyclesTotal : (state.cycles ?? 0);
     state.firstStartedAt = Number.isFinite(state.firstStartedAt) ? state.firstStartedAt : Date.now();
     state.windowRestarts = [...(Array.isArray(state.windowRestarts) ? state.windowRestarts : []),
       { at: Date.now(), reason: 'auto_start', cyclesBeforeReset: state.cycles ?? 0 }].slice(-20);
@@ -447,7 +451,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     planners.delete(projectId);
     project.mode = 'auto';
     await saveEvent(project, 'auto/started', { at: state.startedAt });
-    void tickOne(projectId);
+    tickOne(projectId).catch(fault => reportFault('auto.start:453', fault));
     return statusOf(projectId);
   }
 
@@ -460,25 +464,29 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     await saveEvent(project, 'auto/stopped', {});
     try {
       await orchestrator?.cancelProjectRuns?.(projectId);
-    } catch {
+    } catch (fault) {
+      reportFault('auto.stop:466', fault);
       // Auto stop must still succeed if a run is already gone.
     }
     return statusOf(projectId);
   }
 
   async function resume(projectId) {
+    const project = projectOf(projectId);
     const state = stateOf(projectId);
     if (state.status === 'off') return start(projectId);
     // Read the reason BEFORE clearing it: a maxWallClock pause means the window
     // is used up, so resume must start a new window.
+    const fromReason = state.pauseReason;
     const wasWallClock = state.pauseReason === 'maxWallClock';
+    const wasMaxCycles = state.pauseReason === 'maxCycles';
     state.status = 'running';
     state.pauseReason = null;
     state.blockedBy = [];
     state.lastCommitError = null;
     // A manual resume is an explicit "try again", so it must clear the failure
-    // streak: the breaker pauses at errorStreak >= 3 and would otherwise re-pause
-    // on the very next tick, making auto_resume look like a no-op.
+    // streak and idle streak: otherwise the very next tick pauses immediately.
+    state.idleStreak = 0;
     state.errorStreak = 0;
     state.leadFailureStreak = 0;
     state.leadBackoffUntil = 0;
@@ -493,20 +501,24 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     state.quotaResumeAt = 0;
     state.quotaRemaining = null;
     state.quotaLimit = null;
+    if (wasMaxCycles) state.cycles = 0;
     // A maxWallClock pause means the window is used up: resume must start a new
     // window, otherwise the very next tick pauses again and resume looks broken.
     if (wasWallClock || !state.startedAt) state.startedAt = Date.now();
+    await saveEvent(project, 'auto/resumed', { fromReason, at: Date.now() });
+    tickOne(projectId).catch(fault => reportFault('auto.resume:507', fault));
     return statusOf(projectId);
   }
 
   /** Called after user actions (approve/reject/resume) to avoid waiting a full tick. */
   function notifyChange(projectId) {
+    if (disposed) return;
     const state = stateOf(projectId);
     if (state.status === 'waiting') {
       state.status = 'running';
       state.pauseReason = null;
     }
-    if (state.status === 'running') void tickOne(projectId);
+    if (state.status === 'running') tickOne(projectId).catch(fault => reportFault('auto.notifyChange:519', fault));
   }
 
   function actionableLeaves(project, nodes) {
@@ -528,7 +540,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
   }
 
   async function tickOne(projectId) {
-    if (busy.has(projectId)) return;
+    if (disposed) return;
+    const existing = busy.get(projectId);
+    if (existing) return existing.promise;
     const state = stateOf(projectId);
     if (state.status !== 'running') {
       // `waiting` is a throttle, not a terminal state — but nothing ever cleared
@@ -548,191 +562,180 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     }
     const project = store.getProject(projectId);
     if (!project) return;
-    const auto = project.config.auto ?? {};
-    const nodes = store.listNodes(projectId);
-    const nowAtStart = Date.now();
-
-    // Round 41: a short quota wait is scheduled here without stopping auto.
-    // The timer keeps ticking; when the window releases, this guard falls
-    // through and the normal cycle retries the proposal automatically.
-    if (state.quotaResumeAt > nowAtStart) {
-      state.lastPlanSkip = state.lastThrottle?.skipReason ?? `quota backoff until ${new Date(state.quotaResumeAt).toISOString()}`;
-      return undefined;
-    }
-    if (state.quotaResumeAt > 0 && state.quotaResumeAt <= nowAtStart) {
-      state.quotaResumeAt = 0;
-      state.resumeAt = 0;
-    }
-
-    // Filling free slots never needs a model call, so it must not be gated by
-    // the planning breakers. Capacity pauses (maxNodes/maxDeferred) only stop
-    // *creating* nodes; the runnable queue still has to drain, otherwise a
-    // planned node sits idle forever behind a cap that has nothing to do with
-    // it (wave28 g3: maxNodes=3, one runnable planned node, zero running).
-    const drain = async () => {
-      if (typeof dispatchOnce !== 'function' || busy.has(projectId)) return 0;
+    const autoGeneration = state.startedAt ?? 0;
+    const token = Symbol('tick');
+    let planningStarted = false;
+    let planner = null;
+    let startRun;
+    const promise = new Promise((resolve) => { startRun = resolve; }).then(async () => {
       try {
-        const round = await dispatchOnce(projectId, { maxStarts: 4 });
-        const started = Number(round?.started ?? 0);
-        if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: Date.now() };
-        if (started > 0) {
-          state.dispatchStarted = (state.dispatchStarted ?? 0) + started;
-          state.lastDispatchAt = Date.now();
-          state.lastCycleAt = Date.now();
-          state.idleStreak = 0;
+      const auto = project.config.auto ?? {};
+      const nodes = store.listNodes(projectId);
+      const nowAtStart = Date.now();
+
+      // Round 41: a short quota wait is scheduled here without stopping auto.
+      // The timer keeps ticking; when the window releases, this guard falls
+      // through and the normal cycle retries the proposal automatically.
+      if (state.quotaResumeAt > nowAtStart) {
+        state.lastPlanSkip = state.lastThrottle?.skipReason ?? `quota backoff until ${new Date(state.quotaResumeAt).toISOString()}`;
+        return undefined;
+      }
+      if (state.quotaResumeAt > 0 && state.quotaResumeAt <= nowAtStart) {
+        state.quotaResumeAt = 0;
+        state.resumeAt = 0;
+      }
+
+      // Filling free slots never needs a model call, so it must not be gated by
+      // the planning breakers. Capacity pauses (maxNodes/maxDeferred) only stop
+      // *creating* nodes; the runnable queue still has to drain, otherwise a
+      // planned node sits idle forever behind a cap that has nothing to do with
+      // it (wave28 g3: maxNodes=3, one runnable planned node, zero running).
+      const drain = async () => {
+        if (typeof dispatchOnce !== 'function') return 0;
+        try {
+          const round = await dispatchOnce(projectId, { maxStarts: 4, autoGeneration });
+          const started = Number(round?.started ?? 0);
+          if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: Date.now() };
+          if (started > 0) {
+            state.dispatchStarted = (state.dispatchStarted ?? 0) + started;
+            state.lastDispatchAt = Date.now();
+            state.lastCycleAt = Date.now();
+            state.idleStreak = 0;
+          }
+          return started;
+        } catch (fault) {
+          reportFault('auto.drain:604', fault);
+          return 0;
         }
-        return started;
-      } catch {
-        return 0;
-      }
-    };
+      };
 
-    // --- breakers ----------------------------------------------------------
-    if (state.cycles >= (auto.maxCycles ?? 50)) return pause(projectId, 'maxCycles');
-    if (state.startedAt && Date.now() - state.startedAt >= (auto.maxWallClockMs ?? 6 * 60 * 60 * 1000)) {
-      return pause(projectId, 'maxWallClock');
-    }
-    const maxDeferred = project.config.maxDeferred ?? 20;
-    const capReached = nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred
-      || newNodeCount(nodes) >= (project.config.maxNodes ?? 1024);
-    if (capReached) {
-      // Drain first, then report the pause: a node cap forbids creating nodes,
-      // not running the ones already planned.
+      // --- breakers ----------------------------------------------------------
+      if (state.cycles >= (auto.maxCycles ?? 50)) return pause(projectId, 'maxCycles');
+      if (state.startedAt && Date.now() - state.startedAt >= (auto.maxWallClockMs ?? 6 * 60 * 60 * 1000)) {
+        return pause(projectId, 'maxWallClock');
+      }
+      const maxDeferred = project.config.maxDeferred ?? 20;
+      const capReached = nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred
+        || newNodeCount(nodes) >= (project.config.maxNodes ?? 1024);
+      if (capReached) {
+        // Drain first, then report the pause: a node cap forbids creating nodes,
+        // not running the ones already planned.
+        if (await drain() > 0) return undefined;
+        return pause(projectId, nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred ? 'maxDeferred' : 'maxNodes');
+      }
+      const tokenLimit = auto.maxTokens ?? 0;
+      if (tokenLimit > 0 && tokensUsed(projectId) >= tokenLimit) return pause(projectId, 'maxTokens');
+      const costLimit = auto.maxCostUsd ?? 0;
+      if (costLimit > 0 && costUsed(projectId) >= costLimit) return pause(projectId, 'maxCost');
+      if (state.errorStreak >= 3) return pause(projectId, 'errors');
+
+      // Deterministic fast path (B3/B10): fill free slots BEFORE evaluating
+      // cluster GPU saturation so CPU-only or sandbox runnable nodes can start
+      // immediately even when local cluster GPUs are saturated.
       if (await drain() > 0) return undefined;
-      return pause(projectId, nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred ? 'maxDeferred' : 'maxNodes');
-    }
-    const tokenLimit = auto.maxTokens ?? 0;
-    if (tokenLimit > 0 && tokensUsed(projectId) >= tokenLimit) return pause(projectId, 'maxTokens');
-    const costLimit = auto.maxCostUsd ?? 0;
-    if (costLimit > 0 && costUsed(projectId) >= costLimit) return pause(projectId, 'maxCost');
-    if (state.errorStreak >= 3) return pause(projectId, 'errors');
 
-    const running = nodes.filter((node) => node.status === 'running');
-    // One definition of the executable queue (B8): deferred nodes are planned
-    // but never runnable, so they must not keep `canRunPlanned` true. Counting
-    // them was the mechanism behind the nine-hour `noProgress` pause (QA Q5).
-    const runnable = runnableQueue(nodes);
-    const proposed = nodes.filter((node) => node.status === 'proposed');
-    const actionables = actionableLeaves(project, nodes);
+      const freshNodes = store.listNodes(projectId);
+      const running = freshNodes.filter((node) => node.status === 'running');
+      // One definition of the executable queue (B8): deferred nodes are planned
+      // but never runnable, so they must not keep `canRunPlanned` true.
+      const runnable = runnableQueue(freshNodes);
+      const proposed = freshNodes.filter((node) => node.status === 'proposed');
+      const actionables = actionableLeaves(project, freshNodes);
 
-    // Cluster mode: a queued GPU node means waiting for the coordinator, not an
-    // idle project. Do not burn cycles while the lease queue is pending/blocked.
-    if (cluster?.enabled === true) {
-      if (runnable.some((node) => node.resourceWait)) {
-        return waiting(projectId, 'awaitingGpu');
+      // Cluster mode: park in `awaitingGpu` ONLY when queued/GPU-bound cluster
+      // nodes are blocked and no non-GPU/sandbox runnable node remains ready.
+      if (cluster?.enabled === true && !['local', 'opensandbox'].includes(project.config.executionMode)) {
+        const isSandboxNode = (node) => Boolean(node?.execution?.sandboxProfile || node?.sandbox?.backend === 'opensandbox');
+        const clusterGpuRunnable = runnable.filter((node) => !isSandboxNode(node) && Number(node.needs?.gpu ?? 0) > 0);
+        const nonClusterGpuRunnable = runnable.filter((node) => isSandboxNode(node) || Number(node.needs?.gpu ?? 0) <= 0);
+        if (nonClusterGpuRunnable.length === 0) {
+          if (runnable.some((node) => node.resourceWait)) {
+            return waiting(projectId, 'awaitingGpu');
+          }
+          if (clusterGpuRunnable.length > 0) {
+            const clusterStatus = cluster.getStatus();
+            const freeGpu = clusterStatus?.pools?.gpu?.free;
+            if (freeGpu === 0) return waiting(projectId, 'awaitingGpu');
+          }
+        }
       }
-      const gpuPlanned = runnable.filter((node) => Number(node.needs?.gpu ?? 0) > 0);
-      if (gpuPlanned.length > 0) {
-        const clusterStatus = cluster.getStatus();
-        const freeGpu = clusterStatus?.pools?.gpu?.free;
-        if (freeGpu === 0) return waiting(projectId, 'awaitingGpu');
+
+      const capacity = capacityOf(project, freshNodes, cluster);
+      const summary = runnableSummary(freshNodes, { now: Date.now() });
+      const plannedLimit = maxPlannedInFlightOf(project, capacity);
+      const plannedInFlight = summary.runnable + summary.claimed + summary.held;
+      const wipFull = plannedInFlight >= plannedLimit;
+      state.lastPlanSkip = wipFull ? 'maxPlannedInFlight' : null;
+      planner = plannerOf(project);
+      const trigger = planner.evaluate({ remainingMs: summary.remainingMs, queueDepth: summary.runnable });
+
+      const empty = running.length === 0 && runnable.length === 0 && proposed.length === 0;
+      let pendingCandidates = 0;
+      let blockedCandidates = 0;
+      try {
+        pendingCandidates = Number(orchestrator.pendingCandidateCount?.(project.id) ?? 0);
+        blockedCandidates = Number(orchestrator.blockedCandidateCount?.(project.id) ?? 0);
+      } catch (fault) {
+        reportFault('auto.promise:675', fault);
+        pendingCandidates = 0;
+        blockedCandidates = 0;
       }
-    }
+      const shouldPlan = !wipFull && (actionables.length > 0 || trigger.trigger || empty || pendingCandidates > 0 || blockedCandidates > 0);
 
-    const capacity = capacityOf(project, nodes, cluster);
-    const summary = runnableSummary(nodes, { now: Date.now() });
-    const plannedLimit = maxPlannedInFlightOf(project, capacity);
-    const plannedInFlight = summary.runnable + summary.claimed + summary.held;
-    const wipFull = plannedInFlight >= plannedLimit;
-    state.lastPlanSkip = wipFull ? 'maxPlannedInFlight' : null;
-    const planner = plannerOf(project);
-    const trigger = planner.evaluate({ remainingMs: summary.remainingMs, queueDepth: summary.runnable });
-
-    // Deterministic fast path (B3/B10): fill free slots without a model call.
-    // Only when it actually starts something do we skip the planning cycle;
-    // otherwise the cycle still runs so a waiting expert can be consulted.
-    if (await drain() > 0) return undefined;
-    // Unreviewed completed leaves are always worth planning for; queue depth is
-    // paced by the low-water trigger so a long-running batch is not replanned
-    // every tick. An empty queue is also a planning event, not an immediate
-    // `idle` pause: the advisor/hierarchy pass must get a cycle to decide
-    // whether it has a proposal. Only a completed planning cycle increments
-    // idleStreak, so idleCycleLimit counts real no-proposal passes.
-    const empty = running.length === 0 && runnable.length === 0 && proposed.length === 0;
-    // Round 33: existing BranchReports can still hold candidates after every
-    // branch event has been consumed. That is a planning signal even while
-    // other nodes run, so it must be checked before deciding not to plan.
-    let pendingCandidates = 0;
-    let blockedCandidates = 0;
-    try {
-      pendingCandidates = Number(orchestrator.pendingCandidateCount?.(project.id) ?? 0);
-      blockedCandidates = Number(orchestrator.blockedCandidateCount?.(project.id) ?? 0);
-    } catch {
-      pendingCandidates = 0;
-      blockedCandidates = 0;
-    }
-    const shouldPlan = !wipFull && (actionables.length > 0 || trigger.trigger || empty || pendingCandidates > 0 || blockedCandidates > 0);
-
-    // 08 (#34): an idle streak reset "because a node is in flight" used to be
-    // followed by another plan on the very next tick, so a driver with one long
-    // node span cycled ~30x/min (E0: 453 empty cycles in 40 min, journal spam,
-    // busy window delaying dispatch). While the cooldown is active keep the
-    // dispatch fast path above, but do not run another planning cycle.
-    if (shouldPlan && state.planSkipUntil && Date.now() < state.planSkipUntil) {
-      state.lastPlanSkip = 'plan cooldown after idle reset with work in flight (#34)';
-      return undefined;
-    }
-
-    if (!shouldPlan) {
-      if (proposed.length > 0) return waiting(projectId, 'awaitingConfirmation');
-      if (runnable.length > 0 && !anyFits(runnable, capacity)) {
-        // wave30 k2: the driver parked in `waiting/capacityFull` while the pool
-        // reported a free slot and no node was running. Without the inputs of
-        // the decision there is no way to tell a real saturation from a
-        // bookkeeping bug, so record them on the state and in the event.
-        state.lastCapacity = {
-          at: Date.now(),
-          runnable: runnable.length,
-          running: running.length,
-          occupied: capacity.occupiedCount ?? null,
-          maxRunningNodes: project.config?.maxRunningNodes ?? null,
-          free: { ...(capacity.free ?? {}) },
-          canStart: capacity.canStart ?? null,
-          unfitting: runnable
-            .filter((node) => !nodeFits(node, capacity))
-            .slice(0, 5)
-            .map((node) => ({ nodeId: node.id, kind: node.kind ?? null, needs: { ...(node.needs ?? {}) } })),
-        };
-        return waiting(projectId, 'capacityFull');
+      if (shouldPlan && state.planSkipUntil && Date.now() < state.planSkipUntil) {
+        state.lastPlanSkip = 'plan cooldown after idle reset with work in flight (#34)';
+        return undefined;
       }
-      return undefined; // queue is healthy: let dispatchOnce keep the slots full
-    }
-    if (state.leadBackoffUntil > Date.now()) {
-      const seconds = Math.max(1, Math.ceil((state.leadBackoffUntil - Date.now()) / 1000));
-      state.lastPlanSkip = `lead retry backoff; ${seconds}s remaining${state.lastLeadError ? `; last error: ${state.lastLeadError}` : ''}`;
-      return undefined;
-    }
 
-    busy.add(projectId);
-    planner.beginPlanning();
-    try {
-      // ① (wave6): a hung cycle used to wedge the whole arm silently — the step
-      // promise never settled, `busy` never cleared, every later tick returned
-      // early, and `status=running` with `cycles=0`/`lastCycleAt=0` was the
-      // only visible sign (25 min per arm, recoverable only by stop+start).
-      // Bound the step with a hard timeout so a stuck cycle becomes a visible,
-      // recorded error instead of a fake-running driver.
-      // Config override (tests use a tiny value); default bounds a hung lead.
-      const stepTimeoutMs = Number.isFinite(Number(auto.cycleTimeoutMs)) && Number(auto.cycleTimeoutMs) > 0
-        ? Number(auto.cycleTimeoutMs)
-        : Math.max(10 * 60_000, roleTimeoutMs(project, 'lead') * 3);
-      const stepPromise = orchestrator.step(projectId, trigger.trigger ? 'low_water' : 'auto');
-      const result = await Promise.race([
-        stepPromise,
-        new Promise((_, reject) => {
-          const watchdogTimer = setTimeout(() => {
-            reject(new LabError('cycle_timeout', `auto cycle exceeded ${Math.round(stepTimeoutMs / 60000)} min and never settled; the tick was force-cleared`, 408));
-          }, stepTimeoutMs);
-          watchdogTimer.unref?.();
-          // `finally()` would mint an unhandled rejected promise when the step
-          // fails; settle the timer through both outcomes explicitly instead.
-          stepPromise.then(() => clearTimeout(watchdogTimer), () => clearTimeout(watchdogTimer));
-        }),
-      ]);
-      state.cycles += 1;
-      state.cyclesTotal = (state.cyclesTotal ?? 0) + 1;
-      state.lastCycleAt = Date.now();
-      planner.endPlanning({ created: result.created.length, started: result.started.length });
+      if (!shouldPlan) {
+        if (proposed.length > 0) return waiting(projectId, 'awaitingConfirmation');
+        if (runnable.length > 0 && !anyFits(runnable, capacity)) {
+          state.lastCapacity = {
+            at: Date.now(),
+            runnable: runnable.length,
+            running: running.length,
+            occupied: capacity.occupiedCount ?? null,
+            maxRunningNodes: project.config?.maxRunningNodes ?? null,
+            free: { ...(capacity.free ?? {}) },
+            canStart: capacity.canStart ?? null,
+            unfitting: runnable
+              .filter((node) => !nodeFits(node, capacity))
+              .slice(0, 5)
+              .map((node) => ({ nodeId: node.id, kind: node.kind ?? null, needs: { ...(node.needs ?? {}) } })),
+          };
+          return waiting(projectId, 'capacityFull');
+        }
+        return undefined; // queue is healthy: let dispatchOnce keep the slots full
+      }
+      if (state.leadBackoffUntil > Date.now()) {
+        const seconds = Math.max(1, Math.ceil((state.leadBackoffUntil - Date.now()) / 1000));
+        state.lastPlanSkip = `lead retry backoff; ${seconds}s remaining${state.lastLeadError ? `; last error: ${state.lastLeadError}` : ''}`;
+        return undefined;
+      }
+
+      planner.beginPlanning();
+      planningStarted = true;
+      try {
+        const stepTimeoutMs = Number.isFinite(Number(auto.cycleTimeoutMs)) && Number(auto.cycleTimeoutMs) > 0
+          ? Number(auto.cycleTimeoutMs)
+          : Math.max(10 * 60_000, roleTimeoutMs(project, 'lead') * 3);
+        const stepPromise = orchestrator.step(projectId, trigger.trigger ? 'low_water' : 'auto');
+        const result = await Promise.race([
+          stepPromise,
+          new Promise((_, reject) => {
+            const watchdogTimer = setTimeout(() => {
+              Promise.resolve(orchestrator?.cancelProjectRuns?.(projectId)).catch(fault => reportFault('auto.watchdogTimer:723', fault));
+              reject(new LabError('cycle_timeout', `auto cycle exceeded ${Math.round(stepTimeoutMs / 60000)} min and never settled; the tick was force-cleared`, 408));
+            }, stepTimeoutMs);
+            watchdogTimer.unref?.();
+            stepPromise.then(() => clearTimeout(watchdogTimer), () => clearTimeout(watchdogTimer));
+          }),
+        ]);
+        state.cycles += 1;
+        state.cyclesTotal = (state.cyclesTotal ?? 0) + 1;
+        state.lastCycleAt = Date.now();
+        planner.endPlanning({ created: result.created.length, started: result.started.length });
+        planningStarted = false;
       const progress = result.created.length + result.started.length;
       const leadFailure = leadFailureInCycle(result.cycle);
       const throttle = progress === 0 ? throttleOfCycle(result.cycle) : null;
@@ -894,13 +897,13 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
                     priority: { class: 'p2', score: 0, by: 'auto', reason: `deadlock fallback: only deferred successor of ${blocker.parentId}` } }],
                 });
                 if (result.ok === true) restored.push(target.id);
-              } catch { /* try the next blocker */ }
+              } catch (fault) { reportFault('auto.promise:896', fault); /* try the next blocker */ }
             }
           }
           if (restored.length > 0) {
             state.idleStreak = 0;
             state.lastPlanSkip = `deadlock fallback restored ${restored.join(', ')} to p2`;
-            await saveEvent(store.getProject(projectId), 'auto/deadlock_restored', { restored, blockers: blockers.length }).catch(() => {});
+            await saveEvent(store.getProject(projectId), 'auto/deadlock_restored', { restored, blockers: blockers.length }).catch(fault => reportFault('auto.promise:902', fault));
             return undefined;
           }
           const shown = blockers.slice(0, MAX_DEADLOCK_BLOCKERS);
@@ -915,74 +918,87 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       }
       if (state.errorStreak >= 3) return pause(projectId, 'errors');
       return undefined;
-    } catch (error) {
-      planner.endPlanning({});
-      if (error instanceof LabError && error.code === 'cycle_busy') return undefined;
-      const message = error instanceof Error ? error.message : String(error);
-      const code = typeof error?.code === 'string' ? error.code : null;
-      state.lastCommitError = {
-        code,
-        message,
-        at: Date.now(),
-        cycle: state.cycles + 1,
-        trigger: trigger.trigger ? 'low_water' : 'auto',
-        retryable: error?.retryable === true,
-      };
-      state.lastPlanSkip = `cycle failed before completion: ${code ? `${code}: ` : ''}${message}`;
-      // ① Visible trace: a fake-running driver must leave a durable event.
-      await saveEvent(project, 'auto/tick_error', {
-        message, code, at: Date.now(), streak: (state.errorStreak ?? 0) + 1,
-        lastCycleAt: state.lastCycleAt ?? 0, cycles: state.cycles ?? 0,
-      }).catch(() => {});
-      if (quotaFailureOf(code, message)) {
-        const resumeAt = nextLocalMidnight();
-        state.resumeAt = resumeAt;
-        state.quotaResumeAt = resumeAt;
-        state.lastThrottle = { kind: 'quota', code: 'provider_quota_exhausted', quota: null, at: Date.now(), resumeAt, skipReason: `provider quota exhausted; resume after ${new Date(resumeAt).toISOString()}` };
-        return pause(projectId, 'quota_backoff');
+      } catch (error) {
+        if (planningStarted) { planner?.endPlanning({}); planningStarted = false; }
+        if (error instanceof LabError && error.code === 'cycle_busy') return undefined;
+        const message = error instanceof Error ? error.message : String(error);
+        const code = typeof error?.code === 'string' ? error.code : null;
+        state.lastCommitError = {
+          code,
+          message,
+          at: Date.now(),
+          cycle: state.cycles + 1,
+          trigger: trigger.trigger ? 'low_water' : 'auto',
+          retryable: error?.retryable === true,
+        };
+        state.lastPlanSkip = `cycle failed before completion: ${code ? `${code}: ` : ''}${message}`;
+        // ① Visible trace: a fake-running driver must leave a durable event.
+        await saveEvent(project, 'auto/tick_error', {
+          message, code, at: Date.now(), streak: (state.errorStreak ?? 0) + 1,
+          lastCycleAt: state.lastCycleAt ?? 0, cycles: state.cycles ?? 0,
+        }).catch(fault => reportFault('auto.promise:935', fault));
+        if (quotaFailureOf(code, message)) {
+          const resumeAt = nextLocalMidnight();
+          state.resumeAt = resumeAt;
+          state.quotaResumeAt = resumeAt;
+          state.lastThrottle = { kind: 'quota', code: 'provider_quota_exhausted', quota: null, at: Date.now(), resumeAt, skipReason: `provider quota exhausted; resume after ${new Date(resumeAt).toISOString()}` };
+          return pause(projectId, 'quota_backoff');
+        }
+        state.errorStreak += 1;
+        if (state.errorStreak >= 3) await pause(projectId, 'errors');
+        return undefined;
       }
-      state.errorStreak += 1;
-      if (state.errorStreak >= 3) await pause(projectId, 'errors');
-      return undefined;
     } finally {
-      busy.delete(projectId);
+      if (planningStarted) planner?.endPlanning({});
+      if (busy.get(projectId)?.token === token) busy.delete(projectId);
     }
+    });
+    busy.set(projectId, { token, promise });
+    startRun();
+    return promise;
   }
 
   // A capacity pause stops *creating* nodes; it must not stop the runnable
-  // queue from draining. The cycle drains once before pausing, but a node that
-  // finishes while the driver is already paused had no ticker to start the next
-  // one, so the queue froze until a human resumed the lab (wave30 k1: one
-  // planned node idle with zero running nodes behind `paused/maxNodes`).
-  // Keep the paused state (creation stays blocked) but let slots fill.
+  // queue from draining.
   async function drainWhileCapped(projectId) {
-    if (busy.has(projectId)) return;
+    if (disposed) return;
+    const existing = busy.get(projectId);
+    if (existing) return existing.promise;
     if (typeof dispatchOnce !== 'function') return;
     const state = stateOf(projectId);
     const now = Date.now();
     if (now - Number(state.lastCappedDrainAt ?? 0) < 30_000) return;
     const project = store.getProject(projectId);
     if (!project) return;
-    busy.add(projectId);
+    const token = Symbol('drain');
     state.lastCappedDrainAt = now;
-    try {
-      const round = await dispatchOnce(projectId, { maxStarts: 4 });
-      const started = Number(round?.started ?? 0);
-      if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: now };
-      if (started > 0) {
-        state.dispatchStarted = (state.dispatchStarted ?? 0) + started;
-        state.lastDispatchAt = now;
-        state.idleStreak = 0;
-        await saveEvent(project, 'auto/drained', { started, reason: state.pauseReason ?? null, at: now });
+    let startDrain;
+    const promise = new Promise((resolve) => { startDrain = resolve; }).then(async () => {
+      try {
+        const round = await dispatchOnce(projectId, { maxStarts: 4, autoGeneration });
+        const started = Number(round?.started ?? 0);
+        if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: now };
+        if (started > 0) {
+          state.dispatchStarted = (state.dispatchStarted ?? 0) + started;
+          state.lastDispatchAt = now;
+          state.idleStreak = 0;
+          await saveEvent(project, 'auto/drained', { started, reason: state.pauseReason ?? null, at: now });
+        }
+      } catch (fault) { reportFault('auto.promise:983', fault); /* a failed drain must not turn a pause into an error */ } finally {
+        if (busy.get(projectId)?.token === token) busy.delete(projectId);
       }
-    } catch { /* a failed drain must not turn a pause into an error */ } finally {
-      busy.delete(projectId);
-    }
+    });
+    busy.set(projectId, { token, promise });
+    startDrain();
+    return promise;
   }
 
   async function tick() {
-    for (const project of store.listProjects()) {
-      if (project.mode !== 'auto') continue;
+    const projects = store.listProjects().filter((project) => project.mode === 'auto');
+    // Run projects concurrently so one slow planning cycle cannot starve other
+    // projects on the timer, while per-project `busy` serializes same-project
+    // ticks and lets `await auto.tick()` observe an in-flight cycle settling.
+    await Promise.allSettled(projects.map(async (project) => {
       const state = stateOf(project.id);
       if (state.status === 'paused' && state.pauseReason === 'quota_backoff') {
         const resumeAt = Number(state.resumeAt) || 0;
@@ -995,35 +1011,23 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
           await saveEvent(project, 'auto/resumed', { reason: 'quota_backoff', at: Date.now() });
           await tickOne(project.id);
         }
-        continue;
+        return;
       }
-      // `waiting` is a capacity throttle, not a terminal state — but only
-      // `running` projects were ticked, so a waiting driver never re-measured
-      // capacity and the lab sat idle until a human resumed it. Tick throttled
-      // waits too; `tickOne` re-checks the 30 s guard and either resumes or
-      // re-parks. (Guarding inside `tickOne` alone is unreachable: this loop is
-      // the only caller.)
       const throttledWait = state.status === 'waiting'
         && (state.pauseReason === 'capacityFull' || state.pauseReason === 'awaitingGpu');
-      // `noProgress` pauses for the same reason the caps do: creation stops,
-      // but a planned node may still be waiting for a free slot (wave34 r2:
-      // the lead consumed every candidate, paused, and the queued node sat
-      // behind zero running nodes until an external watcher resumed).
-      const runnablePlanned = (store.listNodes?.(project.id) ?? []).some(
-        (node) => node.status === 'planned' && !node.archivedAt,
-      );
+      const runnablePlanned = runnableQueue(store.listNodes?.(project.id) ?? [], Date.now()).length > 0;
       const cappedPause = state.status === 'paused'
         && (state.pauseReason === 'maxNodes' || state.pauseReason === 'maxDeferred'
           || (state.pauseReason === 'noProgress' && runnablePlanned));
       if (state.status === 'running' || throttledWait) await tickOne(project.id);
       else if (cappedPause) await drainWhileCapped(project.id);
-    }
+    }));
   }
 
   function startTimer() {
     if (timer) return;
     timer = setInterval(() => {
-      tick().catch(() => {});
+      tick().catch(fault => reportFault('auto.startTimer:1026', fault));
     }, intervalMs);
     timer.unref?.();
   }
@@ -1035,6 +1039,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
   }
 
   function dispose() {
+    disposed = true;
     if (timer) clearInterval(timer);
     timer = null;
     busy.clear();

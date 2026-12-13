@@ -5,9 +5,11 @@
  * other tool is a read-only view of the same Host service used by the Web UI.
  * The endpoint is exposed on the DSH Web origin at /mcp/metainfer-research-lab.
  */
+import { timingSafeEqual } from 'node:crypto';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { z } from 'zod';
+import { publicView } from './kernel/actors.js';
 
 const SERVER_NAME = 'metainfer-research-lab';
 const SERVER_VERSION = '1.0.0';
@@ -17,9 +19,10 @@ const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 function ok(value) {
+  const safe = publicView(value);
   return {
-    content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
-    structuredContent: value,
+    content: [{ type: 'text', text: JSON.stringify(safe, null, 2) }],
+    structuredContent: safe,
   };
 }
 
@@ -301,14 +304,42 @@ export function createServer(service) {
   return server;
 }
 
+function tokensEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function isLocalHostHeader(rawHost) {
+  if (typeof rawHost !== 'string' || !rawHost.trim()) return true;
+  const host = rawHost.trim().toLowerCase();
+  return /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host);
+}
+
+function isAllowedLocalOrigin(rawOrigin) {
+  if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) return true;
+  try {
+    const parsed = new URL(rawOrigin);
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]' || parsed.hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
 function authorized(req, token) {
   if (token) {
     const header = String(req.headers?.authorization || '');
-    if (header === `Bearer ${token}`) return true;
-    return String(req.headers?.['x-metainfer-mcp-token'] || '') === token;
+    const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
+    if (tokensEqual(bearer, token)) return true;
+    return tokensEqual(String(req.headers?.['x-metainfer-mcp-token'] || ''), token);
   }
   const remote = String(req.socket?.remoteAddress || '');
-  return remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  const localPeer = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  if (!localPeer) return false;
+  // Prevent browser DNS-rebinding / cross-origin requests from hitting the
+  // local MCP surface when METAINFER_MCP_TOKEN is unset.
+  return isLocalHostHeader(req.headers?.host) && isAllowedLocalOrigin(req.headers?.origin);
 }
 
 /**

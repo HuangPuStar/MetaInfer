@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /** Host-only v2 transport. Kernel durable intents are the authority; never replay uncertainty. */
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
@@ -38,7 +39,7 @@ function envelope(result) {
     && Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr) <= 24 * 1024 ** 2,
     'SANDBOX_TRANSPORT', 'Missing exact official SSH success or bounded process result');
   try { return JSON.parse(result.stdout); }
-  catch { sandboxFail('SANDBOX_TRANSPORT', 'Bridge response is not valid JSON'); }
+  catch (fault) { reportFault('sandbox-backend.envelope:41', fault); sandboxFail('SANDBOX_TRANSPORT', 'Bridge response is not valid JSON'); }
 }
 function uploadAcknowledged(result, bytes) {
   const value = toolValue(result, 65536);
@@ -290,7 +291,7 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     try { bytes = await boundedFile(decisionFile[t.profile], 65536); }
     catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
     let value; try { value = JSON.parse(bytes.toString('utf8')); }
-    catch { sandboxFail('SANDBOX_CONFIG', 'Malformed historical admission decision'); }
+    catch (fault) { reportFault('sandbox-backend.admission:293', fault); sandboxFail('SANDBOX_CONFIG', 'Malformed historical admission decision'); }
     return admissionDecision(t, value);
   }
   async function preflight(profile, { signal } = {}) {
@@ -352,7 +353,7 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
       b.operations[operationId] = { ...op, state: 'unknown', finishedAt: clock(), errorCode: /^[A-Z_]{1,64}$/.test(code ?? '') ? code : 'SANDBOX_UNKNOWN' };
       b.state = op.action === 'acquire' ? 'createUnknown' : op.action === 'release' ? 'cleanupPending' : 'unknown';
       await save(cap, n, b, operationId, 'node/sandbox_unknown', false);
-    } catch { /* A late owner/CAS failure must leave the durable intent, never overwrite a newer attempt. */ }
+    } catch (fault) { reportFault('sandbox-backend.unknown:355', fault); /* A late owner/CAS failure must leave the durable intent, never overwrite a newer attempt. */ }
   }
   async function requestFile(request, keepBytes) {
     const directory = path.resolve(requestsDir); await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -387,6 +388,10 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
       && (waiting ? data.verifiedClean === false : data.verifiedClean === true), 'SANDBOX_REPLY', 'NoCapacity unexpectedly owns a provider/container');
     check(data.renders.length === (waiting || noCreation ? 0 : prior.gpuCount) && data.bdfs.length === data.renders.length && new Set(data.renders).size === data.renders.length
       && data.renders.every((render, i) => cap.t.devices.some(d => d.render === render && d.bdf === data.bdfs[i])), 'SANDBOX_REPLY', 'Protected/unknown/duplicate physical device mapping');
+    if (prior.allowedPhysicalDevices && !waiting && !noCreation) {
+      check(data.renders.every(render => prior.allowedPhysicalDevices.includes(Number(render.slice('/dev/dri/renderD'.length)) - 128)),
+        'SANDBOX_REPLY', 'Physical allocation does not match the requested allowlist');
+    }
     if (!waiting && !noCreation) check(uuid(data.providerId) && /^[a-f0-9]{64}$/.test(data.containerId), 'SANDBOX_REPLY', 'Missing physical sandbox identity');
     if (prior.managedId) check(data.managedId === prior.managedId, 'SANDBOX_REPLY', 'Managed identity changed');
     if (prior.containerId) check(data.containerId === prior.containerId && data.providerId === prior.providerId
@@ -438,9 +443,14 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     // verifies physical absence, so it must not queue behind an in-flight exec lane. The node
     // ledger CAS in save() still fences any late exec completion.
     if (action === 'release') return rpcInner(cap, action, fields, validate, options);
-    const previous = lanes.get(cap.bindingId) ?? Promise.resolve();
+    const laneKey = options?.initial?.bindingId ?? cap.bindingId;
+    const previous = lanes.get(laneKey) ?? Promise.resolve();
     const next = previous.then(() => rpcInner(cap, action, fields, validate, options));
-    lanes.set(cap.bindingId, next.then(() => {}, () => {}));
+    const tail = next.then(() => {}, () => {});
+    lanes.set(laneKey, tail);
+    tail.finally(() => {
+      if (lanes.get(laneKey) === tail) lanes.delete(laneKey);
+    });
     return next;
   }
   function lease(b) { check(b?.state === 'ready' && b.verifiedClean === false && Number.isSafeInteger(b.expiresAt) && Math.min(b.expiresAt, b.localLeaseDeadline) - clock() > 30000,
@@ -454,7 +464,7 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     await rpc(cap, 'release', {}, (reply, prior) => ({ binding: bindingData(ok(reply), cap, prior, 'released'), value: true }), { running: false });
     n = await fresh(cap, false); return { binding: clone(n.sandbox), verifiedClean: n.sandbox.verifiedClean === true };
   }
-  async function prepare(project, input, { signal } = {}) {
+  async function prepare(project, input, { signal, beforeAcquire } = {}) {
     const { cap, node: n } = await capture(project, input, signal);
     if (n.sandbox) {
       check(n.sandbox.verifiedClean === true && !Object.values(n.sandbox.operations ?? {}).some(uncertain), 'SANDBOX_UNKNOWN', 'Existing binding must be reconciled/released before prepare');
@@ -462,13 +472,21 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     const gpuCount = n.needs?.gpu ?? 0, machines = n.needs?.machines ?? 1, timebox = n.timeboxMs ?? project.config?.nodeTimeoutMinutes * 60000;
     check(Number.isInteger(gpuCount) && gpuCount >= 0 && gpuCount <= 4 && machines === 1
       && Number.isInteger(timebox) && timebox > 0 && timebox + 120000 <= 7200000, 'SANDBOX_INPUT', 'Unsupported demand or fixed lease budget');
+    const policy = project.config?.devicePolicy;
+    const allowedPhysicalDevices = policy && gpuCount ? policy.physicalDevices ?? policy.allowedPhysicalDevices : null;
+    if (policy) check(equal(policy,n.admission?.devicePolicy), 'SANDBOX_SCOPE', 'Admission policy changed.');
+    if (allowedPhysicalDevices) check(cap.t.deviceSelection === true && allowedPhysicalDevices.length >= gpuCount
+      && allowedPhysicalDevices.every(index => cap.t.devices.some(d => d.render === `/dev/dri/renderD${128+index}`)),
+      'SANDBOX_INPUT','This Bridge cannot guarantee the selected device IDs.');
+    const selection = allowedPhysicalDevices ? { allowedPhysicalDevices:clone(allowedPhysicalDevices) } : {};
     const files = await readWorktreeFiles(cap.worktree.root, { guard: () => fresh(cap) }); await preflight(cap.profile, { signal }); await fresh(cap);
-    const binding = { backend: 'opensandbox', bindingId: randomUUID(), projectId: cap.projectId, nodeId: cap.nodeId,
+    const binding = { ...selection, backend: 'opensandbox', bindingId: randomUUID(), projectId: cap.projectId, nodeId: cap.nodeId,
       attempt: cap.attempt, sessionId: cap.sessionId, profile: cap.profile, targetIdentity: cap.t.targetIdentity,
       worktreePath: cap.worktree.root, worktreeIdentity: cap.worktree, state: 'creating', verifiedClean: false, gpuCount,
       sourceFiles: files.map(({ path, size, sha256 }) => ({ path, size, sha256 })),
       leaseSeconds: Math.ceil(timebox / 1000) + 120, localLeaseDeadline: clock() + Math.ceil(timebox / 1000) * 1000 + 120000, operations: {} };
-    const acquired = await rpc(cap, 'acquire', { projectId: cap.projectId, nodeId: cap.nodeId, attempt: cap.attempt, gpuCount, leaseSeconds: binding.leaseSeconds }, (reply, prior) => {
+    beforeAcquire?.(); // Synchronous boundary before the first potentially physical operation.
+    const acquired = await rpc(cap, 'acquire', { ...selection, projectId: cap.projectId, nodeId: cap.nodeId, attempt: cap.attempt, gpuCount, leaseSeconds: binding.leaseSeconds }, (reply, prior) => {
       if (reply.ok === false && reply.error?.code === 'NO_CAPACITY') return { binding: bindingData(reply.data, cap, prior, 'waiting'), value: 'waiting', summary: { code: 'NO_CAPACITY' } };
       return { binding: bindingData(ok(reply), cap, prior, 'ready'), value: 'ready' };
     }, { initial: binding });
@@ -556,5 +574,5 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     return rpc(cap, 'status', {}, (reply, prior) => { const d = ok(reply); check(d?.live === true, 'SANDBOX_REPLY', 'Sandbox is not live');
       return { binding: bindingData(d.binding, cap, prior, 'ready'), value: { binding: d.binding, live: true } }; });
   }
-  return { isSandbox: node => Boolean(profile(node)), target: getSandboxTarget, preflight, prepare, execute, collect, release, heartbeat };
+  return { hasAcquireBoundary: true, isSandbox: node => Boolean(profile(node)), target: getSandboxTarget, preflight, prepare, execute, collect, release, heartbeat };
 }

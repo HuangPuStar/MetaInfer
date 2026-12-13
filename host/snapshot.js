@@ -15,7 +15,78 @@ function truncate(value, limit) {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
-function clusterSummary(cluster, project, running) {
+function finiteTime(...values) {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
+function localDeviceKey(machineId, rawId) {
+  const text = String(rawId ?? '').trim();
+  if (!text) return '';
+  const prefix = `${machineId}:`;
+  return text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
+function resolveLeasedDeviceOwner(rawId, fallbackMachineId, knownMachineIds) {
+  const text = String(rawId ?? '').trim();
+  if (!text) return null;
+  let matchedMachine = null;
+  for (const mid of knownMachineIds) {
+    if (text.startsWith(`${mid}:`) && (matchedMachine === null || mid.length > matchedMachine.length)) {
+      matchedMachine = mid;
+    }
+  }
+  if (matchedMachine !== null) {
+    return { machineId: matchedMachine, localId: text.slice(matchedMachine.length + 1) };
+  }
+  if (typeof fallbackMachineId === 'string' && fallbackMachineId.length > 0) {
+    return { machineId: fallbackMachineId, localId: localDeviceKey(fallbackMachineId, text) };
+  }
+  return null;
+}
+
+function leasedDevicesByMachine(leases, knownMachineIds) {
+  const byMachine = new Map();
+  const mark = (machineId, rawId) => {
+    const localId = localDeviceKey(machineId, rawId);
+    if (!machineId || !localId) return;
+    let set = byMachine.get(machineId);
+    if (!set) { set = new Set(); byMachine.set(machineId, set); }
+    set.add(localId);
+  };
+  for (const lease of leases ?? []) {
+    if (!lease || typeof lease !== 'object') continue;
+    const groups = Array.isArray(lease.machines)
+      ? lease.machines.filter((group) => group && typeof group.machineId === 'string' && group.machineId.length > 0)
+      : [];
+    for (const group of groups) {
+      for (const devId of group.deviceIds ?? []) mark(group.machineId, devId);
+    }
+    const singleGroupMachine = groups.length === 1 ? groups[0].machineId : null;
+    for (const devId of lease.deviceIds ?? []) {
+      if (groups.length > 1) {
+        // When `lease.machines` already maps multiple machines, only attribute
+        // top-level entries that explicitly carry a `<machineId>:` prefix so an
+        // unprefixed local id from machine B is never misattributed to machine A.
+        const owner = resolveLeasedDeviceOwner(devId, null, knownMachineIds);
+        if (owner) mark(owner.machineId, owner.localId);
+      } else {
+        const owner = resolveLeasedDeviceOwner(devId, singleGroupMachine ?? lease.machineId, knownMachineIds);
+        if (owner) mark(owner.machineId, owner.localId);
+      }
+    }
+  }
+  return byMachine;
+}
+
+function clusterSummary(cluster, project, running, now = Date.now()) {
+  const projectMode = project?.config?.executionMode;
+  if (projectMode === 'local' || projectMode === 'opensandbox') {
+    return { enabled: false, mode: projectMode, authority: projectMode === 'opensandbox'
+      ? 'OpenSandbox site and project quota' : 'local project resource pools only' };
+  }
   const enabled = Boolean(cluster?.enabled);
   if (!enabled) {
     return {
@@ -29,14 +100,20 @@ function clusterSummary(cluster, project, running) {
     (sum, node) => sum + Math.max(0, Number(node.resourcesHeld?.gpu ?? 0)),
     0,
   );
-  const leasedDevices = new Set();
-  for (const lease of status.leases ?? []) {
-    for (const deviceId of lease.deviceIds ?? []) leasedDevices.add(deviceId);
-  }
-  const fleetMachines = (status.machines ?? [])
+  const machinesList = Array.isArray(status.machines) ? status.machines : [];
+  const knownMachineIds = machinesList
+    .map((machine) => (typeof machine?.machineId === 'string' ? machine.machineId : ''))
+    .filter(Boolean);
+  const leasedByMachine = leasedDevicesByMachine(status.leases, knownMachineIds);
+  const fleetMachines = machinesList
     .filter((machine) => (machine.devices ?? []).length > 0)
     .map((machine) => {
-      const free = (machine.devices ?? []).filter((device) => !leasedDevices.has(device.id));
+      const machineLeased = leasedByMachine.get(machine.machineId);
+      const free = (machine.devices ?? []).filter((device) => {
+        const key = localDeviceKey(machine.machineId, device.id ?? device.localId);
+        const alt = device.localId !== undefined ? localDeviceKey(machine.machineId, device.localId) : '';
+        return !(machineLeased?.has(key) || (alt && machineLeased?.has(alt)));
+      });
       return {
         machineId: machine.machineId,
         labels: machine.labels ?? {},
@@ -80,7 +157,7 @@ function clusterSummary(cluster, project, running) {
         nodeId: lease.nodeId,
         machineId: lease.machineId,
         deviceIds: lease.deviceIds,
-        expiresInMs: lease.expiresAt ? Math.max(0, lease.expiresAt - Date.now()) : null,
+        expiresInMs: finiteTime(lease.expiresAt) !== null ? Math.max(0, lease.expiresAt - now) : null,
       })),
     project: {
       gpuHeld: heldGpu,
@@ -106,30 +183,34 @@ function clusterSummary(cluster, project, running) {
  * @param {{ledgerReader?: object, now?: number, limits?: object}} [options]
  */
 export function buildAdvisorSnapshot(store, project, cluster, options = {}) {
+  const now = finiteTime(options.now) ?? Date.now();
   const nodes = store.listNodes(project.id);
   const ledger = options.ledgerReader?.view(project.id);
   const payload = buildContextPayload({
     project,
     nodes,
     ledger,
-    now: options.now ?? Date.now(),
+    now,
     limits: options.limits,
   });
   const pendingProposals = nodes
     .filter((node) => node.status === 'proposed')
     .slice(0, 5)
-    .map((node) => ({
-      nodeId: node.id,
-      parentId: node.parentId,
-      title: truncate(node.title, 160),
-      promptHash: promptHash(node.prompt),
-      ageMs: Math.max(0, Date.now() - (node.timestamps?.createdAt ?? Date.now())),
-    }));
+    .map((node) => {
+      const createdAt = finiteTime(node.timestamps?.createdAt);
+      return {
+        nodeId: node.id,
+        parentId: node.parentId,
+        title: truncate(node.title, 160),
+        promptHash: promptHash(node.prompt),
+        ageMs: createdAt !== null ? Math.max(0, now - createdAt) : 0,
+      };
+    });
   const recentProposals = nodes
     .filter((node) => node.createdBy === 'advisor')
     .slice(-6)
     .map((node) => ({ parentId: node.parentId, title: truncate(node.title, 120), promptHash: promptHash(node.prompt) }));
-  const summary = clusterSummary(cluster, project, nodes.filter((node) => node.status === 'running'));
+  const summary = clusterSummary(cluster, project, nodes.filter((node) => node.status === 'running'), now);
   const snapshot = {
     ...payload,
     policy: {
@@ -159,7 +240,8 @@ export function buildAdvisorSnapshot(store, project, cluster, options = {}) {
  * @param {object} store ProjectStore.
  * @param {object} project project record.
  */
-export function buildSchedulerSnapshot(store, project, cluster) {
+export function buildSchedulerSnapshot(store, project, cluster, options = {}) {
+  const now = finiteTime(options.now) ?? Date.now();
   const nodes = store.listNodes(project.id);
   const running = nodes.filter((node) => node.status === 'running');
   const planned = runnableQueue(nodes);
@@ -181,18 +263,18 @@ export function buildSchedulerSnapshot(store, project, cluster) {
       runningCount: running.length,
       note: 'GPU admission in cluster mode is decided by the cluster coordinator; this project snapshot is advisory for the scheduler.',
     },
-    cluster: clusterSummary(cluster, project, running),
+    cluster: clusterSummary(cluster, project, running, now),
     running: running.map((node) => {
-      const startedAt = node.timestamps?.startedAt ?? null;
-      const lastActivityAt = node.timestamps?.lastActivityAt ?? node.timestamps?.lastEventAt ?? startedAt;
+      const startedAt = finiteTime(node.timestamps?.startedAt, node.startedAt);
+      const lastActivityAt = finiteTime(node.timestamps?.lastActivityAt, node.timestamps?.lastEventAt, node.lastEventAt, startedAt);
       return {
         id: node.id,
         title: node.title,
         needs: node.needs ?? {},
         startedAt,
-        elapsedMs: startedAt ? Date.now() - startedAt : null,
+        elapsedMs: startedAt !== null ? Math.max(0, now - startedAt) : null,
         lastActivityAt,
-        lastActivityMs: lastActivityAt ? Date.now() - lastActivityAt : null,
+        lastActivityMs: lastActivityAt !== null ? Math.max(0, now - lastActivityAt) : null,
       };
     }),
     planned: planned.map((node) => ({

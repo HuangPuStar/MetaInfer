@@ -42,8 +42,30 @@ function splitClauses(text) {
     .filter(Boolean);
 }
 
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Match a catalog token cleanly without false substring hits such as `node-1`
+ * inside `node-10` or `a` inside English prose, while still matching ASCII
+ * tokens adjacent to CJK characters (e.g. "必须使用A100").
+ */
+function containsToken(clauseLower, token) {
+  if (!token) return false;
+  if (/^[a-z0-9._-]+$/.test(token)) {
+    const re = new RegExp(`(^|[^a-z0-9_-])${escapeRegex(token)}([^a-z0-9_-]|$)`, 'i');
+    return re.test(clauseLower);
+  }
+  return clauseLower.includes(token);
+}
+
 function hasAny(text, markers) {
-  return markers.some((marker) => text.includes(marker));
+  return markers.some((marker) => {
+    const trimmed = marker.trim();
+    if (/^[a-z]+$/.test(trimmed)) return containsToken(text, trimmed);
+    return text.includes(marker);
+  });
 }
 
 function modelTokens(model) {
@@ -120,7 +142,7 @@ export function compilePlacementPolicy(text, catalog) {
 
     // Machine ids explicitly mentioned.
     for (const machineId of parsed.machineIds) {
-      if (clauseLower.includes(lower(machineId))) {
+      if (containsToken(clauseLower, lower(machineId))) {
         matched = true;
         if (negative) {
           if (!spec.require.excludeMachineIds.includes(machineId)) spec.require.excludeMachineIds.push(machineId);
@@ -138,7 +160,9 @@ export function compilePlacementPolicy(text, catalog) {
     for (const [key, values] of parsed.labelOptions.entries()) {
       for (const value of values) {
         const keyValueForms = [`${key}=${value}`, `${key}:${value}`, `${key} ${value}`];
-        if (!keyValueForms.some((form) => clauseLower.includes(form)) && !clauseLower.includes(value)) continue;
+        const explicitMatch = keyValueForms.some((form) => containsToken(clauseLower, form));
+        const standaloneMatch = value.length >= 2 && containsToken(clauseLower, value);
+        if (!explicitMatch && !standaloneMatch) continue;
         matched = true;
         if (negative) {
           addLabelConstraint(spec.require.excludeMachineLabels, key, value);
@@ -155,7 +179,7 @@ export function compilePlacementPolicy(text, catalog) {
 
     // GPU model words.
     for (const [pattern, model] of parsed.models.entries()) {
-      if (!clauseLower.includes(pattern)) continue;
+      if (!containsToken(clauseLower, pattern)) continue;
       matched = true;
       if (negative) {
         if (!spec.require.excludeGpuModels.includes(pattern)) spec.require.excludeGpuModels.push(pattern);
@@ -178,7 +202,7 @@ export function compilePlacementPolicy(text, catalog) {
       colocateKey = COLOCATE_KEYS.find((candidate) => parsed.labelOptions.has(candidate) && (candidate.includes('rack') || candidate === 'row')) ?? 'rack';
     } else if (/(同一|同|same)\s*(区域|zone)/iu.test(clause)) {
       matched = true;
-      colocateKey = parsed.labelOptions.has('zone') ? 'zone' : 'zone';
+      colocateKey = parsed.labelOptions.has('zone') ? 'zone' : (parsed.labelOptions.has('region') ? 'region' : 'zone');
     } else if (/(同一|同|same)\s*(网络|互联|fabric|interconnect)/iu.test(clause)) {
       matched = true;
       colocateKey = COLOCATE_KEYS.find((candidate) => ['network', 'interconnect', 'fabric'].includes(candidate) && parsed.labelOptions.has(candidate)) ?? 'network';

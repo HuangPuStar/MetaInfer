@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from '../dsh/cases.mjs';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createSandboxRuntime } from '../../host/sandbox-runtime.js';
@@ -47,7 +47,7 @@ function fixture(opts = {}) {
     async verify(p, node, l) { return l.leaseId?.startsWith('l') && l.forAttempt === node.currentAttempt + 1 && assert.deepEqual(node.admission, l) === undefined; },
     async release() { calls.push('admission.release'); if (opts.admissionRelease) return opts.admissionRelease(f); return { released: true }; },
   };
-  const backend = { isSandbox: n => !!n.execution?.sandboxProfile, async preflight() { calls.push('preflight'); if (typeof opts.preflight === 'function') return opts.preflight(f); return opts.preflight ?? { ready: true, blockers: [] }; }, async prepare(p, n, options) { calls.push('prepare'); assert.equal(f.node.status, 'running'); assert.equal(f.node.admission.forAttempt, n.currentAttempt); if (opts.prepareBeforeBinding) { const error = new Error('Unsupported demand or fixed lease budget'); error.code = 'SANDBOX_INPUT'; throw error; } await bind({ state: 'preparing' }, true); if (opts.prepare) return opts.prepare(f, options); return { status: 'ready', binding: await bind({ state: 'ready' }), prompt: 'remote only' }; }, async collect() { calls.push('collect'); if (opts.collect) return opts.collect(f); return { files: [], totalBytes: 0, truncated: false }; }, async release() { calls.push('release'); if (opts.release) return opts.release(f); return { verifiedClean: true, binding: await bind({ state: 'released', verifiedClean: true, cancelRequested: false, operations: clone(n.sandbox.operations) }) }; }, async heartbeat() { calls.push('heartbeat'); if (opts.heartbeat) return opts.heartbeat(f); return { live: true }; } };
+  const backend = { isSandbox: n => !!n.execution?.sandboxProfile, async preflight() { calls.push('preflight'); if (typeof opts.preflight === 'function') return opts.preflight(f); return opts.preflight ?? { ready: true, blockers: [] }; }, async prepare(p, n, options) { calls.push('prepare'); assert.equal(f.node.status, 'running'); assert.equal(f.node.admission.forAttempt, n.currentAttempt); await bind({ state: 'preparing' }, true); if (opts.prepare) return opts.prepare(f, options); return { status: 'ready', binding: await bind({ state: 'ready' }), prompt: 'remote only' }; }, async collect() { calls.push('collect'); if (opts.collect) return opts.collect(f); return { files: [], totalBytes: 0, truncated: false }; }, async release() { calls.push('release'); if (opts.release) return opts.release(f); return { verifiedClean: true, binding: await bind({ state: 'released', verifiedClean: true, cancelRequested: false, operations: clone(n.sandbox.operations) }) }; }, async heartbeat() { calls.push('heartbeat'); if (opts.heartbeat) return opts.heartbeat(f); return { live: true }; } };
   const worker = { async select() { calls.push('select'); if (opts.invalidModel) throw Error('invalid model'); if (opts.select) return opts.select(f); return { provider: 'fake', model: 'inert' }; }, options: s => s, schema: { type: 'object' }, normalize: r => r?.summary ? r : null, async anchor() { calls.push('anchor'); if (opts.anchor) return opts.anchor(f); return {}; }, async releaseAnchor() { calls.push('anchor.release'); }, async usage() { if (opts.usage) return opts.usage(f); return { totalTokens: 1 }; } };
   const git = { async ensureWorktree() { calls.push('worktree'); return { worktreePath: '/inert/n' }; }, async branchOf() { if (opts.branchOf) return opts.branchOf(f); return 'b'; }, async commitWorktree() { calls.push('commit'); return { head: 'head', committed: true }; } };
   const ctx = { subagents: { async startActivation(args) { calls.push('agent'); assert.equal(args.request.agentPreset, 'lab-sandbox-worker-v2'); assert.ok(!JSON.stringify(args).includes('danger-full-access')); if (opts.activationError) throw Error('activation failed'); if (opts.activation) return opts.activation(f, args); const d = deferred(); results.push(d); return { result: d.promise, async dispose() { calls.push('dispose'); } }; } } };
@@ -468,31 +468,27 @@ test('orphan sweep honors the grace window and backs off on failing releases', a
   assert.equal(releaseCalls, 3); assert.equal(f2.runtime.orphanBindings().length, 0); assert.equal(f2.node.sandbox.verifiedClean, true);
 });
 
-test('a start rejected before the remote acquire releases host ownership immediately', async () => {
-  // wave24: backend.prepare rejects an unsupported demand (gpuCount>4 answers
-  // SANDBOX_INPUT) before the binding is written. The failed node used to keep
-  // admission/claim/resourcesHeld and a sandbox_held dispatchHold until the
-  // 10-minute maintenance sweep, so the project refused the next start with
-  // HOST_QUOTA while resource_status still showed the pool free.
-  const f = fixture({ prepareBeforeBinding: true });
-  const r = await f.runtime.start('p', 'n');
-  assert.equal(r.startOutcome.status, 'held');
-  assert.equal(r.startOutcome.code, 'SANDBOX_INPUT');
-  assert.equal(f.node.status, 'failed');
-  assert.equal(f.node.sandbox, undefined);
-  assert.equal(f.node.dispatchHold, undefined);
-  assert.equal(f.node.resourcesHeld, undefined);
-  assert.equal(f.node.deadlineAt, null);
-  assert.equal(f.node.admission, undefined);
-  assert.equal(f.node.claim, undefined);
-  assert.ok(f.calls.includes('admission.release'));
+test('manual cancel retires a clean queued sandbox even without a live handle', async () => {
+  const f = fixture({ async prepare(f) { return {status:'queued', binding:await f.bind({state:'released', verifiedClean:true})}; } });
+  await f.runtime.start('p','n');
+  await f.runtime.terminate('p','n','cancel');
+  assert.equal(f.node.status,'cancelled');
+  assert.equal(f.node.resourceWait,undefined);
+  f.advance(6000); await f.runtime.pumpLeases();
+  assert.equal(f.calls.filter(c => c === 'request').length,1);
 });
-
-test('a rejected start keeps the hold when a previous binding is still recorded', async () => {
-  const f = fixture({ prepareBeforeBinding: true });
-  await f.bind({ state: 'released', verifiedClean: true }, true);
-  await f.runtime.start('p', 'n');
-  assert.equal(f.node.dispatchHold.code, 'NO_CLEANUP_PROOF');
-  assert.ok(f.node.admission);
-  assert.ok(!f.calls.includes('admission.release'));
+test('automatic sandbox capacity retry is fenced by stop and later generations', async () => {
+  const f = fixture({ async prepare(f) { return {status:'queued', binding:await f.bind({state:'released', verifiedClean:true})}; } });
+  const project = f.store.getProject('p'); project.mode='auto'; project.autoState={startedAt:123,status:'running'};
+  await f.runtime.start('p','n',{autoGeneration:123});
+  assert.equal(f.node.resourceWait.autoGeneration,123);
+  f.advance(6000); project.mode='manual'; await f.runtime.pumpLeases();
+  project.mode='auto'; project.autoState.startedAt=234; await f.runtime.pumpLeases();
+  assert.equal(f.calls.filter(c => c === 'request').length,1);
+});
+test('selection failure before acquire releases unused permit, not a fictitious remote binding', async () => {
+  const f = fixture({invalidModel:true});
+  await f.runtime.start('p','n');
+  assert.equal(f.node.status,'failed'); assert.equal(f.node.admission,undefined); assert.equal(f.node.claim,undefined);
+  assert.equal(f.node.hostBudgetCleanup.phase,'before-acquire'); assert.ok(!f.calls.includes('release'));
 });

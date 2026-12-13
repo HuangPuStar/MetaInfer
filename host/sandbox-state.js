@@ -37,6 +37,15 @@ export function sandboxAdmissionBlock(node) {
     if (operation?.state !== 'completed') return operation?.state === 'intent' ? 'sandbox_operation_pending' : 'sandbox_operation_unknown';
   }
   if (binding && binding.verifiedClean !== true) return 'sandbox_cleanup_pending';
-  if (!binding && node?.admission?.broker === 'sandbox-admission') return 'sandbox_admission_pending';
+  if (!binding && node?.admission?.broker === 'sandbox-admission') {
+    // Only a positive, attempt- and lease-specific proof from this runtime
+    // can release an unused permit. Missing bindings alone never suffice.
+    const proof = node.hostBudgetCleanup;
+    const noAcquire = ['failed', 'cancelled'].includes(node.status)
+      && proof?.verifiedClean === true && proof.phase === 'before-acquire'
+      && proof.leaseId === node.admission.leaseId && Boolean(proof.leaseId)
+      && proof.attempt === (node.currentAttempt ?? 0) && proof.sessionId === node.sessionId;
+    if (!noAcquire) return 'sandbox_admission_pending';
+  }
   return null;
 }

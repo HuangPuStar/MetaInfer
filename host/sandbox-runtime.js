@@ -1,20 +1,40 @@
 /** Host-owned sandbox lifecycle. All durable writes cross the kernel; there is no local runner. */
 import { randomUUID } from 'node:crypto';
+import { attemptKey as keyOf, applyUsage, closeAttempt, deadlinePassed, isTerminal, lifecycleFault,
+  notifyTerminal, openAttempt, sameOwner, scopeOf, settleAttempt, stopStatus } from './runtime/attempt-lifecycle.js';
 import { isDeepStrictEqual } from 'node:util';
 import { sandboxAdmissionBlock } from './sandbox-state.js';
+import { isAutoGenerationCurrent } from './dispatch/project-request.js';
+import { isRunnableNode } from './kernel/runnable.js';
 import { startActivation } from './subagent-compat.js';
 
 const clone = value => structuredClone(value);
-const keyOf = (projectId, nodeId) => JSON.stringify([projectId, nodeId]);
 const uncertain = binding => Object.values(binding?.operations ?? {}).some(row => row?.state !== 'completed');
+const SELF_CLEANUP_HOLD_CODES = new Set([
+  'ADMISSION_RELEASE_UNCONFIRMED',
+  'CLEANUP_UNRESOLVED',
+  'CLEANUP_UNKNOWN',
+  'NO_CLEANUP_PROOF',
+]);
+function isSelfCleanupHold(hold) {
+  if (!hold || typeof hold !== 'object') return false;
+  if (!SELF_CLEANUP_HOLD_CODES.has(hold.code)) return false;
+  if (hold.reason !== undefined && hold.reason !== 'sandbox_held') return false;
+  // Require explicit self-ownership (`by === 'sandbox-runtime'`), except for the
+  // bare legacy shorthand `{ code: 'CLEANUP_UNRESOLVED' }` that carries neither
+  // `by` nor `reason`. Any hold with a foreign `by` (e.g. 'operator') or a
+  // `reason: 'sandbox_held'` without `by === 'sandbox-runtime'` stays preserved.
+  if (hold.by !== undefined) return hold.by === 'sandbox-runtime';
+  return hold.reason === undefined;
+}
 function check(value, message) {
   if (!value) { const error = new Error(message); error.code = 'SANDBOX_SCOPE'; throw error; }
 }
 async function boundedDispose(activation) {
   if (!activation?.dispose) return;
   let timer;
-  try { await Promise.race([Promise.resolve().then(() => activation.dispose()), new Promise(resolve => { timer = setTimeout(resolve, 2000); })]); }
-  catch { /* Remote release, not disposal, proves physical cleanup. */ }
+  try { await Promise.race([Promise.resolve().then(() => activation.dispose()), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Sandbox disposal timed out')), 2000); })]); }
+  catch (error) { lifecycleFault('sandbox-handle', error); }
   finally { clearTimeout(timer); }
 }
 
@@ -41,19 +61,15 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
   }
   function own(entry, released = false) {
     const current = snapshot(entry.projectId, entry.nodeId), n = current.node;
-    check(n.currentAttempt === entry.attempt && n.sessionId === entry.sessionId && n.anchorSessionId === entry.anchorSessionId
-      && isDeepStrictEqual(n.execution, entry.execution)
-      && (released ? n.admission === undefined && n.claim === undefined : isDeepStrictEqual(n.admission, entry.lease) && isDeepStrictEqual(n.claim, entry.claim))
-      && isDeepStrictEqual(n.needs, entry.needs) && n.timeboxMs === entry.timeboxMs,
-      'Sandbox attempt/session/admission owner changed.');
-    if (entry.worktreePath !== undefined) check(n.git?.worktreePath === entry.worktreePath && n.git?.branch === entry.branch, 'Sandbox worktree owner changed.');
+    if (entry.recovering) check(!active.has(entry.key) && isTerminal(n.status), 'Sandbox recovery replaced by a live owner.');
+    check(sameOwner(n, entry.owner, released), 'Sandbox reservation owner changed.');
     if (entry.bindingId) check(n.sandbox?.bindingId === entry.bindingId, 'Sandbox binding owner changed.');
     return current;
   }
   function running(entry, enforceDeadline = true) {
     const current = own(entry);
     check(!entry.controller.signal.aborted && current.node.status === 'running', 'Sandbox attempt is no longer running.');
-    if (enforceDeadline && entry.deadlineAt !== undefined) check(clock() < entry.deadlineAt, 'Sandbox fixed deadline elapsed.');
+    if (enforceDeadline) check(!deadlinePassed(current.node, entry.deadlineAt, clock()), 'Sandbox fixed deadline elapsed.');
     return current;
   }
   async function change(entry, event, update) {
@@ -90,74 +106,110 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
   }
   function forget(entry) { if (active.get(entry.key) === entry) active.delete(entry.key); }
   function endAttempt(node, status, stopReason) {
-    node.attempts = (node.attempts ?? []).map(row => row.attempt === node.currentAttempt && row.sessionId === node.sessionId
-      ? { ...row, status, stopReason, endedAt: clock() } : row);
-    node.timestamps = { ...(node.timestamps ?? {}), completedAt: clock(), lastActivityAt: clock() };
+    closeAttempt(node, status, stopReason, clock());
   }
   async function hold(entry, code) {
-    try { await change(entry, 'node/sandbox_held', n => { n.dispatchHold = { untilMs: null, reason: 'sandbox_held', by: 'sandbox-runtime', code }; }); }
-    catch { /* A stale owner must not be touched. */ }
+    try {
+      const current = own(entry).node;
+      if (current.dispatchHold && !isSelfCleanupHold(current.dispatchHold)) return;
+      await change(entry, 'node/sandbox_held', n => {
+        if (n.dispatchHold && !isSelfCleanupHold(n.dispatchHold)) return;
+        n.dispatchHold = { untilMs: null, reason: 'sandbox_held', by: 'sandbox-runtime', code };
+      });
+    } catch (error) { lifecycleFault('sandbox-hold', error, entry); }
   }
-  async function cleanup(entry) {
+  function bindingClean(binding) {
+    return binding?.verifiedClean === true && ['released', 'noCapacity'].includes(binding.state)
+      && binding.cancelRequested !== true && !uncertain(binding);
+  }
+  function matchesBinding(binding, entry) {
+    return binding && binding.bindingId === entry.bindingId && binding.sessionId === entry.sessionId
+      && binding.attempt === entry.attempt && binding.profile === entry.execution.sandboxProfile
+      && (binding.nodeId === undefined || binding.nodeId === entry.nodeId)
+      && (binding.projectId === undefined || binding.projectId === entry.projectId);
+  }
+  async function physical(entry) {
+    const current = own(entry), binding = current.node.sandbox, proof = current.node.hostBudgetCleanup;
+    // An absent binding is never proof. A live positive boundary or an exact
+    // earlier durable before-acquire receipt can settle an unused local permit.
+    const noAcquire = (!binding || bindingClean(binding)) && !entry.effectUnconfirmed
+      && ((!entry.recovering && entry.acquireStarted === false)
+        || (entry.recovering && proof?.phase === 'before-acquire' && proof.verifiedClean === true
+          && proof.attempt === (entry.attempt ?? 0) && proof.sessionId === entry.sessionId
+          && proof.leaseId === entry.lease?.leaseId && Boolean(proof.leaseId)));
+    let released = null;
+    if (!noAcquire) {
+      if (!binding || binding.attempt !== entry.attempt || binding.sessionId !== entry.sessionId) {
+        return { verifiedClean: false, code: 'NO_CLEANUP_PROOF' };
+      }
+      entry.bindingId ??= binding.bindingId;
+      if (!matchesBinding(binding, entry)) return { verifiedClean: false, code: 'NO_CLEANUP_PROOF' };
+      if (!bindingClean(binding)) {
+        // Releasing the container must never erase an unknown prior command.
+        if (entry.recovering && binding.verifiedClean && uncertain(binding)) return { verifiedClean: false, code: 'CLEANUP_UNRESOLVED' };
+        released = await backend.release(current.project, current.node);
+        const latest = own(entry).node.sandbox;
+        if (released?.verifiedClean !== true || !matchesBinding(latest, entry) || uncertain(latest)) {
+          return { verifiedClean: false, code: 'CLEANUP_UNRESOLVED' };
+        }
+        if (!bindingClean(latest) && (!entry.recovering || !matchesBinding(released.binding, entry)
+          || !bindingClean(released.binding) || !isDeepStrictEqual(latest, binding))) {
+          return { verifiedClean: false, code: 'CLEANUP_UNRESOLVED' };
+        }
+      }
+    }
+    await change(entry, 'node/sandbox_physically_clean', n => {
+      if (noAcquire) {
+        check((entry.recovering || entry.acquireStarted === false) && isDeepStrictEqual(n.sandbox, binding), 'Acquire boundary changed.');
+        if (n.sandbox && n.sandbox.attempt !== n.currentAttempt) delete n.sandbox;
+        n.hostBudgetCleanup = { phase: 'before-acquire', leaseId: entry.lease.leaseId,
+          attempt: n.currentAttempt ?? 0, sessionId: n.sessionId, verifiedClean: true, at: clock() };
+      } else {
+        if (!bindingClean(n.sandbox) && entry.recovering && isDeepStrictEqual(n.sandbox, binding)
+            && matchesBinding(released?.binding, entry) && bindingClean(released.binding) && !uncertain(n.sandbox)) {
+          // Persist only the physical ACK, retaining the Host's operation ledger.
+          n.sandbox = { ...n.sandbox, state: 'released', verifiedClean: true, cancelRequested: false };
+        }
+        check(matchesBinding(n.sandbox, entry) && bindingClean(n.sandbox), 'No fresh physical release proof.');
+      }
+      delete n.resourcesHeld; n.deadlineAt = null;
+      if (isSelfCleanupHold(n.dispatchHold)) delete n.dispatchHold;
+      delete n.sandboxGate;
+      if (n.termination) n.termination.verifiedClean = true;
+    });
+    return { verifiedClean: true, noAcquire };
+  }
+  function cleanup(entry) {
     if (entry.cleanup) return entry.cleanup;
-    entry.cleanup = (async () => {
-      let current;
-      try {
-        current = own(entry);
-        const binding = current.node.sandbox;
-        if (!binding && !entry.bindingId && entry.startError === 'SANDBOX_INPUT') {
-          // backend.prepare rejects an unsupported demand (gpuCount>4 answers
-          // SANDBOX_INPUT) before the remote acquire, so no physical sandbox
-          // and no shared Host effect ever existed. Holding NO_CLEANUP_PROOF
-          // here used to keep the admission lease and the node's resourcesHeld
-          // until the 10-minute reaper sweep: the next start in the project
-          // answered HOST_QUOTA while resource_status still reported the whole
-          // pool free. Release that ownership right away instead of holding it.
-          // Any other pre-effect failure (e.g. an unconfirmed shared effect
-          // intent) still holds, because the broker side may be in flight.
-          await change(entry, 'node/sandbox_physically_clean', n => {
-            delete n.resourcesHeld; n.deadlineAt = null;
-            delete n.dispatchHold; delete n.sandboxGate;
-            if (n.termination) n.termination.verifiedClean = true;
-          });
-          own(entry);
-          const permit = await admission.release(entry.projectId, clone(entry.lease));
-          own(entry);
-          if (permit?.released !== true) { await hold(entry, 'ADMISSION_RELEASE_UNCONFIRMED'); return; }
-          await change(entry, 'node/sandbox_released', n => { delete n.admission; delete n.claim; });
-          own(entry, true);
-          if (admission.finalize) {
-            try { return await admission.finalize(entry.projectId, entry.nodeId, clone(entry.lease)); }
-            catch { return { released: false, held: true }; }
-          }
-          return { released: true };
-        }
-        if (!binding || binding.attempt !== entry.attempt || binding.sessionId !== entry.sessionId) { await hold(entry, 'NO_CLEANUP_PROOF'); return; }
-        entry.bindingId ??= binding.bindingId;
-        const released = await backend.release(current.project, current.node);
-        current = own(entry);
-        if (released?.verifiedClean !== true || current.node.sandbox?.verifiedClean !== true
-          || current.node.sandbox.bindingId !== entry.bindingId || uncertain(current.node.sandbox) || current.node.sandbox.cancelRequested === true) {
-          await hold(entry, 'CLEANUP_UNRESOLVED'); return;
-        }
-        await change(entry, 'node/sandbox_physically_clean', n => {
-          delete n.resourcesHeld; n.deadlineAt = null;
-          delete n.dispatchHold; delete n.sandboxGate;
-          if (n.termination) n.termination.verifiedClean = true;
+    entry.cleanup = settleAttempt(entry, {
+      own: released => own(entry, released),
+      physical: () => physical(entry),
+      release: () => entry.lease ? admission.release(entry.projectId, clone(entry.lease)) : { released: true },
+      commit: async ({ clean }) => {
+        if (!clean || (!entry.lease && !entry.claim)) return;
+        await change(entry, 'node/sandbox_released', n => {
+          check(!n.sandbox || bindingClean(n.sandbox), 'Physical cleanup no longer confirmed.');
+          delete n.admission; delete n.claim;
         });
-        own(entry);
-        const permit = await admission.release(entry.projectId, clone(entry.lease));
-        own(entry);
-        if (permit?.released !== true) { await hold(entry, 'ADMISSION_RELEASE_UNCONFIRMED'); return; }
-        await change(entry, 'node/sandbox_released', n => { delete n.admission; delete n.claim; });
-        own(entry, true);
-        if (admission.finalize) {
-          try { return await admission.finalize(entry.projectId, entry.nodeId, clone(entry.lease)); }
-          catch { return { released: false, held: true }; } // The Host budget retains its reservation; never reconstruct a permit.
-        }
-      } catch { await hold(entry, 'CLEANUP_UNKNOWN'); }
-    })();
+      },
+      finalize: () => {
+        const current = own(entry, true).node;
+        if (entry.recovering && !current.hostBudgetReservation) return { released: true };
+        if (!admission.finalize) return { released: !current.hostBudgetReservation };
+        return admission.finalize(entry.projectId, entry.nodeId, clone(entry.lease));
+      },
+      hold: code => hold(entry, code),
+    }).catch(async error => {
+      lifecycleFault('sandbox-cleanup', error, entry);
+      await hold(entry, 'CLEANUP_UNKNOWN');
+      return { released: false, held: true, reason: 'CLEANUP_UNKNOWN' };
+    });
     return entry.cleanup;
+  }
+  async function settle(entry) {
+    const result = await cleanup(entry);
+    if (result.released) notifyTerminal(store, entry, onTerminated);
+    return result;
   }
   async function releaseHandles(entry) {
     const activation = entry.activation;
@@ -165,13 +217,15 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
     await boundedDispose(activation);
     if (entry.anchor) {
       entry.anchor = null;
-      try { await worker.releaseAnchor(clone(entry.anchorNode)); } catch { /* Only this attempt's Host handle is released. */ }
+      try { await worker.releaseAnchor(clone(entry.anchorNode)); } catch (error) { lifecycleFault('sandbox-anchor', error, entry); }
     }
   }
   async function terminateEntry(entry, kind, payload = {}) {
     if (entry.terminating) return entry.terminating;
     let current;
-    try { current = own(entry); } catch { try { current = own(entry, true); } catch { /* A stale owner still disposes only its own handles below. */ } }
+    try { current = own(entry); } catch (error) {
+      try { current = own(entry, true); } catch (stale) { lifecycleFault('sandbox-stop-owner', stale, entry); }
+    }
     if (current && !['planned', 'running'].includes(current.node.status)) return kind === 'dispose' ? entry.done ?? null : null;
     if (Number.isInteger(payload.expectedRevision)) check(snapshot(entry.projectId, entry.nodeId).project.revision === payload.expectedRevision, 'Cancellation revision changed.');
     const priorPhase = entry.phase;
@@ -182,22 +236,20 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
           check(['planned', 'running'].includes(n.status), 'Sandbox attempt is already terminal.');
           if (Number.isInteger(payload.expectedRevision)) check(project.revision === payload.expectedRevision, 'Cancellation revision changed.');
           entry.phase = 'terminating';
-          n.status = kind === 'cancel' ? 'cancelled' : 'failed';
+          n.status = stopStatus(kind);
           n.error = { code: payload.code ?? kind, message: String(payload.message ?? kind).slice(0, 2000) };
           n.termination = { kind, requestedAt: clock(), verifiedClean: false };
-          if (n.sandbox?.attempt === entry.attempt && n.sandbox.sessionId === entry.sessionId) n.sandbox.cancelRequested = true;
-          endAttempt(n, n.status, kind === 'cancel' ? 'cancelled' : kind);
+          if (entry.acquireStarted && n.sandbox?.attempt === entry.attempt && n.sandbox.sessionId === entry.sessionId) n.sandbox.cancelRequested = true;
+          delete n.resourceWait;
+          if (priorPhase === 'preflight') n.timestamps = { ...n.timestamps, completedAt: clock() };
+          else endAttempt(n, n.status, kind === 'cancel' ? 'cancelled' : kind);
         });
         accepted = true;
         entry.controller.abort();
         await releaseHandles(entry);
-        await cleanup(entry);
-        const node = store.getNode(entry.projectId, entry.nodeId);
-        if (node?.currentAttempt === entry.attempt && node.sessionId === entry.sessionId) {
-          try { onTerminated?.(entry.projectId, entry.nodeId, clone(node.termination)); } catch { /* advisory */ }
-        }
+        await settle(entry);
       } catch (error) {
-        try { own(entry); } catch { stale = true; }
+        try { own(entry); } catch (ownerError) { lifecycleFault('sandbox-terminated-owner', ownerError, entry); stale = true; }
         if (!accepted && !stale) { entry.phase = priorPhase; entry.terminating = null; }
         throw error;
       } finally {
@@ -213,7 +265,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
     try {
       // A liveness status may have started just before this phase; wait for it to settle so a
       // transient intent is not mistaken for an unresolved effect (tick never starts a new one now).
-      if (entry.heartbeat) { try { await entry.heartbeat; } catch { /* tick owns heartbeat failures */ } }
+      if (entry.heartbeat) { try { await entry.heartbeat; } catch (error) { lifecycleFault('sandbox-heartbeat-sync', error, entry); } }
       running(entry);
       check(!rejection && result?.stopReason === 'completed', rejection?.message ?? 'Worker did not complete.');
       const report = clone(worker.normalize(result.structured));
@@ -233,24 +285,24 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       current = running(entry); check(afterBranch === current.node.git.branch, 'Host branch changed during commit.');
       const usage = await worker.usage(entry.sessionId);
       running(entry);
-      await change(entry, 'node/completed', n => {
+      await change(entry, 'node/completed', (n, project) => {
         running(entry);
         check(!uncertain(n.sandbox), 'Uncertain execution cannot be reported completed.');
         if (Object.values(n.sandbox.operations ?? {}).some(row => row.action === 'exec'
           && (row.result?.exitCode !== 0 || row.result?.success !== true || row.result?.truncated !== false))) report.success = false;
         n.status = 'completed'; n.report = clone(report); n.artifacts = clone(collected);
-        n.git = { ...n.git, headCommit: commit.head }; n.usage = clone(usage);
+        n.git = { ...n.git, headCommit: commit.head }; applyUsage(project, n, usage);
         endAttempt(n, 'completed', result.stopReason);
       });
-      await cleanup(entry);
+      await settle(entry);
     } catch (error) {
       if (entry.phase !== 'terminating') {
         try {
           running(entry, false);
           if (clock() >= entry.deadlineAt) { await terminateEntry(entry, 'timeout'); return; }
           await change(entry, 'node/failed', n => { n.status = 'failed'; n.error = { code: 'SANDBOX_RUN_FAILED', message: String(error.message ?? error).slice(0, 2000) }; endAttempt(n, 'failed', result?.stopReason ?? 'failed'); });
-          await cleanup(entry);
-        } catch { /* Stale completions cannot mutate or release a newer owner. */ }
+          await settle(entry);
+        } catch (ownerError) { lifecycleFault('sandbox-finish', ownerError, entry); }
       }
     } finally {
       if (entry.phase !== 'terminating') { await releaseHandles(entry); forget(entry); }
@@ -269,10 +321,10 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       && typeof lease.launchGeneration === 'string' && isDeepStrictEqual(n.admission, lease)
       && n.claim?.leaseId === lease.leaseId && (!options.decisionId || n.claim.decisionId === options.decisionId), 'Sandbox admission scope is invalid.');
     check(await admission.verify(initial.project, n, lease, options.decisionId), 'Sandbox admission was not verified.');
-    const entry = { key: keyOf(projectId, nodeId), projectId, nodeId, lease, execution: clone(n.execution),
+    const entry = { key: keyOf(projectId, nodeId), projectId, nodeId, lease, owner: scopeOf(n), execution: clone(n.execution),
       attempt: n.currentAttempt, sessionId: n.sessionId, anchorSessionId: n.anchorSessionId, claim: clone(n.claim), needs: clone(n.needs), timeboxMs: n.timeboxMs,
       controller: new AbortController(),
-      phase: 'preflight', heartbeatAt: -Infinity, heartbeat: null, bindingId: null, anchor: null, activation: null };
+      acquireStarted: false, phase: 'preflight', heartbeatAt: -Infinity, heartbeat: null, bindingId: null, anchor: null, activation: null };
     own(entry);
     check(!active.has(entry.key), 'Sandbox start is already in progress.');
     active.set(entry.key, entry);
@@ -283,7 +335,12 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       let current = own(entry);
       check(!entry.controller.signal.aborted && current.node.status === 'planned', 'Preflight owner was cancelled.');
       if (preflight?.ready !== true) {
-        await change(entry, 'node/sandbox_gate', node => { node.sandboxGate = { profile: lease.profile, code: 'PREFLIGHT_BLOCKED', blockers: clone(preflight?.blockers ?? ['preflight not ready']), at: clock(), retryable: false }; });
+        // A STOP/Unknown preflight is an operator gate, not a local input
+        // validation failure. Preserve it; never auto-retry or infer clean.
+        await change(entry, 'node/sandbox_gate', node => {
+          node.sandboxGate = { profile: lease.profile, code: 'PREFLIGHT_BLOCKED', blockers: clone(preflight?.blockers ?? ['preflight not ready']), at: clock(), retryable: false };
+          node.resourceWait = { backend: 'opensandbox-guard', autoGeneration: options.autoGeneration ?? null, code: 'PREFLIGHT_BLOCKED', since: clock(), reason: node.sandboxGate.blockers[0] };
+        });
         forget(entry); return response(entry, 'held', { code: 'PREFLIGHT_BLOCKED' });
       }
       check(!current.node.sandbox || (current.node.sandbox.verifiedClean === true && !uncertain(current.node.sandbox)), 'Existing sandbox ownership is unresolved.');
@@ -292,32 +349,36 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       const timebox = current.node.timeboxMs ?? current.project.config?.nodeTimeoutMinutes * 60000;
       check(Number.isInteger(timebox) && timebox > 0 && timebox <= 7080000, 'Invalid fixed sandbox timebox.');
       const now = clock(), sessionId = randomUUID(), anchorSessionId = randomUUID();
-      const deadlineAt = Math.min(now + timebox, Number.isFinite(lease.hardEndAt) ? lease.hardEndAt : Infinity);
-      check(deadlineAt > now, 'Sandbox admission deadline elapsed.');
-      await change(entry, 'node/started', node => {
-        node.currentAttempt = (node.currentAttempt ?? 0) + 1;
-        if (Object.hasOwn(node, 'attempt')) node.attempt = node.currentAttempt;
-        node.sessionId = sessionId; node.anchorSessionId = anchorSessionId;
-        node.status = 'running'; node.admission = clone(lease); node.modelResolved = clone(selection);
-        node.resourcesHeld = Object.fromEntries(Object.entries(node.needs ?? {}).filter(([key]) => key !== 'machines'));
-        node.deadlineAt = deadlineAt;
-        node.timestamps = { ...(node.timestamps ?? {}), startedAt: now, lastActivityAt: now };
-        node.attempts = [...(node.attempts ?? []), { attempt: node.currentAttempt, sessionId, anchorSessionId, startedAt: now, status: 'running' }];
-        delete node.sandboxGate; delete node.dispatchHold; delete node.resourceWait; delete node.error; delete node.termination; delete node.report;
+      let deadlineAt, committedOwner;
+      await change(entry, 'node/started', (node, project) => {
+        check(isAutoGenerationCurrent(project, options.autoGeneration), 'The auto run was stopped.');
+        deadlineAt = openAttempt(node, { project, lease, sessionId, anchorSessionId, selection, now, autoGeneration: options.autoGeneration });
+        delete node.sandboxGate;
+        committedOwner = scopeOf(node);
       });
+      entry.owner = committedOwner;
       entry.attempt = lease.forAttempt; entry.sessionId = sessionId; entry.anchorSessionId = anchorSessionId;
       entry.deadlineAt = deadlineAt; entry.phase = 'preparing';
       current = running(entry);
       if (admission.beforeEffects) {
+        entry.effectUnconfirmed = true;
         const marker = await admission.beforeEffects(projectId, nodeId, clone(lease));
         current = running(entry);
         check(marker?.ok === true, 'Shared Host effect intent was not confirmed.');
+        entry.effectUnconfirmed = false;
       }
       const worktree = await git.ensureWorktree(current.project, current.node);
       running(entry);
       await change(entry, 'node/sandbox_worktree', node => { node.git = { ...node.git, worktreePath: worktree.worktreePath }; });
+      entry.owner.worktreePath = worktree.worktreePath;
       current = running(entry); entry.worktreePath = current.node.git.worktreePath; entry.branch = current.node.git.branch;
-      const prepared = await backend.prepare(current.project, current.node, { signal: entry.controller.signal });
+      // An adapter without a positive boundary hook is conservatively assumed
+      // to have started acquisition as soon as prepare is called.
+      entry.acquireStarted = backend.hasAcquireBoundary !== true;
+      const prepared = await backend.prepare(current.project, current.node, { signal: entry.controller.signal, beforeAcquire() {
+        check(isAutoGenerationCurrent(running(entry).project, options.autoGeneration), 'The auto run was stopped.');
+        entry.acquireStarted = true;
+      } });
       current = running(entry);
       check(prepared?.binding?.bindingId === current.node.sandbox?.bindingId && current.node.sandbox.attempt === entry.attempt
         && current.node.sandbox.sessionId === entry.sessionId && current.node.sandbox.profile === lease.profile, 'Prepare returned a stale binding.');
@@ -327,7 +388,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         await change(entry, 'node/sandbox_queued', node => {
           node.status = 'planned'; endAttempt(node, 'planned', 'no_capacity');
           delete node.resourcesHeld; node.deadlineAt = null;
-          node.resourceWait = { backend: 'opensandbox', code: 'NO_CAPACITY', since: clock(), retryAfter: clock() + 5000 };
+          node.resourceWait = { backend: 'opensandbox', code: 'NO_CAPACITY', autoGeneration: options.autoGeneration ?? null, since: clock(), retryAfter: clock() + 5000 };
         });
         forget(entry); return response(entry, 'queued', { code: 'NO_CAPACITY', verifiedClean: true, retryable: true });
       }
@@ -344,7 +405,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       running(entry);
       entry.phase = 'running';
       entry.done = Promise.resolve(activation.result).then(result => finish(entry, result), error => finish(entry, undefined, error));
-      entry.done.catch(() => {});
+      entry.done.catch(error => lifecycleFault('sandbox-result', error, entry));
       return response(entry, 'started');
     } catch (error) {
       if (entry.terminating) {
@@ -355,11 +416,17 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         const current = own(entry);
         if (current.node.status === 'running') {
           if (clock() >= entry.deadlineAt) return await terminateEntry(entry, 'timeout');
-          entry.startError = error.code ?? 'SANDBOX_START_FAILED';
           await change(entry, 'node/failed', node => { node.status = 'failed'; node.error = { code: error.code ?? 'SANDBOX_START_FAILED', message: String(error.message ?? error).slice(0, 2000) }; endAttempt(node, 'failed', 'start_failed'); });
+          await settle(entry);
+        } else if (current.node.status === 'planned' && !entry.acquireStarted) {
+          await change(entry, 'node/sandbox_start_rejected', node => {
+            node.status = 'failed'; node.error = { code: error.code ?? 'START_BLOCKED', message: String(error.message ?? error).slice(0, 1000) };
+            node.timestamps = { ...node.timestamps, completedAt: clock() };
+            delete node.resourceWait;
+          });
           await cleanup(entry);
-        } else await change(entry, 'node/sandbox_gate', node => { node.sandboxGate = { profile: lease.profile, code: 'START_BLOCKED', blockers: [String(error.message ?? error).slice(0, 1000)], at: clock(), retryable: false }; });
-      } catch { /* Cancellation or replacement owns the durable state now. */ }
+        }
+      } catch (ownerError) { lifecycleFault('sandbox-start', ownerError, entry); }
       await releaseHandles(entry); forget(entry);
       return response(entry, 'held', { code: error.code ?? 'SANDBOX_START_FAILED' });
     }
@@ -367,6 +434,39 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
   async function terminate(projectId, nodeId, kind, payload = {}) {
     check(['cancel', 'timeout', 'failure', 'resource_lost', 'dispose'].includes(kind), 'Sandbox preemption/continuation is unsupported.');
     const entry = active.get(keyOf(projectId, nodeId));
+    if (!entry && kind === 'cancel') {
+      // A blocked site has no active worker. Only cancel the exact unused
+      // local permit after verifying the same owner; do not lift the site STOP.
+      const { project: initial, node: pending } = snapshot(projectId, nodeId);
+      const lease = pending.admission, record = pending.hostBudgetReservation;
+      if (pending.status === 'planned' && pending.sandboxGate?.code === 'PREFLIGHT_BLOCKED'
+        && pending.resourceWait?.backend === 'opensandbox-guard' && lease?.broker === 'sandbox-admission'
+        && record?.effectStarted === false && record.state === 'bound' && record.bound?.leaseId === lease.leaseId
+        && pending.claim?.leaseId === lease.leaseId && !pending.dispatchHold
+        && (!pending.sandbox || (pending.sandbox.verifiedClean === true && !uncertain(pending.sandbox) && !pending.sandbox.cancelRequested))
+        && await admission.verify(initial, pending, lease, pending.claim.decisionId)) {
+        const key = keyOf(projectId, nodeId);
+        const gated = { key, projectId, nodeId, lease, owner: scopeOf(pending), claim: pending.claim, phase: 'preflight', acquireStarted: false,
+          attempt: pending.currentAttempt, sessionId: pending.sessionId, anchorSessionId: pending.anchorSessionId,
+          execution: pending.execution, needs: pending.needs, timeboxMs: pending.timeboxMs, controller: new AbortController() };
+        check(!active.has(key) && own(gated).node.rev === pending.rev, 'The pending sandbox owner changed.');
+        return terminateEntry(gated, kind, { ...payload, expectedRevision: payload.expectedRevision ?? initial.revision });
+      }
+      return store.withProjectLock(projectId, async () => {
+        const { project, node } = snapshot(projectId, nodeId);
+        check(!Number.isInteger(payload.expectedRevision) || project.revision === payload.expectedRevision, 'Cancellation revision changed.');
+        check(node.status === 'planned' && !node.claim && !node.admission && !node.hostBudgetReservation
+          && !sandboxAdmissionBlock(node), 'No clean queued sandbox attempt can be cancelled.');
+        node.status = 'cancelled'; delete node.resourceWait;
+        node.timestamps = { ...node.timestamps, completedAt: clock() };
+        const result = await store.withWritePermit(() => kernel.executor.commitLocked(projectId, {
+          actor: { kind: 'system', id: 'sandbox-runtime' }, expectedProjectRevision: project.revision,
+          basis: node.rev ?? 0, mutations: [{ op: 'node.put', node, eventType: 'node/cancelled' }],
+        }));
+        check(result.ok === true, 'Queued cancellation rejected.');
+        return { node: clone(store.getNode(projectId, nodeId)), revision: result.revision };
+      });
+    }
     if (!entry) return null;
     return terminateEntry(entry, kind, payload);
   }
@@ -378,22 +478,26 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       for (const entry of [...active.values()]) {
         if (!['preparing', 'running', 'finishing'].includes(entry.phase)) continue;
         let current;
-        try { current = running(entry, false); } catch { continue; }
-        if (clock() >= Math.min(entry.deadlineAt, Number.isFinite(current.node.deadlineAt) ? current.node.deadlineAt : entry.deadlineAt)) { await terminateEntry(entry, 'timeout'); continue; }
-        if (entry.phase !== 'running' || clock() - entry.heartbeatAt < 30000) continue;
+        try { current = running(entry, false); } catch (error) { lifecycleFault('sandbox-tick-owner', error, entry); continue; }
+        if (deadlinePassed(current.node, entry.deadlineAt, clock())) { await terminateEntry(entry, 'timeout'); continue; }
+        if (entry.phase !== 'running' || entry.heartbeat || clock() - entry.heartbeatAt < 30000) continue;
         entry.heartbeatAt = clock();
-        const beatCall = backend.heartbeat(current.project, current.node);
+        const beatCall = (async () => {
+          try {
+            const beat = await backend.heartbeat(current.project, current.node);
+            running(entry);
+            if (beat?.skipped === true && beat.reason === 'operation_in_progress') return;
+            check(beat?.live === true, 'Sandbox heartbeat did not prove liveness.');
+          } catch (error) {
+            lifecycleFault('sandbox-heartbeat', error, entry);
+            try { running(entry, false); await terminateEntry(entry, clock() >= entry.deadlineAt ? 'timeout' : 'resource_lost'); }
+            catch (stale) { lifecycleFault('sandbox-heartbeat-stop', stale, entry); }
+          } finally {
+            if (entry.heartbeat === beatCall) entry.heartbeat = null;
+          }
+        })();
         entry.heartbeat = beatCall;
-        try {
-          const beat = await beatCall;
-          running(entry);
-          if (beat?.skipped === true && beat.reason === 'operation_in_progress') continue;
-          check(beat?.live === true, 'Sandbox heartbeat did not prove liveness.');
-        } catch {
-          try { running(entry, false); await terminateEntry(entry, clock() >= entry.deadlineAt ? 'timeout' : 'resource_lost'); } catch { /* stale */ }
-        } finally {
-          if (entry.heartbeat === beatCall) entry.heartbeat = null;
-        }
+        beatCall.catch(error => lifecycleFault('sandbox-beat', error, entry));
       }
     } finally { ticking = false; }
   }
@@ -404,7 +508,8 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       for (const project of store.listProjects()) for (const node of store.listNodes(project.id)) {
         if (!isSandbox(node) || node.status !== 'planned' || node.claim || node.admission || node.resourceWait?.backend !== 'opensandbox'
           || node.resourceWait.retryAfter > clock() || sandboxAdmissionBlock(node) || active.has(keyOf(project.id, node.id))) continue;
-        try { await start(project.id, node.id); } catch { /* No local fallback and no replay of a held attempt. */ }
+        if (!isAutoGenerationCurrent(project, node.resourceWait.autoGeneration) || !isRunnableNode(node, clock())) continue;
+        try { await start(project.id, node.id, { autoGeneration: node.resourceWait.autoGeneration }); } catch (error) { lifecycleFault('sandbox-wait', error, node); }
       }
     } finally { pumping = false; }
   }
@@ -413,11 +518,24 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       for (const stored of store.listNodes(project.id)) {
         if (!isSandbox(stored) || !['completed', 'failed', 'cancelled'].includes(stored.status)) continue;
         const binding = stored.sandbox;
-        if (!binding || (binding.state === 'released' && binding.verifiedClean === true)) continue;
+        const physicallyClean = bindingClean(binding);
+        if (!binding && !stored.admission && !stored.claim && !stored.hostBudgetReservation) { orphanRelease.delete(keyOf(project.id, stored.id)); continue; }
+        const needsLogical = Boolean(
+          stored.admission
+          || stored.claim
+          || stored.hostBudgetReservation
+          || stored.resourcesHeld !== undefined
+          || stored.sandboxGate
+          || isSelfCleanupHold(stored.dispatchHold),
+        );
+        const key = keyOf(project.id, stored.id);
+        if (physicallyClean && !needsLogical) {
+          orphanRelease.delete(key);
+          continue;
+        }
         // A newer attempt owns the container only if it replaced the binding — which the
         // writer forbids while a binding is unclean — so a mismatch means another owner acts now.
-        if (binding.attempt !== stored.currentAttempt || binding.sessionId !== stored.sessionId) continue;
-        const key = keyOf(project.id, stored.id);
+        if (binding && (binding.attempt !== stored.currentAttempt || binding.sessionId !== stored.sessionId)) continue;
         if (active.has(key)) continue; // an in-flight cleanup already owns this attempt
         const terminalAt = Math.max(Number(stored.termination?.requestedAt ?? 0), Number(stored.timestamps?.completedAt ?? 0),
           Number(stored.timestamps?.updatedAt ?? 0), ...(stored.attempts ?? []).map(row => Number(row.endedAt ?? 0)));
@@ -425,27 +543,21 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         const backoff = orphanRelease.get(key);
         if (backoff && nowMs < backoff.nextAt) continue;
         try {
-          const released = await backend.release(clone(project), clone(stored));
-          if (released?.verifiedClean !== true) throw new Error(String(released?.code ?? 'SANDBOX_RELEASE_UNCONFIRMED'));
-          await store.withProjectLock(project.id, async () => {
-            const current = snapshot(project.id, stored.id), next = clone(current.node);
-            if (!['completed', 'failed', 'cancelled'].includes(next.status) || active.has(key)
-              || next.sandbox?.bindingId !== binding.bindingId || next.sandbox?.attempt !== binding.attempt) return;
-            const proven = released.binding && released.binding.bindingId === binding.bindingId ? clone(released.binding) : clone(next.sandbox);
-            proven.state = 'released'; proven.verifiedClean = true; proven.cancelRequested = false;
-            const set = { deadlineAt: null, sandbox: proven };
-            const unset = ['resourcesHeld', 'dispatchHold', 'sandboxGate'];
-            if (next.termination && next.termination.verifiedClean !== true) set.termination = { ...next.termination, verifiedClean: true };
-            const result = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
-              actor: { kind: 'system', id: 'sandbox-runtime' }, causeId: `${stored.id}-a${next.currentAttempt ?? 0}`,
-              expectedProjectRevision: current.project.revision, basis: next.rev,
-              mutations: [{ op: 'node.update', nodeId: stored.id, set, unset, eventType: 'node/sandbox_physically_clean',
-                eventData: { reason: 'orphan binding release re-driven by the Host sweep', bindingId: binding.bindingId } }],
-            }));
-            if (result?.ok !== true) throw new Error(result?.message ?? 'Orphan cleanup commit rejected.');
-            orphanRelease.delete(key);
-          });
+          // Reconstruct only the recorded identity, not a live execution or a
+          // fresh permit. The same transaction as a normal exit verifies each ACK.
+          const entry = { key, projectId: project.id, nodeId: stored.id, owner: scopeOf(stored),
+            attempt: stored.currentAttempt, sessionId: stored.sessionId, anchorSessionId: stored.anchorSessionId,
+            execution: clone(stored.execution), lease: clone(stored.admission), claim: clone(stored.claim),
+            needs: clone(stored.needs), timeboxMs: stored.timeboxMs, bindingId: binding?.bindingId,
+            recovering: true, phase: 'recovering' };
+          if (stored.dispatchHold && !isSelfCleanupHold(stored.dispatchHold)) continue;
+          if (stored.claim && (!stored.admission || stored.claim.leaseId !== stored.admission.leaseId)) continue;
+          if (entry.lease && (entry.lease.projectId !== project.id || entry.lease.nodeId !== stored.id || entry.lease.profile !== stored.execution.sandboxProfile)) continue;
+          const result = await settle(entry);
+          if (!result.released) throw new Error(result.reason ?? 'SANDBOX_RELEASE_UNCONFIRMED');
+          orphanRelease.delete(key);
         } catch (error) {
+          lifecycleFault('sandbox-recovery', error, stored);
           const fails = (backoff?.fails ?? 0) + 1;
           orphanRelease.set(key, { nextAt: nowMs + Math.min(10 * 60_000, ORPHAN_SCAN_MS * 2 ** Math.min(fails, 5)), fails,
             lastError: String(error?.message ?? error).slice(0, 300) });
@@ -456,7 +568,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
   }
   async function dispose() {
     disposed = true;
-    await Promise.all([...active.values()].map(entry => terminateEntry(entry, 'dispose').catch(() => {})));
+    await Promise.all([...active.values()].map(entry => terminateEntry(entry, 'dispose').catch(error => lifecycleFault('sandbox-dispose', error, entry))));
   }
   return { isSandbox, has: (projectId, nodeId) => active.has(keyOf(projectId, nodeId)), start, terminate, tick, pumpLeases, dispose,
     sweepOrphanBindings, orphanBindings: () => [...orphanRelease].map(([key, row]) => ({ key, ...row })) };

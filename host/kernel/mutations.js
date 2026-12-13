@@ -417,14 +417,13 @@ const reducers = {
     if (target > 1 && migration.parity?.ok !== true) {
       throw new MutationError('parity_required', 'S14 parity must pass before phase 2 or 3');
     }
-    const set = { config: structuredClone(config) };
-    Object.assign(ws.project, set);
+    ws.project.config = structuredClone(config);
     ws.project.updatedAt = ctx.now;
     ws.projectTouched = true;
     return [{
       type: 'project/migration_advanced',
       data: { from: currentPhase, to: target, switches: { experts: config.expertsMode, dispatch: config.dispatch?.strategy, contest: config.contest?.mode } },
-      effects: [{ op: 'project.merge', set, updatedAt: ctx.now }],
+      effects: [{ op: 'project.merge', set: { config: structuredClone(config) }, updatedAt: ctx.now }],
     }];
   },
 

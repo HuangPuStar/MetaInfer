@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_GC_PROMPT } from './prompts.js';
 import { assertModelSchema } from './schema-check.js';
@@ -68,6 +69,70 @@ function gcPrompt(project, node, termination) {
   ].join('\n');
 }
 
+const NON_GC_TERMINATION_KINDS = new Set(['cancel', 'cancelled', 'dispose', 'preempted', 'requeue']);
+
+/**
+ * True when the node belongs to a sandboxed execution lane; Host-shell GC must
+ * never run for sandbox nodes. Aligned with `host/runtime.js` `needsSandbox`.
+ */
+export function isSandboxNode(node) {
+  if (!node || typeof node !== 'object') return false;
+  return Boolean(
+    (node.execution && Object.hasOwn(node.execution, 'sandboxProfile'))
+    || node.sandbox?.backend === 'opensandbox'
+    || (node.sandbox && Object.hasOwn(node.sandbox, 'profile') && node.sandbox.profile !== undefined)
+    || node.admission?.broker === 'sandbox-admission'
+    || (node.admission && Object.hasOwn(node.admission, 'profile') && node.admission.profile !== undefined)
+    || node.sandboxGate,
+  );
+}
+
+/**
+ * Classify whether an `onTerminated` callback should launch a Host GC postmortem
+ * and normalize the termination payload (including normal `hostFinish` failures
+ * where `node.status === 'failed'` and `termination` is null).
+ */
+export function classifyGcTrigger(node, termination = null) {
+  if (!node || typeof node !== 'object') {
+    return { shouldRun: false, reason: 'missing_node', termination: null };
+  }
+  if (isSandboxNode(node)) {
+    return { shouldRun: false, reason: 'sandbox_boundary', termination: null };
+  }
+  const effective = termination && typeof termination === 'object'
+    ? termination
+    : (node.termination && typeof node.termination === 'object' ? node.termination : null);
+  const kind = typeof effective?.kind === 'string' ? effective.kind : null;
+  if (kind && NON_GC_TERMINATION_KINDS.has(kind)) {
+    return { shouldRun: false, reason: `ignored_termination:${kind}`, termination: null };
+  }
+  if (node.status === 'completed' || node.status === 'cancelled') {
+    return { shouldRun: false, reason: `terminal_${node.status}`, termination: null };
+  }
+  if (effective) {
+    return { shouldRun: true, reason: `termination:${kind ?? 'abnormal'}`, termination: effective };
+  }
+  if (node.status === 'failed') {
+    const attempts = Array.isArray(node.attempts) ? node.attempts : [];
+    const latestAttempt = attempts.find((row) => (row?.index ?? row?.attempt) === node.currentAttempt)
+      ?? attempts[attempts.length - 1]
+      ?? null;
+    const synthesized = {
+      kind: 'failed',
+      reason: node.error?.message || latestAttempt?.stopReason || 'worker_failed',
+      errorCode: node.error?.code ?? null,
+      stage: node.error?.stage ?? null,
+      stopReason: latestAttempt?.stopReason ?? null,
+      attempt: node.currentAttempt ?? latestAttempt?.index ?? latestAttempt?.attempt ?? null,
+      sessionId: node.sessionId ?? latestAttempt?.sessionId ?? null,
+      at: node.error?.at ?? node.timestamps?.completedAt ?? Date.now(),
+      synthesized: true,
+    };
+    return { shouldRun: true, reason: 'node_failed', termination: synthesized };
+  }
+  return { shouldRun: false, reason: `status_${node.status ?? 'unknown'}`, termination: null };
+}
+
 /**
  * @param {{ctx: object, store: object, orchestrator: object}} deps
  */
@@ -76,13 +141,24 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
   const lifetime = new AbortController();
 
   async function run(projectId, nodeId, termination) {
-    const key = `${projectId}__${nodeId}`;
+    const project = store.getProject(projectId);
+    const node = store.getNode(projectId, nodeId);
+    if (!project || !node) return null;
+    if (isSandboxNode(node)) return null;
+    const targetAttempt = node.currentAttempt ?? 0;
+    const targetSessionId = node.sessionId ?? null;
+    const effectiveTermination = termination && typeof termination === 'object'
+      ? termination
+      : (classifyGcTrigger(node, termination).termination ?? {
+        kind: 'failed',
+        reason: node.error?.message || 'worker_failed',
+        attempt: targetAttempt,
+        sessionId: targetSessionId,
+      });
+    const key = `${projectId}__${nodeId}__a${targetAttempt}__${targetSessionId ?? ''}`;
     if (inFlight.has(key)) return null;
     inFlight.add(key);
     try {
-      const project = store.getProject(projectId);
-      const node = store.getNode(projectId, nodeId);
-      if (!project || !node) return null;
       const controller = await orchestrator.ensureController(project);
       // The DSH subagent API now requires an explicit provider/model. Every other
       // spawn (worker, merge, dashboard) passes them; gc did not, so every
@@ -94,6 +170,9 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
       const record = {
         id,
         projectId,
+        nodeId,
+        attempt: targetAttempt,
+        targetSessionId,
         cycleId: null,
         role: 'gc',
         sessionId,
@@ -106,7 +185,7 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
           source: selection.source ?? 'default',
         },
         status: 'running',
-        inputSnapshot: { nodeId, termination },
+        inputSnapshot: { nodeId, attempt: targetAttempt, sessionId: targetSessionId, termination: effectiveTermination },
         startedAt: Date.now(),
       };
       // WP P1.7: run records and the postmortem node update are one commit.
@@ -121,6 +200,7 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
       let result = null;
       let failure = null;
       let activation;
+      let timeoutTimer = null;
       try {
         assertModelSchema(GC_SCHEMA, 'gc');
         activation = await start(ctx, {
@@ -132,7 +212,7 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
           request: {
             parent: controller,
             cwd: project.repo.path,
-            prompt: [{ type: 'text', text: gcPrompt(project, node, termination) }],
+            prompt: [{ type: 'text', text: gcPrompt(project, node, effectiveTermination) }],
             agentPreset: 'lab-gc',
             outputSchema: GC_SCHEMA,
             agentOptions: {
@@ -148,18 +228,20 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
             // Postmortem GC runs go through the reasoning model and routinely
             // exceed two minutes; the old 120s cap failed 5/5 attempts in a
             // 30-minute window (#43). Give the run a real chance to finish.
-            const timer = setTimeout(() => reject(new Error('gc run timed out')), 300_000);
-            timer.unref?.();
+            timeoutTimer = setTimeout(() => reject(new Error('gc run timed out')), 300_000);
+            timeoutTimer.unref?.();
           }),
         ]);
         if (result?.stopReason !== 'completed') failure = new Error(`gc stopped: ${result?.stopReason}`);
       } catch (error) {
         failure = error;
       } finally {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
         if (activation) {
           try {
             await activation.dispose();
-          } catch {
+          } catch (fault) {
+            reportFault('gc.run:242', fault);
             // already settled
           }
         }
@@ -170,24 +252,120 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
         record.error = failure instanceof Error ? failure.message : String(failure);
       } else {
         record.status = 'completed';
-        record.output = result?.structured ?? null;
+        let parsed = result?.structured ?? null;
+        if (typeof parsed === 'string') {
+          try {
+            const decoded = JSON.parse(parsed);
+            if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) parsed = decoded;
+          } catch (fault) {
+            reportFault('gc.run:258', fault);
+            parsed = null;
+          }
+        }
+        record.output = parsed;
         if (!record.output) record.rawText = blocksText(result?.output);
       }
-      const current = store.getNode(projectId, nodeId);
-      const mutations = [{ op: 'run.put', run: record, eventType: 'gc/finished' }];
-      if (current) {
-        current.termination = { ...(current.termination ?? termination), gcRunId: id, gcPostmortem: record.output ?? null };
-        mutations.push({
-          op: 'node.put',
-          node: current,
-          eventType: 'gc/finished',
-          eventData: { runId: id, status: record.status, recommendation: record.output?.recommendation ?? null },
+      const runMutation = { op: 'run.put', run: record, eventType: 'gc/finished' };
+      const buildNodePatch = (rawCurrent) => {
+        const current = structuredClone(rawCurrent);
+        current.termination = {
+          ...(current.termination ?? effectiveTermination),
+          attempt: targetAttempt,
+          sessionId: targetSessionId,
+          gcRunId: id,
+          gcAttempt: targetAttempt,
+          gcPostmortem: record.output ?? null,
+        };
+        if (Array.isArray(current.attempts) && current.attempts.length > 0) {
+          let matchedIndex = current.attempts.findIndex(
+            (entry) => (entry?.index ?? entry?.attempt) === targetAttempt
+              && (!targetSessionId || !entry.sessionId || entry.sessionId === targetSessionId),
+          );
+          if (matchedIndex < 0 && targetSessionId) {
+            matchedIndex = current.attempts.findIndex((entry) => entry?.sessionId === targetSessionId);
+          }
+          if (matchedIndex < 0 && targetAttempt > 0) {
+            matchedIndex = current.attempts.findIndex((entry) => (entry?.index ?? entry?.attempt) === targetAttempt);
+          }
+          if (matchedIndex >= 0) {
+            current.attempts[matchedIndex] = {
+              ...current.attempts[matchedIndex],
+              gcRunId: id,
+              gcStatus: record.status,
+              gcPostmortem: record.output ?? null,
+            };
+          }
+        }
+        return current;
+      };
+      const isStaleCommit = (res) => Boolean(
+        res
+        && res.ok !== true
+        && (res.code === 'stale' || res.code === 'stale_basis' || res.stale === true),
+      );
+      const MAX_FINISH_RETRIES = 3;
+      let committed = false;
+      for (let attemptIdx = 0; attemptIdx < MAX_FINISH_RETRIES; attemptIdx += 1) {
+        const rawCurrent = store.getNode(projectId, nodeId);
+        const sameAttempt = Boolean(
+          rawCurrent
+          && !isSandboxNode(rawCurrent)
+          && (rawCurrent.currentAttempt ?? 0) === targetAttempt
+          && (rawCurrent.sessionId ?? null) === targetSessionId,
+        );
+        if (!sameAttempt) {
+          const runOnlyCommit = await kernel.executor.commit(projectId, {
+            actor: { kind: 'system', id: 'gc' },
+            causeId: `${nodeId}-gc-${id}`,
+            mutations: [runMutation],
+          });
+          if (runOnlyCommit.ok !== true) throw new Error(runOnlyCommit.message ?? 'gc finish commit failed');
+          committed = true;
+          break;
+        }
+        const current = buildNodePatch(rawCurrent);
+        const endCommit = await kernel.executor.commit(projectId, {
+          actor: { kind: 'system', id: 'gc' },
+          causeId: `${nodeId}-gc-${id}`,
+          ...(Number.isInteger(current.rev) ? { basis: current.rev } : {}),
+          mutations: [
+            runMutation,
+            {
+              op: 'node.put',
+              nodeId: current.id,
+              node: current,
+              eventType: 'gc/finished',
+              eventData: {
+                runId: id,
+                attempt: targetAttempt,
+                sessionId: targetSessionId,
+                status: record.status,
+                recommendation: record.output?.recommendation ?? null,
+              },
+            },
+          ],
         });
+        if (endCommit.ok === true) {
+          committed = true;
+          break;
+        }
+        if (!isStaleCommit(endCommit)) {
+          throw new Error(endCommit.message ?? 'gc finish commit failed');
+        }
       }
-      const endCommit = await commit(mutations, `${nodeId}-gc-${id}`);
-      if (endCommit.ok !== true) throw new Error(endCommit.message ?? 'gc finish commit failed');
+      if (!committed) {
+        // Persistent concurrent contention: persist the terminal GC run record
+        // durably without touching the node.
+        const fallbackCommit = await kernel.executor.commit(projectId, {
+          actor: { kind: 'system', id: 'gc' },
+          causeId: `${nodeId}-gc-${id}`,
+          mutations: [runMutation],
+        });
+        if (fallbackCommit.ok !== true) throw new Error(fallbackCommit.message ?? 'gc finish commit failed');
+      }
       return record;
-    } catch {
+    } catch (fault) {
+      reportFault('gc.run:364', fault);
       return null;
     } finally {
       inFlight.delete(key);

@@ -40,7 +40,7 @@ export function runningFacts(nodes, now, limit = MAX_RUNNING) {
       return {
         nodeId: node.id,
         title: node.title ?? '',
-        attempt: node.attempt ?? 0,
+        attempt: node.currentAttempt ?? node.attempt ?? node.attempts?.length ?? 0,
         startedAt,
         elapsedMs: elapsed(now, startedAt),
         lastActivityMs: elapsed(now, lastActivityAt),
@@ -101,16 +101,16 @@ export function buildStatusFacts({ project, nodes = [], auto = null, cluster = n
   }));
   const failures = nodes
     .filter((node) => node.status === 'failed')
-    .sort((a, b) => (b.timestamps?.finishedAt ?? b.finishedAt ?? 0) - (a.timestamps?.finishedAt ?? a.finishedAt ?? 0))
+    .sort((a, b) => (b.timestamps?.completedAt ?? b.timestamps?.finishedAt ?? b.finishedAt ?? 0) - (a.timestamps?.completedAt ?? a.timestamps?.finishedAt ?? a.finishedAt ?? 0))
     .slice(0, MAX_FAILURES)
     .map((node) => ({
       nodeId: node.id,
       title: node.title ?? '',
       error: typeof node.error === 'string' ? node.error.slice(0, 500) : (node.error?.message ?? ''),
-      errorCode: node.errorCode ?? node.failure?.code ?? null,
+      errorCode: node.error?.code ?? node.errorCode ?? node.failure?.code ?? null,
       causeId: node.lastCauseId ?? node.causeId ?? node.failure?.causeId ?? null,
-      finishedAt: node.timestamps?.finishedAt ?? node.finishedAt ?? null,
-      attempts: node.attempt ?? 0,
+      finishedAt: node.timestamps?.completedAt ?? node.timestamps?.finishedAt ?? node.finishedAt ?? null,
+      attempts: node.currentAttempt ?? node.attempt ?? node.attempts?.length ?? 0,
       nextStep: node.nextStep ?? 'Open the node, read trace_explain, then retry or propose a different approach.',
     }));
   const proposed = counts.proposed ?? 0;
