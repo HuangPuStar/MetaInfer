@@ -3,6 +3,8 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { createDispatchEnvelope } from './envelope.js';
 import { defaultRequestFor } from './deterministic-strategy.js';
 import { sandboxAdmissionBlock } from '../sandbox-state.js';
+import { isRunnableNode } from '../kernel/runnable.js';
+import { comparePriority } from '../kernel/priority.js';
 const copy=structuredClone;
 export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=Date.now}) {
  const inflight=new Set(),effects=new Set();let pumping=false;
@@ -89,15 +91,33 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=
   if(current?.status!=='running'||current.currentAttempt!==attempt||current.sessionId!==sessionId||(await budget.verify(token))?.ok!==true)return {ok:false,held:true,code:'HOST_EFFECT_OWNER_CHANGED'};
   return {ok:true,node:current};
  }
- async function release(p,n,lease){const own=await owner(p,n,lease);return own?own.broker.release(own.id):{released:false,held:true,reason:'unknown Host raw owner'};}
+ function matchesExpectedOwner(node, expectedOwner){
+  if(!expectedOwner || typeof expectedOwner!=='object')return true;
+  if(!node)return false;
+  if(expectedOwner.expectedAttempt!==undefined && (node.currentAttempt??0)!==expectedOwner.expectedAttempt)return false;
+  if(expectedOwner.expectedSessionId!==undefined && (node.sessionId??null)!==expectedOwner.expectedSessionId)return false;
+  if(expectedOwner.expectedReservationId!==undefined && (node.hostBudgetReservation?.reservationId??null)!==expectedOwner.expectedReservationId)return false;
+  if(expectedOwner.expectedLeaseId!==undefined){
+   const curLeaseId=node.lease?.leaseId??node.admission?.leaseId??node.hostBudgetReservation?.bound?.leaseId??null;
+   if(curLeaseId!==expectedOwner.expectedLeaseId)return false;
+  }
+  return true;
+ }
+ async function release(p,n,lease,expectedOwner){
+  const own=await owner(p,n,lease);
+  if(!own)return {released:false,held:true,reason:'unknown Host raw owner'};
+  if(!matchesExpectedOwner(own.node,expectedOwner))return {released:false,held:true,reason:'Host owner changed before release'};
+  return own.broker.release(own.id);
+ }
  // wave14 (j20r1n18): the reaper's grace-expired terminal-reservation sweep calls
  // this for a failed/cancelled/completed node that still holds a reservation
  // (e.g. failed + external-pending whose cleanup never verified). It drives
  // budget.release with forceTerminalRelease so ONE commit clears the durable
  // reservation + stale ownership AND the in-memory pending — the normal finalize
  // gate (cleanup must verify first) is deliberately untouched.
- async function releaseOrphanTerminal(p,n){
+ async function releaseOrphanTerminal(p,n,expectedOwner){
   const node=read(p,n),record=node?.hostBudgetReservation;
+  if(!matchesExpectedOwner(node,expectedOwner))return {released:false,held:true,reason:'node owner changed before orphan terminal release'};
   if(!record)return {released:true,alreadyReleased:true};
   if(!['failed','cancelled','completed'].includes(node.status))return {released:false,held:true,reason:'node is not terminal'};
   const result=await budget.release(record,{kind:'verified-clean',forceTerminalRelease:true,reason:'grace-expired terminal reservation sweep',attempt:node.currentAttempt??0,sessionId:node.sessionId});
@@ -105,11 +125,82 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,clock=
  }
  async function finalize(p,n){
   const node=read(p,n),record=node?.hostBudgetReservation;if(!record)return {released:true,alreadyReleased:true};
-  const own=await owner(p,n);return own?own.broker.finalizeRelease(own.id):{released:false,held:true,reason:'unknown final Host owner'};
+  const own=await owner(p,n);
+  if(own)return own.broker.finalizeRelease(own.id);
+  // Cold restart recovery: if physical/host cleanup is durably verified AND
+  // admission/claim/lease/resourcesHeld are already cleared (only the durable
+  // reservation remains), finalize directly via budget.release without ever
+  // bypassing physical cleanup proof.
+  const sandboxOps = node.sandbox?.operations;
+  const sandboxOpsClean = sandboxOps === undefined || (sandboxOps !== null && typeof sandboxOps === 'object' && !Array.isArray(sandboxOps)
+    && Object.values(sandboxOps).every(op => op?.state === 'completed'));
+  const physicalClean = node.sandbox?.verifiedClean === true && node.sandbox?.state === 'released'
+    && node.sandbox?.cancelRequested !== true && sandboxOpsClean;
+  const hostClean = node.hostBudgetCleanup?.verifiedClean === true
+    && node.hostBudgetCleanup.attempt === (node.currentAttempt ?? 0)
+    && node.hostBudgetCleanup.sessionId === node.sessionId;
+  if((physicalClean || hostClean) && !node.admission && !node.claim && !node.lease
+    && node.resourcesHeld === undefined && !sandboxAdmissionBlock(node)) {
+   const res = await budget.release(record, { kind: 'verified-clean', reason: 'RESTART_DURABLE_CLEAN_FINALIZE', attempt: node.currentAttempt ?? 0, sessionId: node.sessionId, verifiedClean: true });
+   return res?.released === true ? { released: true } : { released: false, held: true, reason: res?.code ?? 'Host reservation cleanup unconfirmed' };
+  }
+  return {released:false,held:true,reason:'unknown final Host owner'};
  }
- async function pumpLeases(){if(pumping)return;pumping=true;try{for(const pr of store.listProjects())for(const node of store.listNodes(pr.id)){
-  if(node.status!=='planned'||node.resourceWait?.backend!=='host-budget'||node.resourceWait.retryAfter>clock()||node.hostBudgetReservation||node.claim||node.admission||sandboxAdmissionBlock(node))continue;
-  await request(pr.id,node.id).catch(()=>{});
+ async function canShrink(p,n){
+  const node=read(p,n);
+  if(!node || node.status!=='running')return {ok:false,code:'node_not_running',reason:'node is not running'};
+  const brokerId=node.admission?.broker??node.lease?.broker??node.hostBudgetReservation?.bound?.brokerId??node.hostBudgetReservation?.brokerId??null;
+  if(brokerId==='cluster' || brokerId==='sandbox-admission'){
+   return {ok:false,code:'shrink_requires_readmission',reason:`broker ${brokerId} holds a physical lease that cannot shrink in place; requeue to re-admit`};
+  }
+  if(!node.hostBudgetReservation)return {ok:true};
+  const own=await owner(p,n);
+  if(!own)return {ok:false,code:'host_budget_held',reason:'live Host admission owner is unconfirmed'};
+  if(typeof own.broker.canShrink==='function' && !own.broker.canShrink(own.id)){
+   return {ok:false,code:'shrink_requires_readmission',reason:`broker ${own.broker.id} cannot shrink a live lease in place`};
+  }
+  return {ok:true};
+ }
+ async function shrink(p,n,resources,expectedOwner){
+  const node=read(p,n);
+  if(!matchesExpectedOwner(node, expectedOwner))return { ok: false, code: 'host_budget_held', reason: 'Host owner changed before broker shrink' };
+  if(!node?.hostBudgetReservation)return {ok:true};
+  const own = await owner(p, n);
+  if(!own || !matchesExpectedOwner(own.node, expectedOwner))return { ok: false, code: 'host_budget_held', reason: 'Host broker owner unconfirmed during shrink' };
+  if(typeof own.broker.shrink !== 'function')return { ok: false, code: 'shrink_requires_readmission', reason: `broker ${own.broker.id} cannot shrink in place` };
+  const brokerRes = await own.broker.shrink(own.id, resources);
+  if(brokerRes?.ok !== true)return { ok: false, code: brokerRes?.code ?? 'shrink_broker_failed', reason: brokerRes?.reason ?? 'broker shrink failed' };
+  const after = read(p, n);
+  if(!matchesExpectedOwner(after, expectedOwner))return { ok: false, code: 'host_budget_held', reason: 'Host owner changed during broker shrink' };
+  const res = typeof budget?.shrink === 'function' ? budget.shrink(p, n, resources) : { ok: true };
+  if(res?.ok !== true)return { ok: false, code: res?.code ?? 'shrink_budget_failed', reason: res?.reason ?? 'Host budget mirror shrink failed' };
+  return { ok: true, lease: brokerRes.lease ?? null };
+ }
+ async function pumpLeases(){if(pumping)return;pumping=true;try{const now=clock();for(const pr of store.listProjects()){
+  const hasPendingExternalCluster = store.listNodes(pr.id).some(node =>
+    node.status === 'planned'
+    && node.hostBudgetReservation?.brokerId === 'cluster'
+    && (
+      (node.hostBudgetReservation?.state === 'external-pending' && node.hostBudgetReservation?.bound === null)
+      || (
+        node.hostBudgetReservation?.state === 'bound'
+        && node.hostBudgetReservation?.bound?.brokerId === 'cluster'
+        && node.hostBudgetReservation?.bound?.attempt === undefined
+        && node.hostBudgetReservation?.bound?.sessionId === undefined
+      )
+    ),
+  );
+  if (hasPendingExternalCluster) {
+    try {
+      const brokers = await brokersFor(pr.id);
+      await brokers.get('cluster')?.releaseOrphans?.();
+    } catch { /* conservative: keep held until next tick */ }
+  }
+  const candidates=store.listNodes(pr.id).filter(node=>
+   isRunnableNode(node, now)&&node.resourceWait?.backend==='host-budget'&&!(node.resourceWait.retryAfter>now)
+   &&!node.hostBudgetReservation&&!node.claim&&!node.admission&&!sandboxAdmissionBlock(node)
+  ).sort(comparePriority);
+  for(const node of candidates){await request(pr.id,node.id).catch(()=>{});}
  }}finally{pumping=false;}}
- return {request,verify,beforeEffects,release,releaseOrphanTerminal,finalize,pumpLeases,brokerIdFor};
+ return {request,verify,beforeEffects,release,releaseOrphanTerminal,finalize,canShrink,shrink,pumpLeases,brokerIdFor};
 }

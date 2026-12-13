@@ -9,429 +9,75 @@
  * instance's machine), which keeps execution local and the design lightweight.
  */
 import { createServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { link as fsLink, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { LabError } from './git-engine.js';
+import {
+  activeProcessStateLocks,
+  canonicalLockKey,
+  inspectStateFileForIdleProof,
+  isPlainObject,
+  leaseDeviceIdsOf,
+  nextFreeDevices,
+  pidAliveSync,
+  validateCoordinatorStateShape,
+} from './cluster/state-validation.js';
+import {
+  cleanText,
+  detectDevices,
+  fleetWarnings,
+  hySmiDevices,
+  isConfirmedCoordinatorRelease,
+  isEquivalentLocalCoordinatorUrl,
+  loadClusterConfig,
+  normalizeClusterConfig,
+  normalizeFleetConfig,
+} from './cluster/devices.js';
+import { renderDashboardHtml } from './cluster/dashboard-html.js';
+
+export {
+  detectDevices,
+  fleetWarnings,
+  loadClusterConfig,
+  normalizeClusterConfig,
+  normalizeFleetConfig,
+};
 
 const ONLINE_MS = 30_000;
 const MAX_BODY = 1_000_000;
+/**
+ * Non-JSON module symbol marking a cluster acquire rejection that occurred
+ * strictly locally before any external coordinator HTTP request was sent.
+ * External HTTP responses can never carry or forge a Symbol key.
+ */
+export const CLUSTER_NO_EXTERNAL_EFFECT = Symbol('metainfer.cluster.noExternalEffect');
 
-const FLEET_DEFAULTS = {
-  enabled: false,
-  placementMode: 'local',
-  masterPort: 29500,
-  pathMap: [],
-  machines: [],
-};
-
-function cleanText(value, max = 400) {
-  return typeof value === 'string' ? value.trim().slice(0, max) : '';
-}
-
-function cleanPairs(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .slice(0, 32)
-    .map((pair) => ({ from: cleanText(pair?.from, 1024), to: cleanText(pair?.to, 1024) }))
-    .filter((pair) => pair.from && pair.to);
-}
-
-/** Remote GPU fleet (NFS + SSH + containers). */
-export function normalizeFleetConfig(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...FLEET_DEFAULTS };
-  const machines = Array.isArray(raw.machines)
-    ? raw.machines.slice(0, 64).map((machine, index) => {
-        const ssh = machine?.ssh && typeof machine.ssh === 'object' ? machine.ssh : {};
-        const container = machine?.container && typeof machine.container === 'object' ? machine.container : {};
-        const devices = Array.isArray(machine?.devices)
-          ? machine.devices.slice(0, 64).map((device, deviceIndex) => ({
-              id: cleanText(device?.id, 120) || String(deviceIndex),
-              model: cleanText(device?.model, 160) || 'GPU',
-              memoryMiB: Number.isFinite(Number(device?.memoryMiB)) ? Number(device.memoryMiB) : 0,
-              localId: cleanText(device?.localId, 120) || cleanText(device?.id, 120) || String(deviceIndex),
-            }))
-          : null;
-        return {
-          machineId: cleanText(machine?.machineId, 120) || `gpu-node-${index + 1}`,
-          masterAddr: cleanText(machine?.masterAddr, 255) || null,
-          ssh: {
-            host: cleanText(ssh.host, 255),
-            user: cleanText(ssh.user, 120) || 'root',
-            port: Number.isInteger(Number(ssh.port)) ? Math.max(1, Math.min(65535, Number(ssh.port))) : 22,
-            keyPath: cleanText(ssh.keyPath, 1024),
-            options: Array.isArray(ssh.options)
-              ? ssh.options.filter((item) => typeof item === 'string').slice(0, 20)
-              : [],
-            command: cleanText(ssh.command, 255) || 'ssh',
-          },
-          container: {
-            runtime: ['docker', 'podman', 'apptainer', 'none'].includes(container.runtime)
-              ? container.runtime
-              : 'docker',
-            name: cleanText(container.name, 255),
-            workdir: cleanText(container.workdir, 1024),
-            user: cleanText(container.user, 120),
-            env: container.env && typeof container.env === 'object' && !Array.isArray(container.env)
-              ? Object.fromEntries(Object.entries(container.env).slice(0, 32).map(([key, value]) => [cleanText(key, 120), String(value).slice(0, 500)]))
-              : {},
-          },
-          devices,
-          labels: machine?.labels && typeof machine.labels === 'object' && !Array.isArray(machine.labels)
-            ? Object.fromEntries(
-                Object.entries(machine.labels)
-                  .slice(0, 32)
-                  .map(([key, value]) => [cleanText(key, 80).toLowerCase(), cleanText(value, 160).toLowerCase()])
-                  .filter(([key, value]) => key && value),
-              )
-            : {},
-          pathMap: cleanPairs(machine?.pathMap),
-        };
-      })
-    : [];
-  return {
-    enabled: raw.enabled === true,
-    placementMode: ['local', 'fleet', 'auto'].includes(raw.placementMode) ? raw.placementMode : 'local',
-    masterPort: Number.isInteger(Number(raw.masterPort))
-      ? Math.max(1024, Math.min(65535, Number(raw.masterPort)))
-      : 29500,
-    pathMap: cleanPairs(raw.pathMap),
-    machines,
-  };
-}
-
-export function fleetWarnings(raw) {
-  const fleet = normalizeFleetConfig(raw);
-  const warnings = [];
-  if (fleet.enabled && fleet.machines.length === 0) warnings.push('fleet.enabled is true but fleet.machines is empty');
-  const seen = new Set();
-  for (const machine of fleet.machines) {
-    if (seen.has(machine.machineId)) warnings.push(`duplicate fleet machineId: ${machine.machineId}`);
-    seen.add(machine.machineId);
-    if (!machine.ssh.host) warnings.push(`fleet machine ${machine.machineId}: ssh.host is required`);
-    if (machine.container.runtime !== 'none' && !machine.container.workdir) {
-      warnings.push(`fleet machine ${machine.machineId}: container.workdir is required`);
-    }
-    if (Object.keys(machine.labels ?? {}).length === 0) {
-      warnings.push(`fleet machine ${machine.machineId}: no labels (e.g. gpuModel/rack/interconnect) — label-based placement cannot target it; use an explicit machineId (IP or name) or add labels`);
-    }
-    if (machine.container.runtime !== 'none' && !machine.container.name) {
-      warnings.push(`fleet machine ${machine.machineId}: container.name is required for ${machine.container.runtime}`);
-    }
-  }
-  return warnings;
-}
-
-const DEFAULTS = {
-  enabled: false,
-  role: 'both',
-  instanceId: null,
-  machineId: null,
-  userId: 'default',
-  url: null,
-  listen: { host: '127.0.0.1', port: 8791 },
-  token: '',
-  heartbeatMs: 10_000,
-  leaseTtlMs: 15 * 60 * 1000,
-  requestTimeoutMs: 5_000,
-  devices: null,
-  priority: 0,
-  allowAnyMachine: false,
-  stateFile: null,
-  clusterId: 'default',
-  coordinatorId: null,
-  dashboard: true,
-  claimDir: null,
-  allowMultipleCoordinators: false,
-  fleet: { ...FLEET_DEFAULTS },
-};
-
-function asInt(value, fallback, min, max) {
-  const number = Number(value);
-  if (!Number.isInteger(number)) return fallback;
-  return Math.max(min, Math.min(max, number));
-}
-
-export function normalizeClusterConfig(raw, { stateFile } = {}) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ...DEFAULTS, enabled: false };
-  }
-  const listen = raw.listen && typeof raw.listen === 'object' ? raw.listen : {};
-  const devices = Array.isArray(raw.devices)
-    ? raw.devices.slice(0, 64).map((device, index) => ({
-        id: typeof device?.id === 'string' && device.id.trim() ? device.id.trim() : `gpu${index}`,
-        model: typeof device?.model === 'string' ? device.model : 'GPU',
-        memoryMiB: Number.isFinite(Number(device?.memoryMiB)) ? Number(device.memoryMiB) : 0,
-      }))
-    : null;
-  return {
-    ...DEFAULTS,
-    ...raw,
-    enabled: raw.enabled === true,
-    role: ['coordinator', 'client', 'both'].includes(raw.role) ? raw.role : 'both',
-    instanceId: typeof raw.instanceId === 'string' && raw.instanceId.trim() ? raw.instanceId.trim() : null,
-    machineId: typeof raw.machineId === 'string' && raw.machineId.trim() ? raw.machineId.trim() : null,
-    userId: typeof raw.userId === 'string' && raw.userId.trim() ? raw.userId.trim() : 'default',
-    url: typeof raw.url === 'string' && raw.url.trim() ? raw.url.trim().replace(/\/$/, '') : null,
-    listen: {
-      host: typeof listen.host === 'string' ? listen.host : '127.0.0.1',
-      port: asInt(listen.port, 8791, 1, 65535),
-    },
-    token: typeof raw.token === 'string' ? raw.token : '',
-    heartbeatMs: asInt(raw.heartbeatMs, 10_000, 1_000, 120_000),
-    leaseTtlMs: asInt(raw.leaseTtlMs, 900_000, 10_000, 24 * 60 * 60 * 1000),
-    requestTimeoutMs: asInt(raw.requestTimeoutMs, 5_000, 500, 30_000),
-    devices,
-    priority: asInt(raw.priority, 0, 0, 100),
-    allowAnyMachine: raw.allowAnyMachine === true,
-    stateFile: stateFile ?? raw.stateFile ?? null,
-    clusterId: typeof raw.clusterId === 'string' && raw.clusterId.trim() ? raw.clusterId.trim() : 'default',
-    coordinatorId: typeof raw.coordinatorId === 'string' && raw.coordinatorId.trim() ? raw.coordinatorId.trim() : null,
-    dashboard: raw.dashboard !== false,
-    claimDir: typeof raw.claimDir === 'string' && raw.claimDir.trim() ? raw.claimDir.trim() : null,
-    allowMultipleCoordinators: raw.allowMultipleCoordinators === true,
-    fleet: normalizeFleetConfig(raw.fleet),
-  };
-}
-
-export async function loadClusterConfig(filePath) {
-  try {
-    const textValue = await readFile(filePath, 'utf8');
-    const raw = JSON.parse(textValue);
-    return normalizeClusterConfig(raw, {
-      stateFile: path.join(path.dirname(filePath), 'cluster-state.json'),
+/**
+ * Stamp a local pre-HTTP cluster rejection with the non-enumerable,
+ * non-JSON-serializable `CLUSTER_NO_EXTERNAL_EFFECT` symbol. Must ONLY be
+ * called on local short-circuits that provably sent zero HTTP requests.
+ */
+export function markClusterNoExternalEffect(payload) {
+  if (payload && typeof payload === 'object') {
+    Object.defineProperty(payload, CLUSTER_NO_EXTERNAL_EFFECT, {
+      value: true,
+      enumerable: false,
+      configurable: true,
     });
-  } catch (error) {
-    if (error && (error.code === 'ENOENT' || error.name === 'SyntaxError')) {
-      return { ...DEFAULTS, enabled: false, configError: error.code === 'ENOENT' ? null : 'invalid-json' };
-    }
-    return { ...DEFAULTS, enabled: false, configError: error instanceof Error ? error.message : String(error) };
   }
-}
-
-/** Run a best-effort command and return stdout (empty string on failure). */
-function execText(command, args) {
-  return new Promise((resolve) => {
-    execFile(command, args, { timeout: 5000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
-      resolve(error ? '' : String(stdout ?? ''));
-    });
-  });
-}
-
-/** Parse `hy-smi --showproductname/--showmemavailable/--showid` output. */
-function hySmiDevices(productText, memoryText, idText) {
-  const models = new Map();
-  for (const match of String(productText).matchAll(/HCU\[(\d+)\]\s*:\s*Card Series:\s*([^\n]+)/g)) {
-    models.set(Number(match[1]), match[2].trim());
-  }
-  const memories = new Map();
-  for (const match of String(memoryText).matchAll(/HCU\[(\d+)\]\s*:\s*Available memory size \(MiB\):\s*(\d+)/g)) {
-    memories.set(Number(match[1]), Number(match[2]));
-  }
-  const ids = new Set();
-  for (const text of [productText, memoryText, idText]) {
-    for (const match of String(text).matchAll(/HCU\[(\d+)\]/g)) ids.add(Number(match[1]));
-  }
-  return [...ids]
-    .sort((left, right) => left - right)
-    .map((index) => ({
-      index,
-      model: models.get(index) ?? 'Hygon DCU',
-      memoryMiB: memories.get(index) ?? 0,
-    }));
-}
-
-/** Detect Hygon DCU devices through hy-smi; empty when the driver is absent. */
-async function detectHySmiDevices(machineId) {
-  if (process.platform === 'win32') return [];
-  const [product, memory, ids] = await Promise.all([
-    execText('hy-smi', ['--showproductname']),
-    execText('hy-smi', ['--showmemavailable']),
-    execText('hy-smi', ['--showid']),
-  ]);
-  return hySmiDevices(product, memory, ids).map((device) => ({
-    id: `${machineId}:${device.index}`,
-    model: device.model,
-    memoryMiB: device.memoryMiB,
-  }));
-}
-
-/** Discover GPUs: explicit config, nvidia-smi, then Hygon hy-smi. */
-export async function detectDevices(config, machineId) {
-  if (Array.isArray(config.devices) && config.devices.length > 0) {
-    return config.devices.map((device) => ({ ...device, id: `${machineId}:${device.id}` }));
-  }
-  const nvidia = await new Promise((resolve) => {
-    execFile(
-      process.platform === 'win32' ? 'nvidia-smi.exe' : 'nvidia-smi',
-      ['--query-gpu=index,uuid,name,memory.total', '--format=csv,noheader,nounits'],
-      { timeout: 5000, maxBuffer: 1024 * 1024 },
-      (error, stdout) => {
-        if (error) return resolve([]);
-        const devices = String(stdout)
-          .split('\n')
-          .map((line) => line.split(',').map((part) => part.trim()))
-          .filter((parts) => parts.length >= 4)
-          .map(([index, uuid, name, memory]) => ({
-            id: `${machineId}:${uuid || `gpu${index}`}`,
-            model: name || 'GPU',
-            memoryMiB: Number(memory) || 0,
-          }));
-        resolve(devices);
-      },
-    );
-  });
-  if (nvidia.length > 0) return nvidia;
-  return detectHySmiDevices(machineId);
-}
-
-function nextFreeDevices(state, machineId, amount) {
-  const leased = new Set();
-  for (const lease of Object.values(state.leases)) {
-    for (const deviceId of lease.deviceIds ?? []) leased.add(deviceId);
-  }
-  const machine = state.machines[machineId];
-  if (!machine) return null;
-  const free = machine.devices.filter((device) => !leased.has(device.id));
-  if (free.length < amount) return null;
-  return free.slice(0, amount).map((device) => device.id);
-}
-
-function renderDashboardHtml({ clusterId, coordinatorId, url }) {
-  const injected = JSON.stringify({ clusterId, coordinatorId, url });
-  return `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>MetaInfer GPU Cluster · ${clusterId}</title>
-<style>
-  :root { color-scheme: dark; --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e6e8ee; --muted:#98a0ad; --accent:#7aa2f7; --ok:#7bd88f; --warn:#f6c177; --bad:#f07178; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
-  header { padding:18px 24px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
-  h1 { font-size:18px; margin:0; }
-  .muted { color:var(--muted); font-size:12px; }
-  .device-list { display:flex; flex-direction:column; gap:2px; }
-  .device-row { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; white-space:nowrap; }
-  main { padding:20px 24px; display:grid; gap:18px; }
-  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
-  h2 { font-size:14px; margin:0 0 10px; color:var(--accent); font-weight:600; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  th { color:var(--muted); font-weight:500; }
-  .chips { display:flex; gap:10px; flex-wrap:wrap; }
-  .chip { border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:12px; color:var(--muted); }
-  .chip b { color:var(--text); font-weight:600; }
-  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
-  #err { display:none; margin:0 24px; padding:10px 14px; border:1px solid var(--bad); border-radius:8px; color:var(--bad); }
-  form { display:flex; gap:8px; padding:0 24px 12px; }
-  input { flex:1; max-width:520px; background:#0c0e13; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
-  button { background:var(--accent); color:#0b1020; border:0; border-radius:6px; padding:8px 14px; font-weight:600; cursor:pointer; }
-</style>
-</head>
-<body>
-<header>
-  <h1>MetaInfer GPU Cluster</h1>
-  <span class="muted" id="meta"></span>
-  <span class="muted" id="stamp"></span>
-</header>
-<div id="err"></div>
-<form id="token-form"><input id="token" placeholder="cluster token" autocomplete="off" /><button type="submit">连接</button></form>
-<main>
-  <section><h2>总览</h2><div class="chips" id="pools"><span class="muted">等待数据…</span></div></section>
-  <section><h2>机器 / GPU</h2><table><thead><tr><th>机器</th><th>在线</th><th>实例</th><th>设备</th></tr></thead><tbody id="machines"></tbody></table></section>
-  <section><h2>租约（Leases）</h2><table><thead><tr><th>Lease</th><th>项目 / 节点</th><th>用户</th><th>机器</th><th>设备</th><th>到期</th></tr></thead><tbody id="leases"></tbody></table></section>
-  <section><h2>排队（Queue）</h2><table><thead><tr><th>#</th><th>项目 / 节点</th><th>用户</th><th>机器</th><th>卡数</th><th>已等待</th></tr></thead><tbody id="queue"></tbody></table></section>
-  <section><h2>用量（GPU-秒）</h2><table><thead><tr><th>用户</th><th>项目</th><th>GPU-秒</th><th>租约次数</th></tr></thead><tbody id="usage"></tbody></table></section>
-</main>
-<script>
-  const FIXED = ${injected};
-  const $ = (id) => document.getElementById(id);
-  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  function token() {
-    const fromUrl = new URLSearchParams(location.search).get('token');
-    if (fromUrl) { localStorage.setItem('dsh-cluster-token', fromUrl); return fromUrl; }
-    return localStorage.getItem('dsh-cluster-token') ?? '';
-  }
-  $('token').value = token();
-  $('meta').textContent = 'cluster ' + FIXED.clusterId + ' · coordinator ' + FIXED.coordinatorId + ' · ' + FIXED.url;
-  $('token-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    localStorage.setItem('dsh-cluster-token', $('token').value.trim());
-    window.location.search = '?token=' + encodeURIComponent($('token').value.trim());
-  });
-  function row(cells) {
-    return '<tr>' + cells.map((cell) => '<td>' + (cell && typeof cell === 'object' && typeof cell.html === 'string' ? cell.html : esc(cell)) + '</td>').join('') + '</tr>';
-  }
-  async function refresh() {
-    const t = token();
-    if (!t) { $('err').style.display = 'block'; $('err').textContent = '需要 cluster token：填写后点“连接”。'; return; }
-    try {
-      const response = await fetch('/v1/status', { headers: { authorization: 'Bearer ' + t } });
-      const body = await response.json().catch(() => null);
-      if (!response.ok || !body?.ok) throw new Error(body?.error?.code || ('HTTP ' + response.status));
-      const data = body.data;
-      $('err').style.display = 'none';
-      const gpu = data.pools?.gpu ?? { total: 0, used: 0, free: 0 };
-      $('pools').innerHTML =
-        '<span class="chip">GPU 总卡 <b>' + gpu.total + '</b></span>' +
-        '<span class="chip">已租 <b>' + gpu.used + '</b></span>' +
-        '<span class="chip">空闲 <b class="' + (gpu.free > 0 ? 'ok' : 'bad') + '">' + gpu.free + '</b></span>' +
-        '<span class="chip">队列 <b>' + (data.queue?.length ?? 0) + '</b></span>' +
-        '<span class="chip">机器 <b>' + (data.machines?.length ?? 0) + '</b></span>';
-      $('machines').innerHTML = (data.machines ?? []).map((machine) => {
-        const devices = machine.devices ?? [];
-        const deviceCell = devices.length === 0
-          ? '<span class="muted">—</span>'
-          : '<div class="device-list">' + devices.map((device) => '<div class="device-row">'
-            + esc(device.id) + ' · ' + esc(device.model) + (device.memoryMiB ? ' · ' + esc(device.memoryMiB) + 'MiB' : '')
-            + '</div>').join('') + '</div>';
-        return row([
-          machine.machineId,
-          machine.online ? 'online' : 'offline',
-          (machine.instances ?? []).join(', '),
-          { html: deviceCell },
-        ]);
-      }).join('') || '<tr><td colspan="4" class="muted">没有注册机器</td></tr>';
-      const now = Date.now();
-      $('leases').innerHTML = (data.leases ?? []).map((lease) => row([
-        lease.leaseId,
-        (lease.projectId ?? '-') + ' / ' + (lease.nodeId ?? '-'),
-        lease.userId ?? '-',
-        lease.machineId,
-        (lease.deviceIds ?? []).join(', '),
-        Math.max(0, Math.round(((lease.expiresAt ?? now) - now) / 1000)) + 's',
-      ])).join('') || '<tr><td colspan="6" class="muted">没有活跃租约</td></tr>';
-      $('queue').innerHTML = (data.queue ?? []).map((item) => row([
-        item.position,
-        (item.projectId ?? '-') + ' / ' + (item.nodeId ?? '-'),
-        item.userId ?? '-',
-        item.machineId,
-        item.amount,
-        Math.round((item.waitedMs ?? 0) / 1000) + 's',
-      ])).join('') || '<tr><td colspan="6" class="muted">队列为空</td></tr>';
-      $('usage').innerHTML = (data.usage ?? []).map((item) => row([
-        item.userId ?? '-', item.projectId ?? '-', Math.round(item.gpuSeconds ?? 0), item.leases ?? 0,
-      ])).join('') || '<tr><td colspan="4" class="muted">暂无用量</td></tr>';
-      $('stamp').textContent = '更新于 ' + new Date().toLocaleTimeString();
-    } catch (error) {
-      $('err').style.display = 'block';
-      $('err').textContent = '连接失败：' + (error?.message || error);
-    }
-  }
-  refresh();
-  setInterval(refresh, 3000);
-</script>
-</body>
-</html>`;
+  return payload;
 }
 
 /** Single-writer coordinator: JSON state + HTTP lease API. */
 export function createCoordinator({ config, stateFile }) {
   const coordinatorId = config.coordinatorId ?? `coordinator-${randomUUID().slice(0, 8)}`;
+  /** Per-instance unconfigurable lock token so two instances sharing `coordinatorId` never collide. */
+  const lockOwnerId = randomUUID();
   const state = {
     version: 1,
     clusterId: config.clusterId,
@@ -443,48 +89,296 @@ export function createCoordinator({ config, stateFile }) {
     updatedAt: Date.now(),
   };
   let ready = false;
+  let stateAttemptedLoad = false;
+  let stateLoadedCleanly = true;
+  let stateLoadError = null;
+  let stateClusterMismatch = false;
+  let stateLockConflict = false;
+  let serving = false;
+  let closing = false;
+  let closed = false;
+  let draining = false;
   let saveChain = Promise.resolve();
+  let lifecycleQueue = Promise.resolve();
   let lockHeld = false;
+  let lockSocket = null;
   const lockFile = stateFile ? `${stateFile}.lock` : null;
+  const lockKey = lockFile ? canonicalLockKey(lockFile) : null;
+  const abstractLockName = lockKey && process.platform === 'linux'
+    ? `\0metainfer-state-lock:${createHash('sha256').update(lockKey).digest('hex')}`
+    : null;
 
-  function pidAlive(pid) {
-    if (!Number.isInteger(pid) || pid <= 0) return false;
+  function runLifecycle(fn) {
+    const next = lifecycleQueue.then(fn, fn);
+    lifecycleQueue = next.catch(() => {});
+    return next;
+  }
+
+  function diskLockMatchesSelf() {
+    if (!lockFile) return true;
     try {
-      process.kill(pid, 0);
-      return true;
+      const raw = JSON.parse(readFileSync(lockFile, 'utf8'));
+      return isPlainObject(raw) && raw.pid === process.pid && raw.lockOwnerId === lockOwnerId;
     } catch {
       return false;
     }
   }
 
-  async function acquireStateLock(url) {
-    if (!lockFile) return { ok: true };
-    try {
-      const raw = JSON.parse(await readFile(lockFile, 'utf8'));
-      if (raw && raw.pid !== process.pid && pidAlive(raw.pid)) {
-        return { ok: false, error: `coordinator-already-running (pid ${raw.pid}, url ${raw.url ?? 'unknown'})` };
+  function hasWriteAuthority() {
+    if (!serving || closed || !stateLoadedCleanly || stateClusterMismatch) return false;
+    if (!lockFile) return true;
+    if (!lockHeld || activeProcessStateLocks.get(lockKey)?.lockOwnerId !== lockOwnerId) return false;
+    if (lockSocket && !lockSocket.listening) return false;
+    return diskLockMatchesSelf();
+  }
+
+  function pidAlive(pid) {
+    return pidAliveSync(pid);
+  }
+
+  function acquireAbstractSocket(socketName) {
+    if (!socketName) return Promise.resolve({ ok: true, supported: false, server: null });
+    return new Promise((resolve) => {
+      const srv = createNetServer();
+      const onError = (error) => {
+        if (error?.code === 'EADDRINUSE') {
+          resolve({ ok: false, busy: true, supported: true, server: null, error });
+        } else if (['EINVAL', 'ENOTSUP', 'ENOSYS', 'EACCES', 'EPERM'].includes(error?.code)) {
+          resolve({ ok: true, supported: false, server: null });
+        } else {
+          resolve({ ok: false, busy: false, supported: true, server: null, error });
+        }
+      };
+      srv.once('error', onError);
+      srv.listen(socketName, () => {
+        srv.off('error', onError);
+        srv.unref();
+        resolve({ ok: true, supported: true, server: srv });
+      });
+    });
+  }
+
+  async function closeLockSocket() {
+    const sock = lockSocket;
+    lockSocket = null;
+    if (!sock) return;
+    await new Promise((resolve) => {
+      try {
+        sock.close(() => resolve());
+      } catch {
+        resolve();
       }
-    } catch {
-      // no/invalid lock
-    }
+    });
+  }
+
+  async function tryCreateFileAtomically(targetPath, payload) {
+    const tmpPath = `${targetPath}.${process.pid}.${lockOwnerId}.tmp`;
+    await writeFile(tmpPath, payload, 'utf8');
     try {
-      await mkdir(path.dirname(lockFile), { recursive: true });
-      await writeFile(lockFile, JSON.stringify({ pid: process.pid, coordinatorId, url, at: Date.now() }), 'utf8');
-      lockHeld = true;
+      await fsLink(tmpPath, targetPath);
       return { ok: true };
     } catch (error) {
+      if (error?.code === 'EEXIST') return { ok: false, exists: true };
+      if (['EPERM', 'EXDEV', 'ENOTSUP', 'ENOSYS'].includes(error?.code)) {
+        try {
+          await writeFile(targetPath, payload, { encoding: 'utf8', flag: 'wx' });
+          return { ok: true };
+        } catch (wxErr) {
+          if (wxErr?.code === 'EEXIST') return { ok: false, exists: true };
+          throw wxErr;
+        }
+      }
+      throw error;
+    } finally {
+      await unlink(tmpPath).catch(() => {});
+    }
+  }
+
+  async function atomicReplaceFile(targetPath, payload) {
+    const tmpPath = `${targetPath}.${process.pid}.${lockOwnerId}.tmp`;
+    await writeFile(tmpPath, payload, 'utf8');
+    try {
+      await rename(tmpPath, targetPath);
+    } catch (error) {
+      await unlink(tmpPath).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function acquireStateLock(url) {
+    if (!lockFile) return { ok: true };
+    if (lockHeld && activeProcessStateLocks.get(lockKey)?.lockOwnerId === lockOwnerId && diskLockMatchesSelf()) {
+      return { ok: true };
+    }
+    // Synchronously claim the in-process slot BEFORE the first `await` so
+    // concurrent `start()` calls in this process cannot race into disk lock creation.
+    const existingInProc = activeProcessStateLocks.get(lockKey);
+    if (existingInProc && existingInProc.lockOwnerId !== lockOwnerId) {
+      return { ok: false, error: `coordinator-already-running (pid ${process.pid}, url ${existingInProc.url ?? 'unknown'})` };
+    }
+    activeProcessStateLocks.set(lockKey, { lockOwnerId, coordinatorId, url });
+    const rollbackAll = async () => {
+      lockHeld = false;
+      await closeLockSocket();
+      if (activeProcessStateLocks.get(lockKey)?.lockOwnerId === lockOwnerId) {
+        activeProcessStateLocks.delete(lockKey);
+      }
+    };
+    const lockPayload = JSON.stringify({ pid: process.pid, lockOwnerId, coordinatorId, url, at: Date.now() });
+    const reclaimFile = `${lockFile}.reclaim`;
+    try {
+      // On Linux, acquire a kernel-enforced abstract Unix domain socket mutex
+      // BEFORE touching `lockFile` or `.reclaim`. The kernel guarantees strict
+      // cross-process mutual exclusion and auto-releases on crash/SIGKILL,
+      // eliminating all path-based stale-lock unlink TOCTOU races.
+      const sockRes = await acquireAbstractSocket(abstractLockName);
+      if (!sockRes.ok) {
+        let meta = null;
+        try { meta = JSON.parse(await readFile(lockFile, 'utf8')); } catch { /* best-effort */ }
+        const liveMeta = isPlainObject(meta) && Number.isInteger(meta.pid) && meta.pid > 0 && pidAlive(meta.pid) ? meta : null;
+        await rollbackAll();
+        if (sockRes.busy) {
+          return {
+            ok: false,
+            error: liveMeta
+              ? `coordinator-already-running (pid ${liveMeta.pid}, url ${liveMeta.url ?? 'unknown'})`
+              : 'coordinator-already-running (active state lock holder)',
+          };
+        }
+        return { ok: false, error: `state-lock-failed: ${sockRes.error instanceof Error ? sockRes.error.message : String(sockRes.error)}` };
+      }
+      lockSocket = sockRes.server;
+
+      await mkdir(path.dirname(lockFile), { recursive: true });
+      if (lockSocket) {
+        // Kernel mutex held: no other process can concurrently inspect or replace lockFile.
+        let rawText = null;
+        try {
+          rawText = await readFile(lockFile, 'utf8');
+        } catch (readErr) {
+          if (readErr?.code !== 'ENOENT') {
+            await rollbackAll();
+            return { ok: false, error: `state-lock-failed: ${readErr instanceof Error ? readErr.message : String(readErr)}` };
+          }
+        }
+        if (rawText === null) {
+          const created = await tryCreateFileAtomically(lockFile, lockPayload);
+          if (!created.ok) {
+            await rollbackAll();
+            return { ok: false, error: 'coordinator-already-running (lock contention)' };
+          }
+        } else {
+          let raw;
+          try {
+            raw = JSON.parse(rawText);
+          } catch {
+            await rollbackAll();
+            return { ok: false, error: 'coordinator-already-running (unreadable lock file)' };
+          }
+          if (!isPlainObject(raw)) {
+            await rollbackAll();
+            return { ok: false, error: 'coordinator-already-running (invalid lock file)' };
+          }
+          const deadForeignPid = Number.isInteger(raw.pid) && raw.pid > 0 && raw.pid !== process.pid && !pidAlive(raw.pid);
+          if (!deadForeignPid) {
+            await rollbackAll();
+            return { ok: false, error: `coordinator-already-running (pid ${raw.pid ?? 'unknown'}, url ${raw.url ?? 'unknown'})` };
+          }
+          // Safe to replace dead-PID lock atomically via rename (zero unlink window on lockFile);
+          // also clean any leftover dead-PID legacy `.reclaim` file while holding the kernel mutex.
+          try {
+            const oldReclaim = JSON.parse(await readFile(reclaimFile, 'utf8'));
+            if (isPlainObject(oldReclaim) && Number.isInteger(oldReclaim.pid) && oldReclaim.pid > 0
+              && oldReclaim.pid !== process.pid && !pidAlive(oldReclaim.pid)) {
+              await unlink(reclaimFile).catch(() => {});
+            }
+          } catch {
+            // ignore missing/unrelated reclaim file
+          }
+          await atomicReplaceFile(lockFile, lockPayload);
+        }
+        if (!diskLockMatchesSelf()) {
+          await rollbackAll();
+          return { ok: false, error: 'coordinator-already-running (lock verification failed)' };
+        }
+        lockHeld = true;
+        return { ok: true };
+      }
+
+      // Non-Linux fallback (no abstract Unix domain socket): atomic file lock + reclaim mutex + post-verify.
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const created = await tryCreateFileAtomically(lockFile, lockPayload);
+        if (created.ok) {
+          if (!diskLockMatchesSelf()) {
+            await rollbackAll();
+            return { ok: false, error: 'coordinator-already-running (lock verification failed)' };
+          }
+          lockHeld = true;
+          return { ok: true };
+        }
+        let rawText;
+        try {
+          rawText = await readFile(lockFile, 'utf8');
+        } catch (readErr) {
+          if (readErr?.code === 'ENOENT') continue;
+          await rollbackAll();
+          return { ok: false, error: `state-lock-failed: ${readErr instanceof Error ? readErr.message : String(readErr)}` };
+        }
+        let raw;
+        try {
+          raw = JSON.parse(rawText);
+        } catch {
+          await rollbackAll();
+          return { ok: false, error: 'coordinator-already-running (unreadable lock file)' };
+        }
+        if (!isPlainObject(raw)) {
+          await rollbackAll();
+          return { ok: false, error: 'coordinator-already-running (invalid lock file)' };
+        }
+        const deadForeignPid = Number.isInteger(raw.pid) && raw.pid > 0 && raw.pid !== process.pid && !pidAlive(raw.pid);
+        if (!deadForeignPid) {
+          await rollbackAll();
+          return { ok: false, error: `coordinator-already-running (pid ${raw.pid ?? 'unknown'}, url ${raw.url ?? 'unknown'})` };
+        }
+        const reclaimPayload = JSON.stringify({ pid: process.pid, lockOwnerId, at: Date.now() });
+        const reclaim = await tryCreateFileAtomically(reclaimFile, reclaimPayload);
+        if (!reclaim.ok) {
+          await new Promise((r) => setTimeout(r, 20));
+          continue;
+        }
+        try {
+          const checkText = await readFile(lockFile, 'utf8').catch((e) => (e?.code === 'ENOENT' ? null : undefined));
+          if (checkText === null) continue;
+          if (checkText === rawText) {
+            await unlink(lockFile).catch(() => {});
+          }
+        } finally {
+          await unlink(reclaimFile).catch(() => {});
+        }
+      }
+      await rollbackAll();
+      return { ok: false, error: 'coordinator-already-running (lock contention)' };
+    } catch (error) {
+      await rollbackAll();
       return { ok: false, error: `state-lock-failed: ${error instanceof Error ? error.message : String(error)}` };
     }
   }
 
   async function releaseStateLock() {
-    if (!lockHeld || !lockFile) return;
+    if (!lockFile) return;
+    const wasHeld = lockHeld;
     lockHeld = false;
-    try {
-      const raw = JSON.parse(await readFile(lockFile, 'utf8'));
-      if (raw?.pid === process.pid) await unlink(lockFile);
-    } catch {
-      // ignore
+    if (wasHeld) {
+      try {
+        const raw = JSON.parse(await readFile(lockFile, 'utf8'));
+        if (raw?.pid === process.pid && raw?.lockOwnerId === lockOwnerId) await unlink(lockFile);
+      } catch {
+        // ignore
+      }
+    }
+    await closeLockSocket();
+    if (activeProcessStateLocks.get(lockKey)?.lockOwnerId === lockOwnerId) {
+      activeProcessStateLocks.delete(lockKey);
     }
   }
 
@@ -493,29 +387,47 @@ export function createCoordinator({ config, stateFile }) {
   }
 
   async function load() {
+    stateAttemptedLoad = true;
     if (!stateFile) return;
     try {
       const raw = JSON.parse(await readFile(stateFile, 'utf8'));
-      if (raw && typeof raw === 'object') {
-        state.machines = raw.machines ?? {};
-        state.leases = raw.leases ?? {};
-        state.queue = Array.isArray(raw.queue) ? raw.queue : [];
-        state.usage = raw.usage ?? {};
+      const shape = validateCoordinatorStateShape(raw);
+      if (!shape.valid) {
+        stateLoadedCleanly = false;
+        stateLoadError = shape.reason;
+        return;
       }
-    } catch {
-      // start empty
+      if (raw.clusterId && raw.clusterId !== config.clusterId) {
+        stateClusterMismatch = true;
+      }
+      state.machines = raw.machines ?? {};
+      state.leases = raw.leases ?? {};
+      state.queue = Array.isArray(raw.queue) ? raw.queue : [];
+      state.usage = raw.usage ?? {};
+      if (raw.clusterId) state.clusterId = raw.clusterId;
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        stateLoadedCleanly = false;
+        stateLoadError = error instanceof Error ? error.message : String(error);
+      }
+      // start empty on ENOENT
     }
   }
 
   function persist() {
     state.updatedAt = Date.now();
-    if (!stateFile) return saveChain;
+    if (!stateFile || !hasWriteAuthority()) return saveChain;
     const payload = JSON.stringify(state, null, 2);
     saveChain = saveChain
       .then(async () => {
+        if (!hasWriteAuthority()) return;
         await mkdir(path.dirname(stateFile), { recursive: true });
-        const tmp = `${stateFile}.${process.pid}.tmp`;
+        const tmp = `${stateFile}.${process.pid}.${lockOwnerId}.tmp`;
         await writeFile(tmp, payload, 'utf8');
+        if (!hasWriteAuthority()) {
+          await unlink(tmp).catch(() => {});
+          return;
+        }
         await rename(tmp, stateFile);
       })
       .catch(() => {});
@@ -619,7 +531,7 @@ export function createCoordinator({ config, stateFile }) {
   function freeDevicesFor(machine, stateSnapshot, gpuModels = []) {
     const leased = new Set();
     for (const lease of Object.values(stateSnapshot.leases)) {
-      for (const deviceId of lease.deviceIds ?? []) leased.add(deviceId);
+      for (const deviceId of leaseDeviceIdsOf(lease)) leased.add(deviceId);
     }
     return (machine.devices ?? []).filter((device) => {
       if (leased.has(device.id)) return false;
@@ -640,9 +552,10 @@ export function createCoordinator({ config, stateFile }) {
   function preferenceMatches(machine, rule) {
     if (!labelsMatch(machine.labels, rule.machineLabels)) return false;
     if ((rule.machineIds?.length ?? 0) > 0 && !rule.machineIds.includes(machine.machineId)) return false;
-    if (rule.gpuModels.length === 0) return true;
+    const gpuModels = rule.gpuModels ?? [];
+    if (gpuModels.length === 0) return true;
     return (machine.devices ?? []).some((device) =>
-      rule.gpuModels.some((pattern) => String(device.model ?? '').toLowerCase().includes(pattern)),
+      gpuModels.some((pattern) => String(device.model ?? '').toLowerCase().includes(pattern)),
     );
   }
 
@@ -828,6 +741,12 @@ export function createCoordinator({ config, stateFile }) {
   }
 
   function register({ instanceId, machineId, userId, devices, labels }) {
+    if (!stateLoadedCleanly || stateClusterMismatch) {
+      throw new Error('coordinator-state-corrupt');
+    }
+    if (!hasWriteAuthority()) {
+      throw new Error('coordinator-lost-authority');
+    }
     if (!machineId) throw new Error('machineId is required');
     const machine = state.machines[machineId] ?? {
       machineId,
@@ -862,6 +781,12 @@ export function createCoordinator({ config, stateFile }) {
   }
 
   function acquire(request) {
+    if (!stateLoadedCleanly || stateClusterMismatch) {
+      return { status: 'error', error: 'coordinator-state-corrupt' };
+    }
+    if (!hasWriteAuthority()) {
+      return { status: 'error', error: 'coordinator-lost-authority' };
+    }
     const existing = Object.values(state.leases).find((lease) => lease.requestId === request.requestId);
     if (existing) return { status: 'granted', lease: existing };
     const queued = state.queue.find((entry) => entry.requestId === request.requestId);
@@ -926,6 +851,12 @@ export function createCoordinator({ config, stateFile }) {
   }
 
   function renew(request) {
+    if (!stateLoadedCleanly || stateClusterMismatch) {
+      return { status: 'error', error: 'coordinator-state-corrupt' };
+    }
+    if (!hasWriteAuthority()) {
+      return { status: 'error', error: 'coordinator-lost-authority' };
+    }
     const lease = state.leases[request.leaseId];
     if (!lease || lease.holderId !== request.holderId) return { status: 'lost', reason: 'lease-not-found' };
     lease.renewedAt = Date.now();
@@ -948,6 +879,12 @@ export function createCoordinator({ config, stateFile }) {
   }
 
   function release(request) {
+    if (!stateLoadedCleanly || stateClusterMismatch) {
+      return { status: 'error', error: 'coordinator-state-corrupt' };
+    }
+    if (!hasWriteAuthority()) {
+      return { status: 'error', error: 'coordinator-lost-authority' };
+    }
     const lease = state.leases[request.leaseId];
     if (!lease) return { status: 'released', already: true };
     if (request.holderId && lease.holderId !== request.holderId) {
@@ -961,9 +898,11 @@ export function createCoordinator({ config, stateFile }) {
   }
 
   function reapExpired() {
+    if (!hasWriteAuthority() || closing) return { expired: false, granted: 0 };
     const now = Date.now();
     let changed = false;
     for (const [leaseId, lease] of Object.entries(state.leases)) {
+      if (!lease || typeof lease !== 'object') continue;
       if (lease.expiresAt > now) continue;
       accountUsage(lease);
       delete state.leases[leaseId];
@@ -976,8 +915,10 @@ export function createCoordinator({ config, stateFile }) {
 
   /** Drop offline machines that no active lease still references. */
   function pruneOfflineMachines() {
+    if (!hasWriteAuthority() || closing) return;
     const heldMachines = new Set();
     for (const lease of Object.values(state.leases)) {
+      if (!lease || typeof lease !== 'object') continue;
       if (lease.machineId) heldMachines.add(lease.machineId);
       for (const group of lease.machines ?? []) {
         if (group?.machineId) heldMachines.add(group.machineId);
@@ -985,6 +926,7 @@ export function createCoordinator({ config, stateFile }) {
     }
     let changed = false;
     for (const [machineId, machine] of Object.entries(state.machines)) {
+      if (!machine || typeof machine !== 'object') continue;
       if (online(machine) || heldMachines.has(machineId)) continue;
       delete state.machines[machineId];
       changed = true;
@@ -993,14 +935,14 @@ export function createCoordinator({ config, stateFile }) {
   }
 
   function status() {
-    pruneOfflineMachines();
+    if (hasWriteAuthority() && !closing) pruneOfflineMachines();
     const leasedDevices = new Set();
     for (const lease of Object.values(state.leases)) {
-      for (const deviceId of lease.deviceIds ?? []) leasedDevices.add(deviceId);
+      for (const deviceId of leaseDeviceIdsOf(lease)) leasedDevices.add(deviceId);
     }
     const machines = Object.values(state.machines).map((machine) => ({
       machineId: machine.machineId,
-      devices: machine.devices,
+      devices: Array.isArray(machine.devices) ? machine.devices : [],
       labels: machine.labels ?? {},
       instances: activeInstances(machine),
       online: online(machine),
@@ -1025,6 +967,7 @@ export function createCoordinator({ config, stateFile }) {
     }));
     return {
       coordinator: true,
+      draining: Boolean(draining),
       clusterId: config.clusterId,
       coordinatorId,
       url: `http://${config.listen.host}:${config.listen.port}`,
@@ -1063,10 +1006,22 @@ export function createCoordinator({ config, stateFile }) {
         if (!config.token || auth !== `Bearer ${config.token}`) {
           return send(401, { ok: false, error: { code: 'unauthorized' } });
         }
+        if (!stateLoadedCleanly || stateClusterMismatch) {
+          return send(503, { ok: false, error: { code: 'coordinator-state-corrupt', message: stateLoadError ?? 'cluster state failed validation' } });
+        }
         if (request.method === 'GET' && url.pathname === '/v1/status') {
           return send(200, { ok: true, data: status() });
         }
         if (request.method === 'POST') {
+          if (closing || closed) {
+            return send(503, { ok: false, error: { code: 'coordinator-draining', message: 'coordinator is shutting down' } });
+          }
+          if (!hasWriteAuthority()) {
+            return send(503, { ok: false, error: { code: 'coordinator-lost-authority', message: 'coordinator lost write authority' } });
+          }
+          if (url.pathname === '/v1/acquire' && draining) {
+            return send(503, { ok: false, error: { code: 'coordinator-draining', message: 'coordinator is reconfiguring' } });
+          }
           const chunks = [];
           let size = 0;
           for await (const chunk of request) {
@@ -1088,6 +1043,12 @@ export function createCoordinator({ config, stateFile }) {
               error: { code: 'cluster-mismatch', expected: config.clusterId, got: body.clusterId },
             });
           }
+          if (closing || closed) {
+            return send(503, { ok: false, error: { code: 'coordinator-draining', message: 'coordinator is shutting down' } });
+          }
+          if (!hasWriteAuthority()) {
+            return send(503, { ok: false, error: { code: 'coordinator-lost-authority', message: 'coordinator lost write authority' } });
+          }
           if (url.pathname === '/v1/register') {
             return send(200, {
               ok: true,
@@ -1095,6 +1056,9 @@ export function createCoordinator({ config, stateFile }) {
             });
           }
           if (url.pathname === '/v1/acquire') {
+            if (draining) {
+              return send(503, { ok: false, error: { code: 'coordinator-draining', message: 'coordinator is reconfiguring' } });
+            }
             return send(200, { ok: true, data: acquire(body) });
           }
           if (url.pathname === '/v1/renew') {
@@ -1119,56 +1083,155 @@ export function createCoordinator({ config, stateFile }) {
   let httpServer = null;
   return {
     config,
+    coordinatorId,
+    lockOwnerId,
     async start() {
-      const url = `http://${config.listen.host}:${config.listen.port}`;
-      const lock = await acquireStateLock(url);
-      if (!lock.ok) return { ok: false, error: lock.error };
-      if (!ready) {
+      return runLifecycle(async () => {
+        if (closed || closing) {
+          return { ok: false, error: 'coordinator-closed' };
+        }
+        const url = `http://${config.listen.host}:${config.listen.port}`;
+        if (serving && httpServer) {
+          if (hasWriteAuthority()) {
+            return { ok: true, url, alreadyRunning: true };
+          }
+          return { ok: false, error: 'coordinator-lost-authority' };
+        }
+        // Always reset load flags & in-memory state before loading under the
+        // new lock so a retry after an earlier failed start never reuses a
+        // stale snapshot.
+        state.machines = {};
+        state.leases = {};
+        state.queue = [];
+        state.usage = {};
+        state.clusterId = config.clusterId;
+        state.coordinatorId = coordinatorId;
+        stateAttemptedLoad = false;
+        stateLoadedCleanly = true;
+        stateLoadError = null;
+        stateClusterMismatch = false;
+        stateLockConflict = false;
+        ready = false;
+
+        const lock = await acquireStateLock(url);
+        if (!lock.ok) {
+          stateLockConflict = true;
+          return { ok: false, error: lock.error };
+        }
         await load();
-        if (state.clusterId && state.clusterId !== config.clusterId) {
+        if (!stateLoadedCleanly) {
+          await releaseStateLock();
+          return { ok: false, error: `corrupt-cluster-state (${stateLoadError ?? 'invalid state file'})` };
+        }
+        if (stateClusterMismatch || (state.clusterId && state.clusterId !== config.clusterId)) {
           await releaseStateLock();
           return { ok: false, error: `state-cluster-mismatch (state=${state.clusterId}, config=${config.clusterId})` };
         }
         state.clusterId = config.clusterId;
         state.coordinatorId = coordinatorId;
+
+        const result = await startServer();
+        if (!result.ok) {
+          await releaseStateLock();
+          return { ok: false, error: result.error?.message ?? 'listen failed' };
+        }
+        httpServer = result.server;
         ready = true;
-      }
-      const result = await startServer();
-      if (!result.ok) {
-        await releaseStateLock();
-        return { ok: false, error: result.error?.message ?? 'listen failed' };
-      }
-      httpServer = result.server;
-      reaperTimer = setInterval(() => reapExpired(), 2000);
-      reaperTimer.unref?.();
-      return { ok: true, url: `http://${config.listen.host}:${config.listen.port}` };
+        serving = true;
+        reaperTimer = setInterval(() => reapExpired(), 2000);
+        reaperTimer.unref?.();
+        return { ok: true, url };
+      });
     },
     status,
     persist,
-    close() {
-      if (reaperTimer) clearInterval(reaperTimer);
-      reaperTimer = null;
-      if (httpServer) {
-        try {
-          httpServer.close();
-        } catch {
-          // already closed
+    /** Pure read-only occupancy snapshot: never reaps, dispatches, or writes disk. */
+    externalOccupancy(selfHolderId = null) {
+      const now = Date.now();
+      const allLeases = Object.values(state.leases).filter(
+        (lease) => !(Number.isFinite(lease?.expiresAt) && lease.expiresAt <= now),
+      );
+      const externalLeases = selfHolderId
+        ? allLeases.filter((lease) => lease.holderId !== selfHolderId)
+        : allLeases;
+      const allQueue = [...state.queue];
+      const externalQueue = selfHolderId
+        ? allQueue.filter((item) => item.holderId !== selfHolderId)
+        : allQueue;
+      return {
+        allLeases,
+        externalLeases,
+        allQueue,
+        externalQueue,
+        totalLeases: allLeases.length,
+        totalQueue: allQueue.length,
+      };
+    },
+    beginShutdownDrain() {
+      draining = true;
+    },
+    cancelShutdownDrain() {
+      draining = false;
+    },
+    get hasWriteAuthority() {
+      return hasWriteAuthority();
+    },
+    get stateAttemptedLoad() {
+      return stateAttemptedLoad;
+    },
+    get stateLoadedCleanly() {
+      return stateLoadedCleanly;
+    },
+    get stateClusterMismatch() {
+      return stateClusterMismatch;
+    },
+    get stateLockConflict() {
+      return stateLockConflict;
+    },
+    async close() {
+      return runLifecycle(async () => {
+        draining = true;
+        closing = true;
+        if (reaperTimer) clearInterval(reaperTimer);
+        reaperTimer = null;
+        if (httpServer) {
+          const srv = httpServer;
+          httpServer = null;
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 250);
+            timer.unref?.();
+            try {
+              srv.close(() => { clearTimeout(timer); resolve(); });
+              srv.closeIdleConnections?.();
+            } catch {
+              clearTimeout(timer);
+              resolve();
+            }
+          });
         }
-        httpServer = null;
-      }
-      void releaseStateLock();
+        if (hasWriteAuthority()) {
+          await saveChain.catch(() => {});
+        }
+        closed = true;
+        serving = false;
+        ready = false;
+        await releaseStateLock();
+      });
     },
   };
 }
 
 /** HTTP client + self-inventory manager used by the lab runtime. */
 export function createClusterManager({ ctx, config, logger }) {
+  const managerId = randomUUID();
   const enabled = config.enabled === true;
   const mode = !enabled
     ? 'local'
     : (config.role === 'coordinator' ? 'coordinator' : config.role === 'client' ? 'client' : 'both');
   const machineId = config.machineId ?? `machine-${process.pid}`;
   const instanceId = config.instanceId ?? `dsh-${process.pid}-${randomUUID().slice(0, 6)}`;
+  let stopped = false;
+  let everAttemptedAcquire = false;
   const selfHosts = new Set([os.hostname().toLowerCase()]);
   try {
     for (const addresses of Object.values(os.networkInterfaces())) {
@@ -1193,6 +1256,7 @@ export function createClusterManager({ ctx, config, logger }) {
   const fleetInventory = new Map(); // machineId -> [{id, localId, model, memoryMiB}]
   const fleetErrors = new Map(); // machineId -> string
   let claimConflict = null;
+  let claimWrittenBySelf = false;
   const claimDir = config.claimDir ?? path.join(
     process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh'),
     'metainfer-research-lab',
@@ -1228,13 +1292,16 @@ export function createClusterManager({ ctx, config, logger }) {
   }
 
   async function writeClaim() {
+    if (stopped || blocked || embeddedCoordinatorUnavailable()) return;
+    const tmpClaim = `${claimFile}.${process.pid}.${managerId}.tmp`;
     try {
       await mkdir(claimDir, { recursive: true });
       await writeFile(
-        claimFile,
+        tmpClaim,
         JSON.stringify({
           machineId,
           instanceId,
+          managerId,
           pid: process.pid,
           coordinatorUrl,
           clusterId: config.clusterId,
@@ -1242,20 +1309,29 @@ export function createClusterManager({ ctx, config, logger }) {
         }),
         'utf8',
       );
+      if (stopped || blocked || embeddedCoordinatorUnavailable()) {
+        await unlink(tmpClaim).catch(() => {});
+        return;
+      }
+      await rename(tmpClaim, claimFile);
+      claimWrittenBySelf = true;
     } catch {
+      await unlink(tmpClaim).catch(() => {});
       // claim file is advisory; do not block the cluster on it
     }
   }
 
   async function removeOwnClaim() {
+    if (!claimWrittenBySelf) return;
     const claim = await readClaim();
-    if (claim?.pid === process.pid && claim?.instanceId === instanceId) {
+    if (claim?.pid === process.pid && claim?.instanceId === instanceId && claim?.managerId === managerId) {
       try {
         await unlink(claimFile);
       } catch {
         // ignore
       }
     }
+    claimWrittenBySelf = false;
   }
 
   async function http(pathname, payload, { method = 'POST' } = {}) {
@@ -1271,7 +1347,10 @@ export function createClusterManager({ ctx, config, logger }) {
     const body = await response.json().catch(() => null);
     if (!response.ok || !body?.ok) {
       const code = body?.error?.code ?? `http-${response.status}`;
-      throw new Error(code);
+      const err = new Error(code);
+      err.code = code;
+      err.httpStatus = response.status;
+      throw err;
     }
     return body.data;
   }
@@ -1443,7 +1522,26 @@ export function createClusterManager({ ctx, config, logger }) {
     return result;
   }
 
+  const isEmbeddedMode = mode === 'coordinator' || mode === 'both';
+
+  function embeddedCoordinatorUnavailable() {
+    return enabled && isEmbeddedMode && (blocked || stopped || server?.ok !== true || coordinator?.hasWriteAuthority !== true);
+  }
+
+  function isBlocked() {
+    return Boolean(blocked || embeddedCoordinatorUnavailable());
+  }
+
+  function blockReason() {
+    if (!isBlocked()) return null;
+    return lastError ?? (stopped ? 'coordinator-stopped' : 'coordinator-unavailable');
+  }
+
   async function refreshStatus() {
+    if (!enabled) return getStatus();
+    if (blocked || embeddedCoordinatorUnavailable()) {
+      throw new Error(blockReason() ?? 'coordinator-unavailable');
+    }
     statusCache = await http('/v1/status', null, { method: 'GET' });
     heartbeatAt = Date.now();
     connected = true;
@@ -1472,12 +1570,19 @@ export function createClusterManager({ ctx, config, logger }) {
       logger?.warn?.(`metainfer-cluster: ${lastError}`);
       return { enabled: true, mode, machineId, instanceId, blocked: true, error: lastError };
     }
-    if (mode === 'coordinator' || mode === 'both') {
+    if (isEmbeddedMode) {
       coordinator = createCoordinator({ config, stateFile: config.stateFile });
       const started = await coordinator.start();
       if (!started.ok) {
-        lastError = `coordinator listen failed: ${started.error}`;
+        const stateOrLockFailed = coordinator.stateLoadedCleanly !== true
+          || coordinator.stateClusterMismatch === true
+          || coordinator.stateLockConflict === true;
+        lastError = stateOrLockFailed ? started.error : `coordinator listen failed: ${started.error}`;
         logger?.warn?.(`metainfer-cluster: ${lastError}`);
+        blocked = true;
+        connected = false;
+        server = null;
+        return { enabled: true, mode, machineId, instanceId, blocked: true, error: lastError };
       } else {
         server = started;
         logger?.info?.(`metainfer-cluster: coordinator listening on ${started.url}`);
@@ -1492,8 +1597,14 @@ export function createClusterManager({ ctx, config, logger }) {
   }
 
   async function acquire({ requestId, projectId, nodeId, amount, machines, placement, constraints, ttlMs, priority }) {
-    if (!enabled) return { status: 'granted', lease: null };
-    if (blocked) throw new Error(lastError ?? 'machine-claimed-by-other-coordinator');
+    if (!enabled) return markClusterNoExternalEffect({ status: 'granted', lease: null });
+    if (blocked || embeddedCoordinatorUnavailable()) {
+      const err = new Error(blockReason() ?? 'machine-claimed-by-other-coordinator');
+      err.code = 'cluster-blocked';
+      markClusterNoExternalEffect(err);
+      throw err;
+    }
+    everAttemptedAcquire = true;
     try {
       const result = await http('/v1/acquire', {
         requestId,
@@ -1521,23 +1632,61 @@ export function createClusterManager({ ctx, config, logger }) {
 
   async function renew(leaseId, ttlMs) {
     if (!enabled) return { status: 'renewed', lease: null };
+    if (stopped && isEmbeddedMode) return { status: 'lost', reason: 'coordinator-stopped' };
+    if (blocked || embeddedCoordinatorUnavailable()) {
+      return { status: 'lost', reason: blockReason() ?? 'coordinator-unavailable' };
+    }
     return http('/v1/renew', { leaseId, holderId: instanceId, clusterId: config.clusterId, ttlMs: ttlMs ?? config.leaseTtlMs });
   }
 
   async function release(leaseId) {
-    if (!enabled || !leaseId) return { status: 'released', already: true };
+    if (!leaseId) return { status: 'released', already: true };
+    if (!enabled) return { status: 'disabled', reason: 'cluster-disabled' };
+    if (stopped && isEmbeddedMode) return { status: 'error', error: 'coordinator-stopped' };
+    if (blocked || embeddedCoordinatorUnavailable()) {
+      return { status: 'error', error: blockReason() ?? 'coordinator-unavailable' };
+    }
     return http('/v1/release', { leaseId, holderId: instanceId, clusterId: config.clusterId });
   }
 
   async function releaseAllMine() {
-    if (!enabled) return { released: 0 };
+    if (!enabled) return { released: 0, releasedLeaseIds: [], failedLeaseIds: [], ok: true };
+    if (blocked || embeddedCoordinatorUnavailable()) {
+      return {
+        released: 0,
+        releasedLeaseIds: [],
+        failedLeaseIds: [],
+        ok: false,
+        blocked: true,
+        error: blockReason() ?? 'coordinator-unavailable',
+      };
+    }
+    const releasedLeaseIds = [];
+    const failedLeaseIds = [];
     try {
       const data = await http('/v1/status', null, { method: 'GET' });
       const mine = (data.leases ?? []).filter((lease) => lease.holderId === instanceId);
-      for (const lease of mine) await release(lease.leaseId);
-      return { released: mine.length };
+      for (const lease of mine) {
+        try {
+          const res = await release(lease.leaseId);
+          if (isConfirmedCoordinatorRelease(res)) {
+            releasedLeaseIds.push(lease.leaseId);
+          } else {
+            failedLeaseIds.push(lease.leaseId);
+          }
+        } catch {
+          failedLeaseIds.push(lease.leaseId);
+        }
+      }
+      return {
+        released: releasedLeaseIds.length,
+        releasedLeaseIds,
+        failedLeaseIds,
+        ok: failedLeaseIds.length === 0,
+        ...(failedLeaseIds.length > 0 ? { error: lastError ?? 'release-unconfirmed' } : {}),
+      };
     } catch {
-      return { released: 0, error: lastError };
+      return { released: 0, releasedLeaseIds, failedLeaseIds, ok: false, error: lastError ?? 'status-failed' };
     }
   }
 
@@ -1545,6 +1694,7 @@ export function createClusterManager({ ctx, config, logger }) {
     return {
       enabled,
       mode,
+      managerId,
       instanceId,
       machineId,
       userId: config.userId,
@@ -1563,21 +1713,129 @@ export function createClusterManager({ ctx, config, logger }) {
   }
 
   async function stop() {
+    stopped = true;
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     heartbeatTimer = null;
-    if (coordinator) coordinator.close();
+    if (coordinator) await Promise.resolve(coordinator.close()).catch(() => {});
     coordinator = null;
     server = null;
     await removeOwnClaim();
   }
 
+  /**
+   * Authoritative local idle proof for an embedded coordinator (`coordinator` or
+   * `both`). A serving, lock-holding coordinator reads its own pure read-only
+   * occupancy; any failed/non-serving/unlocked instance NEVER trusts stale
+   * memory and instead checks live locks + fresh on-disk state.
+   */
+  function getEmbeddedIdleProof() {
+    if (!enabled || (mode !== 'coordinator' && mode !== 'both')) {
+      return { idle: false, reason: 'not-embedded-coordinator' };
+    }
+    if (everAttemptedAcquire && config.url && !isEquivalentLocalCoordinatorUrl(config.url, config.listen)) {
+      return { idle: false, reason: 'external-coordinator-url' };
+    }
+    if (server?.ok === true && coordinator?.hasWriteAuthority === true) {
+      if (!coordinator.stateAttemptedLoad || coordinator.stateLoadedCleanly !== true || coordinator.stateClusterMismatch === true) {
+        return { idle: false, reason: 'embedded-state-unclean' };
+      }
+      try {
+        const occ = coordinator.externalOccupancy(instanceId);
+        if (occ.totalLeases === 0 && occ.totalQueue === 0) {
+          return { idle: true, reason: 'embedded-local-empty' };
+        }
+        return { idle: false, reason: 'embedded-leases-or-queue-present' };
+      } catch {
+        return { idle: false, reason: 'embedded-status-error' };
+      }
+    }
+    // Non-serving or non-lock-holding instance: never rely on stale memory;
+    // require zero attempted acquires, no live lock holder, and fresh empty disk state.
+    if (everAttemptedAcquire) {
+      return { idle: false, reason: 'embedded-acquire-attempted' };
+    }
+    if (coordinator?.stateLockConflict === true) {
+      return { idle: false, reason: 'embedded-state-locked' };
+    }
+    return inspectStateFileForIdleProof(config.stateFile, config.clusterId, coordinator?.lockOwnerId ?? null);
+  }
+
+  /**
+   * Read-only occupancy of a live, serving embedded coordinator regardless of
+   * what URL alias (`localhost` vs `127.0.0.1`, etc.) `config.url` uses.
+   * Non-serving / lock-free instances return `null` so read queries never touch
+   * stale memory or mutate another coordinator's state file.
+   */
+  function getEmbeddedOccupancy() {
+    if (!enabled || (mode !== 'coordinator' && mode !== 'both')) return null;
+    if (server?.ok !== true || coordinator?.hasWriteAuthority !== true) return null;
+    if (!coordinator.stateAttemptedLoad || coordinator.stateLoadedCleanly !== true || coordinator.stateClusterMismatch === true) {
+      return null;
+    }
+    try {
+      const occ = coordinator.externalOccupancy(instanceId);
+      return {
+        ...occ,
+        hasExternalOccupancy: occ.externalLeases.length > 0 || occ.externalQueue.length > 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Synchronous final shutdown safety check for an embedded coordinator.
+   * Whenever this instance started an embedded server, ALWAYS verify that live
+   * local coordinator has zero leases and zero queue regardless of `config.url`.
+   */
+  function verifyEmbeddedShutdownSafe() {
+    if (!enabled || (mode !== 'coordinator' && mode !== 'both')) {
+      return { safe: true, reason: null };
+    }
+    if (server?.ok === true && coordinator) {
+      if (coordinator.hasWriteAuthority !== true || !coordinator.stateAttemptedLoad || coordinator.stateLoadedCleanly !== true || coordinator.stateClusterMismatch === true) {
+        return { safe: false, reason: 'embedded-state-unclean' };
+      }
+      try {
+        const occ = coordinator.externalOccupancy(instanceId);
+        if (occ.totalLeases > 0 || occ.totalQueue > 0) {
+          return { safe: false, reason: 'embedded-leases-or-queue-present' };
+        }
+        return { safe: true, reason: null };
+      } catch {
+        return { safe: false, reason: 'embedded-status-error' };
+      }
+    }
+    const proof = getEmbeddedIdleProof();
+    return { safe: proof.idle === true, reason: proof.reason };
+  }
+
+  function beginEmbeddedShutdownDrain() {
+    coordinator?.beginShutdownDrain?.();
+  }
+
+  function cancelEmbeddedShutdownDrain() {
+    coordinator?.cancelShutdownDrain?.();
+  }
+
   return {
+    managerId,
     enabled,
     mode,
     machineId,
     instanceId,
+    coordinatorUrl,
+    clusterId: config.clusterId,
     userId: config.userId,
     heartbeatMs: config.heartbeatMs,
+    isStopped: () => stopped,
+    isBlocked,
+    blockReason,
+    getEmbeddedIdleProof,
+    getEmbeddedOccupancy,
+    verifyEmbeddedShutdownSafe,
+    beginEmbeddedShutdownDrain,
+    cancelEmbeddedShutdownDrain,
     start,
     acquire,
     renew,
@@ -1679,6 +1937,183 @@ export function createClusterAdmin({ ctx, store, configPath, logger }) {
   let rawConfig = {};
   let manager = null;
   let bootError = null;
+  let inFlightAcquires = 0;
+  let reconfiguring = false;
+  let sweepingAll = 0;
+  /** managerId -> count of in-flight acquire calls on that manager. */
+  const inFlightByManager = new Map();
+  /** managerId -> bounded Set<leaseId> of leases confirmed released on that manager (covers late in-flight acquire replies). */
+  const releasedLeaseIdsByManager = new Map();
+  /** leaseId -> Set<symbol> of live preparing/running runtime holds pinning this lease against reconfig/bulk release. */
+  const activeUses = new Map();
+  /** leaseId -> Map<managerId, { manager, origin, releasedByOrigin }> pinning every granted lease to its issuing coordinator manager. */
+  const leaseOwners = new Map();
+
+  function originOfManager(target) {
+    if (!target) return null;
+    return {
+      managerId: target.managerId ?? null,
+      coordinatorUrl: target.coordinatorUrl ?? target.getStatus?.()?.coordinatorUrl ?? null,
+      clusterId: target.clusterId ?? target.getStatus?.()?.clusterId ?? null,
+      instanceId: target.instanceId ?? null,
+      mode: target.mode ?? 'local',
+      enabled: Boolean(target.enabled),
+    };
+  }
+
+  function inFlightCountFor(managerId) {
+    if (!managerId) return 0;
+    return inFlightByManager.get(managerId) ?? 0;
+  }
+
+  function markReleasedTombstone(managerId, leaseId) {
+    if (typeof managerId !== 'string' || !managerId || typeof leaseId !== 'string' || !leaseId) return;
+    let set = releasedLeaseIdsByManager.get(managerId);
+    if (!set) {
+      set = new Set();
+      releasedLeaseIdsByManager.set(managerId, set);
+    }
+    if (set.has(leaseId)) set.delete(leaseId);
+    set.add(leaseId);
+    if (set.size > 2048) {
+      const oldest = set.values().next().value;
+      if (oldest !== undefined) set.delete(oldest);
+    }
+  }
+
+  function hasReleasedTombstone(managerId, leaseId) {
+    return Boolean(managerId && leaseId && releasedLeaseIdsByManager.get(managerId)?.has(leaseId));
+  }
+
+  function clearReleasedTombstone(managerId, leaseId) {
+    const set = releasedLeaseIdsByManager.get(managerId);
+    if (!set) return;
+    set.delete(leaseId);
+    if (set.size === 0) releasedLeaseIdsByManager.delete(managerId);
+  }
+
+  function recordLeaseOwner(leaseId, target) {
+    if (typeof leaseId !== 'string' || !leaseId || !target?.managerId) return;
+    let byManager = leaseOwners.get(leaseId);
+    if (!byManager) {
+      byManager = new Map();
+      leaseOwners.set(leaseId, byManager);
+    }
+    const existing = byManager.get(target.managerId);
+    const alreadyReleased = existing?.releasedByOrigin === true || hasReleasedTombstone(target.managerId, leaseId);
+    byManager.set(target.managerId, {
+      manager: target,
+      origin: originOfManager(target),
+      releasedByOrigin: alreadyReleased,
+    });
+  }
+
+  function markLeaseReleasedByOrigin(leaseId, managerId) {
+    if (typeof leaseId !== 'string' || !leaseId || typeof managerId !== 'string' || !managerId) return;
+    markReleasedTombstone(managerId, leaseId);
+    const owner = leaseOwners.get(leaseId)?.get(managerId);
+    if (owner) owner.releasedByOrigin = true;
+  }
+
+  function clearLeaseOwner(leaseId, managerId) {
+    clearReleasedTombstone(managerId, leaseId);
+    const byManager = leaseOwners.get(leaseId);
+    if (!byManager) return;
+    byManager.delete(managerId);
+    if (byManager.size === 0) leaseOwners.delete(leaseId);
+  }
+
+  function activeOwnersForManager(targetManagerId) {
+    const ids = [];
+    if (!targetManagerId) return ids;
+    for (const [leaseId, byManager] of leaseOwners.entries()) {
+      const owner = byManager.get(targetManagerId);
+      if (owner && owner.releasedByOrigin !== true) ids.push(leaseId);
+    }
+    return ids;
+  }
+
+  function nodeReferencesCluster(node) {
+    if (!node || typeof node !== 'object') return false;
+    const res = node.hostBudgetReservation;
+    const hasClusterRes = res?.brokerId === 'cluster' || res?.bound?.brokerId === 'cluster';
+    const hasClusterClaim = node.claim?.broker === 'cluster';
+    const hasClusterAdmission = node.admission?.broker === 'cluster';
+    const hasClusterLease = Boolean(
+      node.lease?.leaseId
+      && !(node.lease.state === 'released' && node.lease.verifiedClean === true)
+      && (!node.lease.broker || node.lease.broker === 'cluster'),
+    );
+    return Boolean(hasClusterRes || hasClusterClaim || hasClusterAdmission || hasClusterLease);
+  }
+
+  function isActiveBoundClusterNode(node) {
+    if (!nodeReferencesCluster(node)) return false;
+    if (node.status === 'running') return true;
+    if (node.resourcesHeld !== undefined) return true;
+    if (
+      node.status === 'planned'
+      && (node.hostBudgetReservation?.bound?.attempt !== undefined || node.hostBudgetReservation?.bound?.sessionId !== undefined)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function activeBoundClusterWorkloads({ failClosedOnError = true } = {}) {
+    const busy = new Set();
+    for (const [leaseId, tokens] of activeUses.entries()) {
+      if (tokens.size > 0) busy.add(leaseId);
+    }
+    if (!store || typeof store.listProjects !== 'function' || typeof store.listNodes !== 'function') {
+      if (failClosedOnError) busy.add('store-unavailable');
+      return [...busy];
+    }
+    try {
+      for (const project of store.listProjects()) {
+        for (const node of store.listNodes(project.id, { includeArchived: true })) {
+          if (!isActiveBoundClusterNode(node)) continue;
+          const id = node.lease?.leaseId
+            ?? node.hostBudgetReservation?.bound?.leaseId
+            ?? node.claim?.leaseId
+            ?? node.admission?.leaseId
+            ?? `${project.id}:${node.id}`;
+          busy.add(id);
+        }
+      }
+    } catch {
+      if (failClosedOnError) busy.add('store-unavailable');
+    }
+    return [...busy];
+  }
+
+  function durableClusterOwnershipCount({ failClosedOnError = false } = {}) {
+    if (!store || typeof store.listProjects !== 'function' || typeof store.listNodes !== 'function') {
+      return failClosedOnError ? Infinity : 0;
+    }
+    let count = 0;
+    try {
+      for (const project of store.listProjects()) {
+        for (const node of store.listNodes(project.id, { includeArchived: true })) {
+          if (nodeReferencesCluster(node)) count += 1;
+        }
+      }
+    } catch {
+      return failClosedOnError ? Infinity : count;
+    }
+    return count;
+  }
+
+  function isLeaseLiveSync(leaseId, { managerId: expectedManagerId = null } = {}) {
+    if (typeof leaseId !== 'string' || !leaseId) return false;
+    if (reconfiguring || sweepingAll > 0 || !manager?.enabled || manager.isStopped?.()) return false;
+    const byManager = leaseOwners.get(leaseId);
+    if (!byManager || byManager.size === 0) return false;
+    const activeId = manager.managerId;
+    if (expectedManagerId && expectedManagerId !== activeId) return false;
+    const owner = byManager.get(activeId);
+    return Boolean(owner && owner.releasedByOrigin !== true && !owner.manager.isStopped?.());
+  }
 
   function normalized(raw) {
     return normalizeClusterConfig(raw, {
@@ -1687,15 +2122,51 @@ export function createClusterAdmin({ ctx, store, configPath, logger }) {
   }
 
   function activeLeaseCount() {
-    let count = 0;
+    let count = inFlightAcquires;
+    const accountedLeaseIds = new Set();
     try {
       for (const project of store.listProjects()) {
-        for (const node of store.listNodes(project.id)) {
-          if (node.lease?.leaseId) count += 1;
+        const nodes = typeof store.listNodes === 'function'
+          ? store.listNodes(project.id, { includeArchived: true })
+          : [];
+        for (const node of nodes) {
+          if (!nodeReferencesCluster(node)) continue;
+          count += 1;
+          if (node.lease?.leaseId) accountedLeaseIds.add(node.lease.leaseId);
+          if (node.hostBudgetReservation?.bound?.leaseId) accountedLeaseIds.add(node.hostBudgetReservation.bound.leaseId);
+          if (node.claim?.leaseId) accountedLeaseIds.add(node.claim.leaseId);
+          if (node.admission?.leaseId) accountedLeaseIds.add(node.admission.leaseId);
         }
       }
     } catch {
       // store might be unavailable during early boot
+    }
+    for (const [leaseId, byManager] of leaseOwners.entries()) {
+      let liveCount = 0;
+      for (const owner of byManager.values()) {
+        if (owner.releasedByOrigin !== true) liveCount += 1;
+      }
+      if (liveCount === 0) continue;
+      if (!accountedLeaseIds.has(leaseId)) {
+        count += liveCount;
+        accountedLeaseIds.add(leaseId);
+      } else if (liveCount > 1) {
+        count += liveCount - 1;
+      }
+    }
+    // Include active leases and queued requests from OTHER clients hosted by
+    // this instance's embedded coordinator so `activeLeases` and config guards
+    // reflect real multi-client occupancy.
+    const embOcc = manager?.enabled && (manager.mode === 'coordinator' || manager.mode === 'both')
+      ? manager.getEmbeddedOccupancy?.()
+      : null;
+    if (embOcc) {
+      for (const lease of embOcc.allLeases ?? []) {
+        if (lease?.leaseId && accountedLeaseIds.has(lease.leaseId)) continue;
+        count += 1;
+        if (lease?.leaseId) accountedLeaseIds.add(lease.leaseId);
+      }
+      count += embOcc.totalQueue ?? 0;
     }
     return count;
   }
@@ -1733,8 +2204,11 @@ export function createClusterAdmin({ ctx, store, configPath, logger }) {
     if (manager.enabled) {
       try {
         const info = await manager.start();
-        if (info?.blocked || (info?.error && !info?.enabled)) bootError = info.error ?? null;
-        await manager.releaseAllMine().catch(() => ({}));
+        if (info?.blocked || info?.error) {
+          bootError = info.error ?? 'cluster blocked';
+        } else {
+          await manager.releaseAllMine().catch(() => ({}));
+        }
       } catch (error) {
         bootError = error instanceof Error ? error.message : String(error);
         logger?.warn?.(`metainfer-cluster: boot failed: ${bootError}`);
@@ -1770,33 +2244,142 @@ export function createClusterAdmin({ ctx, store, configPath, logger }) {
     if (normalizedConfig.enabled && !['coordinator', 'client', 'both'].includes(normalizedConfig.role)) {
       throw new LabError('bad_request', 'cluster.role must be coordinator/client/both', 400);
     }
-    if (normalizedConfig.enabled && !force && activeLeaseCount() > 0) {
+    if (reconfiguring || sweepingAll > 0) {
       throw new LabError(
         'cluster_busy',
-        'a node currently holds a GPU lease; wait for it to finish or stop it before changing cluster settings',
+        'cluster reconfiguration or lease sweep is already in progress',
         409,
       );
     }
+    // Never yank leases out from under a preparing or running cluster workload,
+    // even when `force: true` is passed — wait for it to finish or cancel first.
+    if (activeBoundClusterWorkloads({ failClosedOnError: true }).length > 0) {
+      throw new LabError(
+        'cluster_busy',
+        'a cluster workload is preparing or running; cancel or wait for it to finish and clean up before changing cluster settings',
+        409,
+      );
+    }
+    const currentEmbedded = Boolean(manager?.enabled && (manager.mode === 'coordinator' || manager.mode === 'both'));
+    if (currentEmbedded && inFlightCountFor(manager.managerId) > 0) {
+      throw new LabError(
+        'cluster_busy',
+        'embedded coordinator has in-flight acquire requests; wait for them to settle before stopping or switching coordinator',
+        409,
+      );
+    }
+    // Never stop or reconfigure an embedded coordinator while other clients hold
+    // leases or queued requests on it — and never release other clients' leases.
+    if (currentEmbedded && manager.getEmbeddedOccupancy?.()?.hasExternalOccupancy === true) {
+      throw new LabError(
+        'cluster_busy',
+        'embedded coordinator still serves active leases or queued requests from other clients; wait for them to release before changing cluster settings',
+        409,
+      );
+    }
+    if (!force && activeLeaseCount() > 0) {
+      throw new LabError(
+        'cluster_busy',
+        'a node currently holds or is acquiring a GPU lease; wait for it to finish or stop it before changing cluster settings',
+        409,
+      );
+    }
+    reconfiguring = true;
     const old = manager;
-    if (old) {
-      await old.releaseAllMine().catch(() => ({}));
-      await old.stop().catch(() => {});
-    }
-    rawConfig = merged;
-    await writeClusterConfigRaw(configPath, rawConfig);
-    manager = createClusterManager({ ctx, config: normalized(rawConfig), logger });
-    bootError = null;
-    if (manager.enabled) {
-      try {
-        const info = await manager.start();
-        if (info?.blocked) bootError = info.error ?? 'cluster blocked';
-        else if (info?.error && !info?.enabled) bootError = info.error;
-      } catch (error) {
-        bootError = error instanceof Error ? error.message : String(error);
-        logger?.warn?.(`metainfer-cluster: apply failed: ${bootError}`);
+    const isEmbeddedCoordinator = Boolean(old?.enabled && (old.mode === 'coordinator' || old.mode === 'both'));
+    let oldStopped = false;
+    try {
+      if (old) {
+        if (isEmbeddedCoordinator) {
+          // Stop accepting new `/v1/acquire` grants while we sweep own unstarted
+          // leases and verify final embedded occupancy before closing the server.
+          old.beginEmbeddedShutdownDrain?.();
+        }
+        const trackedBefore = activeOwnersForManager(old.managerId);
+        const sweep = await old.releaseAllMine().catch(() => ({ released: 0, releasedLeaseIds: [], failedLeaseIds: [], ok: false }));
+        for (const releasedId of sweep.releasedLeaseIds ?? []) {
+          markLeaseReleasedByOrigin(releasedId, old.managerId);
+        }
+        // Also explicitly verify/release any tracked lease owned by `old` that
+        // was neither confirmed nor already failed in `sweep`.
+        const sweepFailed = new Set(sweep.failedLeaseIds ?? []);
+        const unreleased = [];
+        for (const leaseId of trackedBefore) {
+          const owner = leaseOwners.get(leaseId)?.get(old.managerId);
+          if (!owner || owner.releasedByOrigin === true) continue;
+          if (sweepFailed.has(leaseId)) {
+            unreleased.push(leaseId);
+            continue;
+          }
+          let res = null;
+          try {
+            res = await old.release(leaseId);
+          } catch {
+            res = null;
+          }
+          if (isConfirmedCoordinatorRelease(res)) {
+            markLeaseReleasedByOrigin(leaseId, old.managerId);
+          } else {
+            unreleased.push(leaseId);
+          }
+        }
+        // An embedded local coordinator (`both`/`coordinator`) IS the only
+        // authority able to release leases it granted. Never shut it down while
+        // any owned lease failed release confirmation — unless local embedded
+        // coordinator state, in-flight acquires, tracked owners, and durable
+        // store ownership ALL prove zero occupancy (preserving config repair on
+        // an idle misconfigured embedded cluster, e.g. empty token / bad bind).
+        if (isEmbeddedCoordinator && (sweep.ok !== true || unreleased.length > 0)) {
+          const provablyIdleEmbedded = unreleased.length === 0
+            && trackedBefore.length === 0
+            && inFlightCountFor(old.managerId) === 0
+            && durableClusterOwnershipCount({ failClosedOnError: true }) === 0
+            && old.getEmbeddedIdleProof?.()?.idle === true;
+          if (!provablyIdleEmbedded) {
+            throw new LabError(
+              'cluster_busy',
+              'embedded coordinator has leases whose release could not be confirmed; retry release before stopping or switching coordinator',
+              409,
+            );
+          }
+        }
+        // Even when `releaseAllMine` succeeded for THIS host, synchronously
+        // verify right before `old.stop()` (while draining blocks new grants)
+        // that no other client leases, queued requests, or corrupt/unverified
+        // state remain on the embedded coordinator.
+        if (isEmbeddedCoordinator) {
+          const shutdownCheck = old.verifyEmbeddedShutdownSafe?.();
+          if (shutdownCheck?.safe !== true) {
+            throw new LabError(
+              'cluster_busy',
+              `embedded coordinator cannot stop safely (${shutdownCheck?.reason ?? 'active occupancy'}); wait for all leases and queued requests to clear`,
+              409,
+            );
+          }
+        }
+        oldStopped = true;
+        await old.stop().catch(() => {});
       }
+      rawConfig = merged;
+      await writeClusterConfigRaw(configPath, rawConfig);
+      manager = createClusterManager({ ctx, config: normalized(rawConfig), logger });
+      bootError = null;
+      if (manager.enabled) {
+        try {
+          const info = await manager.start();
+          if (info?.blocked || info?.error) bootError = info.error ?? 'cluster blocked';
+        } catch (error) {
+          bootError = error instanceof Error ? error.message : String(error);
+          logger?.warn?.(`metainfer-cluster: apply failed: ${bootError}`);
+        }
+      }
+      return getConfigPayload();
+    } finally {
+      if (!oldStopped && isEmbeddedCoordinator) {
+        old?.cancelEmbeddedShutdownDrain?.();
+      }
+      reconfiguring = false;
     }
-    return getConfigPayload();
   }
 
   async function stop() {
@@ -1836,10 +2419,181 @@ export function createClusterAdmin({ ctx, store, configPath, logger }) {
       return manager?.fleetPathMap ?? [];
     },
     getFleetConfig: () => normalized(rawConfig).fleet ?? normalizeFleetConfig(null),
-    acquire: (...args) => manager.acquire(...args),
-    renew: (...args) => manager.renew(...args),
-    release: (...args) => manager.release(...args),
-    releaseAllMine: (...args) => manager.releaseAllMine(...args),
+    isReconfiguring: () => reconfiguring,
+    isBlocked: () => Boolean(manager?.isBlocked?.()),
+    blockReason: () => (manager?.blockReason?.() ?? null),
+    isLeaseLiveSync,
+    holdLease: (leaseId, opts = {}) => {
+      if (!isLeaseLiveSync(leaseId, opts)) {
+        return { ok: false, reason: reconfiguring ? 'cluster-reconfiguring' : sweepingAll > 0 ? 'cluster-releasing' : 'lease-not-live' };
+      }
+      let tokens = activeUses.get(leaseId);
+      if (!tokens) {
+        tokens = new Set();
+        activeUses.set(leaseId, tokens);
+      }
+      const token = Symbol('cluster-lease-use');
+      tokens.add(token);
+      let released = false;
+      return {
+        ok: true,
+        release() {
+          if (released) return;
+          released = true;
+          const set = activeUses.get(leaseId);
+          if (!set) return;
+          set.delete(token);
+          if (set.size === 0) activeUses.delete(leaseId);
+        },
+      };
+    },
+    acquire: async (...args) => {
+      if (reconfiguring) {
+        return markClusterNoExternalEffect({ status: 'queued', reason: 'cluster-reconfiguring' });
+      }
+      const target = manager;
+      if (!target) {
+        return markClusterNoExternalEffect({ status: 'denied', reason: 'cluster-unavailable' });
+      }
+      if (!target.enabled) {
+        return markClusterNoExternalEffect({ status: 'denied', reason: 'cluster-disabled' });
+      }
+      const targetManagerId = target.managerId;
+      inFlightAcquires += 1;
+      inFlightByManager.set(targetManagerId, (inFlightByManager.get(targetManagerId) ?? 0) + 1);
+      try {
+        const res = await target.acquire(...args);
+        if (target.enabled && res?.status === 'granted' && typeof res.lease?.leaseId === 'string' && res.lease.leaseId) {
+          recordLeaseOwner(res.lease.leaseId, target);
+        }
+        return res;
+      } finally {
+        inFlightAcquires -= 1;
+        const left = (inFlightByManager.get(targetManagerId) ?? 1) - 1;
+        if (left <= 0) inFlightByManager.delete(targetManagerId);
+        else inFlightByManager.set(targetManagerId, left);
+      }
+    },
+    verify: async (leaseId, { managerId: expectedManagerId = null } = {}) => isLeaseLiveSync(leaseId, { managerId: expectedManagerId }),
+    renew: async (leaseId, ...rest) => {
+      const byManager = typeof leaseId === 'string' && leaseId ? leaseOwners.get(leaseId) : null;
+      if (byManager && byManager.size > 0) {
+        const owner = manager?.managerId ? byManager.get(manager.managerId) : null;
+        if (!owner || owner.releasedByOrigin === true) {
+          return { status: 'lost', reason: owner ? 'lease-already-released' : 'cluster-reconfigured' };
+        }
+        return owner.manager.renew(leaseId, ...rest);
+      }
+      return manager.renew(leaseId, ...rest);
+    },
+    release: async (leaseId) => {
+      if (typeof leaseId !== 'string' || !leaseId) return { status: 'released', already: true };
+      const byManager = leaseOwners.get(leaseId);
+      if (byManager && byManager.size > 0) {
+        if (byManager.size > 1) return { status: 'error', error: 'ambiguous-lease-origin' };
+        const [ownerManagerId, owner] = [...byManager.entries()][0];
+        if (owner.releasedByOrigin === true) {
+          clearLeaseOwner(leaseId, ownerManagerId);
+          return { status: 'released', already: true };
+        }
+        const res = await owner.manager.release(leaseId);
+        if (isConfirmedCoordinatorRelease(res)) {
+          clearLeaseOwner(leaseId, ownerManagerId);
+        }
+        return res;
+      }
+      if (!manager?.enabled) return { status: 'disabled', reason: 'cluster-disabled' };
+      return manager.release(leaseId);
+    },
+    releaseForOrigin: async (leaseId, expectedManagerId) => {
+      if (typeof leaseId !== 'string' || !leaseId) return { status: 'released', already: true };
+      const byManager = leaseOwners.get(leaseId);
+      const owner = typeof expectedManagerId === 'string' && expectedManagerId
+        ? byManager?.get(expectedManagerId) ?? null
+        : null;
+      if (!owner) {
+        if (hasReleasedTombstone(expectedManagerId, leaseId)) {
+          clearReleasedTombstone(expectedManagerId, leaseId);
+          return { status: 'released', already: true };
+        }
+        // Only allow an untracked idempotent release on the exact same enabled
+        // manager (e.g. cold recovery or repeat retry after an earlier clear).
+        if (manager?.enabled && manager.managerId === expectedManagerId) {
+          return manager.release(leaseId);
+        }
+        return { status: 'error', error: 'coordinator-origin-mismatch' };
+      }
+      if (owner.releasedByOrigin === true) {
+        clearLeaseOwner(leaseId, expectedManagerId);
+        return { status: 'released', already: true };
+      }
+      const res = await owner.manager.release(leaseId);
+      if (isConfirmedCoordinatorRelease(res)) {
+        clearLeaseOwner(leaseId, expectedManagerId);
+      }
+      return res;
+    },
+    leaseOriginOf: (leaseId, preferredManagerId = null) => {
+      if (typeof leaseId !== 'string' || !leaseId) return null;
+      const byManager = leaseOwners.get(leaseId);
+      if (!byManager || byManager.size === 0) return null;
+      if (preferredManagerId && byManager.has(preferredManagerId)) {
+        return { ...byManager.get(preferredManagerId).origin };
+      }
+      const entries = [...byManager.values()];
+      return { ...entries[entries.length - 1].origin };
+    },
+    adoptLeaseOrigin: (leaseId, expectedManagerId) => {
+      if (typeof leaseId !== 'string' || !leaseId) return null;
+      if (!manager?.enabled || !expectedManagerId || manager.managerId !== expectedManagerId) return null;
+      recordLeaseOwner(leaseId, manager);
+      return originOfManager(manager);
+    },
+    releaseAllMine: async (...args) => {
+      if (reconfiguring || sweepingAll > 0) {
+        return {
+          released: 0,
+          releasedLeaseIds: [],
+          failedLeaseIds: [],
+          ok: false,
+          code: 'cluster_busy',
+          error: 'cluster reconfiguration or lease sweep is already in progress',
+        };
+      }
+      const busyBound = activeBoundClusterWorkloads({ failClosedOnError: true });
+      if (busyBound.length > 0) {
+        return {
+          released: 0,
+          releasedLeaseIds: [],
+          failedLeaseIds: busyBound,
+          ok: false,
+          code: 'cluster_busy',
+          error: 'cannot bulk-release leases while cluster workloads are preparing or running',
+        };
+      }
+      const target = manager;
+      if (!target) return { released: 0, releasedLeaseIds: [], failedLeaseIds: [], ok: true };
+      if (inFlightCountFor(target.managerId) > 0) {
+        return {
+          released: 0,
+          releasedLeaseIds: [],
+          failedLeaseIds: [],
+          ok: false,
+          code: 'cluster_busy',
+          error: 'cannot bulk-release leases while cluster acquire requests are in flight',
+        };
+      }
+      sweepingAll += 1;
+      try {
+        const sweep = await target.releaseAllMine(...args);
+        for (const releasedId of sweep?.releasedLeaseIds ?? []) {
+          markLeaseReleasedByOrigin(releasedId, target.managerId);
+        }
+        return sweep;
+      } finally {
+        sweepingAll -= 1;
+      }
+    },
     getStatus: () => (manager ? manager.getStatus() : { enabled: false, mode: 'local' }),
     refreshStatus: (...args) => manager.refreshStatus(...args),
   };

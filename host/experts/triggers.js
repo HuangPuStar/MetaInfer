@@ -49,7 +49,10 @@ export function queueOverloadState(nodes, freeSlotsValue) {
 
 function confidenceOf(node) {
   const value = node?.confidence ?? node?.report?.confidence ?? node?.proposal?.confidence;
-  return Number.isFinite(Number(value)) ? Number(value) : null;
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
 }
 
 function hypothesisKey(node) {
@@ -257,6 +260,7 @@ export function evaluateThresholdTriggers(input = {}) {
   // Three failed nodes on one hypothesis: the direction has converged.
   const failedByHypothesis = new Map();
   for (const node of nodes) {
+    if (node?.archivedAt) continue;
     const hypothesis = hypothesisKey(node);
     if (!hypothesis || node.status !== 'failed') continue;
     if (!failedByHypothesis.has(hypothesis)) failedByHypothesis.set(hypothesis, []);

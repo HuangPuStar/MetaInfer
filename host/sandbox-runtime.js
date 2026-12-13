@@ -7,6 +7,23 @@ import { startActivation } from './subagent-compat.js';
 const clone = value => structuredClone(value);
 const keyOf = (projectId, nodeId) => JSON.stringify([projectId, nodeId]);
 const uncertain = binding => Object.values(binding?.operations ?? {}).some(row => row?.state !== 'completed');
+const SELF_CLEANUP_HOLD_CODES = new Set([
+  'ADMISSION_RELEASE_UNCONFIRMED',
+  'CLEANUP_UNRESOLVED',
+  'CLEANUP_UNKNOWN',
+  'NO_CLEANUP_PROOF',
+]);
+function isSelfCleanupHold(hold) {
+  if (!hold || typeof hold !== 'object') return false;
+  if (!SELF_CLEANUP_HOLD_CODES.has(hold.code)) return false;
+  if (hold.reason !== undefined && hold.reason !== 'sandbox_held') return false;
+  // Require explicit self-ownership (`by === 'sandbox-runtime'`), except for the
+  // bare legacy shorthand `{ code: 'CLEANUP_UNRESOLVED' }` that carries neither
+  // `by` nor `reason`. Any hold with a foreign `by` (e.g. 'operator') or a
+  // `reason: 'sandbox_held'` without `by === 'sandbox-runtime'` stays preserved.
+  if (hold.by !== undefined) return hold.by === 'sandbox-runtime';
+  return hold.reason === undefined;
+}
 function check(value, message) {
   if (!value) { const error = new Error(message); error.code = 'SANDBOX_SCOPE'; throw error; }
 }
@@ -95,8 +112,14 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
     node.timestamps = { ...(node.timestamps ?? {}), completedAt: clock(), lastActivityAt: clock() };
   }
   async function hold(entry, code) {
-    try { await change(entry, 'node/sandbox_held', n => { n.dispatchHold = { untilMs: null, reason: 'sandbox_held', by: 'sandbox-runtime', code }; }); }
-    catch { /* A stale owner must not be touched. */ }
+    try {
+      const current = own(entry).node;
+      if (current.dispatchHold && !isSelfCleanupHold(current.dispatchHold)) return;
+      await change(entry, 'node/sandbox_held', n => {
+        if (n.dispatchHold && !isSelfCleanupHold(n.dispatchHold)) return;
+        n.dispatchHold = { untilMs: null, reason: 'sandbox_held', by: 'sandbox-runtime', code };
+      });
+    } catch { /* A stale owner must not be touched. */ }
   }
   async function cleanup(entry) {
     if (entry.cleanup) return entry.cleanup;
@@ -115,7 +138,8 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         }
         await change(entry, 'node/sandbox_physically_clean', n => {
           delete n.resourcesHeld; n.deadlineAt = null;
-          delete n.dispatchHold; delete n.sandboxGate;
+          if (isSelfCleanupHold(n.dispatchHold)) delete n.dispatchHold;
+          delete n.sandboxGate;
           if (n.termination) n.termination.verifiedClean = true;
         });
         own(entry);
@@ -216,6 +240,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         endAttempt(n, 'completed', result.stopReason);
       });
       await cleanup(entry);
+      try { onTerminated?.(entry.projectId, entry.nodeId, null); } catch { /* advisory */ }
     } catch (error) {
       if (entry.phase !== 'terminating') {
         try {
@@ -223,6 +248,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
           if (clock() >= entry.deadlineAt) { await terminateEntry(entry, 'timeout'); return; }
           await change(entry, 'node/failed', n => { n.status = 'failed'; n.error = { code: 'SANDBOX_RUN_FAILED', message: String(error.message ?? error).slice(0, 2000) }; endAttempt(n, 'failed', result?.stopReason ?? 'failed'); });
           await cleanup(entry);
+          try { onTerminated?.(entry.projectId, entry.nodeId, null); } catch { /* advisory */ }
         } catch { /* Stale completions cannot mutate or release a newer owner. */ }
       }
     } finally {
@@ -330,6 +356,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
           if (clock() >= entry.deadlineAt) return await terminateEntry(entry, 'timeout');
           await change(entry, 'node/failed', node => { node.status = 'failed'; node.error = { code: error.code ?? 'SANDBOX_START_FAILED', message: String(error.message ?? error).slice(0, 2000) }; endAttempt(node, 'failed', 'start_failed'); });
           await cleanup(entry);
+          try { onTerminated?.(entry.projectId, entry.nodeId, null); } catch { /* advisory */ }
         } else await change(entry, 'node/sandbox_gate', node => { node.sandboxGate = { profile: lease.profile, code: 'START_BLOCKED', blockers: [String(error.message ?? error).slice(0, 1000)], at: clock(), retryable: false }; });
       } catch { /* Cancellation or replacement owns the durable state now. */ }
       await releaseHandles(entry); forget(entry);
@@ -352,20 +379,22 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         let current;
         try { current = running(entry, false); } catch { continue; }
         if (clock() >= Math.min(entry.deadlineAt, Number.isFinite(current.node.deadlineAt) ? current.node.deadlineAt : entry.deadlineAt)) { await terminateEntry(entry, 'timeout'); continue; }
-        if (entry.phase !== 'running' || clock() - entry.heartbeatAt < 30000) continue;
+        if (entry.phase !== 'running' || entry.heartbeat || clock() - entry.heartbeatAt < 30000) continue;
         entry.heartbeatAt = clock();
-        const beatCall = backend.heartbeat(current.project, current.node);
+        const beatCall = (async () => {
+          try {
+            const beat = await backend.heartbeat(current.project, current.node);
+            running(entry);
+            if (beat?.skipped === true && beat.reason === 'operation_in_progress') return;
+            check(beat?.live === true, 'Sandbox heartbeat did not prove liveness.');
+          } catch {
+            try { running(entry, false); await terminateEntry(entry, clock() >= entry.deadlineAt ? 'timeout' : 'resource_lost'); } catch { /* stale */ }
+          } finally {
+            if (entry.heartbeat === beatCall) entry.heartbeat = null;
+          }
+        })();
         entry.heartbeat = beatCall;
-        try {
-          const beat = await beatCall;
-          running(entry);
-          if (beat?.skipped === true && beat.reason === 'operation_in_progress') continue;
-          check(beat?.live === true, 'Sandbox heartbeat did not prove liveness.');
-        } catch {
-          try { running(entry, false); await terminateEntry(entry, clock() >= entry.deadlineAt ? 'timeout' : 'resource_lost'); } catch { /* stale */ }
-        } finally {
-          if (entry.heartbeat === beatCall) entry.heartbeat = null;
-        }
+        beatCall.catch(() => {});
       }
     } finally { ticking = false; }
   }
@@ -385,11 +414,29 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       for (const stored of store.listNodes(project.id)) {
         if (!isSandbox(stored) || !['completed', 'failed', 'cancelled'].includes(stored.status)) continue;
         const binding = stored.sandbox;
-        if (!binding || (binding.state === 'released' && binding.verifiedClean === true)) continue;
+        const physicallyClean = Boolean(
+          binding
+          && binding.state === 'released'
+          && binding.verifiedClean === true
+          && binding.cancelRequested !== true
+          && !uncertain(binding),
+        );
+        const needsLogical = Boolean(
+          stored.admission
+          || stored.claim
+          || stored.hostBudgetReservation
+          || stored.resourcesHeld !== undefined
+          || stored.sandboxGate
+          || isSelfCleanupHold(stored.dispatchHold),
+        );
+        const key = keyOf(project.id, stored.id);
+        if (physicallyClean && !needsLogical) {
+          orphanRelease.delete(key);
+          continue;
+        }
         // A newer attempt owns the container only if it replaced the binding — which the
         // writer forbids while a binding is unclean — so a mismatch means another owner acts now.
-        if (binding.attempt !== stored.currentAttempt || binding.sessionId !== stored.sessionId) continue;
-        const key = keyOf(project.id, stored.id);
+        if (binding && (binding.attempt !== stored.currentAttempt || binding.sessionId !== stored.sessionId)) continue;
         if (active.has(key)) continue; // an in-flight cleanup already owns this attempt
         const terminalAt = Math.max(Number(stored.termination?.requestedAt ?? 0), Number(stored.timestamps?.completedAt ?? 0),
           Number(stored.timestamps?.updatedAt ?? 0), ...(stored.attempts ?? []).map(row => Number(row.endedAt ?? 0)));
@@ -397,26 +444,120 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         const backoff = orphanRelease.get(key);
         if (backoff && nowMs < backoff.nextAt) continue;
         try {
-          const released = await backend.release(clone(project), clone(stored));
-          if (released?.verifiedClean !== true) throw new Error(String(released?.code ?? 'SANDBOX_RELEASE_UNCONFIRMED'));
-          await store.withProjectLock(project.id, async () => {
-            const current = snapshot(project.id, stored.id), next = clone(current.node);
-            if (!['completed', 'failed', 'cancelled'].includes(next.status) || active.has(key)
-              || next.sandbox?.bindingId !== binding.bindingId || next.sandbox?.attempt !== binding.attempt) return;
-            const proven = released.binding && released.binding.bindingId === binding.bindingId ? clone(released.binding) : clone(next.sandbox);
-            proven.state = 'released'; proven.verifiedClean = true; proven.cancelRequested = false;
-            const set = { deadlineAt: null, sandbox: proven };
-            const unset = ['resourcesHeld', 'dispatchHold', 'sandboxGate'];
-            if (next.termination && next.termination.verifiedClean !== true) set.termination = { ...next.termination, verifiedClean: true };
-            const result = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
-              actor: { kind: 'system', id: 'sandbox-runtime' }, causeId: `${stored.id}-a${next.currentAttempt ?? 0}`,
-              expectedProjectRevision: current.project.revision, basis: next.rev,
-              mutations: [{ op: 'node.update', nodeId: stored.id, set, unset, eventType: 'node/sandbox_physically_clean',
-                eventData: { reason: 'orphan binding release re-driven by the Host sweep', bindingId: binding.bindingId } }],
-            }));
-            if (result?.ok !== true) throw new Error(result?.message ?? 'Orphan cleanup commit rejected.');
-            orphanRelease.delete(key);
-          });
+          // Stage 1: verify/drive physical sandbox release. Without durable
+          // physical proof we MUST NOT clear logical admission or Host budget.
+          if (!physicallyClean) {
+            if (!binding) throw new Error('NO_CLEANUP_PROOF');
+            const released = await backend.release(clone(project), clone(stored));
+            if (released?.verifiedClean !== true) throw new Error(String(released?.code ?? 'SANDBOX_RELEASE_UNCONFIRMED'));
+            await store.withProjectLock(project.id, async () => {
+              const current = snapshot(project.id, stored.id), next = clone(current.node);
+              if (!['completed', 'failed', 'cancelled'].includes(next.status) || active.has(key)
+                || next.sandbox?.bindingId !== binding.bindingId || next.sandbox?.attempt !== binding.attempt
+                || next.sandbox?.sessionId !== binding.sessionId) return;
+              const proven = released.binding && released.binding.bindingId === binding.bindingId ? clone(released.binding) : clone(next.sandbox);
+              if (uncertain(proven)) throw new Error('SANDBOX_OPERATIONS_UNCERTAIN');
+              proven.state = 'released'; proven.verifiedClean = true; proven.cancelRequested = false;
+              const set = { deadlineAt: null, sandbox: proven };
+              const unset = ['resourcesHeld', 'sandboxGate'];
+              if (isSelfCleanupHold(next.dispatchHold)) unset.push('dispatchHold');
+              if (next.termination && next.termination.verifiedClean !== true) set.termination = { ...next.termination, verifiedClean: true };
+              const result = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
+                actor: { kind: 'system', id: 'sandbox-runtime' }, causeId: `${stored.id}-a${next.currentAttempt ?? 0}`,
+                expectedProjectRevision: current.project.revision, basis: next.rev,
+                mutations: [{ op: 'node.update', nodeId: stored.id, set, unset, eventType: 'node/sandbox_physically_clean',
+                  eventData: { reason: 'orphan binding release re-driven by the Host sweep', bindingId: binding.bindingId } }],
+              }));
+              if (result?.ok !== true) throw new Error(result?.message ?? 'Orphan cleanup commit rejected.');
+            });
+          }
+
+          // Re-check durable physical proof before entering Stage 2 logical settlement.
+          let currentSnap = snapshot(project.id, stored.id);
+          let cur = currentSnap.node;
+          if (!['completed', 'failed', 'cancelled'].includes(cur.status) || active.has(key)
+            || cur.currentAttempt !== stored.currentAttempt || cur.sessionId !== stored.sessionId) continue;
+          const provenPhysical = Boolean(
+            cur.sandbox
+            && cur.sandbox.state === 'released'
+            && cur.sandbox.verifiedClean === true
+            && cur.sandbox.cancelRequested !== true
+            && !uncertain(cur.sandbox),
+          );
+          if (!provenPhysical) throw new Error('SANDBOX_PHYSICAL_PROOF_MISSING');
+
+          // Stage 2a: before calling `admission.release`, clear any self-created
+          // cleanup hold (`dispatchHold.reason === 'sandbox_held' && by === 'sandbox-runtime'`
+          // from an earlier held release) once durable physical cleanliness is
+          // proven — otherwise `sandboxAdmissionBlock` blocks `admission.release`
+          // in a permanent loop. Non-cleanup holds and unknown operations stay intact.
+          const selfCleanupHold = isSelfCleanupHold(cur.dispatchHold);
+          if (selfCleanupHold || cur.resourcesHeld !== undefined || cur.sandboxGate) {
+            await store.withProjectLock(project.id, async () => {
+              const locked = snapshot(project.id, stored.id);
+              const n = locked.node;
+              if (!['completed', 'failed', 'cancelled'].includes(n.status) || active.has(key)
+                || n.currentAttempt !== stored.currentAttempt || n.sessionId !== stored.sessionId
+                || n.sandbox?.bindingId !== cur.sandbox.bindingId) return;
+              if (!(n.sandbox?.state === 'released' && n.sandbox?.verifiedClean === true
+                && n.sandbox?.cancelRequested !== true && !uncertain(n.sandbox))) {
+                throw new Error('SANDBOX_PHYSICAL_PROOF_MISSING');
+              }
+              const unset = [];
+              if (isSelfCleanupHold(n.dispatchHold)) unset.push('dispatchHold');
+              if (n.resourcesHeld !== undefined) unset.push('resourcesHeld');
+              if (n.sandboxGate !== undefined) unset.push('sandboxGate');
+              if (unset.length === 0) return;
+              const clearRes = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
+                actor: { kind: 'system', id: 'sandbox-runtime' }, causeId: `${stored.id}-a${n.currentAttempt ?? 0}`,
+                expectedProjectRevision: locked.project.revision, basis: n.rev,
+                mutations: [{ op: 'node.update', nodeId: stored.id, set: {}, unset, eventType: 'node/sandbox_hold_cleared',
+                  eventData: { reason: 'physical cleanup verified; clearing prior cleanup hold before admission release', bindingId: n.sandbox.bindingId } }],
+              }));
+              if (clearRes?.ok !== true) throw new Error(clearRes?.message ?? 'Orphan cleanup-hold clear commit rejected.');
+            });
+            cur = snapshot(project.id, stored.id).node;
+          }
+
+          // Stage 2b: release raw admission permit and clear logical admission/claim fields.
+          if (cur.admission || cur.claim) {
+            if (cur.admission) {
+              if (!admission?.release) throw new Error('ADMISSION_RELEASE_UNAVAILABLE');
+              const permit = await admission.release(project.id, clone(cur.admission));
+              if (permit?.released !== true) throw new Error(String(permit?.reason ?? 'ADMISSION_RELEASE_UNCONFIRMED'));
+            }
+            await store.withProjectLock(project.id, async () => {
+              const locked = snapshot(project.id, stored.id);
+              const n = locked.node;
+              if (!['completed', 'failed', 'cancelled'].includes(n.status) || active.has(key)
+                || n.currentAttempt !== stored.currentAttempt || n.sessionId !== stored.sessionId) return;
+              const unset = [];
+              if (n.admission !== undefined) unset.push('admission');
+              const mutations = [
+                ...(n.claim ? [{ op: 'node.releaseClaim', nodeId: stored.id, ...(n.claim.decisionId ? { decisionId: n.claim.decisionId } : {}), reason: 'sandbox_clean' }] : []),
+                ...(unset.length > 0 ? [{ op: 'node.update', nodeId: stored.id, set: {}, unset, eventType: 'node/sandbox_released' }] : []),
+              ];
+              if (mutations.length === 0) return;
+              const res = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
+                actor: { kind: 'system', id: 'sandbox-runtime' }, causeId: `${stored.id}-a${n.currentAttempt ?? 0}`,
+                expectedProjectRevision: locked.project.revision, basis: n.rev,
+                mutations,
+              }));
+              if (res?.ok !== true) throw new Error(res?.message ?? 'Orphan logical release commit rejected.');
+            });
+          }
+
+          // Stage 2c: finalize remaining Host budget reservation (including cold-restart
+          // recovery where admission/claim were already cleared before restart).
+          cur = snapshot(project.id, stored.id).node;
+          if (!['completed', 'failed', 'cancelled'].includes(cur.status) || active.has(key)
+            || cur.currentAttempt !== stored.currentAttempt || cur.sessionId !== stored.sessionId) continue;
+          if (cur.hostBudgetReservation) {
+            if (!admission?.finalize) throw new Error('ADMISSION_FINALIZE_UNAVAILABLE');
+            const final = await admission.finalize(project.id, stored.id);
+            if (final?.released !== true) throw new Error(String(final?.reason ?? 'ADMISSION_FINALIZE_UNCONFIRMED'));
+          }
+          orphanRelease.delete(key);
         } catch (error) {
           const fails = (backoff?.fails ?? 0) + 1;
           orphanRelease.set(key, { nextAt: nowMs + Math.min(10 * 60_000, ORPHAN_SCAN_MS * 2 ** Math.min(fails, 5)), fails,

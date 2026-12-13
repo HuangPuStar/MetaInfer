@@ -107,10 +107,12 @@ function registrationToken(input) {
 
 function suppliedKeys(input) {
   const session = input?.session && typeof input.session === 'object' ? input.session : null;
-  const headerMeta = session?.header?.meta && typeof session.header.meta === 'object' ? session.header.meta : null;
+  const header = session?.header && typeof session.header === 'object' ? session.header : null;
+  const headerMeta = header?.meta && typeof header.meta === 'object' ? header.meta : null;
   return [
     input?.actorKey,
     session?.actorKey,
+    header?.actorKey,
     input?.meta?.actorKey,
     headerMeta?.actorKey,
   ].filter((value) => typeof value === 'string' && value.length > 0);

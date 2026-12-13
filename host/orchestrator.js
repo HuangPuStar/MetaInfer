@@ -1166,7 +1166,7 @@ export function buildSynthesizedMerge({
   timeboxMinutes, worktreeRoot, now = Date.now(),
 }) {
   const primary = parents[0];
-  const heads = parents.map((parent) => ({ nodeId: parent.id, headCommit: parent.git?.headCommit ?? null }));
+  const heads = parents.map((parent) => ({ parentId: parent.id, nodeId: parent.id, headCommit: parent.git?.headCommit ?? null }));
   const reportText = [
     `Synthesized merge of ${ids.join(', ')} (Host-side, no worker session).`,
     ...heads.map((row) => `- ${row.nodeId} at ${row.headCommit ?? 'unknown'}`),
@@ -1250,17 +1250,27 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     return project;
   }
 
+  function withProjectLockIfNeeded(projectId, fn) {
+    return store.isProjectLocked?.(projectId) === true
+      ? fn()
+      : store.withProjectLock(projectId, fn);
+  }
+
   async function commitMutations(projectId, mutations, options = {}) {
     if (!kernel?.executor) throw new LabError('unavailable', 'orchestrator requires kernel.executor', 503);
     const spec = {
       actor: options.actor ?? { kind: 'system', id: options.source ?? 'orchestrator' },
       causeId: options.causeId ?? `orchestrator:${projectId}`,
+      ...(Number.isInteger(options.basis) ? { basis: options.basis } : {}),
+      ...(Number.isInteger(options.expectedProjectRevision) ? { expectedProjectRevision: options.expectedProjectRevision } : {}),
       mutations,
     };
     const result = store.isProjectLocked?.(projectId) === true
       ? await store.withWritePermit(() => kernel.executor.commitLocked(projectId, spec))
       : await kernel.executor.commit(projectId, spec);
-    if (result.ok !== true) throw new LabError(result.code ?? 'commit_failed', result.message ?? 'commit failed', 500);
+    if (result.ok !== true) {
+      throw new LabError(result.code ?? 'commit_failed', result.message ?? 'commit failed', result.code === 'stale_basis' ? 409 : 500);
+    }
     return result;
   }
 
@@ -1389,6 +1399,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     let childError = null;
     let childAgent = null;
     let offChildError = null;
+    let timeoutTimer = null;
     try {
       activation = await startActivation(ctx, {
         provider: 'spawn',
@@ -1423,11 +1434,11 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       result = await Promise.race([
         activation.result,
         new Promise((_, reject) => {
-          const timer = setTimeout(
+          timeoutTimer = setTimeout(
             () => reject(new LabError('run_timeout', `${role} run exceeded ${timeoutMs / 1000}s (role=${role}, timeoutMs=${timeoutMs}, source=${timeoutSource})`, 504)),
             timeoutMs,
           );
-          timer.unref?.();
+          timeoutTimer.unref?.();
         }),
       ]);
       if (result?.stopReason !== 'completed') {
@@ -1437,6 +1448,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     } catch (error) {
       failure = error;
     } finally {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
       try {
         if (typeof offChildError === 'function') offChildError();
       } catch {
@@ -1467,9 +1479,15 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       missingStructured = true;
       failure = new Error(`${role} completed without a valid structured result`);
     }
+    let parsedStructured = result?.structured ?? null;
     if (!failure && typeof result?.structured === 'string') {
       try {
-        JSON.parse(result.structured);
+        const parsed = JSON.parse(result.structured);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          failure = new Error(`${role} structured result JSON must be an object`);
+        } else {
+          parsedStructured = parsed;
+        }
       } catch (error) {
         failure = error;
       }
@@ -1497,7 +1515,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     } else {
       record.status = 'completed';
       record.stopReason = 'completed';
-      record.output = result?.structured ?? null;
+      record.output = parsedStructured;
       if (record.output && typeof record.output.analysis === 'string') record.analysis = record.output.analysis;
       if (!record.output) record.rawText = rawText;
     }
@@ -1720,13 +1738,14 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     } catch {
       // Tag failure is recorded by later reconciliation; the node is still sealed.
     }
-    parent.timestamps = { ...(parent.timestamps ?? {}), sealedAt: Date.now() };
+    const sealed = structuredClone(parent);
+    sealed.timestamps = { ...(sealed.timestamps ?? {}), sealedAt: Date.now() };
     await commitMutations(project.id, [{
       op: 'node.put',
-      node: parent,
+      node: sealed,
       eventType: 'node/sealed',
       eventData: { tag, headCommit: head },
-    }], { causeId: `seal:${parent.id}` });
+    }], { causeId: `seal:${sealed.id}` });
   }
 
   /**
@@ -2048,14 +2067,14 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     }], { causeId: `candidate-block:${candidate.candidateId}` });
   }
 
-  async function applyAdvisorOutput(projectId, cycle, output, pendingCandidates = []) {
+  async function applyAdvisorOutput(projectId, cycle, output, pendingCandidates = [], options = {}) {
     const applied = { createdNodeIds: [], rejected: [], consumedCandidateIds: [], createdCandidates: [], proposalResults: [] };
     if (!output || typeof output !== 'object') {
       applied.rejected.push({ reason: 'advisor run had no structured output' });
       return applied;
     }
     const proposals = Array.isArray(output.proposals) ? output.proposals : [];
-    const expertId = `advisor:${cycle.advisorRunId ?? cycle.id}`;
+    const expertId = options.expertId ?? options.createdBy ?? `advisor:${cycle.advisorRunId ?? cycle.id}`;
     const preProject = requireProject(projectId);
     const advisorModels = new Map();
     if (preProject.config.routing?.advisorMaySelectModels === true) {
@@ -2087,7 +2106,9 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       // the parent, but later proposals from the same advisor answer may still
       // branch from that same (now frozen) parent commit.
       let project = requireProject(projectId);
-      const max = project.config.advisor?.maxProposalsPerPass ?? 3;
+      const max = Number.isInteger(options.maxProposals) && options.maxProposals > 0
+        ? options.maxProposals
+        : (project.config.advisor?.maxProposalsPerPass ?? 3);
       const extra = proposals.slice(max);
       for (const [extraIndex, proposal] of extra.entries()) {
         const reason = `maxProposalsPerPass=${max}`;
@@ -2173,11 +2194,12 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         try {
           if (advisorModel?.model) check.spec.model = advisorModel.model;
           const acceptMode = project.config.advisor?.acceptMode ?? 'auto';
-          const hierarchy = cycle.hierarchy?.enabled ? cycle.hierarchy : null;
+          const useHierarchy = options.hierarchy !== undefined ? Boolean(options.hierarchy) : Boolean(cycle.hierarchy?.enabled);
+          const hierarchy = useHierarchy && cycle.hierarchy?.enabled ? cycle.hierarchy : null;
           const parentBranchId = hierarchy ? branchIdOf(check.parent.id, new Map(nodes.map((node) => [node.id, node]))) : null;
           const reasonCodes = hierarchy?.escalations?.[parentBranchId] ?? [];
           const now = Date.now();
-          const epoch = String(project.config?.reviewEpoch ?? project.revision ?? 0);
+          const epoch = String(project.config?.reviewEpoch ?? cycle?.id ?? project.revision ?? 0);
           // Dedup (acceptance requirement 三): the same hypothesis must not
           // escalate twice in one epoch — 246 ms apart, the lead fired the same
           // escalation twice and only maxEscalationsPerEpoch stopped the flood.
@@ -2202,9 +2224,10 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
           const escalationDenied = reasonCodes.length > 0 && !allowedEscalation
             ? { codes: reasonCodes, epoch, quota, ...(alreadyEscalated ? { deduped: true, fingerprint: escalationFingerprint } : {}) }
             : null;
+          const reviewRunId = options.runId ?? (cycle.leadRunId ?? cycle.advisorRunId);
           const reviewMeta = {
-            createdBy: hierarchy ? 'lab-lead' : 'advisor',
-            runId: cycle.leadRunId ?? cycle.advisorRunId,
+            createdBy: options.createdBy ?? (hierarchy ? 'lab-lead' : 'advisor'),
+            runId: reviewRunId,
             rationale: proposal.rationale,
             expected,
             expectedBaseline: baselineFor(check.parent, expected),
@@ -2242,20 +2265,21 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
               data: check.executionNote,
             });
           }
-          const parent = store.getNode(projectId, check.parent.id);
-          if (parent) {
-            parent.review = {
+          const rawParent = store.getNode(projectId, check.parent.id);
+          if (rawParent) {
+            const reviewedParent = structuredClone(rawParent);
+            reviewedParent.review = {
               reviewedAt: Date.now(),
-              reviewedHeadCommit: parent.git?.headCommit ?? null,
-              runId: cycle.advisorRunId,
+              reviewedHeadCommit: reviewedParent.git?.headCommit ?? null,
+              runId: reviewRunId,
               decision: 'proposed',
             };
             await commitMutations(projectId, [{
               op: 'node.put',
-              node: parent,
+              node: reviewedParent,
               eventType: 'node/reviewed',
-              eventData: { decision: 'proposed', runId: cycle.advisorRunId },
-            }], { causeId: `review:${parent.id}` });
+              eventData: { decision: 'proposed', runId: reviewRunId },
+            }], { causeId: `review:${reviewedParent.id}` });
           }
         } catch (error) {
           const code = error instanceof LabError ? error.code : 'create_failed';
@@ -2277,34 +2301,38 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       }
       // Mark remaining completed leaves as reviewed without new nodes, so a
       // later pass does not relitigate a leaf that this pass saw and skipped.
-      const reviewedParents = new Set(proposals.map((proposal) => proposal?.parentId));
-      project = requireProject(projectId);
-      const nodes = store.listNodes(projectId);
-      const parentIds = (node) => (Array.isArray(node.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node.parentId ? [node.parentId] : []));
-      const withChildren = new Set();
-      const pendingParents = new Set();
-      for (const node of nodes) {
-        if (node.status === 'proposed') {
-          for (const id of parentIds(node)) pendingParents.add(id);
-          continue;
+      if (options.skipLeafSweep !== true) {
+        const reviewedParents = new Set(proposals.map((proposal) => proposal?.parentId));
+        project = requireProject(projectId);
+        const nodes = store.listNodes(projectId);
+        const parentIds = (node) => (Array.isArray(node.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node.parentId ? [node.parentId] : []));
+        const withChildren = new Set();
+        const pendingParents = new Set();
+        for (const node of nodes) {
+          if (node.status === 'proposed') {
+            for (const id of parentIds(node)) pendingParents.add(id);
+            continue;
+          }
+          for (const id of parentIds(node)) withChildren.add(id);
         }
-        for (const id of parentIds(node)) withChildren.add(id);
-      }
-      for (const node of nodes) {
-        if (node.status !== 'completed' || withChildren.has(node.id) || pendingParents.has(node.id)) continue;
-        if (reviewedParents.has(node.id)) continue;
-        node.review = {
-          reviewedAt: Date.now(),
-          reviewedHeadCommit: node.git?.headCommit ?? null,
-          runId: cycle.advisorRunId,
-          decision: 'none',
-        };
-        await commitMutations(projectId, [{
-          op: 'node.put',
-          node,
-          eventType: 'node/reviewed',
-          eventData: { decision: 'none', runId: cycle.advisorRunId },
-        }], { causeId: `review:${node.id}` });
+        const leafRunId = options.runId ?? (cycle.leadRunId ?? cycle.advisorRunId);
+        for (const node of nodes) {
+          if (node.status !== 'completed' || withChildren.has(node.id) || pendingParents.has(node.id)) continue;
+          if (reviewedParents.has(node.id)) continue;
+          const reviewedNode = structuredClone(node);
+          reviewedNode.review = {
+            reviewedAt: Date.now(),
+            reviewedHeadCommit: reviewedNode.git?.headCommit ?? null,
+            runId: leafRunId,
+            decision: 'none',
+          };
+          await commitMutations(projectId, [{
+            op: 'node.put',
+            node: reviewedNode,
+            eventType: 'node/reviewed',
+            eventData: { decision: 'none', runId: leafRunId },
+          }], { causeId: `review:${reviewedNode.id}` });
+        }
       }
     });
     } finally {
@@ -2381,90 +2409,163 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
    * materialized; only its review status becomes `unreviewed`.
    */
   async function sweepDueHighReviews(projectId, now = Date.now()) {
-    const due = store.listNodes(projectId).filter((node) => node.pendingHighReview
-      && Number(node.pendingHighReview.deadlineAt) > 0
-      && Number(node.pendingHighReview.deadlineAt) <= now);
+    const dueIds = store.listNodes(projectId)
+      .filter((node) => node.pendingHighReview
+        && Number(node.pendingHighReview.deadlineAt) > 0
+        && Number(node.pendingHighReview.deadlineAt) <= now)
+      .map((node) => node.id);
     const resolved = [];
-    for (const node of due) {
-      const next = structuredClone(node);
-      next.pendingHighReview = null;
-      next.highReview = {
-        ...(node.highReview ?? {}),
-        status: 'unreviewed',
-        resolvedAt: now,
-        resolvedBy: { kind: 'system', id: 'high-review-sweeper' },
-        resolvedByRef: 'system:high-review-sweeper',
-        reasonCode: 'window_timeout',
-      };
-      const commit = await kernel.executor.commit(projectId, {
-        actor: { kind: 'system', id: 'high-review-sweeper' },
-        mutations: [{ op: 'node.put', node: next, eventType: 'node/high_review_unreviewed', eventData: { deadlineAt: node.pendingHighReview.deadlineAt, reasonCode: 'window_timeout', resolvedBy: 'system:high-review-sweeper' } }],
-        causeId: `high-review:${node.id}:timeout`,
+    for (const nodeId of dueIds) {
+      await withProjectLockIfNeeded(projectId, async () => {
+        const freshProject = store.getProject(projectId);
+        const fresh = store.getNode(projectId, nodeId);
+        if (!freshProject || !fresh || !fresh.pendingHighReview) return;
+        const deadlineAt = Number(fresh.pendingHighReview.deadlineAt);
+        if (!(deadlineAt > 0 && deadlineAt <= now)) return;
+        const next = structuredClone(fresh);
+        next.pendingHighReview = null;
+        next.highReview = {
+          ...(fresh.highReview ?? {}),
+          status: 'unreviewed',
+          resolvedAt: now,
+          resolvedBy: { kind: 'system', id: 'high-review-sweeper' },
+          resolvedByRef: 'system:high-review-sweeper',
+          reasonCode: 'window_timeout',
+        };
+        const commit = await store.withWritePermit(() => kernel.executor.commitLocked(projectId, {
+          actor: { kind: 'system', id: 'high-review-sweeper' },
+          ...(Number.isInteger(fresh.rev) ? { basis: fresh.rev } : {}),
+          ...(Number.isInteger(freshProject.revision) ? { expectedProjectRevision: freshProject.revision } : {}),
+          mutations: [{ op: 'node.put', node: next, eventType: 'node/high_review_unreviewed', eventData: { deadlineAt, reasonCode: 'window_timeout', resolvedBy: 'system:high-review-sweeper' } }],
+          causeId: `high-review:${fresh.id}:timeout`,
+        }));
+        if (commit.ok === true) resolved.push(fresh.id);
       });
-      if (commit.ok === true) resolved.push(node.id);
     }
     return resolved;
   }
 
-  async function applyChiefActivation(projectId, node, output) {
-    const project = requireProject(projectId);
-    const decision = {
-      action: output?.decision,
-      reasonCode: typeof output?.reasonCode === 'string' ? output.reasonCode : null,
-      verifiedEvidence: Array.isArray(output?.verifiedEvidence) ? output.verifiedEvidence : [],
-      evidenceChain: Array.isArray(output?.evidenceChain) ? output.evidenceChain : (node.pendingHighReview?.evidenceChain ?? []),
-    };
-    const errors = validateChiefDecision(decision, store.listNodes(projectId));
-    if (errors.length > 0) return { ok: false, errors };
-    const now = Date.now();
-    const actor = { kind: 'chief', id: 'lab-chief' };
-    const provenance = highReviewResolution({
-      action: decision.action,
-      reasonCode: decision.reasonCode,
-      rationale: output?.rationale,
-      actor,
-      ruleName: output?.ruleName,
-      whyNotDefer: output?.whyNotDefer,
-      at: now,
-    });
-    const next = structuredClone(node);
-    next.pendingHighReview = null;
-    next.highReview = {
-      ...(node.highReview ?? {}),
-      decision: decision.action,
-      status: decision.action === 'defer' ? 'deferred' : decision.action === 'withdraw' ? 'withdrawn' : 'kept',
-      resolvedAt: now,
-      resolvedBy: { kind: 'chief', id: 'lab-chief' },
-      resolvedByRef: provenance.resolvedBy,
-      reasonCode: provenance.reasonCode,
-      rationale: provenance.rationale,
-      ...(provenance.rule ? { rule: provenance.rule } : {}),
-      evidenceChain: decision.evidenceChain,
-    };
-    if (decision.action === 'defer') next.priority = { ...(next.priority ?? {}), class: 'deferred', by: 'lab-chief', reason: `high-review veto: defer (${provenance.reasonCode})`, at: now };
-    if (decision.action === 'withdraw') {
-      next.status = 'cancelled';
-      next.cancelledAt = now;
-      next.cancelledBy = actor;
-      next.cancelReason = provenance.cancelReason;
-      next.cancelReasonText = provenance.cancelReasonText;
-    }
-    if (decision.action === 'keep') next.ratifiedBy = 'lab-chief';
-    await commitMutations(projectId, [{
-      op: 'node.put',
-      node: next,
-      eventType: 'node/high_review_resolved',
-      eventData: {
+  async function applyChiefActivation(projectId, node, output, clock = null) {
+    return withProjectLockIfNeeded(projectId, async () => {
+      const freshProject = requireProject(projectId);
+      const fresh = store.getNode(projectId, node?.id);
+      if (!fresh) return { ok: false, errors: [`unknown node: ${node?.id ?? ''}`] };
+      if (!fresh.pendingHighReview) {
+        return { ok: false, errors: [`node ${fresh.id} has no pending high review`] };
+      }
+      if (node?.pendingHighReview?.openedAt !== undefined
+        && fresh.pendingHighReview.openedAt !== node.pendingHighReview.openedAt) {
+        return { ok: false, errors: [`pending high review on ${fresh.id} was superseded`] };
+      }
+      if (fresh.status === 'cancelled' || fresh.status === 'completed' || fresh.status === 'failed') {
+        return { ok: false, errors: [`cannot resolve high review on terminal node ${fresh.id} (${fresh.status})`] };
+      }
+      // Evaluate the arbitration timestamp strictly AFTER acquiring the project
+      // lock and re-reading the pending window, so a decision returned before
+      // deadlineAt that waited past deadlineAt for the lock settles as timeout.
+      const decidedAt = typeof clock === 'function'
+        ? Number(clock())
+        : (Number.isFinite(clock) ? Number(clock) : Date.now());
+      const deadlineAt = Number(fresh.pendingHighReview.deadlineAt);
+      if (deadlineAt > 0 && deadlineAt <= decidedAt) {
+        const expiredNext = structuredClone(fresh);
+        expiredNext.pendingHighReview = null;
+        expiredNext.highReview = {
+          ...(fresh.highReview ?? {}),
+          status: 'unreviewed',
+          resolvedAt: decidedAt,
+          resolvedBy: { kind: 'system', id: 'high-review-sweeper' },
+          resolvedByRef: 'system:high-review-sweeper',
+          reasonCode: 'window_timeout',
+        };
+        try {
+          await commitMutations(projectId, [{
+            op: 'node.put',
+            node: expiredNext,
+            eventType: 'node/high_review_unreviewed',
+            eventData: { deadlineAt, resolvedAt: decidedAt, reasonCode: 'window_timeout', resolvedBy: 'system:high-review-sweeper' },
+          }], {
+            causeId: `high-review:${fresh.id}:timeout`,
+            actor: { kind: 'system', id: 'high-review-sweeper' },
+            ...(Number.isInteger(fresh.rev) ? { basis: fresh.rev } : {}),
+            ...(Number.isInteger(freshProject.revision) ? { expectedProjectRevision: freshProject.revision } : {}),
+          });
+        } catch (error) {
+          return { ok: false, expired: true, errors: [error instanceof Error ? error.message : String(error)] };
+        }
+        return {
+          ok: false,
+          expired: true,
+          errors: [`high review window on ${fresh.id} expired before chief decision`],
+          node: store.getNode(projectId, fresh.id) ?? expiredNext,
+        };
+      }
+      const decision = {
+        action: output?.decision,
+        reasonCode: typeof output?.reasonCode === 'string' ? output.reasonCode : null,
+        verifiedEvidence: Array.isArray(output?.verifiedEvidence) ? output.verifiedEvidence : [],
+        evidenceChain: Array.isArray(output?.evidenceChain) ? output.evidenceChain : (fresh.pendingHighReview?.evidenceChain ?? []),
+      };
+      const errors = validateChiefDecision(decision, store.listNodes(projectId));
+      if (errors.length > 0) return { ok: false, errors };
+      const actor = { kind: 'chief', id: 'lab-chief' };
+      const provenance = highReviewResolution({
+        action: decision.action,
+        reasonCode: decision.reasonCode,
+        rationale: output?.rationale,
+        actor,
+        ruleName: output?.ruleName,
+        whyNotDefer: output?.whyNotDefer,
+        at: decidedAt,
+      });
+      const next = structuredClone(fresh);
+      next.pendingHighReview = null;
+      next.highReview = {
+        ...(fresh.highReview ?? {}),
         decision: decision.action,
+        status: decision.action === 'defer' ? 'deferred' : decision.action === 'withdraw' ? 'withdrawn' : 'kept',
+        resolvedAt: decidedAt,
+        resolvedBy: { kind: 'chief', id: 'lab-chief' },
+        resolvedByRef: provenance.resolvedBy,
         reasonCode: provenance.reasonCode,
         rationale: provenance.rationale,
-        resolvedBy: provenance.resolvedBy,
-        resolvedByActor: provenance.resolvedByActor,
         ...(provenance.rule ? { rule: provenance.rule } : {}),
-        ...(next.cancelReason ? { cancelReason: next.cancelReason } : {}),
-      },
-    }], { causeId: `high-review:${node.id}:${decision.action}`, actor });
-    return { ok: true, node: next };
+        evidenceChain: decision.evidenceChain,
+      };
+      if (decision.action === 'defer') next.priority = { ...(next.priority ?? {}), class: 'deferred', by: 'lab-chief', reason: `high-review veto: defer (${provenance.reasonCode})`, at: decidedAt };
+      if (decision.action === 'withdraw') {
+        next.status = 'cancelled';
+        next.cancelledAt = decidedAt;
+        next.cancelledBy = actor;
+        next.cancelReason = provenance.cancelReason;
+        next.cancelReasonText = provenance.cancelReasonText;
+      }
+      if (decision.action === 'keep') next.ratifiedBy = 'lab-chief';
+      try {
+        await commitMutations(projectId, [{
+          op: 'node.put',
+          node: next,
+          eventType: 'node/high_review_resolved',
+          eventData: {
+            decision: decision.action,
+            reasonCode: provenance.reasonCode,
+            rationale: provenance.rationale,
+            resolvedBy: provenance.resolvedBy,
+            resolvedByActor: provenance.resolvedByActor,
+            ...(provenance.rule ? { rule: provenance.rule } : {}),
+            ...(next.cancelReason ? { cancelReason: next.cancelReason } : {}),
+          },
+        }], {
+          causeId: `high-review:${fresh.id}:${decision.action}`,
+          actor,
+          ...(Number.isInteger(fresh.rev) ? { basis: fresh.rev } : {}),
+          ...(Number.isInteger(freshProject.revision) ? { expectedProjectRevision: freshProject.revision } : {}),
+        });
+      } catch (error) {
+        return { ok: false, errors: [error instanceof Error ? error.message : String(error)] };
+      }
+      return { ok: true, node: store.getNode(projectId, fresh.id) ?? next };
+    });
   }
 
   /**
@@ -2541,13 +2642,19 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         }
         branchRuns.push({ branchId, events: branchEvents, output: run.record.output ?? null, report });
         const fresh = requireProject(projectId);
-        const reviewed = [...(Array.isArray(fresh.branchReviews) ? fresh.branchReviews : [])];
-        for (const event of branchEvents) {
-          reviewed.push({ branchId, eventKey: event.eventKey, nodeId: event.nodeId, at: Date.now(), runId: run.record.id });
+        const reviewedByKey = new Map();
+        for (const entry of Array.isArray(fresh.branchReviews) ? fresh.branchReviews : []) {
+          if (entry?.eventKey) reviewedByKey.set(entry.eventKey, entry);
         }
+        const reviewedAt = Date.now();
+        for (const event of branchEvents) {
+          reviewedByKey.set(event.eventKey, { branchId, eventKey: event.eventKey, nodeId: event.nodeId, at: reviewedAt, runId: run.record.id });
+        }
+        const maxBranchReviews = Math.max(2048, Number(fresh.config?.maxNodes ?? 1024) * 2);
+        const reviewed = [...reviewedByKey.values()].slice(-maxBranchReviews);
         await commitMutations(projectId, [{
           op: 'project.update',
-          set: { branchReviews: reviewed.slice(-200) },
+          set: { branchReviews: reviewed },
           eventType: 'review/branch_reviewed',
           eventData: { branchId, events: branchEvents.map((event) => event.eventKey) },
         }], { causeId: `branch-review:${branchId}:${run.record.id}` });
@@ -2798,7 +2905,20 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         } else if (proposer) {
           const proposals = Array.isArray(record.output?.proposals) ? record.output.proposals : [];
           if (proposals.length > 0) {
-            const applied = await applyAdvisorOutput(projectId, cycle, { analysis: record.output?.analysis ?? '', proposals }, []);
+            const applied = await applyAdvisorOutput(
+              projectId,
+              cycle,
+              { analysis: record.output?.analysis ?? '', proposals },
+              [],
+              {
+                createdBy: expert.id,
+                runId: record.id,
+                expertId: expert.id,
+                maxProposals,
+                skipLeafSweep: true,
+                hierarchy: false,
+              },
+            );
             cycle.createdNodeIds.push(...applied.createdNodeIds);
             record.createdNodeIds = applied.createdNodeIds;
             record.rejected = applied.rejected;
@@ -3073,7 +3193,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
             && node.status !== 'proposed' && !isNonBlockingSuccessor(node);
         }),
       });
-      return { node, revision: project.revision };
+      return { node, revision: requireProject(projectId).revision };
     });
   }
 
@@ -3124,9 +3244,17 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         eventData: { parentId: node.parentId },
       }];
       const parent = store.getNode(projectId, node.parentId);
-      if (parent && store.listNodes(projectId).every((candidate) => candidate.parentId !== parent.id)) {
-        delete parent.review;
-        mutations.push({ op: 'node.put', node: parent, eventType: 'node/reopened', eventData: { reason: 'proposal rejected' } });
+      const hasOtherChild = parent && store.listNodes(projectId).some((candidate) => {
+        if (candidate.id === nodeId) return false;
+        const pIds = Array.isArray(candidate.parentIds) && candidate.parentIds.length > 0
+          ? candidate.parentIds
+          : (candidate.parentId ? [candidate.parentId] : []);
+        return pIds.includes(parent.id);
+      });
+      if (parent && !hasOtherChild) {
+        const reopened = structuredClone(parent);
+        delete reopened.review;
+        mutations.push({ op: 'node.put', node: reopened, eventType: 'node/reopened', eventData: { reason: 'proposal rejected' } });
       }
       const result = await commitMutations(projectId, mutations, { causeId: `reject:${nodeId}` });
       return { nodeId, revision: result.revision };
@@ -3168,13 +3296,6 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     }
     return store.withProjectLock(projectId, async () => {
       const project = requireProject(projectId);
-      const execution = resolveExecutionProfile(project, {
-        executionProfile: input?.executionProfile,
-        taskType: input?.taskType,
-      });
-      if (execution.driver !== 'dsh') {
-        throw new LabError('bad_request', 'merge nodes require the dsh execution profile', 400);
-      }
       const ids = Array.isArray(input?.parentIds)
         ? [...new Set(input.parentIds.filter((id) => typeof id === 'string'))]
         : [];
@@ -3186,7 +3307,22 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       if (parents.some((parent) => !parent)) {
         throw new LabError('node_not_found', 'one or more merge parents do not exist', 404);
       }
-      if (execution.sandboxProfile !== undefined || parents.some((parent) => sandboxProfileOf(parent) !== null || parent.sandbox?.backend === 'opensandbox')) {
+      if (parents.some((parent) => sandboxProfileOf(parent) !== null || parent.sandbox?.backend === 'opensandbox')) {
+        throw new LabError('not_supported', 'sandbox merge is not supported in this integration phase', 400);
+      }
+      const parentExec = parents[0]?.execution;
+      const mergeInherit = parentExec
+        ? (parentExec.driver === 'dsh' ? parentExec : { profile: 'dsh', driver: 'dsh' })
+        : undefined;
+      const execution = resolveExecutionProfile(project, {
+        executionProfile: input?.executionProfile,
+        taskType: input?.taskType,
+        inheritExecution: mergeInherit,
+      });
+      if (execution.driver !== 'dsh') {
+        throw new LabError('bad_request', 'merge nodes require the dsh execution profile', 400);
+      }
+      if (execution.sandboxProfile !== undefined) {
         throw new LabError('not_supported', 'sandbox merge is not supported in this integration phase', 400);
       }
       if (parents.some((parent) => parent.status !== 'completed')) {
@@ -3201,21 +3337,32 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       // non-terminal status, or a completed one with the same parents) makes
       // the new one duplicate work by definition.
       const parentSet = [...ids].sort().join('+');
-      const duplicate = nodes.find((node) => node.kind === 'merge' && node.status !== 'cancelled' && node.status !== 'failed'
+      const sameParentMerges = nodes.filter((node) => node.kind === 'merge' && node.status !== 'cancelled' && node.status !== 'failed'
         && Array.isArray(node.parentIds) && [...node.parentIds].sort().join('+') === parentSet);
-      if (duplicate) {
-        // A COMPLETED merge only blocks when nothing changed since: if any
-        // parent's headCommit moved past what that merge prepared, this is a
-        // legitimate re-merge of updated inputs, not duplicate work.
-        const prepared = Array.isArray(duplicate.merge?.prepared) ? duplicate.merge.prepared : [];
-        const parentsMoved = duplicate.status === 'completed' && prepared.length > 0
-          && parents.some((parent) => {
-            const prep = prepared.find((row) => row?.parentId === parent.id);
-            return prep?.headCommit && parent.git?.headCommit && prep.headCommit !== parent.git.headCommit;
-          });
+      for (const candidate of sameParentMerges) {
+        // Any live merge (non-completed) or any completed merge whose recorded
+        // parent heads match the current parents blocks creating a duplicate.
+        if (candidate.status !== 'completed') {
+          throw new LabError('merge_duplicate',
+            `a merge with the same parents already exists: ${candidate.id} (status=${candidate.status}); cancel it first if a re-merge is intended, or let a parent advance before re-merging`,
+            409);
+        }
+        const prepared = Array.isArray(candidate.merge?.prepared) ? candidate.merge.prepared : [];
+        const dupPrimaryId = candidate.merge?.primaryParentId ?? candidate.parentId ?? candidate.parentIds?.[0] ?? null;
+        const recordedHeadFor = (parentId) => {
+          const row = prepared.find((entry) => (entry?.parentId ?? entry?.nodeId) === parentId);
+          if (row?.headCommit) return row.headCommit;
+          if (parentId === dupPrimaryId && candidate.git?.baseCommit) return candidate.git.baseCommit;
+          return null;
+        };
+        const hasRecordedHeads = parents.some((parent) => Boolean(recordedHeadFor(parent.id)));
+        const parentsMoved = hasRecordedHeads && parents.some((parent) => {
+          const recorded = recordedHeadFor(parent.id);
+          return Boolean(recorded && parent.git?.headCommit && recorded !== parent.git.headCommit);
+        });
         if (!parentsMoved) {
           throw new LabError('merge_duplicate',
-            `a merge with the same parents already exists: ${duplicate.id} (status=${duplicate.status}); cancel it first if a re-merge is intended, or let a parent advance before re-merging`,
+            `a merge with the same parents already exists: ${candidate.id} (status=${candidate.status}); cancel it first if a re-merge is intended, or let a parent advance before re-merging`,
             409);
         }
       }
@@ -3244,26 +3391,32 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       if (!Number.isInteger(timeboxMinutes) || timeboxMinutes < bounds.min || timeboxMinutes > bounds.max) {
         throw new LabError('bad_request', `timeboxMinutes must be ${bounds.min}..${bounds.max} (got ${formatReceivedValue(timeboxMinutes)})`, 400);
       }
-      // Freeze each parent at its committed HEAD first.
-      for (const parent of parents) {
+      // Freeze each parent at its committed HEAD first (clone before mutating).
+      const frozenParents = [];
+      for (const rawParent of parents) {
+        const parent = structuredClone(rawParent);
         const commit = await git.commitWorktree(project, parent, `dshex(${parent.id}): ${parent.title} (merge freeze)`);
-        parent.git.headCommit = commit.head;
+        parent.git = { ...(parent.git ?? {}), headCommit: commit.head };
         await commitMutations(projectId, [{
           op: 'node.put',
           node: parent,
           eventType: 'node/frozen',
           eventData: { headCommit: commit.head, reason: 'merge freeze' },
         }], { causeId: `freeze:${parent.id}` });
+        frozenParents.push(store.getNode(projectId, parent.id) ?? parent);
       }
-      const primary = parents[0];
-      const nodeId = `n-${String(project.counters.nextNodeSeq).padStart(4, '0')}`;
+      // Re-read the project after parent freeze commits so `counters.eventSeq`
+      // is not rewound by stale pre-freeze counters.
+      const latestProject = requireProject(projectId);
+      const primary = frozenParents[0];
+      const nodeId = `n-${String(latestProject.counters.nextNodeSeq).padStart(4, '0')}`;
       // joinMode='synthesize' (wave31/32): a merge is bookkeeping, not a worker
       // session. Multi-parent joins were being handed to a fresh DSH run with a
       // 20-minute wall clock while six siblings competed for the same slot, so
       // they timed out far more often than they merged (08: 1.7% completion over
       // 225 joins). In this mode the Host writes the merged record itself and
       // leaves real conflicts to the planner as ordinary nodes.
-      if (project.config?.scheduling?.joinMode === 'synthesize') {
+      if (latestProject.config?.scheduling?.joinMode === 'synthesize') {
         const now = Date.now();
         // The worker path builds its prompt inside the attempt; the synthesize
         // path has no attempt, so derive one here (operator input or a default
@@ -3271,24 +3424,24 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         // "prompt is not defined" (w38 live verification, first HTTP call).
         const prompt = typeof input?.prompt === 'string' && input.prompt.trim()
           ? input.prompt.trim().slice(0, 4000)
-          : `Join ${ids.join(' + ')}: Host-synthesized merge of completed parent branches (${parents.map((p) => p.id).join(', ')}). No worker session runs; conflicts are left to the planner.`;
+          : `Join ${ids.join(' + ')}: Host-synthesized merge of completed parent branches (${frozenParents.map((p) => p.id).join(', ')}). No worker session runs; conflicts are left to the planner.`;
         const node = buildSynthesizedMerge({
           projectId,
           nodeId,
           title,
           prompt,
           successCriteria: typeof input?.successCriteria === 'string' ? input.successCriteria.trim() : '',
-          parents,
+          parents: frozenParents,
           ids,
           taskType: execution.taskType,
           timeboxMinutes,
-          worktreeRoot: project.repo.worktreeRoot,
+          worktreeRoot: latestProject.repo.worktreeRoot,
           now,
         });
         const counters = {
-          ...project.counters,
-          nextNodeSeq: (project.counters.nextNodeSeq ?? 2) + 1,
-          nodes: (project.counters.nodes ?? 0) + 1,
+          ...latestProject.counters,
+          nextNodeSeq: (latestProject.counters.nextNodeSeq ?? 2) + 1,
+          nodes: (latestProject.counters.nodes ?? 0) + 1,
         };
         const result = await commitMutations(projectId, [{
           op: 'node.create',
@@ -3297,15 +3450,58 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
           eventType: 'node/synthesized',
           eventData: { title: node.title, parentId: primary.id, parentIds: ids, kind: 'merge', state: 'synthesized' },
         }], { causeId: `merge:${nodeId}` });
-        for (const parent of parents) {
-          await sealParent(project, parent, parent.git.headCommit);
+        for (const parent of frozenParents) {
+          await sealParent(requireProject(projectId), parent, parent.git.headCommit);
         }
-        return { node: store.getNode(projectId, nodeId), revision: result.revision, synthesized: true };
+        return { node: store.getNode(projectId, nodeId), revision: requireProject(projectId).revision, synthesized: true };
       }
+      const prompt = typeof input?.prompt === 'string' && input.prompt.trim().length >= 10
+        ? input.prompt.trim().slice(0, 4000)
+        : [
+            `Merge the evidence of these parent experiments into one node: ${ids.join(', ')}.`,
+            'Resolve any conflicts, keep the strongest evidence from each branch, and produce a short',
+            'merged report plus any reusable notes or artifacts. Do not modify unrelated code.',
+          ].join('\n');
+      const now = Date.now();
+      const node = {
+        id: nodeId,
+        projectId,
+        title,
+        prompt,
+        promptHash: promptHash(prompt),
+        successCriteria: typeof input?.successCriteria === 'string' ? input.successCriteria.trim() : '',
+        status: 'planned',
+        kind: 'merge',
+        parentId: primary.id,
+        parentIds: ids,
+        createdBy: 'user',
+        createdByRunId: null,
+        ...(validatedModel ? { model: { ...cleanModelRef(validatedModel), source: 'user' } } : {}),
+        execution: executionSnapshot(execution),
+        taskType: execution.taskType,
+        needs: {},
+        timeboxMs: timeboxMinutes * 60_000,
+        anchorSessionId: newSessionId(),
+        sessionId: newSessionId(),
+        deadlineAt: null,
+        merge: {
+          primaryParentId: primary.id,
+          parentIds: ids,
+          state: 'pending',
+          conflictFiles: [],
+        },
+        git: {
+          branch: `dshex/${projectId}/${nodeId}`,
+          worktreePath: path.join(latestProject.repo.worktreeRoot, nodeId),
+          baseCommit: primary.git.headCommit,
+          headCommit: null,
+        },
+        timestamps: { createdAt: now, lastActivityAt: null },
+      };
       const counters = {
-        ...project.counters,
-        nextNodeSeq: (project.counters.nextNodeSeq ?? 2) + 1,
-        nodes: (project.counters.nodes ?? 0) + 1,
+        ...latestProject.counters,
+        nextNodeSeq: (latestProject.counters.nextNodeSeq ?? 2) + 1,
+        nodes: (latestProject.counters.nodes ?? 0) + 1,
       };
       const result = await commitMutations(projectId, [{
         op: 'node.create',
@@ -3314,10 +3510,10 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
         eventType: 'node/created',
         eventData: { title: node.title, parentId: primary.id, parentIds: ids, kind: 'merge', timeboxMinutes },
       }], { causeId: `merge:${nodeId}` });
-      for (const parent of parents) {
-        await sealParent(project, parent, parent.git.headCommit);
+      for (const parent of frozenParents) {
+        await sealParent(requireProject(projectId), parent, parent.git.headCommit);
       }
-      return { node: store.getNode(projectId, nodeId), revision: result.revision };
+      return { node: store.getNode(projectId, nodeId), revision: requireProject(projectId).revision };
     });
   }
 

@@ -11,7 +11,7 @@
  * https://ui.perfetto.dev.
  */
 import { createReadStream } from 'node:fs';
-import { access, readFile, stat } from 'node:fs/promises';
+import { access, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -123,7 +123,15 @@ export function registerPerfettoWeb(webServer, options = {}) {
         res.end('perfetto ui assets are not installed');
         return;
       }
-      const relativeUrl = url.startsWith(PERFETTO_PREFIX) ? url.slice(PERFETTO_PREFIX.length) : url;
+      let pathname;
+      try {
+        pathname = new URL(url, 'http://localhost').pathname;
+      } catch {
+        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('bad path');
+        return;
+      }
+      const relativeUrl = pathname.startsWith(PERFETTO_PREFIX) ? pathname.slice(PERFETTO_PREFIX.length) : pathname;
       if (relativeUrl === '/hook.js' || relativeUrl === 'hook.js') {
         const body = await readFile(HOOK_FILE, 'utf8');
         res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
@@ -144,23 +152,46 @@ export function registerPerfettoWeb(webServer, options = {}) {
         res.end('bad path');
         return;
       }
-      const info = await stat(file).catch(() => null);
+      const realRoot = await realpath(resolvedRoot).catch(() => path.resolve(resolvedRoot));
+      const realFile = await realpath(file).catch(() => null);
+      if (!realFile) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('not found');
+        return;
+      }
+      if (realFile !== realRoot && !realFile.startsWith(realRoot + path.sep)) {
+        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('bad path');
+        return;
+      }
+      const info = await stat(realFile).catch(() => null);
       if (!info || !info.isFile()) {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
         res.end('not found');
         return;
       }
-      if (path.basename(file) === 'index.html') {
-        const html = injectPerfettoHook(await readFile(file, 'utf8'));
-        res.writeHead(200, { 'content-type': mimeOf(file), 'cache-control': 'no-store' });
+      if (path.basename(realFile) === 'index.html') {
+        const html = injectPerfettoHook(await readFile(realFile, 'utf8'));
+        res.writeHead(200, { 'content-type': mimeOf(realFile), 'cache-control': 'no-store' });
         res.end(html);
         return;
       }
       res.writeHead(200, {
-        'content-type': mimeOf(file),
+        'content-type': mimeOf(realFile),
         'cache-control': 'public, max-age=3600',
       });
-      createReadStream(file).pipe(res);
+      const stream = createReadStream(realFile);
+      stream.on('error', (streamError) => {
+        if (logger !== null && typeof logger.warn === 'function') logger.warn(`perfetto stream: ${streamError?.message ?? streamError}`);
+        if (!res.headersSent) {
+          res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+        }
+        try { res.end('perfetto assets error'); } catch { /* client went away */ }
+      });
+      res.on('close', () => {
+        if (!res.writableEnded) stream.destroy();
+      });
+      stream.pipe(res);
     })().catch((error) => {
       if (logger !== null && typeof logger.warn === 'function') logger.warn(`perfetto assets: ${error?.message ?? error}`);
       if (!res.headersSent) {

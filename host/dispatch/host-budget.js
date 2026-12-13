@@ -66,14 +66,14 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     const owner = record?.bound;
     return owner?.attempt === undefined || (owner.attempt === attempt && owner.sessionId === current.sessionId);
   }
-  function context(input) {
+  function context(input, allowUncertain = false) {
     if (!validToken(input)) return null;
     const token = tokenOf(input), current = node(token.projectId,token.nodeId), stored = current?.hostBudgetReservation;
     const entry = pending.get(token.reservationId);
     if ((entry && !equal(entry.token,token)) || !stored || !equal(tokenOf(stored),token)
       || !identity(token,current,stored)) return null;
     // Methods pin immutable token identity; cold record callers may carry an older mutable phase.
-    if (entry && (entry.busy || entry.uncertain)) return null;
+    if (entry && (entry.busy || (!allowUncertain && entry.uncertain))) return null;
     const known = entry ?? {token,record:copy(stored),durable:true,busy:false,uncertain:false};
     if (!entry) pending.set(token.reservationId,known);
     known.record = copy(stored);
@@ -278,18 +278,30 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     return true;
   }
   async function release(input,proof) {
-    const ctx=context(input);
+    const allowForce = proof?.forceTerminalRelease === true;
+    const ctx=context(input, allowForce);
     if (!ctx) return repeatSafe(input)?{ok:true,released:true,alreadyReleased:true}:held('OWNER_UNCONFIRMED');
     // forceTerminalRelease is set ONLY by the reaper's grace-expired terminal
     // sweep: the attempt is over, so the local slot must free even when cleanup
     // never verified. The normal path (no flag) still enforces blocked() and the
     // verified-clean gate.
-    const forceTerminal = proof?.forceTerminalRelease === true && ['failed','cancelled','completed'].includes(ctx.current?.status);
+    const forceTerminal = allowForce && ['failed','cancelled','completed'].includes(ctx.current?.status);
     if (!plain(proof)||!['no-effect','verified-clean'].includes(proof.kind)||(!forceTerminal&&blocked(ctx.current))) return held('BUDGET_HELD');
     if ((proof.attempt!==undefined&&proof.attempt!==(ctx.current.currentAttempt??0))||(proof.sessionId!==undefined&&proof.sessionId!==ctx.current.sessionId)) return held('PROOF_IDENTITY_MISMATCH');
     if (proof.kind==='no-effect'&&ctx.record.effectStarted===true&&proof.noEffectConfirmed!==true) return held('NO_EFFECT_UNCONFIRMED');
+    const unstartedClusterClean = proof.clusterUnstartedLeaseReleased === true
+      && ctx.token.brokerId === 'cluster'
+      && ctx.current.status === 'planned'
+      && ctx.record.state === 'bound'
+      && ctx.record.bound?.brokerId === 'cluster'
+      && typeof proof.leaseId === 'string' && proof.leaseId.length > 0
+      && ctx.record.bound?.leaseId === proof.leaseId
+      && ctx.record.bound?.attempt === undefined
+      && ctx.record.bound?.sessionId === undefined
+      && (ctx.current.currentAttempt ?? 0) === (ctx.record.baseAttempt ?? 0)
+      && (ctx.current.sessionId ?? null) === (ctx.record.baseSessionId ?? null);
     if (proof.kind==='verified-clean'&&ctx.record.effectStarted===true&&!forceTerminal
-      && !(ctx.current.sandbox?.verifiedClean===true||ctx.current.termination?.verifiedClean===true||proof.verifiedClean===true)) return held('CLEAN_UNCONFIRMED');
+      && !(ctx.current.sandbox?.verifiedClean===true||ctx.current.termination?.verifiedClean===true||proof.verifiedClean===true||unstartedClusterClean)) return held('CLEAN_UNCONFIRMED');
     const {entry,token}=ctx;entry.busy=true;
     let ack;
     try {ack=await commitReservation({expected:expected(ctx.current,project(token.projectId)),reservation:null,event:'node/host_budget_released',forceTerminalRelease:forceTerminal});}
@@ -297,10 +309,31 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     entry.busy=false;
     if (ack?.ok!==true) {if (!['stale','budget_held'].includes(ack?.code)) entry.uncertain=true;return held(ack?.code??'COMMIT_UNKNOWN');}
     const fresh=node(token.projectId,token.nodeId);
-    if (!fresh||fresh.hostBudgetReservation||blocked(fresh)||!identity(token,fresh,ctx.record)) {entry.uncertain=true;return held('RELEASE_ACK_UNRESOLVED');}
+    if (!fresh||fresh.hostBudgetReservation||(!forceTerminal&&blocked(fresh))||!identity(token,fresh,ctx.record)) {entry.uncertain=true;return held('RELEASE_ACK_UNRESOLVED');}
     released.set(token.reservationId,{token:copy(token),record:copy(ctx.record),attempt:fresh.currentAttempt??0,sessionId:fresh.sessionId??null});
     if (released.size>1024) released.delete(released.keys().next().value);
     pending.delete(token.reservationId);return {ok:true,released:true};
+  }
+  function shrink(projectId, nodeId, nextResources) {
+    let normalized;
+    try { normalized = vector(nextResources ?? {}); } catch { return { ok: false, code: 'INVALID_REQUEST' }; }
+    const current = node(projectId, nodeId);
+    const stored = current?.hostBudgetReservation;
+    if (!current || !stored) return { ok: false, code: 'OWNER_UNCONFIRMED' };
+    try {
+      if (!equal(vector(stored.resources ?? {}), normalized) || !equal(vector(current.needs ?? {}), normalized)) {
+        return { ok: false, code: 'SHRINK_MISMATCH' };
+      }
+    } catch { return { ok: false, code: 'SHRINK_MISMATCH' }; }
+    for (const entry of pending.values()) {
+      if (entry.token.projectId !== projectId || entry.token.nodeId !== nodeId) continue;
+      if (entry.token.reservationId !== stored.reservationId) return { ok: false, code: 'PENDING_OWNER_MISMATCH' };
+      if (entry.busy || entry.uncertain) return { ok: false, code: 'PENDING_UNCONFIRMED' };
+      entry.token = { ...entry.token, resources: copy(normalized) };
+      entry.record = copy(stored);
+      return { ok: true };
+    }
+    return { ok: true };
   }
   async function adopt(input) {
     if (!validToken(input)) return held('INVALID_TOKEN');
@@ -312,5 +345,5 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     pending.set(input.reservationId,{token:tokenOf(input),record:copy(record),durable:true,busy:false,uncertain:false});released.delete(input.reservationId);
     return {ok:true,state:record.state==='external-pending'?'held':record.state,token:tokenOf(record)};
   }
-  return {reserve,markExternal,bind,verify,release,adopt,snapshot};
+  return {reserve,markExternal,bind,verify,release,shrink,adopt,snapshot};
 }

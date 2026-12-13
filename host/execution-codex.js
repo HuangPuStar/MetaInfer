@@ -24,6 +24,14 @@ function parseReport(text) {
   return null;
 }
 
+function abortError(reason) {
+  if (reason instanceof Error) return reason;
+  const error = new Error(typeof reason === 'string' && reason ? reason : 'Codex execution aborted');
+  error.name = 'AbortError';
+  error.code = 'ABORT_ERR';
+  return error;
+}
+
 /**
  * Run one Codex turn in a local worktree.
  * @param {object} options task, cwd, model, signal, event sink.
@@ -36,14 +44,17 @@ export async function runCodexExecution({
   model,
   reasoningEffort,
   codexPath,
+  sandboxMode,
   signal,
   onEvent,
   threadId,
+  codexClient,
 }) {
-  const codex = new Codex(codexPath ? { codexPathOverride: codexPath } : undefined);
+  if (signal?.aborted) throw abortError(signal.reason);
+  const codex = codexClient ?? new Codex(codexPath ? { codexPathOverride: codexPath } : undefined);
   const threadOptions = {
     workingDirectory: cwd,
-    sandboxMode: 'danger-full-access',
+    sandboxMode: typeof sandboxMode === 'string' && sandboxMode.trim() ? sandboxMode.trim() : 'danger-full-access',
     approvalPolicy: 'never',
     ...(model ? { model } : {}),
     ...(reasoningEffort ? { modelReasoningEffort: reasoningEffort } : {}),
@@ -55,15 +66,22 @@ export async function runCodexExecution({
   });
   let finalResponse = '';
   let usage = null;
+  let turnCompleted = false;
   for await (const event of streamed.events) {
+    if (signal?.aborted) throw abortError(signal.reason);
     if (typeof onEvent === 'function') await onEvent(event);
     if (event?.type === 'item.completed' && event.item?.type === 'agent_message') {
       finalResponse = event.item.text || finalResponse;
     } else if (event?.type === 'turn.completed') {
+      turnCompleted = true;
       usage = event.usage ?? usage;
     } else if (event?.type === 'turn.failed' || event?.type === 'error') {
       throw new Error(event.error?.message || event.message || 'Codex turn failed');
     }
+  }
+  if (signal?.aborted) throw abortError(signal.reason);
+  if (!turnCompleted) {
+    throw new Error('Codex stream ended without turn.completed');
   }
   return {
     threadId: thread.id ?? null,

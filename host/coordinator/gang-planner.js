@@ -56,10 +56,6 @@ export function requestShapes(request) {
   return shapes.map((sizes) => [...sizes].sort((a, b) => b - a));
 }
 
-function totalGpus(sizes) {
-  return sizes.reduce((sum, n) => sum + n, 0);
-}
-
 function deviceKey(machineId, deviceId) {
   return `${machineId}\u0000${deviceId}`;
 }
@@ -72,19 +68,31 @@ function labelsMatch(labels, required) {
   });
 }
 
+function requiredConstraints(constraints) {
+  if (!constraints || typeof constraints !== 'object') return null;
+  return constraints.require && typeof constraints.require === 'object' ? constraints.require : constraints;
+}
+
 function machineAllowed(machine, constraints) {
-  if (!constraints) return true;
-  if (Array.isArray(constraints.machineIds) && constraints.machineIds.length > 0
-    && !constraints.machineIds.includes(machine.machineId)) return false;
-  if (Array.isArray(constraints.excludeMachineIds) && constraints.excludeMachineIds.includes(machine.machineId)) return false;
-  if (!labelsMatch(machine.labels, constraints.machineLabels)) return false;
+  const req = requiredConstraints(constraints);
+  if (!req) return true;
+  if (Array.isArray(req.machineIds) && req.machineIds.length > 0
+    && !req.machineIds.includes(machine.machineId)) return false;
+  if (Array.isArray(req.excludeMachineIds) && req.excludeMachineIds.includes(machine.machineId)) return false;
+  if (!labelsMatch(machine.labels, req.machineLabels)) return false;
+  if (req.excludeMachineLabels && Object.keys(req.excludeMachineLabels).length > 0
+    && labelsMatch(machine.labels, req.excludeMachineLabels)) return false;
   return true;
 }
 
 function deviceAllowed(device, constraints) {
-  const models = constraints?.gpuModels;
-  if (!Array.isArray(models) || models.length === 0) return true;
+  const req = requiredConstraints(constraints);
   const model = String(device.model ?? '').toLowerCase();
+  const excluded = req?.excludeGpuModels;
+  if (Array.isArray(excluded) && excluded.length > 0
+    && excluded.some((pattern) => model.includes(String(pattern).toLowerCase()))) return false;
+  const models = req?.gpuModels;
+  if (!Array.isArray(models) || models.length === 0) return true;
   return models.some((pattern) => model.includes(String(pattern).toLowerCase()));
 }
 
@@ -133,10 +141,11 @@ function placeShape(sizes, machines, timeline, start, walltime, constraints) {
     if (devices.length > 0) free.push({ machine, devices });
   }
   const groups = [];
-  if (constraints?.colocate) {
+  const colocateKey = requiredConstraints(constraints)?.colocate;
+  if (colocateKey) {
     const byValue = new Map();
     for (const entry of free) {
-      const value = entry.machine.labels?.[constraints.colocate];
+      const value = entry.machine.labels?.[colocateKey];
       if (value === undefined || value === null || value === '') continue;
       const key = String(value).toLowerCase();
       if (!byValue.has(key)) byValue.set(key, []);
@@ -231,17 +240,42 @@ export function planSchedule({ now, machines, leases, queue, policy = {} }) {
   const grants = [];
   const reservations = [];
   const waiting = [];
-  const capacity = new Map(online.map((machine) => [machine.machineId, (machine.devices ?? []).length]));
+  const fitsEmpty = (shapes, constraints) => {
+    const allowedCounts = online
+      .filter((machine) => machineAllowed(machine, constraints))
+      .map((machine) => ({
+        machine,
+        count: (machine.devices ?? []).filter((device) => deviceAllowed(device, constraints)).length,
+      }))
+      .filter((entry) => entry.count > 0);
+    const colocateKey = requiredConstraints(constraints)?.colocate;
+    const candidateGroups = [];
+    if (colocateKey) {
+      const byVal = new Map();
+      for (const entry of allowedCounts) {
+        const val = entry.machine.labels?.[colocateKey];
+        if (val === undefined || val === null || val === '') continue;
+        const key = String(val).toLowerCase();
+        if (!byVal.has(key)) byVal.set(key, []);
+        byVal.get(key).push(entry.count);
+      }
+      for (const counts of byVal.values()) candidateGroups.push(counts);
+    } else {
+      candidateGroups.push(allowedCounts.map((entry) => entry.count));
+    }
+    return shapes.some((sizes) => candidateGroups.some((counts) => {
+      if (sizes.length > counts.length) return false;
+      const capDesc = [...counts].sort((a, b) => b - a);
+      return sizes.every((size, i) => capDesc[i] >= size);
+    }));
+  };
 
   for (const request of ordered) {
     const shapes = requestShapes(request);
     const walltime = Number.isFinite(request.walltimeMs) && request.walltimeMs > 0 ? request.walltimeMs : Infinity;
     const hardEnd = (start) => (Number.isFinite(walltime) ? start + walltime : null);
     if (shapes.length === 0) { waiting.push({ requestId: request.requestId, reason: 'invalid-shape' }); continue; }
-    const fitsEver = shapes.some((sizes) => sizes.length <= capacity.size
-      && sizes.every((size) => [...capacity.values()].some((n) => n >= size))
-      && totalGpus(sizes) <= [...capacity.values()].reduce((sum, n) => sum + n, 0));
-    if (!fitsEver) { waiting.push({ requestId: request.requestId, reason: 'exceeds-cluster-capacity' }); continue; }
+    if (!fitsEmpty(shapes, request.constraints)) { waiting.push({ requestId: request.requestId, reason: 'exceeds-cluster-capacity' }); continue; }
 
     const nowPlacement = placeAny(shapes, online, timeline, now, walltime, request.constraints);
     if (nowPlacement) {
@@ -288,7 +322,8 @@ export function validatePlan({ now, machines, leases, queue }, plan) {
   };
   for (const lease of leases) {
     const groups = lease.machines?.length ? lease.machines : [{ machineId: lease.machineId, deviceIds: lease.deviceIds ?? [] }];
-    for (const group of groups) for (const deviceId of group.deviceIds ?? []) add(group.machineId, deviceId, now, Number.isFinite(lease.hardEndAt) ? lease.hardEndAt : Infinity, lease.leaseId);
+    const leaseEnd = Number.isFinite(lease.hardEndAt) ? Math.max(lease.hardEndAt, now) : Infinity;
+    for (const group of groups) for (const deviceId of group.deviceIds ?? []) add(group.machineId, deviceId, now, leaseEnd, lease.leaseId);
   }
   const requests = new Map(queue.map((request) => [request.requestId, request]));
   for (const item of [...plan.grants, ...plan.reservations]) {

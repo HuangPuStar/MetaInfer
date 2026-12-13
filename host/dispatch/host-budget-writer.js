@@ -40,11 +40,31 @@ export function createHostBudgetWriter({store,kernel}) {
         if (old && pinned.some(key=>!isDeepStrictEqual(old[key],reservation[key]))) return reject('stale','Cannot relabel an existing Host reservation.');
         if (old?.effectStarted===true && reservation.effectStarted!==true) return reject('budget_held','External-effect evidence is monotonic.');
       }
+      const mutations=[];
+      if (reservation===null && forceTerminal && node.claim) {
+        mutations.push({
+          op:'node.releaseClaim',
+          nodeId:node.id,
+          ...(node.claim.decisionId ? { decisionId: node.claim.decisionId } : {}),
+          reason:'force_terminal_release',
+        });
+      }
+      const forceUnset = [
+        'hostBudgetReservation',
+        'admission',
+        'lease',
+        'resourcesHeld',
+        'sandboxGate',
+        'hostBudgetGate',
+        'resourceWait',
+        ...(!node.sandbox && node.dispatchHold?.reason === 'sandbox_held' ? ['dispatchHold'] : []),
+      ];
       const mutation={op:'node.update',nodeId:node.id,basis:node.rev??0,eventType:event,eventData:{reservationId:reservation?.reservationId??old?.reservationId??null,state:reservation?.state??'released'},
-        ...(reservation===null?{unset:['hostBudgetReservation', ...(forceTerminal ? ['admission', 'lease', 'resourcesHeld', 'sandboxGate', 'hostBudgetGate', 'resourceWait'] : [])]}:{set:{hostBudgetReservation:structuredClone(reservation)}})};
+        ...(reservation===null?{unset:forceTerminal ? forceUnset : ['hostBudgetReservation']}:{set:{hostBudgetReservation:structuredClone(reservation)}})};
+      mutations.push(mutation);
       const result=await store.withWritePermit(()=>kernel.executor.commitLocked(project.id,{
         actor:{kind:'system',id:'host-budget'},causeId:`budget:${reservation?.reservationId??old?.reservationId??node.id}`,
-        expectedProjectRevision:project.revision,mutations:[mutation],
+        expectedProjectRevision:project.revision,mutations,
       }));
       if (result?.ok!==true) return result?.ok===false?result:reject('commit_unknown','Kernel did not acknowledge budget commit.');
       const fresh=store.getNode(project.id,node.id)?.hostBudgetReservation;

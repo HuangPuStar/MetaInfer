@@ -438,9 +438,14 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     // verifies physical absence, so it must not queue behind an in-flight exec lane. The node
     // ledger CAS in save() still fences any late exec completion.
     if (action === 'release') return rpcInner(cap, action, fields, validate, options);
-    const previous = lanes.get(cap.bindingId) ?? Promise.resolve();
+    const laneKey = options?.initial?.bindingId ?? cap.bindingId;
+    const previous = lanes.get(laneKey) ?? Promise.resolve();
     const next = previous.then(() => rpcInner(cap, action, fields, validate, options));
-    lanes.set(cap.bindingId, next.then(() => {}, () => {}));
+    const tail = next.then(() => {}, () => {});
+    lanes.set(laneKey, tail);
+    tail.finally(() => {
+      if (lanes.get(laneKey) === tail) lanes.delete(laneKey);
+    });
     return next;
   }
   function lease(b) { check(b?.state === 'ready' && b.verifiedClean === false && Number.isSafeInteger(b.expiresAt) && Math.min(b.expiresAt, b.localLeaseDeadline) - clock() > 30000,

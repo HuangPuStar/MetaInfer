@@ -132,6 +132,13 @@ function fail(error) {
   return json({ ok: false, error: publicView({ code, message }) });
 }
 
+function parseKernelIndex(raw) {
+  if (raw === null || raw === undefined) return NaN;
+  if (typeof raw === 'string' && raw.trim() === '') return NaN;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : NaN;
+}
+
 function query(request) {
   return new URL(request.url, 'http://localhost').searchParams;
 }
@@ -482,7 +489,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     return ok(result);
   });
 
-  route(`${PREFIX}/retrospective`, ['GET', 'POST'], async (request) => {
+  route(`${PREFIX}/retrospective`, ['GET', 'POST'], async (request, actor) => {
     const params = query(request);
     if (request.method === 'GET') {
       return ok(service.listRetrospectives(params.get('projectId'), {
@@ -490,7 +497,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       }));
     }
     const body = await readJsonBody(request);
-    return ok(await service.generateRetrospective(body.projectId, body, null));
+    return ok(await service.generateRetrospective(body.projectId, body, actor));
   });
 
   route(`${PREFIX}/node`, ['GET'], async (request) => {
@@ -588,6 +595,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
         'content-type': mimeOf(file.name),
         'content-length': String(file.size),
         'content-disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`,
+        'x-content-type-options': 'nosniff',
         'cache-control': 'no-store',
       },
     });
@@ -735,7 +743,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       }));
     }
     if (view === 'kernel' || view === 'prompt') {
-      const detail = kernelDetail(index, Number(params.get('kernel')));
+      const detail = kernelDetail(index, parseKernelIndex(params.get('kernel')));
       if (!detail) {
         throw Object.assign(new Error(`unknown kernel index: ${params.get('kernel') ?? ''}`), { code: 'kernel_not_found' });
       }
@@ -764,10 +772,10 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     const body = await readJsonBody(request);
     const type = body.type;
     if (type === 'node.priority') {
-      return ok(await service.setNodePriority(body.projectId, body.nodeId, body.priority ?? body));
+      return okResult(await service.setNodePriority(body.projectId, body.nodeId, body.priority ?? body, actor));
     }
     if (type === 'node.edit') {
-      const result = await service.updateNode(body.projectId, body.nodeId, body);
+      const result = await service.updateNode(body.projectId, body.nodeId, body, actor);
       return ok(result);
     }
     if (type === 'project.update') {
@@ -824,7 +832,9 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       }
       const index = typeof body.path === 'string' && body.path.trim() !== ''
         ? await store.openPath(body.path)
-        : store.openContent(body.content, body.name);
+        : (body.encoding === 'gzip-base64'
+          ? await store.openGzipBase64(body.contentBase64, body.name)
+          : store.openContent(body.content, body.name));
       return ok(store.summary(index.traceId));
     }
     if (type === 'trace.close') {
@@ -833,7 +843,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     }
     if (type === 'trace.task') {
       const index = requireTrace(body.traceId);
-      const detail = kernelDetail(index, Number(body.kernelIndex));
+      const detail = kernelDetail(index, parseKernelIndex(body.kernelIndex));
       if (!detail) {
         throw Object.assign(new Error(`unknown kernel index: ${body.kernelIndex ?? ''}`), { code: 'kernel_not_found' });
       }
@@ -860,6 +870,9 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
         create: body.create === true,
         title: body.title,
       }));
+    }
+    if (type === 'project.copilot_retune') {
+      return ok(await service.retuneCopilotSessions(body.projectId));
     }
     if (type === 'project.intake_start') {
       return ok(await service.startIntake({ schema: body.schema }));
@@ -909,29 +922,30 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     if (type === 'auto.resume') {
       return ok(await service.autoResume(body.projectId));
     }
+    const expertExec = actor ? { kind: actor.kind, id: actor.id } : null;
     if (type === 'expert_hire') {
-      return ok(await service.hireExpert(body.projectId, body));
+      return ok(await service.hireExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_invite') {
-      return ok(await service.inviteExpert(body.projectId, body));
+      return ok(await service.inviteExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_update') {
-      return ok(await service.updateExpert(body.projectId, body));
+      return ok(await service.updateExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_rollback') {
-      return ok(await service.rollbackExpert(body.projectId, body));
+      return ok(await service.rollbackExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_drain') {
-      return ok(await service.drainExpert(body.projectId, body));
+      return ok(await service.drainExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_fire') {
-      return ok(await service.fireExpert(body.projectId, body));
+      return ok(await service.fireExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_create') {
-      return ok(await service.createExpert(body.projectId, body));
+      return ok(await service.createExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_delete') {
-      return ok(await service.deleteExpert(body.projectId, body));
+      return ok(await service.deleteExpert(body.projectId, body, expertExec));
     }
     const error = new Error(`unknown command: ${String(type)}`);
     error.code = 'unknown_command';

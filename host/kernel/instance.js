@@ -21,18 +21,18 @@ export function createKernel({ store, clock = Date.now, logger = null }) {
   const bus = createEventBus();
   const projection = createProjection({ store, clock });
   const executor = createExecutor({ store, clock, projection, bus });
-  const loaded = new Set();
+
+  function isLoaded(projectId) {
+    return typeof projection.isLoaded === 'function' ? projection.isLoaded(projectId) : false;
+  }
 
   function load(projectId) {
-    if (loaded.has(projectId)) return projection.revision(projectId);
-    projection.load(projectId);
-    loaded.add(projectId);
-    return projection.revision(projectId);
+    if (isLoaded(projectId)) return projection.revision(projectId);
+    return projection.load(projectId);
   }
 
   function unload(projectId) {
     projection.unload(projectId);
-    loaded.delete(projectId);
   }
 
   function reload(projectId) {
@@ -42,7 +42,7 @@ export function createKernel({ store, clock = Date.now, logger = null }) {
 
   const unsubscribe = typeof store.subscribeNodes === 'function'
     ? store.subscribeNodes((projectId, node, kind) => {
-      if (!loaded.has(projectId)) return;
+      if (!isLoaded(projectId)) return;
       try {
         if (kind === 'node.removed') projection.removeNode(projectId, node?.id);
         else if (node?.id) projection.syncNode(projectId, node);
@@ -59,7 +59,7 @@ export function createKernel({ store, clock = Date.now, logger = null }) {
     load,
     unload,
     reload,
-    isLoaded: (projectId) => loaded.has(projectId),
+    isLoaded,
     dispose() {
       unsubscribe();
     },

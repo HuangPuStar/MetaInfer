@@ -26,11 +26,24 @@ import path from 'node:path';
 
 const TRANSIENT_CODES = new Set(['EMFILE', 'ENFILE', 'EBUSY', 'EAGAIN']);
 const RETRY_DELAYS_MS = [20, 60, 150];
+const PROJECT_ID_RE = /^[a-zA-Z0-9_-]+$/;
 
 function legacyError(code, message) {
   const error = new Error(message);
   error.code = code;
   return error;
+}
+
+function assertValidProjectId(projectId) {
+  if (typeof projectId !== 'string' || !PROJECT_ID_RE.test(projectId)) {
+    throw legacyError('invalid_project_id', `invalid project id for legacy events: ${projectId}`);
+  }
+}
+
+function assertValidSeq(seq) {
+  if (!Number.isSafeInteger(seq) || seq < 1) {
+    throw legacyError('invalid_seq', `legacy event seq must be a positive safe integer: ${seq}`);
+  }
 }
 
 /** Block the current thread briefly (retry backoff in a sync reader). */
@@ -44,20 +57,45 @@ function sleepSync(ms) {
 
 /** `<projectId>__e<8 digit seq>` — the exact key the old table used. */
 export function legacyEventKey(projectId, seq) {
+  assertValidProjectId(projectId);
+  assertValidSeq(seq);
   return `${projectId}__e${String(seq).padStart(8, '0')}`;
 }
 
 export function createLegacyEvents({ dir = null, logger = null } = {}) {
+  function statWithRetry(target) {
+    let lastError = null;
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        return fs.statSync(target);
+      } catch (error) {
+        if (error?.code === 'ENOENT') return null;
+        lastError = error;
+        if (!TRANSIENT_CODES.has(error?.code) || attempt === RETRY_DELAYS_MS.length) break;
+        sleepSync(RETRY_DELAYS_MS[attempt]);
+      }
+    }
+    throw legacyError('legacy_event_unreadable', `cannot stat legacy path ${target}: ${lastError?.code ?? lastError?.message ?? 'unknown'}`);
+  }
+
+  /**
+   * Returns `false` ONLY when `dir` is explicitly unconfigured or genuinely absent (`ENOENT`).
+   * Regular files at `dir`, `ENOTDIR`, `EIO`, `EACCES`, and exhausted transient errors throw
+   * `legacy_event_unreadable` so callers never silently treat existing history as a gap.
+   */
   function enabled() {
     if (!dir) return false;
-    try {
-      return fs.statSync(dir).isDirectory();
-    } catch {
-      return false;
+    const stat = statWithRetry(dir);
+    if (stat === null) return false;
+    if (!stat.isDirectory()) {
+      throw legacyError('legacy_event_unreadable', `legacy events path is not a directory: ${dir}`);
     }
+    return true;
   }
 
   function fileFor(projectId, seq) {
+    assertValidProjectId(projectId);
+    assertValidSeq(seq);
     if (!dir) return null;
     return path.join(dir, `${legacyEventKey(projectId, seq)}.json`);
   }
@@ -85,7 +123,7 @@ export function createLegacyEvents({ dir = null, logger = null } = {}) {
       throw legacyError('legacy_event_corrupt', `invalid JSON in ${file}: ${error.message}`);
     }
     const record = doc && typeof doc === 'object' && doc.record && typeof doc.record === 'object' ? doc.record : doc;
-    if (!record || !Number.isInteger(record.seq)) {
+    if (!record || !Number.isSafeInteger(record.seq)) {
       throw legacyError('legacy_event_corrupt', `legacy event ${file} has no integer seq`);
     }
     if (record.seq !== seq) {
@@ -96,12 +134,20 @@ export function createLegacyEvents({ dir = null, logger = null } = {}) {
 
   /**
    * Read `[from, to]` inclusive. Missing records are reported, never invented.
+   * Validates `projectId` and safe-integer bounds before any file operation.
    * @returns {{events: object[], missing: number[]}}
    */
   function readRange(projectId, from, to) {
+    assertValidProjectId(projectId);
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to)) {
+      throw legacyError('invalid_seq_range', `legacy event range must use safe integers: [${from}, ${to}]`);
+    }
     const events = [];
     const missing = [];
-    if (!enabled() || to < from) return { events, missing };
+    if (to < from) return { events, missing };
+    assertValidSeq(from);
+    assertValidSeq(to);
+    if (!enabled()) return { events, missing };
     for (let seq = from; seq <= to; seq += 1) {
       const file = fileFor(projectId, seq);
       const text = readText(file);
@@ -115,6 +161,8 @@ export function createLegacyEvents({ dir = null, logger = null } = {}) {
   }
 
   function readOne(projectId, seq) {
+    assertValidProjectId(projectId);
+    assertValidSeq(seq);
     if (!enabled()) return null;
     const file = fileFor(projectId, seq);
     const text = readText(file);
@@ -123,16 +171,17 @@ export function createLegacyEvents({ dir = null, logger = null } = {}) {
   }
 
   function has(projectId, seq) {
+    assertValidProjectId(projectId);
+    assertValidSeq(seq);
+    if (!enabled()) return false;
     const file = fileFor(projectId, seq);
     if (!file) return false;
-    try {
-      return fs.existsSync(file);
-    } catch {
-      return false;
-    }
+    return statWithRetry(file) !== null;
   }
 
   function deleteOne(projectId, seq) {
+    assertValidProjectId(projectId);
+    assertValidSeq(seq);
     const file = fileFor(projectId, seq);
     if (!file) return false;
     try {
@@ -146,6 +195,7 @@ export function createLegacyEvents({ dir = null, logger = null } = {}) {
 
   /** Every legacy seq on disk for one project (maintenance/compaction only). */
   function listSeqs(projectId) {
+    assertValidProjectId(projectId);
     if (!enabled()) return [];
     const prefix = `${projectId}__e`;
     const re = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)\\.json$`);
@@ -159,13 +209,17 @@ export function createLegacyEvents({ dir = null, logger = null } = {}) {
     }
     for (const name of names) {
       const match = re.exec(name);
-      if (match) seqs.push(Number(match[1]));
+      if (match) {
+        const seq = Number(match[1]);
+        if (Number.isSafeInteger(seq) && seq >= 1) seqs.push(seq);
+      }
     }
     seqs.sort((a, b) => a - b);
     return seqs;
   }
 
   function deleteProject(projectId) {
+    assertValidProjectId(projectId);
     if (!enabled()) return 0;
     let removed = 0;
     for (const seq of listSeqs(projectId)) {

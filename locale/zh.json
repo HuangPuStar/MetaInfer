@@ -1846,6 +1846,14 @@
     "ws.lineage.tokens": "tokens",
     "status.completed_unmet": "未达成",
     "status.completed_unmetHint": "节点执行完成，但报告判定目标未达成（success=false）",
-    "ws.copilot.model.keepCurrent": "保持不变 · {model}"
+    "ws.copilot.model.keepCurrent": "保持不变 · {model}",
+    "ws.trace.action.ask": "自由提问",
+    "ws.trace.compareBaseline": "基准",
+    "ws.trace.launchDur": "单次耗时",
+    "ws.usage.label.total": "总计",
+    "ws.usage.label.input": "输入",
+    "ws.usage.label.output": "输出",
+    "ws.usage.label.cacheRead": "缓存读",
+    "ws.usage.label.cacheWrite": "缓存写"
   }
 }

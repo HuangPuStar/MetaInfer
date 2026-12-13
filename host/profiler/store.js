@@ -12,8 +12,11 @@
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip as gunzipCallback } from 'node:zlib';
 import { TRACE_LIMITS, parseTraceDocument, traceSummary } from './trace.js';
+
+const gunzipAsync = promisify(gunzipCallback);
 
 // Enough for a meaningful A/B/C comparison of the same kernel family.
 const MAX_TRACES = 8;
@@ -55,8 +58,11 @@ export function createProfilerStore(options = {}) {
     return index;
   }
 
-  function rawBytesOf(index) {
-    return index && index.rawBytes instanceof Uint8Array ? index.rawBytes.byteLength : 0;
+  function estimatedBytesOf(index) {
+    const raw = index && index.rawBytes instanceof Uint8Array ? index.rawBytes.byteLength : 0;
+    const kernels = Array.isArray(index?.kernels) ? index.kernels.length : 0;
+    const ops = Array.isArray(index?.ops) ? index.ops.length : 0;
+    return raw + (kernels + ops) * 512;
   }
 
   function remember(index) {
@@ -66,15 +72,29 @@ export function createProfilerStore(options = {}) {
       traces.delete(oldest);
     }
     let total = 0;
-    for (const row of traces.values()) total += rawBytesOf(row);
-    // Evict least-recently-used traces until the raw budget fits; the newest
-    // trace always survives even when it alone is larger than the budget.
+    for (const row of traces.values()) total += estimatedBytesOf(row);
+    // Evict least-recently-used traces until the combined raw + index budget fits;
+    // the newest trace always survives even when it alone is larger than the budget.
     while (total > MAX_RAW_BYTES && traces.size > 1) {
       const oldest = traces.keys().next().value;
-      total -= rawBytesOf(traces.get(oldest));
+      total -= estimatedBytesOf(traces.get(oldest));
       traces.delete(oldest);
     }
     return index;
+  }
+
+  async function decodeGzipBounded(bytes) {
+    try {
+      return await gunzipAsync(bytes, { maxOutputLength: TRACE_LIMITS.maxBytes });
+    } catch (error) {
+      if (error?.code === 'ERR_BUFFER_TOO_LARGE' || /maxOutputLength/i.test(String(error?.message ?? ''))) {
+        throw Object.assign(
+          new Error(`decompressed trace exceeds the ${TRACE_LIMITS.maxBytes}-byte limit`),
+          { code: 'trace_too_large' },
+        );
+      }
+      throw Object.assign(new Error(`gzip decode failed: ${error?.message ?? error}`), { code: 'trace_invalid_gzip' });
+    }
   }
 
   /**
@@ -82,12 +102,13 @@ export function createProfilerStore(options = {}) {
    * @param {string} filePath
    */
   async function openPath(filePath, meta = {}) {
-    const resolved = path.resolve(String(filePath ?? ''));
-    if (!path.isAbsolute(resolved)) {
+    const rawPath = typeof filePath === 'string' ? filePath.trim() : '';
+    if (!rawPath || !path.isAbsolute(rawPath)) {
       throw Object.assign(new Error('trace path must be absolute'), { code: 'bad_request' });
     }
-    const extension = path.extname(resolved).toLowerCase();
-    if (extension !== '.json' && extension !== '.gz' && extension !== '.json.gz') {
+    const resolved = path.resolve(rawPath);
+    const lower = resolved.toLowerCase();
+    if (!lower.endsWith('.json') && !lower.endsWith('.json.gz') && !lower.endsWith('.tar.gz')) {
       throw Object.assign(new Error('trace must be a .json or .json.gz file'), { code: 'bad_request' });
     }
     const info = await stat(resolved).catch(() => null);
@@ -103,11 +124,7 @@ export function createProfilerStore(options = {}) {
     const bytes = await readFile(resolved);
     let body = bytes;
     if (looksGzip(bytes)) {
-      try {
-        body = gunzipSync(bytes);
-      } catch (error) {
-        throw Object.assign(new Error(`gzip decode failed: ${error?.message ?? error}`), { code: 'trace_invalid_gzip' });
-      }
+      body = await decodeGzipBounded(bytes);
     }
     // `.tar.gz` shows up in experiment worktrees; it cannot be indexed without
     // unpacking, so fail with a named code instead of a JSON parse error. The
@@ -155,6 +172,34 @@ export function createProfilerStore(options = {}) {
     return remember(index);
   }
 
+  async function openGzipBase64(contentBase64, name) {
+    if (typeof contentBase64 !== 'string' || contentBase64.length === 0) {
+      throw Object.assign(new Error('trace content is required'), { code: 'bad_request' });
+    }
+    const approxBytes = Math.ceil((contentBase64.length * 3) / 4);
+    if (approxBytes > TRACE_LIMITS.maxBytes) {
+      throw Object.assign(new Error('trace content is too large; open it by path instead'), { code: 'trace_too_large' });
+    }
+    const bytes = Buffer.from(contentBase64, 'base64');
+    if (bytes.byteLength === 0) {
+      throw Object.assign(new Error('trace content is required'), { code: 'bad_request' });
+    }
+    if (bytes.byteLength > TRACE_LIMITS.maxBytes) {
+      throw Object.assign(new Error('trace content is too large; open it by path instead'), { code: 'trace_too_large' });
+    }
+    const body = looksGzip(bytes) ? await decodeGzipBounded(bytes) : bytes;
+    if (looksTar(body)) {
+      throw Object.assign(new Error('trace is inside a tar archive; extract the .json first'), { code: 'trace_is_tarball' });
+    }
+    const text = body.toString('utf8');
+    const now = Date.now();
+    const displayName = typeof name === 'string' && name.trim() !== '' ? name.trim().slice(0, 200) : 'uploaded-trace.json.gz';
+    const traceId = mintId(displayName, bytes.byteLength, now);
+    const index = parseTraceDocument(text, { traceId, name: displayName, sourcePath: null });
+    index.rawBytes = bytes;
+    return remember(index);
+  }
+
   function get(traceId) {
     return typeof traceId === 'string' && traceId !== '' ? touch(traceId) : null;
   }
@@ -191,5 +236,5 @@ export function createProfilerStore(options = {}) {
     return { bytes: index.rawBytes, name: index.name };
   }
 
-  return { openPath, openContent, get, list, summary, bytes, close };
+  return { openPath, openContent, openGzipBase64, get, list, summary, bytes, close };
 }

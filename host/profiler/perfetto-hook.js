@@ -21,8 +21,13 @@
   let lastSent = '';
   let timer = null;
 
+  const targetOrigin = window.location && window.location.origin && window.location.origin !== 'null'
+    ? window.location.origin
+    : null;
+
   const post = (payload) => {
-    try { window.parent.postMessage(payload, '*'); } catch { /* parent went away */ }
+    if (!targetOrigin) return;
+    try { window.parent.postMessage(payload, targetOrigin); } catch { /* parent went away */ }
   };
 
   const panelText = () => {
@@ -68,6 +73,7 @@
   attach();
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent) return;
+    if (targetOrigin && event.origin !== targetOrigin) return;
     if (event.data === 'METAINFER-READ-SELECTION') {
       lastSent = '';
       flush();

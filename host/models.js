@@ -8,8 +8,19 @@
 import { LabError } from './git-engine.js';
 
 const CAPABILITY_TTL_MS = 60_000;
-const capabilityCache = new Map(); // `${provider}\u0000${model}` -> {at, info, error}
-const providerCatalogCache = { at: 0, value: [] };
+const NEGATIVE_CAPABILITY_TTL_MS = 5_000;
+const MAX_CAPABILITY_CACHE = 512;
+/** Per-`ctx.llm` isolated caches so distinct runtimes/tests never cross-contaminate and GC reclaims them. */
+const llmCaches = new WeakMap();
+
+function cacheForLlm(llm) {
+  let bucket = llmCaches.get(llm);
+  if (!bucket) {
+    bucket = { capabilities: new Map(), catalog: { at: 0, value: [] } };
+    llmCaches.set(llm, bucket);
+  }
+  return bucket;
+}
 
 function trimString(value, max = 200) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -164,7 +175,7 @@ export function isModelInAllowlist(project, selection) {
   if (!Array.isArray(allowed) || allowed.length === 0) return true;
   return allowed.some((entry) => {
     if (entry === '*') return true;
-    if (entry === selection.profileId) return true;
+    if (selection.profileId && entry === selection.profileId) return true;
     return entry === `${selection.provider}/${selection.model}` || entry === `${selection.provider}:${selection.model}`;
   });
 }
@@ -172,9 +183,14 @@ export function isModelInAllowlist(project, selection) {
 async function resolveCapabilities(ctx, provider, model) {
   const llm = ctx.llm;
   if (!llm) return { available: false, reason: 'llm-unavailable' };
+  const { capabilities: capabilityCache } = cacheForLlm(llm);
   const key = `${provider}\u0000${model}`;
   const cached = capabilityCache.get(key);
-  if (cached && Date.now() - cached.at < CAPABILITY_TTL_MS) return cached.value;
+  if (cached) {
+    const ttl = cached.value?.available === false ? NEGATIVE_CAPABILITY_TTL_MS : CAPABILITY_TTL_MS;
+    if (Date.now() - cached.at < ttl) return cached.value;
+    capabilityCache.delete(key);
+  }
   let value;
   try {
     const providers = typeof llm.listProviders === 'function' ? llm.listProviders() : null;
@@ -203,6 +219,10 @@ async function resolveCapabilities(ctx, provider, model) {
       available: false,
       reason: error instanceof Error ? error.message : String(error),
     };
+  }
+  if (capabilityCache.size >= MAX_CAPABILITY_CACHE) {
+    const oldestKey = capabilityCache.keys().next().value;
+    if (oldestKey !== undefined) capabilityCache.delete(oldestKey);
   }
   capabilityCache.set(key, { at: Date.now(), value });
   return value;
@@ -289,6 +309,7 @@ export function effortChoices(project, modelRef) {
 async function providerCatalog(ctx) {
   const llm = ctx.llm;
   if (!llm || typeof llm.listProviders !== 'function') return [];
+  const { catalog: providerCatalogCache } = cacheForLlm(llm);
   if (Date.now() - providerCatalogCache.at < CAPABILITY_TTL_MS) return providerCatalogCache.value;
   let value = [];
   try {
@@ -393,14 +414,19 @@ export function costOfUsage(project, selectionOrModel, usage) {
   const usageValue = usage ?? {};
   const ref = selectionOrModel ?? {};
   const option = findModelOption(project, ref);
-  const inPrice = option?.pricePerMTokIn ?? 0;
-  const outPrice = option?.pricePerMTokOut ?? 0;
+  const inPrice = Number.isFinite(Number(option?.pricePerMTokIn)) && Number(option.pricePerMTokIn) >= 0 ? Number(option.pricePerMTokIn) : 0;
+  const outPrice = Number.isFinite(Number(option?.pricePerMTokOut)) && Number(option.pricePerMTokOut) >= 0 ? Number(option.pricePerMTokOut) : 0;
   if (!option || (inPrice === 0 && outPrice === 0)) return { usd: 0, priced: false };
-  const cacheRead = usageValue.cacheReadTokens ?? 0;
-  const cachedInput = (usageValue.inputTokens ?? 0);
+  const nonNeg = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const cacheRead = nonNeg(usageValue.cacheReadTokens);
+  const cachedInput = nonNeg(usageValue.inputTokens);
+  const outputTokens = nonNeg(usageValue.outputTokens);
   const usd =
     ((cachedInput + cacheRead * 0.1) * inPrice) / 1_000_000 +
-    ((usageValue.outputTokens ?? 0) * outPrice) / 1_000_000;
+    (outputTokens * outPrice) / 1_000_000;
   return { usd: Math.round(usd * 1e6) / 1e6, priced: true };
 }
 

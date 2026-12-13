@@ -32,26 +32,72 @@ export const WAL_KINDS = Object.freeze([
   'node.snapshot',
 ]);
 
-const SCHEMA = `
+const BASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS wal (
-  seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
   project_seq INTEGER NOT NULL DEFAULT 0,
-  project_id TEXT    NOT NULL,
-  node_id    TEXT,
-  kind       TEXT    NOT NULL,
-  at         INTEGER NOT NULL,
-  actor      TEXT,
-  revision   INTEGER,
-  payload    TEXT
+  project_id  TEXT    NOT NULL,
+  node_id     TEXT,
+  kind        TEXT    NOT NULL,
+  at          INTEGER NOT NULL,
+  actor       TEXT,
+  revision    INTEGER,
+  payload     TEXT
 );
-CREATE INDEX IF NOT EXISTS wal_project_seq ON wal(project_id, project_seq);
-CREATE INDEX IF NOT EXISTS wal_project_global ON wal(project_id, seq);
-CREATE INDEX IF NOT EXISTS wal_project_node ON wal(project_id, node_id, seq);
 CREATE TABLE IF NOT EXISTS wal_meta (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
 `;
+
+const REQUIRED_WAL_INDEXES = Object.freeze([
+  { name: 'wal_project_seq', columns: ['project_id', 'project_seq'], sql: 'CREATE INDEX IF NOT EXISTS wal_project_seq ON wal(project_id, project_seq)' },
+  { name: 'wal_project_global', columns: ['project_id', 'seq'], sql: 'CREATE INDEX IF NOT EXISTS wal_project_global ON wal(project_id, seq)' },
+  { name: 'wal_project_node', columns: ['project_id', 'node_id', 'seq'], sql: 'CREATE INDEX IF NOT EXISTS wal_project_node ON wal(project_id, node_id, seq)' },
+]);
+
+function indexMatchesSpec(db, spec) {
+  const entry = db.prepare('PRAGMA index_list(wal)').all().find((row) => row.name === spec.name);
+  if (!entry || entry.unique !== 0 || entry.partial !== 0) return false;
+  const cols = db.prepare(`PRAGMA index_xinfo(${spec.name})`).all()
+    .filter((row) => row.key === 1)
+    .sort((a, b) => a.seqno - b.seqno);
+  if (cols.length !== spec.columns.length) return false;
+  for (let i = 0; i < cols.length; i += 1) {
+    if (cols[i].name !== spec.columns[i] || cols[i].desc !== 0 || cols[i].coll !== 'BINARY') {
+      return false;
+    }
+  }
+  return true;
+}
+
+function indexExists(db, name) {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) !== undefined;
+}
+
+function sleepSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    /* SharedArrayBuffer unavailable */
+  }
+}
+
+function enableWalMode(db, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  let delay = 10;
+  for (;;) {
+    try {
+      db.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (error) {
+      const busy = error?.errcode === 5 || String(error?.message ?? '').includes('database is locked');
+      if (!busy || Date.now() >= deadline) throw error;
+      sleepSync(delay);
+      delay = Math.min(100, delay * 2);
+    }
+  }
+}
 
 /**
  * Open (or create) the log.
@@ -66,34 +112,138 @@ export function createWal(options = {}) {
     if (dir && dir !== '.') fs.mkdirSync(dir, { recursive: true });
   }
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA synchronous = NORMAL');
-  db.exec('PRAGMA busy_timeout = 5000');
-  db.exec(SCHEMA);
+  let inTx = false;
 
-  // Migration: a database written before per-project numbering lacks the column.
-  const columns = db.prepare('PRAGMA table_info(wal)').all().map((row) => row.name);
-  if (!columns.includes('project_seq')) {
-    db.exec('ALTER TABLE wal ADD COLUMN project_seq INTEGER NOT NULL DEFAULT 0');
-    db.exec('DROP INDEX IF EXISTS wal_project_seq');
-    db.exec('CREATE INDEX IF NOT EXISTS wal_project_seq ON wal(project_id, project_seq)');
+  function withTx(fn) {
+    if (inTx) return fn();
+    db.exec('BEGIN IMMEDIATE');
+    inTx = true;
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch { /* no transaction left */ }
+      throw error;
+    } finally {
+      inTx = false;
+    }
   }
-  // Renumber any row that predates the column (or was written by an older build):
-  // within a project, project_seq follows the global order starting at 1.
-  db.exec(`UPDATE wal SET project_seq = (
-    SELECT COUNT(*) FROM wal AS older
-    WHERE older.project_id = wal.project_id AND older.seq <= wal.seq
-  ) WHERE project_seq = 0`);
-  for (const row of db.prepare('SELECT project_id, MAX(project_seq) AS seq FROM wal GROUP BY project_id').all()) {
-    db.prepare('INSERT INTO wal_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-      .run('pseq:' + row.project_id, String(row.seq ?? 0));
+
+  function ensureWalSchema() {
+    const readMetaInt = (key) => {
+      const row = db.prepare('SELECT value FROM wal_meta WHERE key = ?').get(key);
+      if (row === undefined || row.value === null) return 0;
+      const n = Number(row.value);
+      return Number.isSafeInteger(n) && n > 0 ? n : 0;
+    };
+
+    const inspect = () => {
+      const columns = db.prepare('PRAGMA table_info(wal)').all().map((row) => row.name);
+      const missingProjectSeq = !columns.includes('project_seq');
+      const needsIndexes = REQUIRED_WAL_INDEXES.some((spec) => !indexMatchesSpec(db, spec));
+      let hasUnnumbered = false;
+      let needsMetaSync = false;
+      if (!missingProjectSeq) {
+        hasUnnumbered = db.prepare('SELECT 1 FROM wal WHERE project_seq IS NULL OR project_seq <= 0 LIMIT 1').get() !== undefined;
+        if (!hasUnnumbered) {
+          for (const row of db.prepare('SELECT project_id, MAX(project_seq) AS maxSeq FROM wal GROUP BY project_id').all()) {
+            const maxSeq = Number(row.maxSeq) || 0;
+            if (maxSeq > readMetaInt('pseq:' + row.project_id)) {
+              needsMetaSync = true;
+              break;
+            }
+          }
+        }
+      }
+      return {
+        missingProjectSeq,
+        needsIndexes,
+        hasUnnumbered,
+        needsMetaSync,
+        needsWork: missingProjectSeq || needsIndexes || hasUnnumbered || needsMetaSync,
+      };
+    };
+
+    if (!inspect().needsWork) return;
+
+    withTx(() => {
+      const columns = db.prepare('PRAGMA table_info(wal)').all().map((row) => row.name);
+      if (!columns.includes('project_seq')) {
+        db.exec('ALTER TABLE wal ADD COLUMN project_seq INTEGER NOT NULL DEFAULT 0');
+      }
+      for (const spec of REQUIRED_WAL_INDEXES) {
+        if (!indexMatchesSpec(db, spec)) {
+          if (indexExists(db, spec.name)) db.exec(`DROP INDEX IF EXISTS ${spec.name}`);
+          db.exec(spec.sql);
+        }
+      }
+
+      const metaUpsert = db.prepare(
+        'INSERT INTO wal_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      );
+      const updateRowSeq = db.prepare('UPDATE wal SET project_seq = ? WHERE seq = ?');
+
+      // Assign unique, strictly monotonic project_seq to any unnumbered rows:
+      // - Pure legacy project (no published project_seq > 0 and no persisted pseq):
+      //   number 1..N in global seq ASC order.
+      // - Mixed DB (already has published project_seq > 0 or persisted pseq > 0):
+      //   NEVER rewrite published project_seq values or global seq; assign each
+      //   unnumbered row strictly above max(persisted pseq, max published) in
+      //   global seq ASC order so cursors stay unique and monotonic.
+      const unnumberedProjects = db.prepare(
+        'SELECT DISTINCT project_id FROM wal WHERE project_seq IS NULL OR project_seq <= 0',
+      ).all();
+      for (const { project_id: pid } of unnumberedProjects) {
+        const persisted = readMetaInt('pseq:' + pid);
+        const pub = db.prepare(
+          'SELECT COALESCE(MAX(project_seq), 0) AS maxPub, COUNT(*) AS pubCount FROM wal WHERE project_id = ? AND project_seq > 0',
+        ).get(pid);
+        const maxPub = Number(pub?.maxPub) || 0;
+        const pubCount = Number(pub?.pubCount) || 0;
+        let nextSeq = (pubCount === 0 && persisted === 0) ? 1 : (Math.max(persisted, maxPub) + 1);
+        const rows = db.prepare(
+          'SELECT seq FROM wal WHERE project_id = ? AND (project_seq IS NULL OR project_seq <= 0) ORDER BY seq ASC',
+        ).all(pid);
+        let lastAssigned = Math.max(persisted, maxPub);
+        for (const row of rows) {
+          updateRowSeq.run(nextSeq, row.seq);
+          lastAssigned = nextSeq;
+          nextSeq += 1;
+        }
+        metaUpsert.run('pseq:' + pid, String(lastAssigned));
+      }
+
+      // Ensure wal_meta high-water marks never lag behind MAX(project_seq) and
+      // never roll backwards below an already-persisted higher counter.
+      for (const row of db.prepare('SELECT project_id, MAX(project_seq) AS maxSeq FROM wal GROUP BY project_id').all()) {
+        const persisted = readMetaInt('pseq:' + row.project_id);
+        const target = Math.max(persisted, Number(row.maxSeq) || 0);
+        if (target > persisted) {
+          metaUpsert.run('pseq:' + row.project_id, String(target));
+        }
+      }
+    });
+  }
+
+  try {
+    // Set busy_timeout BEFORE journal_mode=WAL and schema migration so
+    // concurrent openers serialize cleanly instead of failing with SQLITE_BUSY.
+    db.exec('PRAGMA busy_timeout = 5000');
+    enableWalMode(db, 5000);
+    db.exec('PRAGMA synchronous = NORMAL');
+    db.exec(BASE_SCHEMA);
+    ensureWalSchema();
+  } catch (error) {
+    try { db.close(); } catch { /* already closed */ }
+    throw error;
   }
 
   const insertStmt = db.prepare(
     'INSERT INTO wal (project_seq, project_id, node_id, kind, at, actor, revision, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   );
-  // Per-project counter: one row in wal_meta, bumped in the same statement so two
-  // writers cannot mint the same project_seq. It restarts at 1 for every project.
+  // Per-project counter: one row in wal_meta, bumped inside the same write
+  // transaction as the wal row so failed inserts never burn a sequence number.
   const nextProjectSeqStmt = db.prepare(
     `INSERT INTO wal_meta (key, value) VALUES (?, '1')
      ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
@@ -103,6 +253,8 @@ export function createWal(options = {}) {
   const metaSet = db.prepare('INSERT INTO wal_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
   const latestStmt = db.prepare('SELECT COALESCE(MAX(project_seq), 0) AS seq, COALESCE(MAX(seq), 0) AS globalSeq FROM wal WHERE project_id = ?');
   const countStmt = db.prepare('SELECT COUNT(*) AS n FROM wal WHERE project_id = ?');
+  const deleteRowsStmt = db.prepare('DELETE FROM wal WHERE project_id = ?');
+  const deleteMetaStmt = db.prepare('DELETE FROM wal_meta WHERE key IN (?, ?)');
 
   function meta(key) {
     const row = metaGet.get(key);
@@ -110,39 +262,41 @@ export function createWal(options = {}) {
   }
 
   /**
-   * Append one entry. Returns `{ seq, at }`.
-   * `payload` is stored as JSON; pass a plain object.
+   * Append one entry atomically. Returns `{ seq, projectSeq, at }`.
+   * `payload` is serialized BEFORE modifying `wal_meta` so serialization errors
+   * never burn a sequence number.
    */
   function append({ projectId, nodeId = null, kind, actor = null, revision = null, payload = null }) {
     if (typeof projectId !== 'string' || projectId === '') throw new Error('wal.append: projectId is required');
     if (typeof kind !== 'string' || kind === '') throw new Error('wal.append: kind is required');
-    const at = now();
-    const projectSeq = Number(nextProjectSeqStmt.get('pseq:' + projectId)?.seq ?? 0);
-    const result = insertStmt.run(
-      projectSeq,
-      projectId,
-      nodeId === null ? null : String(nodeId),
-      kind,
-      at,
-      actor === null ? null : String(actor),
-      revision === null ? null : Number(revision),
-      payload === null ? null : JSON.stringify(payload),
-    );
-    return { seq: Number(result.lastInsertRowid), projectSeq, at };
+    const serializedPayload = payload === null ? null : JSON.stringify(payload);
+    const normalizedNodeId = nodeId === null ? null : String(nodeId);
+    const normalizedActor = actor === null ? null : String(actor);
+    const normalizedRevision = revision === null ? null : Number(revision);
+    return withTx(() => {
+      const at = now();
+      const projectSeq = Number(nextProjectSeqStmt.get('pseq:' + projectId)?.seq ?? 0);
+      const result = insertStmt.run(
+        projectSeq,
+        projectId,
+        normalizedNodeId,
+        kind,
+        at,
+        normalizedActor,
+        normalizedRevision,
+        serializedPayload,
+      );
+      return { seq: Number(result.lastInsertRowid), projectSeq, at };
+    });
   }
 
-  /** Append many entries atomically (used by the one-time backfill). */
+  /** Append many entries atomically; failure mid-batch rolls back every row & counter. */
   function appendMany(entries) {
-    const out = [];
-    db.exec('BEGIN');
-    try {
+    return withTx(() => {
+      const out = [];
       for (const entry of entries) out.push(append(entry));
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-    return out;
+      return out;
+    });
   }
 
   function decode(row) {
@@ -169,7 +323,7 @@ export function createWal(options = {}) {
    * @param {object} input
    * @param {string} input.projectId
    * @param {number} [input.fromSeq] exclusive lower bound: only entries with seq > fromSeq
- *                                  (cursor semantics: pass the last seq you handled)
+   *                                  (cursor semantics: pass the last seq you handled)
    * @param {number|null} [input.toSeq] inclusive upper bound (default: latest)
    * @param {string|null} [input.nodeId] only this node
    * @param {string[]|null} [input.kinds] only these kinds
@@ -186,36 +340,55 @@ export function createWal(options = {}) {
     const toSeq = Number.isFinite(input.toSeq) ? Math.trunc(input.toSeq) : null;
     const nodeId = typeof input.nodeId === 'string' && input.nodeId !== '' ? input.nodeId : null;
     const kinds = Array.isArray(input.kinds) && input.kinds.length > 0 ? input.kinds.filter((kind) => typeof kind === 'string') : null;
-    const cursorSeq = decodeCursor(input.cursor);
+    const parsedCursor = parseCursor(input.cursor);
 
     const where = ['project_id = ?'];
     const params = [projectId];
-    let lower = fromSeq;
-    if (cursorSeq !== null && order === 'asc') lower = Math.max(lower, cursorSeq);
-    if (cursorSeq !== null && order === 'desc') {
-      // Descending pages walk backwards from the cursor.
-      where.push('project_seq < ?');
-      params.push(cursorSeq);
+    if (fromSeq > 0) {
+      where.push('project_seq > ?');
+      params.push(fromSeq);
     }
-    if (lower > 0) { where.push('project_seq > ?'); params.push(lower); }
-    if (toSeq !== null) { where.push('project_seq <= ?'); params.push(toSeq); }
+    if (toSeq !== null) {
+      where.push('project_seq <= ?');
+      params.push(toSeq);
+    }
+    if (parsedCursor !== null) {
+      if (order === 'asc') {
+        if (parsedCursor.seq !== null) {
+          where.push('(project_seq > ? OR (project_seq = ? AND seq > ?))');
+          params.push(parsedCursor.projectSeq, parsedCursor.projectSeq, parsedCursor.seq);
+        } else {
+          where.push('project_seq > ?');
+          params.push(parsedCursor.projectSeq);
+        }
+      } else if (parsedCursor.seq !== null) {
+        // Descending pages walk backwards by (project_seq, seq) tuple so legacy
+        // duplicate positive project_seq rows are never skipped.
+        where.push('(project_seq < ? OR (project_seq = ? AND seq < ?))');
+        params.push(parsedCursor.projectSeq, parsedCursor.projectSeq, parsedCursor.seq);
+      } else {
+        where.push('project_seq < ?');
+        params.push(parsedCursor.projectSeq);
+      }
+    }
     if (nodeId !== null) { where.push('node_id = ?'); params.push(nodeId); }
     if (kinds !== null) {
       where.push('kind IN (' + kinds.map(() => '?').join(', ') + ')');
       params.push(...kinds);
     }
-    const sql = `SELECT * FROM wal WHERE ${where.join(' AND ')} ORDER BY project_seq ${order.toUpperCase()} LIMIT ${limit + 1}`;
+    const dir = order.toUpperCase();
+    const sql = `SELECT * FROM wal WHERE ${where.join(' AND ')} ORDER BY project_seq ${dir}, seq ${dir} LIMIT ${limit + 1}`;
     const rows = db.prepare(sql).all(...params).map(decode);
     const hasMore = rows.length > limit;
     const entries = hasMore ? rows.slice(0, limit) : rows;
-    const last = entries.length > 0 ? entries[entries.length - 1].projectSeq : null;
+    const lastEntry = entries.length > 0 ? entries[entries.length - 1] : null;
     return {
       projectId,
       order,
       entries,
       count: entries.length,
       hasMore,
-      nextCursor: hasMore && last !== null ? encodeCursor(last) : null,
+      nextCursor: hasMore && lastEntry !== null ? encodeCursor(lastEntry.projectSeq, lastEntry.seq) : null,
       latestSeq: latestSeq(projectId),
       latestGlobalSeq: latestGlobalSeq(projectId),
       fromSeq,
@@ -241,54 +414,97 @@ export function createWal(options = {}) {
   }
 
   /**
-   * Seed the log for a project that predates it, exactly once.
+   * Seed the log for a project that predates it, atomically and exactly once.
    *
-   * Existing nodes become one `node.snapshot` entry each, so a fresh cursor at 0
-   * still learns the current graph; a project created afterwards starts empty and
-   * gets `node.created` entries as it grows.
+   * Checking `backfill:<projectId>`, appending all `node.snapshot` rows, and
+   * setting the marker run in a single transaction so a crash can never leave
+   * partial snapshots or duplicate them on restart.
    */
   function ensureBackfill(projectId, nodes, { actor = 'host:backfill' } = {}) {
+    if (typeof projectId !== 'string' || projectId === '') throw new Error('wal.ensureBackfill: projectId is required');
     const key = 'backfill:' + projectId;
-    if (meta(key) !== null) return { seeded: 0, done: true };
     const list = Array.isArray(nodes) ? nodes : [];
-    if (list.length > 0) {
-      appendMany(list.map((node) => ({
-        projectId,
-        nodeId: node?.id ?? null,
-        kind: 'node.snapshot',
-        actor,
-        revision: node?.rev ?? null,
-        payload: {
-          status: node?.status ?? null,
-          title: node?.title ?? '',
-          priority: node?.priority?.class ?? null,
-          parentId: node?.parentId ?? null,
-          rev: node?.rev ?? 0,
-        },
-      })));
-    }
-    metaSet.run(key, String(now()));
-    return { seeded: list.length, done: true };
+    return withTx(() => {
+      if (meta(key) !== null) return { seeded: 0, done: true };
+      for (const node of list) {
+        append({
+          projectId,
+          nodeId: node?.id ?? null,
+          kind: 'node.snapshot',
+          actor,
+          revision: node?.rev ?? null,
+          payload: {
+            status: node?.status ?? null,
+            title: node?.title ?? '',
+            priority: node?.priority?.class ?? null,
+            parentId: node?.parentId ?? null,
+            rev: node?.rev ?? 0,
+          },
+        });
+      }
+      metaSet.run(key, String(now()));
+      return { seeded: list.length, done: true };
+    });
+  }
+
+  /** Remove all WAL rows and exact meta keys for one deleted project. */
+  function deleteProject(projectId) {
+    if (typeof projectId !== 'string' || projectId === '') return { deletedRows: 0 };
+    return withTx(() => {
+      const res = deleteRowsStmt.run(projectId);
+      deleteMetaStmt.run('pseq:' + projectId, 'backfill:' + projectId);
+      return { deletedRows: Number(res?.changes ?? 0) };
+    });
+  }
+
+  function isBackfilled(projectId) {
+    if (typeof projectId !== 'string' || projectId === '') return false;
+    return meta('backfill:' + projectId) !== null;
   }
 
   function close() {
     try { db.close(); } catch { /* already closed */ }
   }
 
-  return { file, append, appendMany, query, latestSeq, latestGlobalSeq, count, ensureBackfill, close };
+  return { file, append, appendMany, query, latestSeq, latestGlobalSeq, count, isBackfilled, ensureBackfill, deleteProject, close };
 }
 
-/** Cursor is the seq as a string; kept opaque so the encoding can change. */
-export function encodeCursor(seq) {
+/**
+ * Opaque WAL cursor. Composite format `w<projectSeq>:<seq>` disambiguates legacy
+ * duplicate positive `project_seq` rows; legacy `w<projectSeq>` remains accepted.
+ */
+export function encodeCursor(seq, globalSeq = null) {
+  if (Number.isSafeInteger(globalSeq) && globalSeq >= 0) {
+    return `w${seq}:${globalSeq}`;
+  }
   return 'w' + String(seq);
 }
 
-export function decodeCursor(cursor) {
+function parseCursor(cursor) {
   if (typeof cursor !== 'string') return null;
-  const match = /^w(\d+)$/.exec(cursor.trim());
-  if (match === null) return null;
-  const seq = Number(match[1]);
-  return Number.isSafeInteger(seq) && seq >= 0 ? seq : null;
+  const trimmed = cursor.trim();
+  const composite = /^w(\d+):(\d+)$/.exec(trimmed);
+  if (composite !== null) {
+    const projectSeq = Number(composite[1]);
+    const seq = Number(composite[2]);
+    if (Number.isSafeInteger(projectSeq) && projectSeq >= 0 && Number.isSafeInteger(seq) && seq >= 0) {
+      return { projectSeq, seq };
+    }
+    return null;
+  }
+  const legacy = /^w(\d+)$/.exec(trimmed);
+  if (legacy !== null) {
+    const projectSeq = Number(legacy[1]);
+    if (Number.isSafeInteger(projectSeq) && projectSeq >= 0) {
+      return { projectSeq, seq: null };
+    }
+  }
+  return null;
+}
+
+export function decodeCursor(cursor) {
+  const parsed = parseCursor(cursor);
+  return parsed ? parsed.projectSeq : null;
 }
 
 /**

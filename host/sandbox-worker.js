@@ -52,8 +52,21 @@ export function createSandboxWorkerPolicy({ ctx, readOwner, backend, commitBindi
     },
   });
   const offCreated = ctx.on('agent/created', async ({ agent }) => {
+    // Prune stale finished/unknown entries so long-lived Hosts do not leak Agent graphs.
+    if (authorized.size > 32) {
+      for (const [id, entry] of authorized) {
+        try {
+          const live = readOwner(id);
+          if (!live || live.node.status !== 'running' || live.node.sessionId !== id || live.node.currentAttempt !== entry.scope.attempt) {
+            authorized.delete(id);
+          }
+        } catch {
+          authorized.delete(id);
+        }
+      }
+    }
     const owner = agent && readOwner(agent.id);
-    const preset = agent?.session?.header?.agentPreset;
+    const preset = agent?.session?.header?.agentPreset ?? agent?.session?.header?.meta?.agentPreset;
     if (!owner && preset !== SANDBOX_PRESET) return;
     requireSafe(!disposed && owner && preset === SANDBOX_PRESET, 'Sandbox worker requires its persona-only preset and unique node owner.');
     const scope = scopeOf(owner.project, owner.node);

@@ -5,9 +5,7 @@
  * The runtime owns session/agent handles (memory only); durable node state lives in
  * the ProjectStore. Killing on timeout is plain Host code — never an Agent.
  */
-import { readFile, readdir, readlink } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import path from 'node:path';
 import { LabError } from './git-engine.js';
 import {
   cleanModelRef,
@@ -23,11 +21,49 @@ import { ExecutionLog, executionLogPath } from './execution-log.js';
 import { newSessionId } from './store.js';
 import { startActivation } from './subagent-compat.js';
 import { prepareRemoteRun } from './remote-run.js';
-import { DEFAULT_MERGE_PROMPT, DEFAULT_WORKER_PREFIX, WORKER_RULES } from './prompts.js';
+import { DEFAULT_WORKER_PREFIX, WORKER_RULES } from './prompts.js';
 import { applyPredictionToNode } from './kernel/prediction.js';
 import { failureCode, failureDiagnostic, failureMessage } from './failure.js';
 import { assertModelSchema } from './schema-check.js';
 import { isNonBlockingSuccessor } from './kernel/runnable.js';
+import { isSandboxNode } from './gc.js';
+import { isClusterOrFleetNode, hasActiveLogicHold } from './reconcile.js';
+import {
+  ACTIVITY_EVENT_TYPES,
+  ACTIVITY_WRITE_INTERVAL_MS,
+  MERGE_STALL_MS,
+  blocksText,
+  externalUsage,
+  isTurnActivityEvent,
+  mergeAttemptStalled,
+  sameFsPath,
+  sleep,
+  turnIdOf,
+} from './runtime/activity.js';
+import {
+  checkGpu as checkGpuRuntime,
+  cleanupNodeRuntime as cleanupNodeRuntimeWithCtx,
+  killSessionJobs as killSessionJobsWithCtx,
+  reapWorktree,
+} from './runtime/reaper.js';
+import {
+  buildMergePrompt,
+  ensureUnionMergeAttributes as ensureUnionMergeAttributesWithGit,
+  formatLocalLeaseConstraint,
+  mergeResolutionOf as mergeResolutionOfWithGit,
+  probeMergeCommit as probeMergeCommitWithGit,
+  verifyCommittedFilesNoConflictMarkers as verifyCommittedFilesNoConflictMarkersWithGit,
+  verifyMergeParents as verifyMergeParentsWithGit,
+} from './runtime/merge.js';
+
+export {
+  ACTIVITY_EVENT_TYPES,
+  ACTIVITY_WRITE_INTERVAL_MS,
+  MERGE_STALL_MS,
+  isTurnActivityEvent,
+  mergeAttemptStalled,
+  turnIdOf,
+};
 
 /** JSON schema accepted by DSH's structured-output tool (supported subset only). */
 export const NODE_REPORT_SCHEMA = {
@@ -135,179 +171,12 @@ export function normalizeNodeReport(report) {
   };
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function blocksText(blocks) {
-  if (!Array.isArray(blocks)) return '';
-  return blocks
-    .map((block) => (block && block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
-    .filter(Boolean)
-    .join('\n')
-    .trim();
-}
-
-/** Session events that mean a running turn is still making progress (K8/1.3). */
-export const ACTIVITY_EVENT_TYPES = Object.freeze([
-  'turn/start',
-  'assistant/message',
-  'tool/call',
-  'tool/use',
-  'tool/result',
-  'reasoning/message',
-  'step/start',
-  'step/end',
-]);
-
-/** Minimum spacing between durable activity writes for one node, per turn. */
-export const ACTIVITY_WRITE_INTERVAL_MS = 30_000;
-
-/** True for assistant chunks, tool calls/results, reasoning and step boundaries. */
-export function isTurnActivityEvent(event) {
-  const type = typeof event?.type === 'string' ? event.type : '';
-  if (!type || type === 'turn/end') return false;
-  return ACTIVITY_EVENT_TYPES.includes(type)
-    || type.startsWith('step/')
-    || type.startsWith('tool/')
-    || type.startsWith('assistant/')
-    || type.startsWith('reasoning/');
-}
-
-/** The turn id is only used to let the first event of a new turn bypass throttle. */
-export function turnIdOf(event) {
-  const data = event?.data;
-  return data?.turnId ?? data?.turn?.id ?? event?.turnId ?? null;
-}
-
-/**
- * A merge turn is one model turn of short tool calls, so silence is unambiguous:
- * the provider stream died. The watchdog ends the attempt instead of holding the
- * slot until the node deadline (which used to fail it with an opaque
- * "Host attempt terminated" twenty minutes later).
- */
-export const MERGE_STALL_MS = 6 * 60_000;
-
-/** @returns {boolean} true when a running merge attempt has been silent too long. */
-export function mergeAttemptStalled({ kind, phase, lastActivityAt, now = Date.now(), stallMs = MERGE_STALL_MS }) {
-  if (kind !== 'merge' || phase !== 'running') return false;
-  const last = Number(lastActivityAt) || 0;
-  return last > 0 && now - last >= Math.max(0, Number(stallMs) || 0);
-}
-
-/** Compare filesystem paths across Windows slash/case normalisation. */
-function sameFsPath(left, right) {
-  if (typeof left !== 'string' || typeof right !== 'string') return left === right;
-  try {
-    const a = path.resolve(left);
-    const b = path.resolve(right);
-    return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
-  } catch {
-    return left === right;
-  }
-}
-
-function isAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * A zombie still answers `kill(pid, 0)` but holds no CPU, memory, or GPU
- * context; reporting it as a leftover would turn a clean reap into a false
- * alarm. Missing /proc entry means the process is already gone.
- */
-async function isZombie(pid) {
-  try {
-    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
-    const stateIndex = stat.lastIndexOf(')') + 2;
-    return stat.slice(stateIndex, stateIndex + 1) === 'Z';
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Process-reaper platform fact. Linux uses /proc; macOS has no /proc and the
- * Windows process model exposes no stable per-process cwd API through Node, so
- * those platforms rely on DSH session-job cancellation (job objects on Windows)
- * plus this best-effort scan. Never pretend a reaper ran when it could not.
- */
-function reaperPlatform() {
-  if (process.platform === 'linux') return { kind: 'proc', supported: true, note: null };
-  if (process.platform === 'darwin') return { kind: 'best-effort', supported: false, note: 'macOS has no /proc; worktree-cwd process reaping is best-effort; DSH job cancellation remains the primary cleanup path.' };
-  if (process.platform === 'win32') return { kind: 'unsupported', supported: false, note: 'Windows has no /proc cwd scan; the lab relies on DSH session-job cancellation (job objects) for process-tree cleanup. GPU verification still runs.' };
-  return { kind: 'unsupported', supported: false, note: `Process-cwd reaping is unsupported on ${process.platform}; DSH job cancellation remains the primary cleanup path.` };
-}
-
-/**
- * @returns {Promise<number[]>} processes whose cwd is inside the worktree.
- * Linux only; other platforms return [] and report their reaper fact separately.
- */
-async function scanWorktreePids(worktreePath) {
-  if (process.platform !== 'linux') return [];
-  let entries;
-  try {
-    entries = await readdir('/proc');
-  } catch {
-    return [];
-  }
-  const prefix = worktreePath.endsWith(path.sep) ? worktreePath : worktreePath + path.sep;
-  const found = [];
-  for (const name of entries) {
-    if (!/^\d+$/.test(name)) continue;
-    const pid = Number(name);
-    if (pid === process.pid) continue;
-    try {
-      const cwd = await readlink(`/proc/${name}/cwd`);
-      if (cwd === worktreePath || cwd.startsWith(prefix)) found.push(pid);
-    } catch {
-      // process vanished or /proc entry unreadable
-    }
-  }
-  return found;
-}
-
-/** Terminate known PIDs with a cheap platform-appropriate sequence. */
-async function terminatePids(pids) {
-  if (pids.length === 0) return;
-  if (process.platform === 'win32') {
-    for (const pid of pids) {
-      try {
-        process.kill(pid);
-      } catch {
-        // already gone or access denied
-      }
-    }
-    return;
-  }
-  for (const pid of pids) {
-    try {
-      process.kill(pid, 'SIGTERM');
-    } catch {
-      // already gone
-    }
-  }
-  await sleep(400);
-  for (const pid of pids) {
-    if (!isAlive(pid)) continue;
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      // already gone
-    }
-  }
-}
-
 /**
  * @param {{ctx: object, store: object, git: object}} deps
  */
 const WIP_CHECKPOINT_MS = 10 * 60_000;
 const MERGE_STALL_SWEEP_MS = 60_000;
+const UNION_MERGE_RULES = Object.freeze(['NOTES.md merge=union', 'results/* merge=union']);
 
 export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, sandboxFactory, sandboxBackend, sandboxAdmission, hostAdmission }) {
   const active = new Map(); // key -> entry
@@ -322,8 +191,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       anchor: ensureAnchor, releaseAnchor: disposeAnchor, usage: sessionUsage } }) : null;
 
   function needsSandbox(node) {
-    return Boolean(node && ((node.execution && Object.hasOwn(node.execution, 'sandboxProfile'))
-      || node.sandbox?.backend === 'opensandbox' || node.admission?.broker === 'sandbox-admission' || node.sandboxGate));
+    return isSandboxNode(node);
   }
   function sandboxLane() {
     if (!sandboxRuntime) throw new LabError('sandbox_unavailable', 'Sandbox execution is not connected; do not run this node locally.', 409);
@@ -395,9 +263,13 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         ...(status === 'held' ? { retryable: false, code } : {}) } };
   }
   async function hostChange(entry, eventType, change, options = {}) {
+    if (entry.shrinking) {
+      try { await entry.shrinking; } catch { /* shrink failure reconciles via shrinkNeeds */ }
+    }
     const priorStatus = hostNode(entry).status, phase = entry.phase;
     let written;
     await store.withProjectLock(entry.projectId, async () => {
+      await kernel.executor.ensureRecoveredLocked?.(entry.projectId);
       const project = hostCopy(requireProject(entry.projectId)), node = hostNode(entry);
       if (node.status !== priorStatus || entry.phase !== phase) throw new LabError('host_budget_held', 'Host lifecycle changed while waiting for the project lock', 409);
       if (Number.isInteger(options.expectedRevision) && options.expectedRevision !== project.revision) throw new LabError('stale_basis', 'project revision changed since authorization', 409);
@@ -413,58 +285,58 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     });
     return written;
   }
+  function releaseClusterLeaseHold(entry) {
+    const hold = entry?.clusterLeaseHold;
+    if (!hold) return;
+    entry.clusterLeaseHold = null;
+    try { hold.release?.(); } catch { /* idempotent */ }
+  }
+  async function assertClusterHostPermitLive(entry) {
+    if (!entry?.hostManaged || entry.rawAdmissionLease?.broker !== 'cluster') return;
+    const current = hostLive(entry);
+    const verified = await hostAdmission.verify(
+      hostCopy(requireProject(entry.projectId)),
+      current,
+      hostCopy(entry.rawAdmissionLease),
+      entry.decisionId,
+    );
+    hostLive(entry);
+    if (verified !== true) {
+      throw new LabError('host_budget_permit', 'Cluster lease was invalidated before worker activation', 409);
+    }
+  }
   async function hostDisposeHandles(entry) {
     if (entry.wipTimer) { clearInterval(entry.wipTimer); entry.wipTimer = null; }
     if (entry.stallTimer) { clearInterval(entry.stallTimer); entry.stallTimer = null; }
+    if (entry.owner?.sessionId) pendingFollowUps.delete(entry.owner.sessionId);
     const activation = entry.activation; entry.activation = null;
     try { await activation?.dispose?.(); } finally { await disposeAnchor({ anchorSessionId: entry.owner.anchorSessionId }); }
   }
+  async function hostCleanupEntry(entry) {
+    const key = keyOf(entry.projectId, entry.nodeId);
+    try {
+      await hostDisposeHandles(entry);
+    } catch {
+      // Once a Host attempt has already settled (or failed out before launch),
+      // handle/anchor disposal errors must never skip releasing this entry's
+      // local lease hold or removing this exact stale entry from active maps.
+    } finally {
+      releaseClusterLeaseHold(entry);
+      if (active.get(key) === entry) {
+        active.delete(key);
+        deadlines.delete(key);
+      }
+    }
+  }
   /** Union driver for append-only conflict files, scoped to this worktree. */
   async function ensureUnionMergeAttributes(worktreePath) {
-    if (typeof worktreePath !== 'string' || worktreePath === '') return;
-    try {
-      const rawGitDir = (await git.runGit(['-C', worktreePath, 'rev-parse', '--git-dir'], { cwd: worktreePath, timeoutMs: 30_000 })).stdout.trim();
-      if (rawGitDir === '') return;
-      // Linked worktrees return an absolute path, the main checkout a relative
-      // one — resolve against the worktree so we never write into the wrong
-      // repository's info/attributes.
-      const gitDir = path.resolve(worktreePath, rawGitDir);
-      const { mkdir, readFile, writeFile } = await import('node:fs/promises');
-      const infoDir = path.join(gitDir, 'info');
-      await mkdir(infoDir, { recursive: true });
-      const attrPath = path.join(infoDir, 'attributes');
-      const rules = ['NOTES.md merge=union', 'results/* merge=union'];
-      let existing = '';
-      try { existing = await readFile(attrPath, 'utf8'); } catch { existing = ''; }
-      const missing = rules.filter((rule) => !existing.split('\n').some((line) => line.trim() === rule));
-      if (missing.length > 0) {
-        await writeFile(attrPath, existing + (existing !== '' && !existing.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n');
-      }
-    } catch { /* the merge still works; conflicts fall back to the worker */ }
+    return ensureUnionMergeAttributesWithGit(git, worktreePath, UNION_MERGE_RULES);
   }
 
   /** #8: is the worktree's HEAD already a valid merge commit for this node?
    * All parents must be ancestors of HEAD, no MERGE_HEAD, no conflict markers. */
   async function probeMergeCommit(node) {
-    const worktree = node?.git?.worktreePath;
-    if (typeof worktree !== 'string' || worktree === '') return { valid: false };
-    try {
-      const mergeHead = await git.runGit(['-C', worktree, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: worktree, timeoutMs: 30_000 });
-      if (mergeHead.code === 0) return { valid: false, reason: 'MERGE_HEAD open' };
-      const head = (await git.runGit(['-C', worktree, 'rev-parse', 'HEAD'], { cwd: worktree, timeoutMs: 30_000 })).stdout.trim();
-      const unmerged = await git.runGit(['-C', worktree, 'diff', '--name-only', '--diff-filter=U'], { cwd: worktree, timeoutMs: 30_000 });
-      if (unmerged.stdout.trim() !== '') return { valid: false, head, reason: 'unmerged files' };
-      for (const parentId of node.parentIds ?? []) {
-        const parent = store.getNode(node.projectId, parentId);
-        const parentHead = parent?.git?.headCommit;
-        if (!parentHead) continue;
-        const anc = await git.runGit(['-C', worktree, 'merge-base', '--is-ancestor', parentHead, 'HEAD'], { cwd: worktree, timeoutMs: 30_000 });
-        if (anc.code !== 0) return { valid: false, head, reason: `parent ${parentId} not an ancestor of HEAD` };
-      }
-      return { valid: true, head };
-    } catch (error) {
-      return { valid: false, reason: String(error instanceof Error ? error.message : error) };
-    }
+    return probeMergeCommitWithGit(git, store, node);
   }
 
   async function hostTerminal(entry, status, details = {}) {
@@ -473,6 +345,9 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       forNodeId: payload.forNodeId ?? null, reason: payload.reason ?? 'higher-priority work needed this slot',
       causeId: payload.causeId ?? `preempt:${entry.nodeId}:${requestedAt}`,
       appeal: { status: 'open', deadlineAt: Date.now() + 24 * 60 * 60_000, endpoint: '/api/metainfer-research-lab/preemption/appeal' } } : null;
+    if (entry.wipCommit) {
+      try { await entry.wipCommit; } catch { /* best effort */ }
+    }
     let cleanup = details.cleanup;
     hostNode(entry);
     if (!cleanup) {
@@ -495,7 +370,8 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       const policy = project.config?.diskPolicy ?? {};
       const maxUntrackedMb = Number(policy.maxUntrackedMb ?? 200);
       const maxFileMb = Number(policy.maxFileMb ?? 100);
-      const files = typeof git?.untrackedFiles === 'function' ? await git.untrackedFiles(hostLive(entry).git.worktreePath) : [];
+      const currentWorktree = hostNode(entry).git?.worktreePath;
+      const files = currentWorktree && typeof git?.untrackedFiles === 'function' ? await git.untrackedFiles(currentWorktree) : [];
       const totalBytes = files.reduce((sum, file) => sum + Number(file.size ?? 0), 0);
       const largest = files.reduce((max, file) => (Number(file.size ?? 0) > Number(max?.size ?? 0) ? file : max), null);
       const tooMuch = maxUntrackedMb > 0 && totalBytes > maxUntrackedMb * 1024 * 1024;
@@ -511,13 +387,15 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         };
       }
     } catch { /* the warning is best effort and must never mask the terminal status */ }
+    let wipHead = null;
     if (status !== 'completed' && details.stage === 'timeout') {
-      // Preserve whatever the worker produced before a timebox expiry is recorded.
-      // Other failures keep the old contract: never commit on a tree whose branch
-      // may have been changed by the worker.
+      // Preserve non-merge worker progress before timeout; skip merges so open conflicts are never staged.
       try {
-        const live = hostLive(entry);
-        await git.commitWorktree(requireProject(entry.projectId), live, `wip(${live.id}): checkpoint before ${status}`);
+        const snapshotNode = hostNode(entry);
+        if (snapshotNode.kind !== 'merge') {
+          const wip = await git.commitWorktree(requireProject(entry.projectId), snapshotNode, `wip(${snapshotNode.id}): checkpoint before ${status}`);
+          if (wip?.head) wipHead = wip.head;
+        }
       } catch { /* best effort: never mask the terminal status */ }
     }
     // A merge node whose timebox fired AFTER the worktree was already committed
@@ -528,13 +406,13 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     let terminalStatus = status;
     let mergeProbe = null;
     if (status === 'failed' && (() => { const node = requireNode(entry.projectId, entry.nodeId); return node.kind === 'merge'; })()) {
-      try { mergeProbe = await probeMergeCommit(hostLive(entry)); } catch { mergeProbe = null; }
+      try { mergeProbe = await probeMergeCommit(hostNode(entry)); } catch { mergeProbe = null; }
       if (mergeProbe?.valid === true) terminalStatus = 'completed';
     }
     await hostChange(entry, preemption ? 'node/preempted' : terminalStatus === 'completed' ? 'node/completed' : terminalStatus === 'cancelled' ? 'node/cancelled' : 'node/failed', (n, project) => {
       if (!['planned', 'running'].includes(n.status)) throw new LabError('host_budget_held', 'Host attempt is already terminal', 409);
       if (terminalStatus === 'completed') {
-        hostLive(entry);
+        if (mergeProbe?.valid !== true) hostLive(entry);
         if (mergeProbe?.valid === true) {
           // The worktree already carries the result: adopt it as the report.
           n.report = normalizeNodeReport({ summary: `merge completed in the worktree before the timebox fired (adopted from HEAD ${mergeProbe.head ?? 'unknown'})`, success: true }) ?? n.report ?? { summary: 'merge completed in the worktree before the timebox fired', success: true };
@@ -547,17 +425,21 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           if (details.merge) n.merge = details.merge;
         }
         applyPredictionToNode(n);
-      } else { n.report = null; }
-      n.status = status; n.cleanup = cleanup;
-      if (details.error) n.error = failureDiagnostic(n, details.stage ?? 'run', details.error); else delete n.error;
-      if (details.kind) n.termination = { ...cleanup, kind: details.kind, requestedAt, killedAt: Date.now() };
+      } else {
+        n.report = null;
+        if (wipHead && n.git) n.git.headCommit = wipHead;
+      }
+      n.status = terminalStatus; n.cleanup = cleanup;
+      if (details.error && terminalStatus !== 'completed') n.error = failureDiagnostic(n, details.stage ?? 'run', details.error); else delete n.error;
+      if (details.kind && terminalStatus !== 'completed') n.termination = { ...cleanup, kind: details.kind, requestedAt, killedAt: Date.now() };
+      else if (terminalStatus === 'completed') delete n.termination;
       if (preemption) n.preemption = preemption;
       if (details.usage) applyUsage(project, n, details.usage);
       if (diskWarning !== null) n.diskWarning = diskWarning;
-      endAttempt(n, { status, stopReason: status, ...(details.error ? { error: failureMessage(details.error) } : {}) });
+      endAttempt(n, { status: terminalStatus, stopReason: terminalStatus, ...(details.error && terminalStatus !== 'completed' ? { error: failureMessage(details.error) } : {}) });
       n.timestamps = { ...(n.timestamps ?? {}), completedAt: Date.now(), lastActivityAt: Date.now() };
       if (clean) {
-        for (const field of ['claim', 'admission', 'resourcesHeld', 'lease', 'hostBudgetGate']) delete n[field];
+        for (const field of ['claim', 'admission', 'resourcesHeld', 'lease', 'hostBudgetGate', 'leaseTtlWarning']) delete n[field];
         n.deadlineAt = null;
         n.hostBudgetCleanup = { attempt: n.currentAttempt, sessionId: n.sessionId, verifiedClean: true, at: Date.now() };
       }
@@ -584,6 +466,13 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     entry.phase = 'terminating'; entry.controller.abort();
     entry.terminating = (async () => {
       try {
+        if (entry.shrinking) { try { await entry.shrinking; } catch { /* handled below */ } }
+        if (entry.mirrorPending && typeof hostAdmission?.shrink === 'function') {
+          try {
+            const synced = await hostAdmission.shrink(entry.projectId, entry.nodeId, entry.mirrorPending.resources, entry.mirrorPending.expectedOwner);
+            if (synced?.ok === true) entry.mirrorPending = null;
+          } catch { /* release/finalize handles unresolved state */ }
+        }
         await hostDisposeHandles(entry); hostNode(entry);
         const cancelled = ['cancel', 'dispose', 'preempted', 'requeue'].includes(kind);
         const timeoutMinutes = Math.max(1, Math.round((Number(current.timeboxMs) || 0) / 60_000));
@@ -595,9 +484,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         // Never write through a changed owner, including a late release ACK.
         return hostResult(entry, 'held', error.code ?? 'HOST_CLEANUP_UNCONFIRMED');
       } finally {
-        await hostDisposeHandles(entry);
-        if (active.get(keyOf(entry.projectId, entry.nodeId)) === entry) active.delete(keyOf(entry.projectId, entry.nodeId));
-        deadlines.delete(keyOf(entry.projectId, entry.nodeId));
+        await hostCleanupEntry(entry);
         if (!['cancel', 'dispose', 'preempted', 'requeue'].includes(kind)) await hostAutoUpgrade(entry, kind === 'timeout' ? 'timeout' : 'run');
       }
     })();
@@ -605,10 +492,31 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     return entry.terminating;
   }
   /**
+   * Extend a running node's timebox in place while keeping the Host admission
+   * scope (`entry.owner.timeboxMs`) and deadline watchdog synchronized.
+   */
+  function extendTimebox(projectId, nodeId, timeboxMs, deadlineAt) {
+    const key = keyOf(projectId, nodeId);
+    const entry = active.get(key);
+    if (entry?.owner && Number.isFinite(timeboxMs) && timeboxMs > 0) {
+      entry.owner.timeboxMs = timeboxMs;
+    }
+    if (entry?.node && Number.isFinite(timeboxMs) && timeboxMs > 0) {
+      entry.node.timeboxMs = timeboxMs;
+      if (Number.isFinite(deadlineAt)) entry.node.deadlineAt = deadlineAt;
+    }
+    if (Number.isFinite(deadlineAt) && deadlines.has(key)) {
+      deadlines.set(key, deadlineAt);
+    }
+  }
+
+  /**
    * L2-2: shrink a running node's reservation in place. Only decreases are
-   * accepted (an increase needs a new admission, see requeueWithNeeds); the
-   * freed quota is immediately visible to capacity/compute pickers because the
-   * pool is computed from `resourcesHeld`.
+   * accepted (an increase needs a new admission, see requeueWithNeeds); brokers
+   * with fixed physical leases (`cluster`, `sandbox-admission`) cannot shrink
+   * in place and reject with `shrink_requires_readmission` so physical occupancy
+   * stays truthful. Re-calling with the already-committed vector reconciles any
+   * in-memory mirror after a partial failure.
    */
   async function shrinkNeeds(projectId, nodeId, needs, reason = 'needs_shrunk') {
     const current = requireNode(projectId, nodeId);
@@ -619,41 +527,225 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       throw new LabError('needs_increase_requires_readmission',
         'needs may only shrink while the node is running; an increase needs a new admission', 409);
     }
-    const next = structuredClone(current);
-    next.needs = { ...needs };
-    // V4-13: the durable Host reservation must move with the new vector. Leaving
-    // the old resources behind made snapshot() see two different footprints and
-    // report BUDGET_CONFLICT on every later dispatch (free 64 GPUs, nothing
-    // started), and identity() rejected replays of the node itself.
-    if (next.hostBudgetReservation && typeof next.hostBudgetReservation === 'object') {
-      const resources = {};
-      for (const [key, value] of Object.entries(next.needs ?? {})) {
-        const amount = Number(value ?? 0);
-        if (key === 'machines' || !Number.isFinite(amount) || amount <= 0) continue;
-        resources[key] = amount;
-      }
-      next.hostBudgetReservation = { ...next.hostBudgetReservation, resources };
+    // Pin the exact owner BEFORE any await so a cancel+retry onto attempt N+1
+    // during capability precheck or lock wait can never be shrunk by this call.
+    const expectedOwner = {
+      expectedAttempt: current.currentAttempt ?? 0,
+      expectedSessionId: current.sessionId ?? null,
+      expectedReservationId: current.hostBudgetReservation?.reservationId ?? null,
+      expectedLeaseId: current.lease?.leaseId ?? current.admission?.leaseId ?? current.hostBudgetReservation?.bound?.leaseId ?? null,
+    };
+    const rawBrokerId = current.admission?.broker ?? current.lease?.broker ?? current.hostBudgetReservation?.bound?.brokerId ?? current.hostBudgetReservation?.brokerId ?? null;
+    if (rawBrokerId === 'cluster' || rawBrokerId === 'sandbox-admission') {
+      throw new LabError(
+        'shrink_requires_readmission',
+        `broker ${rawBrokerId} holds a physical lease that cannot shrink in place; requeue to re-admit`,
+        409,
+      );
     }
-    if (next.resourcesHeld !== undefined) {
-      const held = { ...next.resourcesHeld };
-      for (const key of Object.keys(held)) {
-        const released = Math.max(0, Number(before[key] ?? 0) - Number(needs?.[key] ?? 0));
-        // Keep the key at 0 instead of deleting it: release/cleanup paths treat
-        // a missing resourcesHeld as "no reservation" and would skip the
-        // hand-back of the raw lease.
-        held[key] = Math.max(0, Number(held[key] ?? 0) - released);
+    if (typeof hostAdmission?.canShrink === 'function') {
+      const cap = await hostAdmission.canShrink(projectId, nodeId);
+      if (cap?.ok !== true) {
+        throw new LabError(
+          cap?.code ?? 'shrink_requires_readmission',
+          cap?.reason ?? 'current lease cannot shrink in place; requeue to re-admit',
+          409,
+        );
       }
-      next.resourcesHeld = held;
     }
-    const result = await kernel.executor.commit(projectId, {
-      actor: { kind: 'system', id: 'lease' },
-      causeId: `shrink:${nodeId}`,
-      ...(Number.isInteger(next.rev) ? { basis: next.rev } : {}),
-      mutations: [{ op: 'node.put', nodeId, node: next, eventType: 'node/needs_shrunk',
-        eventData: { reason, before, after: next.needs, released: Object.keys(before).filter((key) => Number(before[key] ?? 0) > Number(needs?.[key] ?? 0)) } }],
-    });
-    if (result.ok !== true) throw new LabError(result.code ?? 'needs_shrink_failed', result.message ?? 'shrink failed', 409);
-    return { ok: true, node: hostCopy(requireNode(projectId, nodeId)), revision: requireProject(projectId).revision };
+    const shrunkResources = {};
+    for (const [key, value] of Object.entries(needs ?? {})) {
+      const amount = Number(value ?? 0);
+      if (key === 'machines' || !Number.isFinite(amount) || amount <= 0) continue;
+      shrunkResources[key] = amount;
+    }
+    let committedNode = null;
+    let liveEntry = null;
+    let shrinkGate = null;
+    let settleShrink = null;
+    let persistedOnNodeDespiteError = null;
+    let needsProjectAck = false;
+    const ownerMatches = (node) => {
+      if (!node || node.status !== 'running') return false;
+      const curLeaseId = node.lease?.leaseId ?? node.admission?.leaseId ?? node.hostBudgetReservation?.bound?.leaseId ?? null;
+      return (node.currentAttempt ?? 0) === expectedOwner.expectedAttempt
+        && (node.sessionId ?? null) === expectedOwner.expectedSessionId
+        && (node.hostBudgetReservation?.reservationId ?? null) === expectedOwner.expectedReservationId
+        && curLeaseId === expectedOwner.expectedLeaseId;
+    };
+    const hasUnackedShrinkCommit = (proj, node) => {
+      if (Number.isInteger(node?.rev) && node.rev > (proj?.revision ?? 0)) return true;
+      if (typeof store.readEventsAfter === 'function') {
+        const tail = store.readEventsAfter(projectId, proj?.counters?.eventSeq ?? 0);
+        if (tail.some((ev) => ev?.type === 'node/needs_shrunk' && ev?.nodeId === nodeId && ev?.commit)) return true;
+      }
+      return false;
+    };
+    const syncLiveEntryToNode = (entry, node) => {
+      if (!entry || !node) return;
+      entry.owner.needs = hostCopy(node.needs);
+      if (node.admission !== undefined) entry.owner.admission = hostCopy(node.admission);
+      if (node.lease !== undefined) entry.owner.lease = hostCopy(node.lease);
+      if (entry.rawAdmissionLease && entry.rawAdmissionLease.resources !== undefined) {
+        entry.rawAdmissionLease.resources = { ...shrunkResources };
+      }
+      if (entry.node) {
+        entry.node.needs = hostCopy(node.needs);
+        if (node.admission !== undefined) entry.node.admission = hostCopy(node.admission);
+        if (node.lease !== undefined) entry.node.lease = hostCopy(node.lease);
+      }
+      if (typeof hostAdmission?.shrink === 'function') {
+        entry.mirrorPending = { resources: { ...shrunkResources }, expectedOwner };
+      }
+    };
+    try {
+      await store.withProjectLock(projectId, async () => {
+        const freshProject = requireProject(projectId);
+        const fresh = requireNode(projectId, nodeId);
+        if (fresh.status !== 'running') throw new LabError('node_not_running', `node ${nodeId} is ${fresh.status}`, 409);
+        if (!ownerMatches(fresh)) {
+          throw new LabError('host_budget_held', 'node admission owner changed before shrink commit', 409);
+        }
+        const candidateEntry = active.get(keyOf(projectId, nodeId));
+        if (candidateEntry && (candidateEntry.owner?.currentAttempt ?? 0) === expectedOwner.expectedAttempt
+          && (candidateEntry.owner?.sessionId ?? null) === expectedOwner.expectedSessionId) {
+          if (candidateEntry.done || candidateEntry.terminating || !['preparing', 'running', 'idle'].includes(candidateEntry.phase)) {
+            throw new LabError('node_not_running', `node ${nodeId} is already ${candidateEntry.phase}`, 409);
+          }
+          if (candidateEntry.shrinking) {
+            throw new LabError('shrink_in_progress', `node ${nodeId} already has a shrink in progress`, 409);
+          }
+          liveEntry = candidateEntry;
+        }
+        const freshBefore = { ...(fresh.needs ?? {}) };
+        if (Object.keys(needs ?? {}).some((key) => Number(needs[key] ?? 0) > Number(freshBefore[key] ?? 0))) {
+          throw new LabError('needs_increase_requires_readmission',
+            'needs may only shrink while the node is running; an increase needs a new admission', 409);
+        }
+        const next = structuredClone(fresh);
+        next.needs = { ...needs };
+        // V4-13: keep every durable footprint (hostBudgetReservation, admission,
+        // lease, resourcesHeld) aligned with the shrunk vector so snapshot() sees
+        // zero conflicts and subsequent dispatches can use the freed quota.
+        if (next.hostBudgetReservation && typeof next.hostBudgetReservation === 'object') {
+          const resources = { ...shrunkResources };
+          next.hostBudgetReservation = { ...next.hostBudgetReservation, resources };
+        }
+        if (next.admission && typeof next.admission === 'object' && next.admission.resources !== undefined) {
+          next.admission = { ...next.admission, resources: { ...shrunkResources } };
+        }
+        if (next.lease && typeof next.lease === 'object' && next.lease.resources !== undefined) {
+          next.lease = { ...next.lease, resources: { ...shrunkResources } };
+        }
+        if (next.resourcesHeld !== undefined) {
+          const held = { ...next.resourcesHeld };
+          for (const key of Object.keys(held)) {
+            const released = Math.max(0, Number(freshBefore[key] ?? 0) - Number(needs?.[key] ?? 0));
+            // Keep the key at 0 instead of deleting it: release/cleanup paths treat
+            // a missing resourcesHeld as "no reservation" and would skip the
+            // hand-back of the raw lease.
+            held[key] = Math.max(0, Number(held[key] ?? 0) - released);
+          }
+          next.resourcesHeld = held;
+        }
+        const changed = !isDeepStrictEqual(fresh.needs, next.needs)
+          || !isDeepStrictEqual(fresh.resourcesHeld, next.resourcesHeld)
+          || !isDeepStrictEqual(fresh.hostBudgetReservation, next.hostBudgetReservation)
+          || !isDeepStrictEqual(fresh.admission, next.admission)
+          || !isDeepStrictEqual(fresh.lease, next.lease);
+        needsProjectAck = !changed && hasUnackedShrinkCommit(freshProject, fresh);
+
+        // Register the shrink gate on liveEntry BEFORE the first visible write
+        // (`commitLocked` writes the node before `saveProject` resolves). Any
+        // concurrent hostFinish/hostEnd/hostChange now waits across the entire
+        // commit + recovery + mirror window, while an earlier `canShrink` pause
+        // still never deadlocks `cancel + retry`.
+        if (liveEntry && (changed || needsProjectAck || typeof hostAdmission?.shrink === 'function')) {
+          shrinkGate = new Promise((resolve) => { settleShrink = resolve; });
+          liveEntry.shrinking = shrinkGate;
+        }
+
+        if (changed) {
+          let result;
+          try {
+            result = await store.withWritePermit(() => kernel.executor.commitLocked(projectId, {
+              actor: { kind: 'system', id: 'lease' },
+              causeId: `shrink:${nodeId}`,
+              expectedProjectRevision: freshProject.revision,
+              ...(Number.isInteger(fresh.rev) ? { basis: fresh.rev } : {}),
+              mutations: [{ op: 'node.put', nodeId, node: next, eventType: 'node/needs_shrunk',
+                eventData: { reason, before: freshBefore, after: next.needs, released: Object.keys(freshBefore).filter((key) => Number(freshBefore[key] ?? 0) > Number(needs?.[key] ?? 0)) } }],
+            }));
+          } catch (commitError) {
+            // If `saveNode` already persisted our shrunk vector for this exact
+            // owner before a subsequent `saveProject` transiently threw, sync
+            // `liveEntry` and reconcile broker/budget mirrors BEFORE releasing
+            // `entry.shrinking` so concurrent worker settlement preserves its
+            // report, terminal status, and quota — while STILL rethrowing so an
+            // unconfirmed `saveProject` write is never reported as `ok: true`.
+            const afterFail = store.getNode(projectId, nodeId);
+            if (ownerMatches(afterFail)
+              && isDeepStrictEqual(afterFail.needs, next.needs)
+              && isDeepStrictEqual(afterFail.resourcesHeld, next.resourcesHeld)
+              && isDeepStrictEqual(afterFail.hostBudgetReservation, next.hostBudgetReservation)
+              && isDeepStrictEqual(afterFail.admission, next.admission)
+              && isDeepStrictEqual(afterFail.lease, next.lease)) {
+              syncLiveEntryToNode(liveEntry, hostCopy(afterFail));
+              persistedOnNodeDespiteError = commitError;
+              return;
+            }
+            throw commitError;
+          }
+          if (result.ok !== true) throw new LabError(result.code ?? 'needs_shrink_failed', result.message ?? 'shrink failed', 409);
+        }
+        committedNode = hostCopy(requireNode(projectId, nodeId));
+        syncLiveEntryToNode(liveEntry, committedNode);
+      });
+      if (needsProjectAck) {
+        // A prior shrink persisted `saveNode` + redo event, then failed in
+        // `saveProject`. Re-run kernel recovery to acknowledge that exact commit
+        // on the project record without emitting a duplicate `node/needs_shrunk`.
+        if (typeof kernel?.executor?.recover !== 'function') {
+          throw new LabError('shrink_ack_unconfirmed', 'shrink node write is not yet acknowledged on the project record; retry shrinkNeeds', 409);
+        }
+        await kernel.executor.recover(projectId);
+        if (kernel?.isLoaded?.(projectId) && typeof kernel.reload === 'function') {
+          kernel.reload(projectId);
+        }
+        const ackProject = requireProject(projectId);
+        const ackNode = requireNode(projectId, nodeId);
+        if (!ownerMatches(ackNode)) {
+          throw new LabError('host_budget_held', 'node admission owner changed during shrink acknowledgment', 409);
+        }
+        if (hasUnackedShrinkCommit(ackProject, ackNode)) {
+          throw new LabError('shrink_ack_unconfirmed', 'shrink commit remains unacknowledged on the project record; retry shrinkNeeds', 409);
+        }
+        syncLiveEntryToNode(liveEntry, hostCopy(ackNode));
+      }
+      if (typeof hostAdmission?.shrink === 'function') {
+        try {
+          const mirror = await hostAdmission.shrink(projectId, nodeId, shrunkResources, expectedOwner);
+          if (mirror?.ok === true) {
+            if (liveEntry) liveEntry.mirrorPending = null;
+          } else if (!persistedOnNodeDespiteError) {
+            throw new LabError(
+              mirror?.code ?? 'shrink_mirror_failed',
+              mirror?.reason ?? 'durable shrink committed but broker/budget mirror failed to update; retry shrinkNeeds to reconcile',
+              409,
+            );
+          }
+        } catch (mirrorError) {
+          if (!persistedOnNodeDespiteError) throw mirrorError;
+        }
+      }
+      if (persistedOnNodeDespiteError) {
+        throw persistedOnNodeDespiteError;
+      }
+      return { ok: true, node: hostCopy(requireNode(projectId, nodeId)), revision: requireProject(projectId).revision };
+    } finally {
+      if (liveEntry && shrinkGate && liveEntry.shrinking === shrinkGate) liveEntry.shrinking = null;
+      settleShrink?.();
+    }
   }
 
   /**
@@ -679,8 +771,73 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       let noEffectTtlMinutes = 5;
       try { noEffectTtlMinutes = Number(project.config?.reservationNoEffectTtlMinutes ?? 5); } catch { noEffectTtlMinutes = 5; }
       const noEffectTtlMs = Math.max(1, Number.isFinite(noEffectTtlMinutes) && noEffectTtlMinutes > 0 ? noEffectTtlMinutes : 5) * 60_000;
+      const isReleaseDenied = (res) => Boolean(
+        res && typeof res === 'object' && (
+          res.released === false
+          || res.ok === false
+          || res.held === true
+          || (typeof res.status === 'string' && res.status !== 'released')
+        ),
+      );
+      const isAdmissionReleaseConfirmed = (res) => Boolean(
+        res && typeof res === 'object' && !Array.isArray(res) && !isReleaseDenied(res)
+        && res.released === true,
+      );
+      // Match createClusterBroker.release() / host/cluster.js coordinator contract
+      // strictly: ONLY `{ status: 'released', already?: bool, granted?: int>=0 }`
+      // confirms a raw coordinator release (rejects `{ ok: true, status: 'pending' }`,
+      // `{ status: 'error' }`, unknown keys, etc.).
+      const isClusterReleaseConfirmed = (res) => Boolean(
+        res && typeof res === 'object' && !Array.isArray(res)
+        && Object.hasOwn(res, 'status') && res.status === 'released'
+        && !Object.keys(res).some((key) => !['status', 'already', 'granted'].includes(key))
+        && (!Object.hasOwn(res, 'already') || typeof res.already === 'boolean')
+        && (!Object.hasOwn(res, 'granted') || (Number.isInteger(res.granted) && res.granted >= 0)),
+      );
+      const isMissingRawOwnerOnly = (res) => res?.reason === 'unknown Host raw owner' || res?.reason === 'unknown-cluster-lease';
+      const normLeaseField = (value) => (value !== undefined && value !== null && value !== '' ? String(value) : null);
+      const leaseTupleOf = (node) => ({
+        leaseLeaseId: normLeaseField(node?.lease?.leaseId),
+        leaseId: normLeaseField(node?.lease?.id),
+        admissionLeaseId: normLeaseField(node?.admission?.leaseId),
+        admissionId: normLeaseField(node?.admission?.id),
+        boundLeaseId: normLeaseField(node?.hostBudgetReservation?.bound?.leaseId),
+        claimLeaseId: normLeaseField(node?.claim?.leaseId),
+        claimDecision: normLeaseField(node?.claim?.decisionId),
+      });
+      const sameLeaseTuple = (a, b) => a.leaseLeaseId === b.leaseLeaseId
+        && a.leaseId === b.leaseId
+        && a.admissionLeaseId === b.admissionLeaseId
+        && a.admissionId === b.admissionId
+        && a.boundLeaseId === b.boundLeaseId
+        && a.claimLeaseId === b.claimLeaseId
+        && a.claimDecision === b.claimDecision;
+      // Require ONE consistent leaseId across ALL individual lease/admission/
+      // bound/claim fields without `??` masking (matching host/reconcile.js:179-192).
+      // Contradictory ids (including lease.leaseId vs lease.id or
+      // admission.leaseId vs admission.id) MUST be held without calling external
+      // release or clearing ownership with an ACK for only one id.
+      const leaseIdentityOf = (node) => {
+        const tuple = leaseTupleOf(node);
+        const ids = new Set();
+        for (const candidate of [
+          tuple.leaseLeaseId,
+          tuple.leaseId,
+          tuple.admissionLeaseId,
+          tuple.admissionId,
+          tuple.boundLeaseId,
+          tuple.claimLeaseId,
+        ]) {
+          if (candidate !== null) ids.add(candidate);
+        }
+        if (ids.size > 1) return { conflict: true, leaseId: null, ids: [...ids], tuple };
+        return { conflict: false, leaseId: ids.size === 1 ? [...ids][0] : null, ids: [...ids], tuple };
+      };
+
       for (const stored of store.listNodes(project.id)) {
         if (stored.status !== 'planned') continue;
+        if (stored.sandbox || needsSandbox(stored)) continue;
+        if (hasActiveLogicHold(stored, nowMs)) continue;
         const staleReservation = stored.hostBudgetReservation;
         if (!staleReservation || staleReservation.effectStarted === true) continue;
         if (!['bound', 'reserved'].includes(staleReservation.state ?? '')) continue;
@@ -695,23 +852,90 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           ?? staleReservation.grantedAt ?? staleReservation.createdAt ?? stored.timestamps?.updatedAt ?? 0) || nowMs;
         const staleIdleMs = Math.max(0, nowMs - staleLast);
         if (staleIdleMs < noEffectTtlMs) continue;
-        // Best-effort broker-side release; the node commit below is the authority.
-        try { await hostAdmission?.release?.(project.id, stored.id); } catch { /* orphan cleanup handles it */ }
-        const next = structuredClone(stored);
-        delete next.claim;
-        delete next.admission;
-        delete next.hostBudgetReservation;
-        delete next.resourceWait;
-        next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
+        const isExternal = isClusterOrFleetNode(stored);
+        const hasProtectedGate = Boolean(stored.hostBudgetGate);
+        // Best-effort broker-side release pinned to the original owner; for
+        // external cluster/fleet leases or hostBudgetGate-protected planned
+        // reservations, require ONE unambiguous lease identity AND strict
+        // release confirmation before clearing anything.
+        const noEffectLeaseIdentity = leaseIdentityOf(stored);
+        if ((isExternal || hasProtectedGate) && noEffectLeaseIdentity.conflict) continue;
+        const noEffectLeaseTuple = noEffectLeaseIdentity.tuple;
+        const noEffectLeaseId = noEffectLeaseIdentity.leaseId
+          ?? noEffectLeaseTuple.leaseLeaseId ?? noEffectLeaseTuple.leaseId
+          ?? noEffectLeaseTuple.admissionLeaseId ?? noEffectLeaseTuple.admissionId
+          ?? noEffectLeaseTuple.boundLeaseId;
+        const noEffectOwner = {
+          expectedAttempt: stored.currentAttempt ?? 0,
+          expectedSessionId: stored.sessionId ?? null,
+          expectedReservationId: staleReservation?.reservationId ?? null,
+        };
+        const noEffectLease = stored.lease ?? stored.admission ?? undefined;
+        let admissionRes = null;
+        let admissionErr = null;
         try {
-          const result = await kernel.executor.commit(project.id, {
-            actor: { kind: 'system', id: 'reaper' },
-            causeId: `no-effect-reservation:${stored.id}`,
-            ...(Number.isInteger(next.rev) ? { basis: next.rev } : {}),
-            mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/ownership_cleared',
-              eventData: { reason: 'bound/reserved reservation with effectStarted=false exceeded the no-effect TTL', reservationState: staleReservation.state, idleMs: staleIdleMs } }],
+          admissionRes = await hostAdmission?.release?.(project.id, stored.id, noEffectLease ? hostCopy(noEffectLease) : undefined, noEffectOwner);
+        } catch (err) {
+          admissionErr = err;
+        }
+        let clusterRes = null;
+        let clusterErr = null;
+        const calledCluster = Boolean(isExternal && noEffectLeaseId && cluster?.enabled);
+        if (calledCluster) {
+          try {
+            clusterRes = await cluster.release(noEffectLeaseId);
+          } catch (err) {
+            clusterErr = err;
+          }
+        }
+        let noEffectExternalConfirmed = false;
+        if (isExternal) {
+          const clusterBad = Boolean(clusterErr) || isReleaseDenied(clusterRes);
+          const admissionBad = Boolean(admissionErr)
+            || (isReleaseDenied(admissionRes) && !isMissingRawOwnerOnly(admissionRes));
+          noEffectExternalConfirmed = !clusterBad && !admissionBad
+            && (calledCluster ? isClusterReleaseConfirmed(clusterRes) : isAdmissionReleaseConfirmed(admissionRes));
+        } else if (hasProtectedGate) {
+          noEffectExternalConfirmed = !admissionErr && isAdmissionReleaseConfirmed(admissionRes);
+        }
+        if ((isExternal || hasProtectedGate) && !noEffectExternalConfirmed) continue;
+        try {
+          await store.withProjectLock(project.id, async () => {
+            const freshProject = store.getProject(project.id);
+            const cur = store.getNode(project.id, stored.id);
+            if (!freshProject || !cur || cur.status !== 'planned' || active.has(staleKey)) return;
+            if (cur.sandbox || needsSandbox(cur)) return;
+            if (hasActiveLogicHold(cur, nowMs)) return;
+            const curRes = cur.hostBudgetReservation;
+            if (!curRes || curRes.effectStarted === true) return;
+            if (!['bound', 'reserved'].includes(curRes.state ?? '')) return;
+            const curProtected = isClusterOrFleetNode(cur) || Boolean(cur.hostBudgetGate);
+            if (curProtected && !noEffectExternalConfirmed) return;
+            if ((cur.currentAttempt ?? 0) !== noEffectOwner.expectedAttempt
+              || (cur.sessionId ?? null) !== noEffectOwner.expectedSessionId
+              || (curRes.reservationId ?? null) !== noEffectOwner.expectedReservationId) return;
+            const curLeaseIdentity = leaseIdentityOf(cur);
+            if (curProtected && (curLeaseIdentity.conflict || curLeaseIdentity.leaseId !== noEffectLeaseId)) return;
+            if (!sameLeaseTuple(curLeaseIdentity.tuple, noEffectLeaseTuple)) return;
+            const next = structuredClone(cur);
+            delete next.claim;
+            delete next.admission;
+            delete next.hostBudgetReservation;
+            delete next.lease;
+            delete next.resourcesHeld;
+            delete next.hostBudgetGate;
+            delete next.resourceWait;
+            next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
+            const result = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
+              actor: { kind: 'system', id: 'reaper' },
+              causeId: `no-effect-reservation:${stored.id}`,
+              expectedProjectRevision: freshProject.revision,
+              ...(Number.isInteger(cur.rev) ? { basis: cur.rev } : {}),
+              mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/ownership_cleared',
+                eventData: { reason: 'bound/reserved reservation with effectStarted=false exceeded the no-effect TTL', reservationState: staleReservation.state, idleMs: staleIdleMs } }],
+            }));
+            if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'no_effect_released', idleMs: staleIdleMs });
           });
-          if (result.ok === true) outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'no_effect_released', idleMs: staleIdleMs });
         } catch { /* a changed owner is handled by the next sweep */ }
       }
       // Terminal reservation sweep (wave14 defect, j20r1n18): a node that dies
@@ -720,12 +944,18 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       // leftover: `node.retry` answers host_budget_held (hostUnresolved) and
       // `node.edit` refuses it because only planned nodes are editable, so on a
       // single-slot pool the whole arm freezes while auto keeps cycling. Release
-      // whatever ownership a terminal node still holds after a short TTL.
+      // whatever ownership a terminal node still holds after a short TTL — while
+      // NEVER clearing external cluster/fleet leases, operator holds, or
+      // unconfirmed restart-held gates unless external release is explicitly
+      // confirmed for the exact same pinned owner, and NEVER executing force
+      // release before lock-held verification of status, holds, owner, and lease.
       let terminalTtlMinutes = 2;
       try { terminalTtlMinutes = Number(project.config?.terminalReservationTtlMinutes ?? 2); } catch { terminalTtlMinutes = 2; }
       const terminalTtlMs = Math.max(1, Number.isFinite(terminalTtlMinutes) && terminalTtlMinutes > 0 ? terminalTtlMinutes : 2) * 60_000;
       for (const stored of store.listNodes(project.id)) {
         if (!['failed', 'cancelled'].includes(stored.status)) continue;
+        if (stored.sandbox || needsSandbox(stored)) continue;
+        if (hasActiveLogicHold(stored, nowMs)) continue;
         if (!stored.hostBudgetReservation && !stored.claim && !stored.admission && !stored.lease
           && !stored.resourcesHeld && !stored.hostBudgetGate
           && !(stored.hostBudgetCleanup && stored.hostBudgetCleanup.verifiedClean !== true)) continue;
@@ -736,45 +966,146 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           ?? staleReservation?.bound?.grantedAt ?? stored.timestamps?.updatedAt ?? 0) || nowMs;
         const staleIdleMs = Math.max(0, nowMs - staleLast);
         if (staleIdleMs < terminalTtlMs) continue;
-        try { await hostAdmission?.release?.(project.id, stored.id); } catch { /* orphan cleanup handles it */ }
-        const next = structuredClone(stored);
-        delete next.claim;
-        delete next.admission;
-        delete next.hostBudgetReservation;
-        delete next.hostBudgetGate;
-        delete next.lease;
-        delete next.resourcesHeld;
-        if (next.hostBudgetCleanup && next.hostBudgetCleanup.verifiedClean !== true) delete next.hostBudgetCleanup;
-        delete next.resourceWait;
-        next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
+        const isExternal = isClusterOrFleetNode(stored);
+        const hasProtectedGate = Boolean(stored.hostBudgetGate)
+          || (stored.termination?.verifiedClean === false && stored.termination?.reconciledAfterRestart === true);
+        // Pin the exact terminal owner and unambiguous lease identity before any
+        // network await so a concurrent retry, operator hold, lease swap, or
+        // contradictory lease fields can never be wiped.
+        const expectedLeaseIdentity = leaseIdentityOf(stored);
+        if ((isExternal || hasProtectedGate) && expectedLeaseIdentity.conflict) continue;
+        const expectedLeaseTuple = expectedLeaseIdentity.tuple;
+        const expectedLeaseId = expectedLeaseIdentity.leaseId
+          ?? expectedLeaseTuple.leaseLeaseId ?? expectedLeaseTuple.leaseId
+          ?? expectedLeaseTuple.admissionLeaseId ?? expectedLeaseTuple.admissionId
+          ?? expectedLeaseTuple.boundLeaseId;
+        const expectedOwner = {
+          expectedAttempt: stored.currentAttempt ?? 0,
+          expectedSessionId: stored.sessionId ?? null,
+          expectedReservationId: staleReservation?.reservationId ?? null,
+        };
+        const originalLease = stored.lease ?? stored.admission ?? undefined;
+        let admissionRes = null;
+        let admissionErr = null;
         try {
-          const result = await kernel.executor.commit(project.id, {
-            actor: { kind: 'system', id: 'reaper' },
-            causeId: `terminal-reservation:${stored.id}`,
-            ...(Number.isInteger(next.rev) ? { basis: next.rev } : {}),
-            mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/ownership_cleared',
-              eventData: { reason: 'terminal node kept host ownership past the TTL', nodeStatus: stored.status, reservationState: staleReservation?.state ?? null, idleMs: staleIdleMs } }],
-          });
-          if (result.ok === true) {
-            outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'terminal_released', idleMs: staleIdleMs });
-            // wave20 (j20r1n18): the failure that left this reservation behind also
-            // asked maybeAutoRetry for a retry, which refused because
-            // hostUnresolved() was still true at that instant. Nobody retried
-            // afterwards, so the arm parked in noProgress with a recoverable node.
-            // Ownership is gone now, so honour the retry the failure wanted.
-            try {
-              const terminalRetryable = project.config.routing?.retryTimeoutWithoutCheckpoint === true
-                && project.config.routing?.autoRetry !== false
-                && /host attempt terminated/i.test(String(stored.error?.message ?? ''));
-              if (terminalRetryable) {
-                const cap = (project.config.routing?.maxAttempts ?? 2) + 2;
-                if ((Array.isArray(stored.attempts) ? stored.attempts.length : 0) < cap) {
-                  await hostRetry(project.id, stored.id, {});
-                }
-              }
-            } catch { /* the arm can still be retried by hand */ }
+          admissionRes = await hostAdmission?.release?.(project.id, stored.id, originalLease ? hostCopy(originalLease) : undefined, expectedOwner);
+        } catch (err) {
+          admissionErr = err;
+        }
+        let clusterRes = null;
+        let clusterErr = null;
+        const calledCluster = Boolean(isExternal && expectedLeaseId && cluster?.enabled);
+        if (calledCluster) {
+          try {
+            clusterRes = await cluster.release(expectedLeaseId);
+          } catch (err) {
+            clusterErr = err;
           }
+        }
+        let externalReleaseConfirmed = false;
+        if (isExternal) {
+          const clusterBad = Boolean(clusterErr) || isReleaseDenied(clusterRes);
+          const admissionBad = Boolean(admissionErr)
+            || (isReleaseDenied(admissionRes) && !isMissingRawOwnerOnly(admissionRes));
+          externalReleaseConfirmed = !clusterBad && !admissionBad
+            && (calledCluster ? isClusterReleaseConfirmed(clusterRes) : isAdmissionReleaseConfirmed(admissionRes));
+        } else if (hasProtectedGate) {
+          externalReleaseConfirmed = !admissionErr && isAdmissionReleaseConfirmed(admissionRes);
+        }
+        if ((isExternal || hasProtectedGate) && !externalReleaseConfirmed) {
+          // External cluster/fleet lease or restart/budget-gated ownership is
+          // NOT confirmed released: preserve lease, claim, reservation & budget.
+          continue;
+        }
+        let cleared = false;
+        try {
+          await store.withProjectLock(project.id, async () => {
+            const freshProject = store.getProject(project.id);
+            const cur = store.getNode(project.id, stored.id);
+            if (!freshProject || !cur || !['failed', 'cancelled'].includes(cur.status) || active.has(staleKey)) return;
+            if (cur.sandbox || needsSandbox(cur)) return;
+            if (hasActiveLogicHold(cur, nowMs)) return;
+            const curProtected = isClusterOrFleetNode(cur)
+              || Boolean(cur.hostBudgetGate)
+              || (cur.termination?.verifiedClean === false && cur.termination?.reconciledAfterRestart === true);
+            if (curProtected && !externalReleaseConfirmed) return;
+            const sameAttempt = (cur.currentAttempt ?? 0) === expectedOwner.expectedAttempt
+              && (cur.sessionId ?? null) === expectedOwner.expectedSessionId;
+            if (!sameAttempt) return;
+            const curResId = cur.hostBudgetReservation?.reservationId ?? null;
+            if (curResId !== expectedOwner.expectedReservationId) return;
+            const curLeaseIdentity = leaseIdentityOf(cur);
+            if (curProtected && (curLeaseIdentity.conflict || curLeaseIdentity.leaseId !== expectedLeaseId)) return;
+            if (!sameLeaseTuple(curLeaseIdentity.tuple, expectedLeaseTuple)) return;
+
+            // Execute force release and any fallback clear ONLY inside the same
+            // project lock after every status/hold/protection/owner/lease check passes.
+            let orphanCleared = false;
+            try {
+              const orphanOwner = expectedLeaseId !== null
+                ? { ...expectedOwner, expectedLeaseId }
+                : expectedOwner;
+              const orphanRes = await hostAdmission?.releaseOrphanTerminal?.(project.id, stored.id, orphanOwner);
+              orphanCleared = orphanRes?.released === true && orphanRes?.alreadyReleased !== true;
+            } catch { /* fallback commit below */ }
+
+            const afterProject = store.getProject(project.id);
+            const afterCur = store.getNode(project.id, stored.id);
+            if (!afterProject || !afterCur || !['failed', 'cancelled'].includes(afterCur.status) || active.has(staleKey)) {
+              cleared = orphanCleared;
+              return;
+            }
+            if (hasActiveLogicHold(afterCur, nowMs)) {
+              cleared = orphanCleared;
+              return;
+            }
+            const stillDirty = Boolean(afterCur.hostBudgetReservation || afterCur.claim || afterCur.admission
+              || afterCur.lease || afterCur.resourcesHeld || afterCur.hostBudgetGate
+              || (afterCur.hostBudgetCleanup && afterCur.hostBudgetCleanup.verifiedClean !== true));
+            if (!stillDirty) {
+              cleared = orphanCleared;
+              return;
+            }
+            const next = structuredClone(afterCur);
+            delete next.claim;
+            delete next.admission;
+            delete next.hostBudgetReservation;
+            delete next.hostBudgetGate;
+            delete next.lease;
+            delete next.resourcesHeld;
+            if (next.hostBudgetCleanup && next.hostBudgetCleanup.verifiedClean !== true) delete next.hostBudgetCleanup;
+            delete next.resourceWait;
+            next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
+            const result = await store.withWritePermit(() => kernel.executor.commitLocked(project.id, {
+              actor: { kind: 'system', id: 'reaper' },
+              causeId: `terminal-reservation:${stored.id}`,
+              expectedProjectRevision: afterProject.revision,
+              ...(Number.isInteger(afterCur.rev) ? { basis: afterCur.rev } : {}),
+              mutations: [{ op: 'node.put', nodeId: stored.id, node: next, eventType: 'node/ownership_cleared',
+                eventData: { reason: 'terminal node kept host ownership past the TTL', nodeStatus: afterCur.status, reservationState: staleReservation?.state ?? null, idleMs: staleIdleMs } }],
+            }));
+            cleared = result.ok === true || orphanCleared;
+          });
         } catch { /* a changed owner is handled by the next sweep */ }
+        if (cleared) {
+          outcomes.push({ projectId: project.id, nodeId: stored.id, action: 'terminal_released', idleMs: staleIdleMs });
+          // wave20 (j20r1n18): the failure that left this reservation behind also
+          // asked maybeAutoRetry for a retry, which refused because
+          // hostUnresolved() was still true at that instant. Nobody retried
+          // afterwards, so the arm parked in noProgress with a recoverable node.
+          // Ownership is gone now, so honour the retry the failure wanted.
+          try {
+            const terminalRetryable = project.config.routing?.retryTimeoutWithoutCheckpoint === true
+              && project.config.routing?.autoRetry !== false
+              && /host attempt terminated/i.test(String(stored.error?.message ?? ''));
+            if (terminalRetryable) {
+              const cap = (project.config.routing?.maxAttempts ?? 2) + 2;
+              if ((Array.isArray(stored.attempts) ? stored.attempts.length : 0) < cap) {
+                await hostRetry(project.id, stored.id, {});
+              }
+            }
+          } catch { /* the arm can still be retried by hand */ }
+        }
       }
       // Silent-worker watchdog (wave23 defect, j20r1n18): a live attempt whose
       // worker stops emitting activity (hung provider stream, dead CLI) keeps
@@ -789,7 +1120,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           if (stored.status !== 'running') continue;
           const silentKey = keyOf(project.id, stored.id);
           const silentEntry = active.get(silentKey);
-          if (!silentEntry || silentEntry.phase !== 'running') continue;
+          if (!silentEntry?.hostManaged || silentEntry.phase !== 'running') continue;
           const silentLast = Number(stored.timestamps?.lastActivityAt ?? stored.timestamps?.startedAt ?? 0) || nowMs;
           const silentIdleMs = Math.max(0, nowMs - silentLast);
           if (silentIdleMs < silentMs) continue;
@@ -825,14 +1156,27 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         // away and the branch stays unjoined. Requeue it instead so the next attempt
         // finishes the merge from the intact worktree.
         const mergeGhost = stored.kind === 'merge';
+        const ghostOwner = {
+          expectedAttempt: stored.currentAttempt ?? 0,
+          expectedSessionId: stored.sessionId ?? null,
+          expectedReservationId: stored.hostBudgetReservation?.reservationId ?? null,
+        };
+        const ghostLease = stored.lease ?? stored.admission ?? undefined;
+        if (stored.lease?.leaseId && cluster?.enabled) {
+          try { await cluster.release(stored.lease.leaseId); } catch { /* lease TTL fallback */ }
+        }
+        try { await hostAdmission?.release?.(project.id, stored.id, ghostLease ? hostCopy(ghostLease) : undefined, ghostOwner); } catch { /* orphan cleanup handles it */ }
         next.status = mergeGhost ? 'planned' : 'failed';
         if (mergeGhost) {
+          delete next.termination;
+          delete next.error;
           next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: nowMs };
         } else {
           next.error = { code: 'ghost_attempt', message: 'node was marked running but no Host attempt exists; the stale ownership was released. Check the worker log and retry.', at: nowMs, stage: 'run' };
+          next.termination = { ...(next.termination ?? {}), kind: 'ghost', requestedAt: nowMs, killedAt: nowMs, verifiedClean: true, leftover: [] };
+          next.timestamps = { ...(next.timestamps ?? {}), completedAt: next.timestamps?.completedAt ?? nowMs, lastActivityAt: nowMs };
         }
         next.deadlineAt = null;
-        next.termination = { ...(next.termination ?? {}), kind: 'ghost', requestedAt: nowMs, killedAt: nowMs, verifiedClean: true, leftover: [] };
         delete next.claim;
         delete next.admission;
         delete next.lease;
@@ -840,7 +1184,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         delete next.hostBudgetReservation;
         delete next.resourceWait;
         delete next.sandboxGate;
-        next.timestamps = { ...(next.timestamps ?? {}), completedAt: next.timestamps?.completedAt ?? nowMs, lastActivityAt: nowMs };
+        delete next.leaseTtlWarning;
         try {
           const result = await kernel.executor.commit(project.id, {
             actor: { kind: 'system', id: 'reaper' },
@@ -869,7 +1213,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   async function sweepLeaseTtl(nowMs = Date.now()) {
     const outcomes = [];
     for (const [key, entry] of [...active.entries()]) {
-      if (!entry || entry.phase !== 'running') continue;
+      if (!entry || !entry.hostManaged || entry.phase !== 'running') continue;
       let node;
       try { node = hostCopy(requireNode(entry.projectId, entry.nodeId)); } catch { continue; }
       if (node.sandbox || needsSandbox(node)) continue;
@@ -916,7 +1260,13 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     const entry = active.get(keyOf(projectId, nodeId));
     if (!entry) throw new LabError('node_not_running', `node ${nodeId} has no live Host attempt to requeue`, 409);
     const ended = await hostEnd(entry, 'requeue', { message: `needs changed to ${JSON.stringify(needs)}; the attempt is requeued`, reason });
-    if (ended?.status === 'held') return { ok: false, code: ended.code ?? 'HOST_CLEANUP_UNCONFIRMED', message: 'previous attempt cleanup is unconfirmed; the node stays as it is' };
+    if (ended?.status === 'held' || ended?.startOutcome?.status === 'held') {
+      return {
+        ok: false,
+        code: ended.code ?? ended.startOutcome?.code ?? 'HOST_CLEANUP_UNCONFIRMED',
+        message: 'previous attempt cleanup is unconfirmed; the node stays as it is',
+      };
+    }
     const current = requireNode(projectId, nodeId);
     if (!['cancelled', 'failed'].includes(current.status)) {
       throw new LabError('requeue_conflict', `node ${nodeId} changed to ${current.status} while requeueing`, 409);
@@ -945,46 +1295,77 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     entry.phase = 'finishing';
     entry.done = (async () => {
       try {
+        if (entry.shrinking) {
+          try { await entry.shrinking; } catch { /* reconciled below */ }
+        }
+        if (entry.mirrorPending && typeof hostAdmission?.shrink === 'function') {
+          try {
+            const synced = await hostAdmission.shrink(entry.projectId, entry.nodeId, entry.mirrorPending.resources, entry.mirrorPending.expectedOwner);
+            if (synced?.ok === true) entry.mirrorPending = null;
+          } catch { /* if still unsynced, release/finalize will retain hold rather than drop worker report silently */ }
+        }
+        if (entry.wipCommit) {
+          try { await entry.wipCommit; } catch { /* best effort */ }
+        }
         let node = hostLive(entry), project = hostCopy(requireProject(entry.projectId));
         if (failure) throw failure;
         if (result?.stopReason !== 'completed') throw new LabError('worker_incomplete', `worker stopped: ${result?.stopReason}`, 409);
         const report = normalizeNodeReport(mergePayload ? { summary: mergePayload.summary?.trim() || 'Merge completed by the user', success: true } : result.structured);
         if (!report) throw new LabError('invalid_report', 'worker returned no valid structured report', 409);
-        const branch = await git.branchOf(node.git.worktreePath); node = hostLive(entry);
+        const verifiedMergeWt = (mergePayload || node.kind === 'merge')
+          ? await verifyManagedMergeWorktree(project, node)
+          : node.git.worktreePath;
+        const verifiedMergeNode = (mergePayload || node.kind === 'merge')
+          ? { ...node, git: { ...(node.git ?? {}), worktreePath: verifiedMergeWt } }
+          : node;
+        const branch = await git.branchOf(verifiedMergeWt); node = hostLive(entry);
         if (branch !== node.git.branch) throw new LabError('branch_changed', 'worker left the expected Host branch', 409);
         const cleanup = await cleanupNodeRuntime(node); node = hostLive(entry);
-        if (mergePayload) {
+        if (mergePayload && mergePayload.skipMissing !== true) {
           // Parents that stayed unmerged behind an open conflict are merged now,
           // after the agent resolved it (the j20r1n08 report's #7 continuation).
           const missing = Array.isArray(node.merge?.missingParents) ? node.merge.missingParents : [];
           for (const parentId of missing) {
             const parent = store.getNode(project.id, parentId);
             if (!parent?.git?.branch) continue;
-            const step = await git.mergeBranchIntoWorktree(node.git.worktreePath, parent.git.branch);
+            const step = await git.mergeBranchIntoWorktree(verifiedMergeWt, parent.git.branch, { project, node: verifiedMergeNode });
             if (step.code !== 0 || step.conflicts.length > 0) {
               throw new LabError('merge_conflicts', `parent ${parentId} still conflicts after the agent's resolution: ${step.conflicts.join(', ') || step.stderr}`, 409);
             }
-            const stepCommit = await git.finishMergeInWorktree(node.git.worktreePath, `dshex(${node.id}): merge parent ${parentId} (finish)`);
+            const stepCommit = await git.finishMergeInWorktree(verifiedMergeWt, `dshex(${node.id}): merge parent ${parentId} (finish)`, { project, node: verifiedMergeNode });
             node = hostLive(entry);
             node.git.headCommit = stepCommit.head;
           }
         }
         const commit = mergePayload
-          ? await git.finishMergeInWorktree(node.git.worktreePath, `dshex(${node.id}): merge ${(node.parentIds ?? []).join(' + ')}`)
+          ? await git.finishMergeInWorktree(verifiedMergeWt, `dshex(${node.id}): merge ${(node.parentIds ?? []).join(' + ')}`, { project, node: verifiedMergeNode })
           : await git.commitWorktree(project, node, `dshex(${node.id}): ${node.title}`);
         node = hostLive(entry);
+        if (mergePayload || node.kind === 'merge') {
+          const parentCheck = await verifyMergeParentsWithGit(git, store, verifiedMergeNode, { headRef: commit.head || 'HEAD' });
+          if (!parentCheck.ok) {
+            throw new LabError('merge_incomplete', `merge HEAD does not contain all frozen parents: ${parentCheck.reason}`, 409);
+          }
+          const baseRef = typeof node.git?.baseCommit === 'string' && node.git.baseCommit.trim()
+            ? node.git.baseCommit.trim()
+            : parentCheck.firstParentHead;
+          if (baseRef && typeof git?.runGit === 'function') {
+            const cleanCheck = await verifyCommittedFilesNoConflictMarkersWithGit(git, verifiedMergeWt, baseRef, commit.head || 'HEAD');
+            if (!cleanCheck.ok) {
+              throw new LabError('merge_conflicts', `committed merge failed verification: ${cleanCheck.reason}`, 409);
+            }
+          }
+        }
         const usage = entry.external && result.usage ? externalUsage(result.usage) : await sessionUsage(node.sessionId);
         hostLive(entry);
         return await hostTerminal(entry, 'completed', { report, reportText: mergePayload?.message ?? blocksText(result.output), head: commit.head, usage, cleanup,
-          ...(mergePayload ? { merge: { ...node.merge, state: 'committed', committedAt: Date.now(), committedBy: 'human', headCommit: commit.head } } : {}) });
+          ...(mergePayload ? { merge: { ...node.merge, missingParents: [], state: 'committed', committedAt: Date.now(), committedBy: mergePayload.committedBy ?? 'human', headCommit: commit.head } } : {}) });
       } catch (error) {
         if (entry.terminating) return await entry.terminating;
         hostNode(entry);
         return await hostTerminal(entry, 'failed', { error, stage: error.code === 'host_deadline' ? 'timeout' : 'run' });
       } finally {
-        await hostDisposeHandles(entry);
-        if (active.get(keyOf(entry.projectId, entry.nodeId)) === entry) active.delete(keyOf(entry.projectId, entry.nodeId));
-        deadlines.delete(keyOf(entry.projectId, entry.nodeId));
+        await hostCleanupEntry(entry);
         if (!entry.terminating) await hostAutoUpgrade(entry, requireNode(entry.projectId, entry.nodeId).error?.stage ?? 'run');
       }
     })();
@@ -1022,11 +1403,32 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       // end. (The earlier beforeEffects injection fired after node/started and
       // produced the wrong, already-running shape.)
       if (process.env.METAINFER_FAULT === 'no-effect-after-bind') {
-        active.delete(key);
+        if (active.get(key) === entry) active.delete(key);
         return hostResult(entry, 'held', 'FAULT_INJECTED_NO_EFFECT');
+      }
+      if (rawAdmissionLease.broker === 'cluster') {
+        const preCommitOk = await hostAdmission.verify(
+          hostCopy(requireProject(projectId)),
+          hostNode(entry),
+          hostCopy(rawAdmissionLease),
+          options.decisionId,
+        );
+        if (preCommitOk !== true) {
+          throw new LabError('host_budget_permit', 'Cluster lease was invalidated before start commit', 409);
+        }
+        if (typeof cluster?.holdLease === 'function') {
+          const leaseHold = cluster.holdLease(rawAdmissionLease.leaseId);
+          if (leaseHold?.ok !== true) {
+            throw new LabError('host_budget_permit', `Cluster lease could not be pinned for launch: ${leaseHold?.reason ?? 'invalid'}`, 409);
+          }
+          entry.clusterLeaseHold = leaseHold;
+        }
       }
       const started = await hostChange(entry, 'node/started', n => {
         if (n.status !== 'planned' || entry.phase !== 'authorizing') throw new LabError('host_budget_held', 'Host start was cancelled', 409);
+        if (rawAdmissionLease.broker === 'cluster' && typeof cluster?.isLeaseLiveSync === 'function' && cluster.isLeaseLiveSync(rawAdmissionLease.leaseId) !== true) {
+          throw new LabError('host_budget_permit', 'Cluster lease was invalidated before start commit', 409);
+        }
         n.sessionId = newSessionId(); n.anchorSessionId = newSessionId();
         beginAttempt(n, selection);
         if (options.model || options.upgrade === true) n.model = cleanModelRef(selection);
@@ -1034,7 +1436,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         n.resourcesHeld = Object.fromEntries(Object.entries(n.needs ?? {}).filter(([name]) => name !== 'machines'));
         n.deadlineAt = Math.min(Date.now() + (n.timeboxMs ?? project.config.nodeTimeoutMinutes * 60000), Number.isFinite(rawAdmissionLease.hardEndAt) ? rawAdmissionLease.hardEndAt : Infinity);
         if (n.deadlineAt <= Date.now()) throw new LabError('host_deadline', 'Host admission deadline elapsed', 409);
-        for (const field of ['error', 'termination', 'resourceWait', 'hostBudgetCleanup']) delete n[field];
+        for (const field of ['error', 'termination', 'resourceWait', 'hostBudgetCleanup', 'leaseTtlWarning', 'executionThreadId']) delete n[field];
         n.timestamps = { ...(n.timestamps ?? {}), startedAt: Date.now(), lastActivityAt: Date.now() };
       }, { ...options, ...(selection?.effortFallbackFrom ? { data: { model_effort_fallback: { from: selection.effortFallbackFrom, to: selection.reasoningEffort, provider: selection.provider, model: selection.model } } } : {}) });
       entry.owner = hostScope(started); entry.node = started; entry.phase = 'preparing';
@@ -1046,11 +1448,18 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       hostLive(entry);
       if (gate?.ok !== true) {
         await hostChange(entry, 'node/host_budget_gate', n => { n.hostBudgetGate = { attempt: n.currentAttempt, sessionId: n.sessionId, code: 'HOST_EFFECTS_UNCONFIRMED', at: Date.now() }; });
-        entry.phase = 'held'; return hostResult(entry, 'held', 'HOST_EFFECTS_UNCONFIRMED');
+        entry.phase = 'held';
+        releaseClusterLeaseHold(entry);
+        if (active.get(key) === entry) {
+          active.delete(key);
+          deadlines.delete(key);
+        }
+        return hostResult(entry, 'held', 'HOST_EFFECTS_UNCONFIRMED');
       }
       await git.ensureWorktree(project, hostLive(entry)); hostLive(entry);
       if (external) {
         if (node.kind === 'merge' || rawAdmissionLease.placement === 'fleet') throw new LabError('unsupported', 'External execution requires a local non-merge Host attempt', 409);
+        await assertClusterHostPermitLive(entry);
         return await startExternalNode(project, hostLive(entry), execution, entry);
       }
       const anchor = await ensureAnchor(project, hostLive(entry)); hostLive(entry);
@@ -1069,6 +1478,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           throw new LabError('merge_prepare_failed', preparedMerge.error || 'merge preparation failed', 409);
         }
       }
+      await assertClusterHostPermitLive(entry);
       const current = hostLive(entry);
       const activation = await startActivation(ctx, { provider: 'spawn', label: `mir/${projectId}/${nodeId}`, delivery: 'caller', signal: entry.controller.signal, childId: current.sessionId,
         request: { parent: anchor, cwd: current.git.worktreePath, prompt: [{ type: 'text', text: node.kind === 'merge' ? mergePrompt(project, current, selection, remotePrompt) : workerPrompt(project, current, selection, remotePrompt) }],
@@ -1077,16 +1487,28 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       entry.phase = 'running'; entry.mode = node.kind === 'merge' ? 'merge' : 'experiment';
       // A 4-hour run must not lose everything when the timebox expires: checkpoint
       // the worktree periodically so a timeout still leaves commits behind.
-      entry.wipTimer = setInterval(() => {
-        void (async () => {
-          try {
-            const live = hostLive(entry);
-            if (live.status !== 'running') return;
-            await git.commitWorktree(requireProject(entry.projectId), live, `wip(${live.id}): checkpoint`);
-          } catch { /* a failed checkpoint must never end the attempt */ }
-        })();
-      }, WIP_CHECKPOINT_MS);
-      entry.wipTimer.unref?.();
+      // Never run generic `git add -A` on merge nodes: an open conflict would be
+      // committed with conflict markers still in the files.
+      if (node.kind !== 'merge') {
+        entry.wipTimer = setInterval(() => {
+          if (entry.wipCommit || entry.done || entry.terminating || entry.phase !== 'running') return;
+          const job = (async () => {
+            try {
+              const live = hostLive(entry);
+              if (live.status !== 'running' || live.kind === 'merge') return;
+              const wip = await git.commitWorktree(requireProject(entry.projectId), live, `wip(${live.id}): checkpoint`);
+              if (wip?.committed && wip.head && !entry.done && !entry.terminating && entry.phase === 'running') {
+                await hostChange(entry, 'node/wip_checkpoint', (n) => {
+                  if (n.git) n.git.headCommit = wip.head;
+                });
+              }
+            } catch { /* a failed checkpoint must never end the attempt */ }
+          })();
+          entry.wipCommit = job;
+          job.finally(() => { if (entry.wipCommit === job) entry.wipCommit = null; });
+        }, WIP_CHECKPOINT_MS);
+        entry.wipTimer.unref?.();
+      }
       // End a stalled merge turn early: a dead provider stream must not look
       // like a 20-minute merge that then fails without a usable diagnostic.
       if (node.kind === 'merge') {
@@ -1110,10 +1532,24 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       activation.result.then(result => node.kind === 'merge' ? onMergeTurnEnd(projectId, nodeId, result) : hostFinish(entry, result), error => hostFinish(entry, null, error)).catch(() => {});
       return hostResult(entry, 'started');
     } catch (error) {
-      if (entry.done) { await hostDisposeHandles(entry); return hostResult(entry, 'held', 'HOST_ATTEMPT_TERMINATED'); }
-      try { hostNode(entry); } catch { await hostDisposeHandles(entry); active.delete(key); return hostResult(entry, 'held', 'HOST_OWNER_CHANGED'); }
-      if (entry.owner.currentAttempt === (node.currentAttempt ?? 0)) { active.delete(key); throw error; }
-      return hostEnd(entry, error.code === 'host_deadline' ? 'timeout' : 'failure', { message: failureMessage(error) });
+      if (entry.done) {
+        try { await hostDisposeHandles(entry); } catch { /* entry.done owns final cleanup */ }
+        return hostResult(entry, 'held', 'HOST_ATTEMPT_TERMINATED');
+      }
+      try { hostNode(entry); } catch { await hostCleanupEntry(entry); return hostResult(entry, 'held', 'HOST_OWNER_CHANGED'); }
+      if (entry.owner.currentAttempt === (node.currentAttempt ?? 0)) {
+        releaseClusterLeaseHold(entry);
+        if (active.get(key) === entry) {
+          active.delete(key);
+          deadlines.delete(key);
+        }
+        throw error;
+      }
+      const ended = await hostEnd(entry, error.code === 'host_deadline' ? 'timeout' : 'failure', { message: failureMessage(error) });
+      if (error.code === 'host_budget_permit' && !ended?.startOutcome) {
+        return { ...(ended && typeof ended === 'object' ? ended : {}), startOutcome: { status: 'held', retryable: false, code: 'HOST_PERMIT_LOST' } };
+      }
+      return ended;
     }
   }
   function hostUnresolved(node) {
@@ -1130,8 +1566,9 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       if (hostUnresolved(n)) throw new LabError('host_budget_held', 'Host budget changed while preparing retry', 409);
       n.status = 'planned'; n.report = null; n.deadlineAt = null;
       if (options.model) n.model = cleanModelRef(options.model);
+      if (Number.isInteger(options.timeboxMs) && options.timeboxMs > 0) n.timeboxMs = options.timeboxMs;
       if (options.text) n.prompt = `${n.prompt ?? ''}\n\n# Additional instruction\n${options.text}`;
-      delete n.error; delete n.termination;
+      delete n.error; delete n.termination; delete n.executionThreadId; delete n.leaseTtlWarning;
     }, options);
     return start(projectId, nodeId, { ...(options.model ? { model: options.model } : {}), ...(options.upgrade === true ? { upgrade: true } : {}) });
   }
@@ -1359,16 +1796,18 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       // hopeless. Grow the node timebox (up to maxNodeTimeoutMinutes) before the
       // retry so the arm does not burn every attempt on the same too-short slice
       // and then park the whole DAG in noProgress.
+      let grownTimeboxMs = null;
       try {
         const cap = Math.max(1, Number(project.config.maxNodeTimeoutMinutes ?? 240));
         const cur = Math.round(Number(node.timeboxMs ?? 0) / 60000);
         const isRoot = !Array.isArray(node.parentIds) || node.parentIds.length === 0;
         const completed = (store.listNodes(project.id) || []).filter((x) => x.status === 'completed').length;
         if (isRoot && completed === 0 && cur > 0 && cur < cap) {
-          node.timeboxMs = Math.min(cap, Math.ceil(cur * 1.5)) * 60000;
+          grownTimeboxMs = Math.min(cap, Math.ceil(cur * 1.5)) * 60000;
+          node.timeboxMs = grownTimeboxMs;
         }
       } catch { /* best-effort: keep the existing timebox if the store is unavailable */ }
-      await hostRetry(project.id, node.id, {});
+      await hostRetry(project.id, node.id, grownTimeboxMs ? { timeboxMs: grownTimeboxMs } : {});
       return true;
     }
     // wave19 (j20r1n18): a host-side attempt abort ("Host attempt terminated")
@@ -1662,37 +2101,20 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   }
 
   function mergePrompt(project, node, selection, remotePrompt = '', external = false) {
-    const parents = (node.parentIds ?? [])
-      .map((id) => store.getNode(project.id, id))
-      .filter(Boolean)
-      .map((parent) => ({
-        id: parent.id,
-        title: parent.title,
-        branch: parent.git?.branch ?? null,
-        headCommit: parent.git?.headCommit ?? null,
-        report: parent.report?.summary ?? null,
-      }));
-    const state = node.merge?.state ?? 'pending';
-    const custom = project.config?.prompts?.merge;
-    return [
-      custom && custom.trim() ? custom.trim() : DEFAULT_MERGE_PROMPT,
-      `Worktree: ${node.git.worktreePath} (branch ${node.git.branch}). Work only inside it.`,
-      external
-        ? `Execution profile: ${node.execution?.profile ?? 'external'} (driver ${node.execution?.driver ?? 'unknown'}${node.execution?.model ? `, model ${node.execution.model}` : ''})`
-        : `Model for this attempt: ${selection?.provider ?? 'default'}/${selection?.model ?? 'default'}${selection?.reasoningEffort ? ` (reasoning effort: ${selection.reasoningEffort})` : ''}`,
-      `Parents merged into this worktree: ${JSON.stringify(parents, null, 2)}`,
-      `Merge state: ${state}. Conflict files: ${JSON.stringify(node.merge?.conflictFiles ?? [])}.`,
-      state === 'conflict'
-        ? 'Resolve every conflict marker in the listed files. Keep the best evidence from both parents, then explain your resolution.'
-        : 'The merge applied cleanly. Review the merged tree (and run a cheap check if useful), then summarize what the merge now contains.',
-      'Do NOT run git commit/merge/checkout/branch/push: the Host commits the merge when the human clicks 完成合并.',
-      'Read-only git commands (status/diff/log) are fine. Work only inside the worktree, do not delegate, do not ask questions.',
-      'The human can send follow-up instructions in this conversation; answer concisely.',
-      remotePrompt,
-    ].join('\n');
+    return buildMergePrompt(store, project, node, selection, remotePrompt, external);
+  }
+
+  async function verifyManagedMergeWorktree(project, node) {
+    if (typeof git?.verifyWorktree === 'function') {
+      return await git.verifyWorktree(project, node);
+    }
+    return node?.git?.worktreePath;
   }
 
   async function prepareMerge(project, node, managed = null) {
+    // Re-verify managed linked-worktree ownership BEFORE writing union
+    // attributes or running any Git merge/commit operation.
+    const verifiedWt = await verifyManagedMergeWorktree(project, node);
     // Gap 1 (acceptance report): append-only artifacts — NOTES.md and results/*
     // checker outputs — collide in virtually every multi-way join, and the
     // merge worker frequently ends its turn without touching them, parking the
@@ -1700,7 +2122,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     // resolves those automatically (both sides concatenated, exactly the append
     // semantic). It is installed per-worktree via info/attributes so tracked
     // files stay untouched and genuine conflicts still reach the worker.
-    await ensureUnionMergeAttributes(node.git.worktreePath);
+    await ensureUnionMergeAttributes(verifiedWt);
     const others = (node.parentIds ?? [])
       .slice(1)
       .map((id) => store.getNode(project.id, id))
@@ -1730,7 +2152,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
         continue;
       }
       if (managed) hostLive(managed);
-      const result = await git.mergeBranchIntoWorktree(node.git.worktreePath, other.git.branch);
+      const result = await git.mergeBranchIntoWorktree(verifiedWt, other.git.branch, { project, node });
       if (managed) hostLive(managed);
       const ok = result.code === 0 && result.conflicts.length === 0;
       prepared.push({
@@ -1753,10 +2175,27 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       // parent always failed with "MERGE_HEAD exists" and the failure was then
       // reported as a clean merge.
       try {
-        const step = await git.finishMergeInWorktree(node.git.worktreePath, `dshex(${node.id}): merge parent ${other.id} (prepare)`);
+        // Route the direct two-argument prepare commit shape through verified
+        // canonical-path + managed `{ project, node }` ownership enforcement.
+        const commitPreparedParent = async (git) => {
+          const step = await git.finishMergeInWorktree(node.git.worktreePath, `dshex(${node.id}): merge parent ${other.id} (prepare)`);
+          return step;
+        };
+        const step = await commitPreparedParent({
+          finishMergeInWorktree: async (rawWt, msg) => {
+            const canonicalWt = await verifyManagedMergeWorktree(project, { ...node, git: { ...(node.git ?? {}), worktreePath: rawWt } });
+            return git.finishMergeInWorktree(canonicalWt, msg, {
+              project,
+              node: { ...node, git: { ...(node.git ?? {}), worktreePath: canonicalWt } },
+            });
+          },
+        });
         prepared[prepared.length - 1].mergeCommit = step.head;
         mergedParents.push(other.id);
       } catch (error) {
+        if (error instanceof LabError && (error.code === 'worktree_conflict' || error.code === 'bad_path' || error.code === 'bad_branch')) {
+          throw error;
+        }
         // Committing the clean parent failed (for example a missing git
         // identity); keep the merge open for the agent instead of hiding it.
         conflictedParent = other.id;
@@ -1782,30 +2221,8 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     });
   }
 
-  /**
-   * Merge-conflict reconciliation: the merge worker is forbidden from running
-   * git write commands, so after it edited the conflict markers away the Host
-   * must notice the tree is resolved and commit. Without this the merge stayed
-   * `state=conflict` forever and every successor of the arm hung (the wave5
-   * report's #4: nine stalls that needed an external script to finish).
-   */
   async function mergeResolutionOf(node) {
-    if (node.kind !== 'merge' || node.merge?.state !== 'conflict') return null;
-    const worktree = node.git?.worktreePath;
-    if (typeof worktree !== 'string' || worktree === '') return null;
-    try {
-      const unmerged = await git.runGit?.(['-C', worktree, 'diff', '--name-only', '--diff-filter=U'], { cwd: worktree, timeoutMs: 30_000 })
-        ?? null;
-      if (unmerged !== null) {
-        const conflicts = String(unmerged.stdout ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
-        if (conflicts.length > 0) return { resolved: false, conflicts };
-      }
-      const mergeHead = await git.runGit?.(['-C', worktree, 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: worktree, timeoutMs: 30_000 }) ?? null;
-      if (mergeHead !== null && mergeHead.code !== 0) return { resolved: true, needsCommit: false };
-      return { resolved: true, needsCommit: true };
-    } catch {
-      return null;
-    }
+    return mergeResolutionOfWithGit(git, node, store);
   }
 
   async function onMergeTurnEnd(projectId, nodeId, result) {
@@ -1813,49 +2230,75 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     const entry = active.get(key);
     if (!entry || entry.phase !== 'running') return;
     if (entry.hostManaged) {
+      if (entry.shrinking) {
+        try { await entry.shrinking; } catch { /* reconciled by shrinkNeeds */ }
+      }
       // If the worker finished its turn on a conflicted merge, check whether it
       // resolved the tree; if so, commit it as a Host merge (committedBy=host).
+      let resolvedHostMerge = null;
       try {
         const live = hostLive(entry);
-        const resolution = await mergeResolutionOf(live);
+        const project = hostCopy(requireProject(projectId));
+        const verifiedWt = await verifyManagedMergeWorktree(project, live);
+        const verifiedLive = { ...live, git: { ...(live.git ?? {}), worktreePath: verifiedWt } };
+        const resolution = await mergeResolutionOf(verifiedLive);
         if (resolution?.resolved === true) {
-          // Continue the parents deferred behind the open conflict first (the
-          // tree is conflict-free now), then commit the complete merge.
-          const missing = Array.isArray(live.merge?.missingParents) ? live.merge.missingParents : [];
-          for (const parentId of missing) {
+          // Commit the resolved conflict first if MERGE_HEAD is still open,
+          // then continue any parents deferred behind it.
+          if (resolution.needsCommit) {
+            await git.finishMergeInWorktree(verifiedWt, `dshex(${live.id}): merge resolved conflict`, { project, node: verifiedLive });
+          }
+          const missing = Array.isArray(live.merge?.missingParents) ? [...live.merge.missingParents] : [];
+          const mergedParents = Array.isArray(live.merge?.mergedParents) ? [...live.merge.mergedParents] : [];
+          for (let idx = 0; idx < missing.length; idx += 1) {
+            const parentId = missing[idx];
             const parent = store.getNode(projectId, parentId);
             if (!parent?.git?.branch) continue;
-            const step = await git.mergeBranchIntoWorktree(live.git.worktreePath, parent.git.branch);
+            const step = await git.mergeBranchIntoWorktree(verifiedWt, parent.git.branch, { project, node: verifiedLive });
             if (step.code !== 0 || step.conflicts.length > 0) {
               // Another conflict surface appeared: leave it for the agent and
               // keep the merge open instead of committing a partial result.
+              const usage = await sessionUsage(live.sessionId);
+              const remainingMissing = missing.slice(idx + 1);
               await hostChange(entry, 'node/merge_turn', (node, project) => {
                 hostLive(entry);
-                applyUsage(project, node, { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
-                node.merge = { ...(node.merge ?? {}), state: 'conflict', conflictFiles: step.conflicts, conflictedParent: parentId };
+                applyUsage(project, node, usage);
+                node.merge = {
+                  ...(node.merge ?? {}),
+                  state: 'conflict',
+                  conflictFiles: step.conflicts,
+                  conflictedParent: parentId,
+                  mergedParents,
+                  missingParents: remainingMissing,
+                };
                 node.timestamps = { ...(node.timestamps ?? {}), lastActivityAt: Date.now() };
               });
               entry.phase = 'idle';
               return;
             }
-            await git.finishMergeInWorktree(live.git.worktreePath, `dshex(${live.id}): merge parent ${parentId} (finish)`);
+            await git.finishMergeInWorktree(verifiedWt, `dshex(${live.id}): merge parent ${parentId} (finish)`, { project, node: verifiedLive });
+            mergedParents.push(parentId);
           }
-          const finished = await git.finishMergeInWorktree(live.git.worktreePath, `dshex(${live.id}): merge ${(live.parentIds ?? []).join(' + ')}`);
-          // ② Close the loop: a Host-committed merge is DONE. The old path only
-          // recorded the commit and went idle, so the node stayed `running` and
-          // held its slot until the 30-minute lease TTL reaped it (the wave6
-          // report's 10–29 minute stall). Finish the node as completed now, the
-          // same as a human clicking finish_merge.
-          return await hostFinish(entry, {
-            stopReason: 'completed',
-            output: result?.output ?? [],
-            usage: result?.usage ?? null,
-          }, null, {
+          resolvedHostMerge = {
             summary: `merge committed by host after the worker resolved all conflicts (parents: ${(live.parentIds ?? []).join(' + ')})`,
             message: blocksText(result?.output) || undefined,
-          });
+            committedBy: 'host',
+            skipMissing: true,
+          };
         }
       } catch { /* fall through to the normal turn record */ }
+      if (resolvedHostMerge) {
+        // ② Close the loop: a Host-committed merge is DONE. The old path only
+        // recorded the commit and went idle, so the node stayed `running` and
+        // held its slot until the 30-minute lease TTL reaped it (the wave6
+        // report's 10–29 minute stall). Finish the node as completed now, the
+        // same as a human clicking finish_merge.
+        return await hostFinish(entry, {
+          stopReason: 'completed',
+          output: result?.output ?? [],
+          usage: result?.usage ?? null,
+        }, null, resolvedHostMerge);
+      }
     }
     if (entry.hostManaged) {
       if (result?.stopReason !== 'completed') return hostFinish(entry, null, new Error(`merge worker stopped: ${result?.stopReason}`));
@@ -1917,6 +2360,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       '',
       '# Constraints',
       `- Resources requested: ${needs}. Do not launch work beyond these.`,
+      ...(formatLocalLeaseConstraint(node) ? [formatLocalLeaseConstraint(node)] : []),
       ...(node.needs?.machines > 1 ? [`- Placement: ${node.needs.machines} remote machines (fleet lease).`] : []),
       `- Time box: ${Math.round((node.timeboxMs ?? 600000) / 60000)} minutes (hard deadline enforced by the lab).`,
       rules,
@@ -1933,122 +2377,27 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     ].join('\n');
   }
 
-  function followUpPrompt(node, text) {
+  function followUpPrompt(node, text, { keepStructuredOutput = false } = {}) {
     return [
       `Additional instruction for node ${node.id} "${node.title}":`,
       text,
       '',
-      'Work only inside the current worktree, do not run git write commands, and finish with a',
-      'short plain-text summary of what changed and what you observed. Do not call structured_output.',
+      keepStructuredOutput
+        ? 'Work only inside the current worktree, do not run git write commands, and still conclude the run by submitting your final report through structured_output.'
+        : 'Work only inside the current worktree, do not run git write commands, and finish with a short plain-text summary of what changed and what you observed. Do not call structured_output.',
     ].join('\n');
   }
 
   async function killSessionJobs(sessionId) {
-    const jobs = ctx.get('jobs');
-    if (!jobs || typeof jobs.list !== 'function') return [];
-    let list = [];
-    try {
-      list = jobs.list(sessionId) ?? [];
-    } catch {
-      return [];
-    }
-    const killed = [];
-    for (const job of list) {
-      const id = job?.id ?? job?.jobId;
-      if (id === undefined || id === null) continue;
-      try {
-        const outcome = jobs.kill(id, sessionId, 'node terminated');
-        killed.push(String(id));
-        void outcome;
-      } catch {
-        // Job may have settled between list and kill.
-      }
-    }
-    return killed;
+    return killSessionJobsWithCtx(ctx, sessionId);
   }
 
-  async function reapWorktree(worktreePath) {
-    const reaper = reaperPlatform();
-    const pids = await scanWorktreePids(worktreePath);
-    await terminatePids(pids);
-    if (pids.length > 0) {
-      // SIGKILL is asynchronous. Poll briefly instead of declaring a leftover
-      // that disappears a few seconds later (observed with a killed sglang
-      // process tree in the cancel path).
-      for (let attempt = 0; attempt < 40; attempt += 1) {
-        if (pids.every((pid) => !isAlive(pid))) break;
-        await sleep(150);
-      }
-    }
-    const leftover = [];
-    for (const pid of pids) {
-      if (!isAlive(pid)) continue;
-      if (await isZombie(pid)) continue;
-      leftover.push(`pid ${pid} still alive`);
-    }
-    return {
-      killedPids: pids,
-      leftover,
-      reaper: reaper.kind,
-      reaperSupported: reaper.supported,
-      reaperNote: reaper.note,
-    };
-  }
-
-  /** Best-effort GPU accounting: which of `pids` still own a compute context. */
   async function checkGpu(pids) {
-    if (!ctx.get('subprocess')) return { gpuFreed: true, leftover: [] };
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error('nvidia-smi timeout')), 5000);
-    try {
-      const nvidiaSmi = process.platform === 'win32' ? 'nvidia-smi.exe' : 'nvidia-smi';
-      const handle = ctx.subprocess.spawn({
-        argv: [nvidiaSmi, '--query-compute-apps=pid,used_memory', '--format=csv,noheader'],
-        cwd: process.cwd(),
-        stdio: {
-          stdin: 'ignore',
-          stdout: { maxBytes: 64 * 1024 },
-          stderr: { maxBytes: 16 * 1024 },
-        },
-        graceMs: 1000,
-        signal: controller.signal,
-      });
-      await handle.done;
-      const text = handle.collected.stdout?.readFrom(0).text ?? '';
-      const holders = text
-        .split('\n')
-        .map((line) => line.split(',')[0].trim())
-        .filter((value) => /^\d+$/.test(value))
-        .map(Number);
-      const remaining = holders.filter((pid) => pids.includes(pid));
-      return {
-        gpuFreed: remaining.length === 0,
-        leftover: remaining.map((pid) => `pid ${pid} still holds GPU memory`),
-      };
-    } catch {
-      // No nvidia-smi / no GPU: not an error for accounting.
-      return { gpuFreed: true, leftover: [] };
-    } finally {
-      clearTimeout(timer);
-    }
+    return checkGpuRuntime(ctx, pids);
   }
 
   async function cleanupNodeRuntime(node) {
-    const killedJobs = await killSessionJobs(node.sessionId);
-    const reaped = await reapWorktree(node.git.worktreePath);
-    const gpu = await checkGpu(reaped.killedPids);
-    const leftover = [...reaped.leftover, ...gpu.leftover];
-    return {
-      at: Date.now(),
-      killedJobs,
-      killedPids: reaped.killedPids,
-      gpuFreed: gpu.gpuFreed,
-      verifiedClean: leftover.length === 0,
-      leftover,
-      reaper: reaped.reaper,
-      reaperSupported: reaped.reaperSupported,
-      reaperNote: reaped.reaperNote,
-    };
+    return cleanupNodeRuntimeWithCtx(ctx, node);
   }
 
   async function releaseNode(project, node) {
@@ -2198,22 +2547,6 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     await persistNode(project, node, 'node/failed', { data: { stage: 'start', message: node.error.message, error: node.error } });
   }
 
-  /** Normalize Codex SDK usage into the Lab token shape. */
-  function externalUsage(usage) {
-    if (!usage || typeof usage !== 'object') return null;
-    const inputTokens = Number(usage.input_tokens ?? 0) || 0;
-    const outputTokens = Number(usage.output_tokens ?? 0) || 0;
-    const cacheReadTokens = Number(usage.cached_input_tokens ?? 0) || 0;
-    const cacheWriteTokens = Number(usage.cache_write_input_tokens ?? 0) || 0;
-    return {
-      inputTokens,
-      outputTokens,
-      totalTokens: inputTokens + outputTokens,
-      cacheReadTokens,
-      cacheWriteTokens,
-    };
-  }
-
   async function startExternalNode(project, node, execution, managed = null) {
     const driver = EXECUTION_DRIVERS[execution.driver];
     if (typeof driver !== 'function') {
@@ -2261,6 +2594,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
           model: execution.model,
           reasoningEffort: execution.reasoningEffort,
           codexPath: execution.codexPath,
+          sandboxMode: execution.sandboxMode,
           signal: controller.signal,
           threadId: node.executionThreadId,
           onEvent: (event) => log.append(event),
@@ -2310,20 +2644,18 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   }
 
   async function start(projectId, nodeId, options = {}) {
-    if (needsSandbox(requireNode(projectId, nodeId))) return sandboxLane().start(projectId, nodeId, options);
-    if (hostAdmission) return hostStart(projectId, nodeId, options);
     const preProject = requireProject(projectId);
     const preNode = requireNode(projectId, nodeId);
-    if (preNode.status !== 'planned') {
-      throw new LabError('node_not_startable', `node ${nodeId} is ${preNode.status}, expected planned`, 409);
-    }
     // `deferred` is a priority class that means "never dispatched", and only
-    // `node.claim` enforced it. A claim persisted across a reload is resumed by a
-    // path that calls start() directly, so a node deferred after it was claimed
-    // still launched — an operator/chief prune silently overridden. Guard the one
-    // chokepoint every launch goes through.
+    // `node.claim` enforced it. Guard the one chokepoint every launch goes through,
+    // including sandbox and hostAdmission lanes.
     if (!isDispatchableClass(preNode.priority ?? {})) {
       throw new LabError('node_not_dispatchable', `node ${nodeId} is deferred; restore its priority before starting it`, 409);
+    }
+    if (needsSandbox(preNode)) return sandboxLane().start(projectId, nodeId, options);
+    if (hostAdmission) return hostStart(projectId, nodeId, options);
+    if (preNode.status !== 'planned') {
+      throw new LabError('node_not_startable', `node ${nodeId} is ${preNode.status}, expected planned`, 409);
     }
     const execution = preNode.execution && typeof preNode.execution === 'object'
       ? preNode.execution
@@ -3038,7 +3370,11 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     if (!trimmed) throw new LabError('bad_request', 'message text is required', 400);
     if (trimmed.length > 8000) throw new LabError('bad_request', 'message text is too long', 400);
     if (hostAdmission) {
-      const entry = active.get(keyOf(projectId, nodeId)), current = hostCopy(requireNode(projectId, nodeId));
+      const entry = active.get(keyOf(projectId, nodeId));
+      if (entry?.shrinking) {
+        try { await entry.shrinking; } catch { /* reconciled below */ }
+      }
+      const current = hostCopy(requireNode(projectId, nodeId));
       if (current.status !== 'running') return hostRetry(projectId, nodeId, { ...options, text: trimmed });
       if (!entry?.hostManaged || entry.done || !['running', 'idle'].includes(entry.phase)) throw new LabError('host_budget_held', 'No live admitted Host attempt is available', 409);
       hostLive(entry);
@@ -3046,11 +3382,22 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       hostLive(entry);
       if (verified !== true) throw new LabError('host_budget_held', 'Live Host permit is not verified', 409);
       const anchor = await ensureAnchor(hostCopy(requireProject(projectId)), hostLive(entry)); hostLive(entry);
-      if (entry.mode === 'merge') {
+      const isMerge = entry.mode === 'merge';
+      if (isMerge) {
         entry.phase = 'running';
         pendingFollowUps.set(current.sessionId, { projectId, nodeId, sessionId: current.sessionId, mode: 'merge', text: trimmed });
       }
-      await ctx.subagents.sendMessage(anchor, current.sessionId, [{ type: 'text', text: followUpPrompt(current, trimmed) }], { signal: entry.controller.signal });
+      try {
+        await ctx.subagents.sendMessage(
+          anchor,
+          current.sessionId,
+          [{ type: 'text', text: followUpPrompt(current, trimmed, { keepStructuredOutput: !isMerge }) }],
+          { signal: entry.controller.signal },
+        );
+      } catch (error) {
+        if (isMerge) pendingFollowUps.delete(current.sessionId);
+        throw error;
+      }
       hostLive(entry);
       return hostResult(entry, 'started');
     }
@@ -3238,13 +3585,30 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     if (node.status !== 'running') {
       throw new LabError('node_not_mergeable', `node ${nodeId} is ${node.status}, expected running`, 409);
     }
+    // Verify managed linked-worktree ownership BEFORE reaping or writing to Git.
+    const verifiedWt = await verifyManagedMergeWorktree(project, node);
+    const verifiedNode = { ...node, git: { ...(node.git ?? {}), worktreePath: verifiedWt } };
     // A merge agent may have left a test server or shell job behind before the
     // human pressed "finish merge"; reap it before joining the branch.
     node.cleanup = await cleanupNodeRuntime(node);
     const result = await git.finishMergeInWorktree(
-      node.git.worktreePath,
+      verifiedWt,
       `dshex(${node.id}): merge ${node.parentIds.join(' + ')}`,
+      { project, node: verifiedNode },
     );
+    const parentCheck = await verifyMergeParentsWithGit(git, store, verifiedNode, { headRef: result.head || 'HEAD' });
+    if (!parentCheck.ok) {
+      throw new LabError('merge_incomplete', `merge HEAD does not contain all frozen parents: ${parentCheck.reason}`, 409);
+    }
+    const baseRef = typeof node.git?.baseCommit === 'string' && node.git.baseCommit.trim()
+      ? node.git.baseCommit.trim()
+      : parentCheck.firstParentHead;
+    if (baseRef && typeof git?.runGit === 'function') {
+      const cleanCheck = await verifyCommittedFilesNoConflictMarkersWithGit(git, verifiedWt, baseRef, result.head || 'HEAD');
+      if (!cleanCheck.ok) {
+        throw new LabError('merge_conflicts', `committed merge failed verification: ${cleanCheck.reason}`, 409);
+      }
+    }
     if (entry) {
       entry.phase = 'finishing';
       active.delete(key);
@@ -3386,20 +3750,25 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   const leasePumping = new Set();
 
   async function renewLeases() {
-    if (!cluster?.enabled) return;
     const now = Date.now();
     for (const [key, entry] of active.entries()) {
       if (entry.phase !== 'running') continue;
       if (entry.hostManaged) {
         if (entry.rawAdmissionLease.broker !== 'cluster') continue;
-        const last = leaseRenewedAt.get(key) ?? 0;
-        if (now - last < cluster.heartbeatMs) continue;
+        const leaseId = entry.rawAdmissionLease.leaseId;
+        const leaseLiveLocally = Boolean(cluster?.enabled)
+          && (typeof cluster?.isLeaseLiveSync !== 'function' || cluster.isLeaseLiveSync(leaseId) === true);
+        if (leaseLiveLocally) {
+          const last = leaseRenewedAt.get(key) ?? 0;
+          if (now - last < cluster.heartbeatMs) continue;
+        }
         leaseRenewedAt.set(key, now);
         try {
           const current = hostLive(entry);
+          if (!cluster?.enabled) throw new Error('cluster disabled');
           if (await hostAdmission.verify(hostCopy(requireProject(entry.projectId)), current, hostCopy(entry.rawAdmissionLease), entry.decisionId) !== true) throw new Error('Host permit lost');
           hostLive(entry);
-          const renewed = await cluster.renew(entry.rawAdmissionLease.leaseId, Math.max(1, current.deadlineAt - Date.now()) + 120_000);
+          const renewed = await cluster.renew(leaseId, Math.max(1, current.deadlineAt - Date.now()) + 120_000);
           hostLive(entry);
           if (renewed?.status !== 'renewed') throw new Error('lease lost');
         } catch { await hostEnd(entry, Date.now() >= entry.node.deadlineAt ? 'timeout' : 'resource_lost'); }
@@ -3407,6 +3776,12 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       }
       const lease = entry.node?.lease;
       if (!lease?.leaseId) continue;
+      if (!cluster?.enabled) {
+        await terminate(entry.projectId, entry.nodeId, 'resource_lost', {
+          message: 'GPU lease lost: cluster disabled',
+        });
+        continue;
+      }
       const last = leaseRenewedAt.get(key) ?? 0;
       if (now - last < cluster.heartbeatMs) continue;
       leaseRenewedAt.set(key, now);
@@ -3441,7 +3816,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     await sandboxRuntime?.pumpLeases();
     if (hostAdmission) {
       for (const project of store.listProjects()) for (const node of store.listNodes(project.id)) {
-        if (needsSandbox(node) || node.status !== 'planned' || !node.resourceWait || hostUnresolved(node) || node.resourceWait.retryAfter > Date.now()) continue;
+        if (needsSandbox(node) || node.status !== 'planned' || !node.resourceWait || node.resourceWait.backend === 'host-budget' || hostUnresolved(node) || node.resourceWait.retryAfter > Date.now()) continue;
         const key = keyOf(project.id, node.id);
         if (leasePumping.has(key)) continue;
         leasePumping.add(key);
@@ -3527,25 +3902,32 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     return () => clearInterval(timer);
   }
 
+  let ticking = false;
   async function tick() {
-    await sandboxRuntime?.tick();
-    const now = Date.now();
+    if (ticking) return;
+    ticking = true;
     try {
-      await renewLeases();
-    } catch {
-      // renewLeases handles per-lease failures
-    }
-    for (const [key, deadlineAt] of [...deadlines.entries()]) {
-      if (now < deadlineAt) continue;
-      const entry = active.get(key);
-      if (entry?.hostManaged) { await hostEnd(entry, 'timeout'); continue; }
-      if (!entry || entry.phase !== 'running') {
-        deadlines.delete(key);
-        continue;
+      await sandboxRuntime?.tick();
+      const now = Date.now();
+      try {
+        await renewLeases();
+      } catch {
+        // renewLeases handles per-lease failures
       }
-      await terminate(entry.projectId, entry.nodeId, 'timeout', {
-        message: `node exceeded its ${Math.round((entry.node.timeboxMs ?? 0) / 60000)} minute deadline and was terminated deterministically`,
-      });
+      for (const [key, deadlineAt] of [...deadlines.entries()]) {
+        if (now < deadlineAt) continue;
+        const entry = active.get(key);
+        if (entry?.hostManaged) { await hostEnd(entry, 'timeout'); continue; }
+        if (!entry || entry.phase !== 'running') {
+          deadlines.delete(key);
+          continue;
+        }
+        await terminate(entry.projectId, entry.nodeId, 'timeout', {
+          message: `node exceeded its ${Math.round((entry.node.timeboxMs ?? 0) / 60000)} minute deadline and was terminated deterministically`,
+        });
+      }
+    } finally {
+      ticking = false;
     }
   }
 
@@ -3586,11 +3968,9 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     deadlines.clear();
   }
 
-  // L2-3/A6 sweep: the timer only decides how often we LOOK; the thresholds are
-  // leaseTtlMinutes (default 30 min) and 2x that for release, and a ghost must
-  // additionally have no live Host attempt. Ten minutes keeps the scan cheap
-  // while still reacting well inside those thresholds.
-  const MAINTENANCE_SWEEP_MS = 10 * 60_000;
+  // L2-3/A6 sweep: run every 60s so short TTLs (terminalReservationTtlMinutes=2,
+  // reservationNoEffectTtlMinutes=5, silentWorkerMinutes) fire promptly.
+  const MAINTENANCE_SWEEP_MS = 60_000;
   const leaseTtlTimer = setInterval(() => { void sweepLeaseTtl().catch(() => {}); void sweepGhostAttempts().catch(() => {}); }, MAINTENANCE_SWEEP_MS);
   leaseTtlTimer.unref?.();
   lifetime.signal.addEventListener('abort', () => clearInterval(leaseTtlTimer), { once: true });
@@ -3600,6 +3980,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     cancel,
     requeueWithNeeds,
     shrinkNeeds,
+    extendTimebox,
     sweepLeaseTtl,
     sweepGhostAttempts,
     message,

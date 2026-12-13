@@ -80,7 +80,14 @@ function assets() {
 
 function assetHandler(cache) {
   return (req, res) => {
-    const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    let pathname;
+    try {
+      pathname = new URL(req.url || '/', 'http://localhost').pathname;
+    } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('bad url');
+      return;
+    }
     const rel = pathname.slice(ASSET_PREFIX.length).replace(/^\/+/, '');
     const item = cache.get(rel);
     if (!item) {
@@ -96,20 +103,49 @@ function assetHandler(cache) {
   };
 }
 
+const STRIP_PROXY_HEADERS = new Set(['cookie', 'authorization', 'proxy-authorization', 'x-metainfer-operator']);
+
+function sanitizeProxyTarget(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl || '/', 'http://localhost');
+  } catch {
+    return null;
+  }
+  const normalized = path.posix.normalize(parsed.pathname);
+  if (normalized !== API_PREFIX && !normalized.startsWith(`${API_PREFIX}/`)) return null;
+  return `${normalized}${parsed.search}`;
+}
+
 function proxyHandler(req, res) {
+  const targetPath = sanitizeProxyTarget(req.url);
+  if (!targetPath) {
+    res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ detail: 'invalid trajectory request path' }));
+    return;
+  }
+  const forwardHeaders = { host: `${BACKEND.host}:${BACKEND.port}` };
+  for (const [key, value] of Object.entries(req.headers ?? {})) {
+    if (STRIP_PROXY_HEADERS.has(key.toLowerCase())) continue;
+    forwardHeaders[key] = value;
+  }
   const upstream = http.request(
     {
       host: BACKEND.host,
       port: BACKEND.port,
       method: req.method,
-      path: req.url,
-      headers: { ...req.headers, host: `${BACKEND.host}:${BACKEND.port}` },
+      path: targetPath,
+      headers: forwardHeaders,
+      timeout: 30_000,
     },
     (response) => {
       res.writeHead(response.statusCode || 502, response.headers);
       response.pipe(res);
     },
   );
+  upstream.on('timeout', () => {
+    upstream.destroy(new Error('trajectory upstream timed out'));
+  });
   upstream.on('error', (error) => {
     if (res.headersSent) {
       res.end();
@@ -119,6 +155,9 @@ function proxyHandler(req, res) {
     res.end(JSON.stringify({
       detail: `MetaInfer trajectory backend unavailable: ${error.message}`,
     }));
+  });
+  res.on('close', () => {
+    if (!res.writableEnded) upstream.destroy();
   });
   req.pipe(upstream);
 }
@@ -135,7 +174,13 @@ export function registerTrajectoryWeb(ctx, webServer) {
     ctx.logger?.warn?.(`[trajectory-web] assets missing at ${STATIC_DIR}; trajectory workspace disabled`);
     return () => {};
   }
-  const cache = assets();
+  let cache;
+  try {
+    cache = assets();
+  } catch (error) {
+    ctx.logger?.warn?.(`[trajectory-web] incomplete assets under ${STATIC_DIR}: ${error?.message ?? error}; trajectory workspace disabled`);
+    return () => {};
+  }
   const disposers = [
     webServer.register({ kind: 'prefix', path: ASSET_PREFIX, handler: assetHandler(cache) }),
     webServer.register({ kind: 'prefix', path: API_PREFIX, handler: proxyHandler }),

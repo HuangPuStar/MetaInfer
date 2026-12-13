@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { executionFingerprint, executionSnapshot } from '../execution.js';
 import { holdsResources, sandboxAdmissionBlock, sandboxProfileOf } from '../sandbox-state.js';
+import { CLUSTER_NO_EXTERNAL_EFFECT, markClusterNoExternalEffect } from '../cluster.js';
 
 /**
  * @param {object} deps
@@ -75,6 +76,21 @@ export function createLocalPoolBroker({ limits, clock = Date.now }) {
     async release(leaseId) {
       leases.delete(leaseId);
     },
+    async shrink(leaseId, nextResources) {
+      const lease = leases.get(leaseId);
+      if (!lease) return { ok: false, code: 'unknown_lease' };
+      const before = lease.resources ?? {};
+      const normalized = {};
+      for (const [key, value] of Object.entries(nextResources ?? {})) {
+        if (key === 'machines') continue;
+        const amount = Number(value ?? 0);
+        if (!Number.isSafeInteger(amount) || amount < 0) return { ok: false, code: 'invalid_resources' };
+        if (amount > Number(before[key] ?? 0)) return { ok: false, code: 'needs_increase_requires_readmission' };
+        if (amount > 0) normalized[key] = amount;
+      }
+      lease.resources = normalized;
+      return { ok: true, lease: structuredClone(lease) };
+    },
     async verify(lease, { projectId, nodeId }) {
       const known = leases.get(lease?.leaseId);
       return Boolean(known && known.projectId === projectId && known.nodeId === nodeId);
@@ -109,7 +125,34 @@ export function createLocalPoolBroker({ limits, clock = Date.now }) {
  * @param {number} [deps.livenessTtlMs] renewal TTL; the walltime bound is `hardEndAt`
  */
 export function createClusterBroker({ cluster, clock = Date.now, livenessTtlMs = 120_000 }) {
+  /** leaseId -> { lease, origin, pinnedByFacade } */
   const granted = new Map();
+
+  function readClusterOrigin() {
+    if (typeof cluster?.getStatus !== 'function') return null;
+    try {
+      const status = cluster.getStatus();
+      if (!status || typeof status !== 'object' || Array.isArray(status)) return null;
+      return {
+        enabled: status.enabled === undefined ? null : Boolean(status.enabled),
+        managerId: typeof status.managerId === 'string' ? status.managerId : null,
+        coordinatorUrl: typeof status.coordinatorUrl === 'string' ? status.coordinatorUrl : null,
+        clusterId: typeof status.clusterId === 'string' ? status.clusterId : null,
+        instanceId: typeof status.instanceId === 'string' ? status.instanceId : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function originsEqual(a, b) {
+    if (!a || !b) return false;
+    if (b.enabled === false) return false;
+    return a.managerId === b.managerId
+      && a.coordinatorUrl === b.coordinatorUrl
+      && a.clusterId === b.clusterId
+      && a.instanceId === b.instanceId;
+  }
 
   function normalize(lease, req) {
     return {
@@ -125,44 +168,248 @@ export function createClusterBroker({ cluster, clock = Date.now, livenessTtlMs =
 
   return {
     id: 'cluster',
+    currentOrigin: () => readClusterOrigin(),
+    preflightAcquire() {
+      if (typeof cluster?.isReconfiguring === 'function' && cluster.isReconfiguring() === true) {
+        return { blocked: true, status: 'queued', reason: 'cluster-reconfiguring' };
+      }
+      if (cluster?.enabled === false) {
+        return { blocked: true, status: 'denied', reason: 'cluster-disabled' };
+      }
+      if (typeof cluster?.isBlocked === 'function' && cluster.isBlocked() === true) {
+        return { blocked: true, status: 'denied', reason: cluster.blockReason?.() ?? 'cluster-blocked' };
+      }
+      return null;
+    },
+    /**
+     * Authoritative reconciliation for an unbound `external-pending` cluster
+     * request after a structured `503 coordinator-draining` rejection. Never
+     * trusts the prior 503 alone: requires a fresh authenticated `/v1/status`
+     * from the exact pinned `(managerId, coordinatorUrl, clusterId, instanceId)`
+     * with `coordinator === true` and `draining === false`, and fails closed
+     * (`unknown`) on any ambiguity, untracked lease for this holder, or error.
+     */
+    async reconcilePendingRequest({ requestId, projectId, nodeId, origin, req = null }) {
+      if (typeof requestId !== 'string' || !requestId || !projectId || !nodeId) {
+        return { status: 'unknown', reason: 'invalid-scope' };
+      }
+      if (!origin || !origin.enabled || !origin.clusterId || !origin.coordinatorUrl || !origin.instanceId) {
+        return { status: 'unknown', reason: 'missing-origin' };
+      }
+      if (
+        cluster?.enabled !== true
+        || cluster.isReconfiguring?.() === true
+        || cluster.isBlocked?.() === true
+        || typeof cluster.refreshStatus !== 'function'
+      ) {
+        return { status: 'unknown', reason: 'cluster-unavailable' };
+      }
+      const beforeOrigin = readClusterOrigin();
+      if (!beforeOrigin || !originsEqual(origin, beforeOrigin)) {
+        return { status: 'unknown', reason: 'origin-changed' };
+      }
+      let snap;
+      try {
+        snap = await cluster.refreshStatus();
+      } catch {
+        return { status: 'unknown', reason: 'status-unavailable' };
+      }
+      const afterOrigin = readClusterOrigin();
+      if (!afterOrigin || !originsEqual(origin, afterOrigin)) {
+        return { status: 'unknown', reason: 'origin-changed-during-status' };
+      }
+      if (
+        !snap || typeof snap !== 'object' || Array.isArray(snap)
+        || snap.coordinator !== true
+        || snap.draining !== false
+        || snap.clusterId !== origin.clusterId
+        || !Array.isArray(snap.leases)
+        || !Array.isArray(snap.queue)
+      ) {
+        return { status: 'unknown', reason: 'status-unverified-or-draining' };
+      }
+      const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+      const isNonEmptyStr = (v) => typeof v === 'string' && v.trim().length > 0;
+      const expectedHolderId = origin.instanceId;
+      // Validate EVERY entry in BOTH `snap.leases` and `snap.queue` completely
+      // BEFORE any decision or side effect (`adoptLeaseOrigin` / `granted.set`).
+      let matchedLease = null;
+      for (const item of snap.leases) {
+        if (!isPlainObj(item)) return { status: 'unknown', reason: 'malformed-lease-entry' };
+        if (!isNonEmptyStr(item.leaseId) || !isNonEmptyStr(item.holderId) || !isNonEmptyStr(item.requestId)) {
+          return { status: 'unknown', reason: 'incomplete-lease-entry' };
+        }
+        if (item.holderId === expectedHolderId && (!isNonEmptyStr(item.projectId) || !isNonEmptyStr(item.nodeId))) {
+          return { status: 'unknown', reason: 'incomplete-holder-lease-entry' };
+        }
+        if (item.requestId === requestId) {
+          if (
+            matchedLease
+            || item.holderId !== expectedHolderId
+            || item.projectId !== projectId
+            || item.nodeId !== nodeId
+          ) {
+            return { status: 'unknown', reason: 'ambiguous-lease-match' };
+          }
+          matchedLease = item;
+          continue;
+        }
+        if (item.projectId === projectId && item.nodeId === nodeId) {
+          return { status: 'unknown', reason: 'node-already-leased' };
+        }
+        if (item.holderId === expectedHolderId && !granted.has(item.leaseId)) {
+          return { status: 'unknown', reason: 'untracked-holder-lease' };
+        }
+      }
+      let matchedQueue = null;
+      for (const item of snap.queue) {
+        if (!isPlainObj(item)) return { status: 'unknown', reason: 'malformed-queue-entry' };
+        if (!isNonEmptyStr(item.requestId) || !isNonEmptyStr(item.holderId)) {
+          return { status: 'unknown', reason: 'incomplete-queue-entry' };
+        }
+        if (item.holderId === expectedHolderId && (!isNonEmptyStr(item.projectId) || !isNonEmptyStr(item.nodeId))) {
+          return { status: 'unknown', reason: 'incomplete-holder-queue-entry' };
+        }
+        if (item.requestId === requestId) {
+          if (
+            matchedQueue
+            || item.holderId !== expectedHolderId
+            || item.projectId !== projectId
+            || item.nodeId !== nodeId
+          ) {
+            return { status: 'unknown', reason: 'ambiguous-queue-match' };
+          }
+          matchedQueue = item;
+          continue;
+        }
+        if (item.projectId === projectId && item.nodeId === nodeId) {
+          return { status: 'unknown', reason: 'node-already-queued' };
+        }
+      }
+      if (matchedLease && matchedQueue) {
+        return { status: 'unknown', reason: 'lease-and-queue-conflict' };
+      }
+      if (matchedLease) {
+        const existingGranted = granted.get(matchedLease.leaseId);
+        if (
+          existingGranted
+          && (
+            existingGranted.lease.requestId !== requestId
+            || existingGranted.lease.projectId !== projectId
+            || existingGranted.lease.nodeId !== nodeId
+          )
+        ) {
+          return { status: 'unknown', reason: 'lease-id-conflict' };
+        }
+        const lease = normalize(matchedLease, req ?? { projectId, nodeId, requestId });
+        const adoptedOrigin = typeof cluster.adoptLeaseOrigin === 'function' && origin.managerId
+          ? cluster.adoptLeaseOrigin(lease.leaseId, origin.managerId)
+          : null;
+        const pinnedOrigin = adoptedOrigin
+          ?? (typeof cluster.leaseOriginOf === 'function'
+            ? cluster.leaseOriginOf(lease.leaseId, origin.managerId ?? null)
+            : null);
+        const resolvedOrigin = pinnedOrigin ?? origin;
+        const pinnedByFacade = Boolean(pinnedOrigin?.managerId && typeof cluster.releaseForOrigin === 'function');
+        granted.set(lease.leaseId, { lease, origin: resolvedOrigin, pinnedByFacade });
+        return { status: 'granted', lease };
+      }
+      if (matchedQueue) {
+        return { status: 'queued', position: matchedQueue.position ?? null, queueDepth: snap.queue.length };
+      }
+      return { status: 'absent' };
+    },
     async acquire(req) {
       const shape = Array.isArray(req.shapes) && req.shapes[0]?.machines
         ? { amount: req.shapes[0].machines * req.shapes[0].gpusPerMachine, machines: req.shapes[0].machines }
         : { amount: req.amount ?? req.resources?.gpu ?? 1, machines: req.machines ?? 1 };
-      const result = await cluster.acquire({
-        requestId: req.requestId,
-        projectId: req.projectId,
-        nodeId: req.nodeId,
-        amount: shape.amount,
-        machines: shape.machines,
-        placement: shape.machines > 1 ? 'fleet' : (req.placement ?? 'local'),
-        constraints: req.constraints ?? null,
-        // Today's coordinator only knows a TTL; pass walltime + liveness slack.
-        ttlMs: (req.walltimeMs ?? 0) + livenessTtlMs,
-        priority: req.coordinatorPriority ?? 0,
-        walltimeMs: req.walltimeMs,
-        shapes: req.shapes,
-      });
+      const originBefore = readClusterOrigin();
+      let result;
+      try {
+        result = await cluster.acquire({
+          requestId: req.requestId,
+          projectId: req.projectId,
+          nodeId: req.nodeId,
+          amount: shape.amount,
+          machines: shape.machines,
+          placement: shape.machines > 1 ? 'fleet' : (req.placement ?? 'local'),
+          constraints: req.constraints ?? null,
+          // Today's coordinator only knows a TTL; pass walltime + liveness slack.
+          ttlMs: (req.walltimeMs ?? 0) + livenessTtlMs,
+          priority: req.coordinatorPriority ?? 0,
+          walltimeMs: req.walltimeMs,
+          shapes: req.shapes,
+        });
+      } catch (error) {
+        // Only unwind as local no-effect when the local cluster manager proved
+        // via the unforgeable non-JSON Symbol `CLUSTER_NO_EXTERNAL_EFFECT` that
+        // zero external HTTP request was sent. Never infer from remote errors.
+        if (error?.[CLUSTER_NO_EXTERNAL_EFFECT] === true) {
+          return markClusterNoExternalEffect({
+            status: 'denied',
+            reason: error.message || 'cluster-blocked',
+          });
+        }
+        throw error;
+      }
+      if (result?.[CLUSTER_NO_EXTERNAL_EFFECT] === true) {
+        const status = result.status === 'queued' ? 'queued' : 'denied';
+        const reason = result.reason
+          ?? (result.status === 'granted' && result.lease === null ? 'cluster-disabled' : 'cluster-reconfiguring');
+        return markClusterNoExternalEffect({ status, reason });
+      }
       if (result?.status === 'granted') {
+        // NEVER mint CLUSTER_NO_EXTERNAL_EFFECT from a plain HTTP JSON payload
+        // (including `{ status: 'granted', lease: null }`): an external HTTP
+        // request was already sent, so any malformed grant must hold Host budget.
+        if (!result.lease || typeof result.lease !== 'object' || Array.isArray(result.lease)) {
+          return { status: 'denied', reason: 'malformed-cluster-lease' };
+        }
         const lease = normalize(result.lease, req);
-        granted.set(lease.leaseId, lease);
+        const pinnedOrigin = typeof cluster.leaseOriginOf === 'function'
+          ? cluster.leaseOriginOf(lease.leaseId, originBefore?.managerId ?? null)
+          : null;
+        const origin = pinnedOrigin ?? originBefore ?? readClusterOrigin();
+        const pinnedByFacade = Boolean(pinnedOrigin?.managerId && typeof cluster.releaseForOrigin === 'function');
+        granted.set(lease.leaseId, { lease, origin, pinnedByFacade });
         return { status: 'granted', lease };
       }
       if (result?.status === 'reserved' || result?.status === 'contested' || result?.status === 'queued') return result;
       return { status: 'denied', reason: result?.reason ?? 'coordinator-refused' };
     },
     async renew(leaseId) {
+      const entry = granted.get(leaseId);
       const result = await cluster.renew(leaseId, livenessTtlMs);
       if (result?.status !== 'renewed') {
         granted.delete(leaseId);
         return { status: 'lost', reason: result?.reason ?? 'lost' };
       }
-      return { status: 'renewed', lease: normalize(result.lease, granted.get(leaseId)) };
+      return { status: 'renewed', lease: normalize(result.lease, entry?.lease) };
     },
     async release(leaseId) {
-      const known = typeof leaseId === 'string' && leaseId ? granted.get(leaseId) : null;
-      if (!known) return { released: false, held: true, reason: 'unknown-cluster-lease' };
-      const result = await cluster.release(leaseId);
+      const entry = typeof leaseId === 'string' && leaseId ? granted.get(leaseId) : null;
+      if (!entry) return { released: false, held: true, reason: 'unknown-cluster-lease' };
+      let result;
+      if (entry.pinnedByFacade) {
+        if (!entry.origin?.managerId) {
+          return { released: false, held: true, reason: 'coordinator-origin-mismatch' };
+        }
+        result = await cluster.releaseForOrigin(leaseId, entry.origin.managerId);
+      } else {
+        if (entry.origin) {
+          const beforeReleaseOrigin = readClusterOrigin();
+          if (!beforeReleaseOrigin || !originsEqual(entry.origin, beforeReleaseOrigin)) {
+            return { released: false, held: true, reason: 'coordinator-origin-mismatch' };
+          }
+        }
+        result = await cluster.release(leaseId);
+        if (entry.origin) {
+          const afterReleaseOrigin = readClusterOrigin();
+          if (!afterReleaseOrigin || !originsEqual(entry.origin, afterReleaseOrigin)) {
+            return { released: false, held: true, reason: 'coordinator-origin-mismatch' };
+          }
+        }
+      }
       if (!result || typeof result !== 'object' || Array.isArray(result)
         || !Object.hasOwn(result, 'status') || result.status !== 'released'
         || Object.keys(result).some(key => !['status', 'already', 'granted'].includes(key))
@@ -170,15 +417,27 @@ export function createClusterBroker({ cluster, clock = Date.now, livenessTtlMs =
         || (Object.hasOwn(result, 'granted') && (!Number.isInteger(result.granted) || result.granted < 0))) {
         return { released: false, held: true, reason: 'coordinator-release-unconfirmed' };
       }
-      if (granted.get(leaseId) !== known) return { released: false, held: true, reason: 'cluster-lease-owner-changed' };
+      if (granted.get(leaseId) !== entry) return { released: false, held: true, reason: 'cluster-lease-owner-changed' };
       granted.delete(leaseId);
       return { released: true };
     },
     async verify(lease, { projectId, nodeId }) {
-      if (typeof cluster.verify === 'function') return Boolean(await cluster.verify(lease.leaseId, { projectId, nodeId }));
-      const known = granted.get(lease?.leaseId);
+      const entry = granted.get(lease?.leaseId);
+      const known = entry?.lease;
       if (!known || known.projectId !== projectId || known.nodeId !== nodeId) return false;
-      return !(Number.isFinite(known.expiresAt) && known.expiresAt < clock());
+      if (Number.isFinite(known.expiresAt) && known.expiresAt < clock()) return false;
+      if (typeof cluster.verify === 'function') {
+        return Boolean(await cluster.verify(lease.leaseId, {
+          projectId,
+          nodeId,
+          managerId: entry.origin?.managerId ?? null,
+        }));
+      }
+      if (entry.origin) {
+        const currentOrigin = readClusterOrigin();
+        if (!currentOrigin || !originsEqual(entry.origin, currentOrigin)) return false;
+      }
+      return true;
     },
   };
 }

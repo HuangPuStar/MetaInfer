@@ -292,10 +292,10 @@
                 advisor/scheduler runs, events, resource/cluster state, failures and next steps.
                 You may call the `metainfer_lab` tool with the current projectId to inspect live state.
                 Treat the project as read-only unless the human explicitly asks for a mutation; never
-                start/stop/cancel experiments on your own. At the start of a new conversation, call
-                `lab_project_context({action:"snapshot"})` to load the current project; use run/node
-                actions for details. Answer in the human's language, concise and concrete, citing node
-                ids and run ids.
+                start/stop/cancel experiments on your own. At the start of a new conversation, if the
+                `lab_project_context` tool is available call `lab_project_context({action:"snapshot"})`;
+                otherwise use `metainfer_lab({action:"state", projectId})` to load the current project.
+                Answer in the human's language, concise and concrete, citing node ids and run ids.
               suffix: ''
               includeRuntimeContext: false
           - id: agent-instructions
@@ -401,20 +401,12 @@
               suffix: ''
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
-          - id: tool-bash
-            name: '@deepseek-ai/dsh-tool-bash'
-            disabled: !!js process.platform === 'win32'
-          - id: tool-pwsh
-            name: '@deepseek-ai/dsh-tool-pwsh'
-            disabled: !!js process.platform !== 'win32'
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
+            config: { write: false, edit: false }
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config: { sampleOverCapGlobResults: false }
-          - id: tool-web
-            name: '@deepseek-ai/dsh-tool-web'
-            config: { fetch: true, searchTimeoutMs: 60000 }
           - id: compaction
             name: cordis:group
             group: true

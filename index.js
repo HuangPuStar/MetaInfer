@@ -24,7 +24,7 @@ import { registerMcp } from './host/mcp.js';
 import { createWebotsBridge, defaultTablePath as defaultWebotsTablePath } from './host/webots-bridge.js';
 import { ensureTrajectoryBackend } from './host/trajectory-backend.js';
 import { reconcileRunningNodes, reconcileRunningRuns } from './host/reconcile.js';
-import { createGcRunner } from './host/gc.js';
+import { classifyGcTrigger, createGcRunner, isSandboxNode } from './host/gc.js';
 import { createAutoController } from './host/auto.js';
 import { createClusterAdmin } from './host/cluster.js';
 import { createKernel } from './host/kernel/instance.js';
@@ -158,7 +158,17 @@ export async function apply(ctx, config = {}) {
     commitReservation: createHostBudgetWriter({ store, kernel }) });
   const brokerInitializations = new Map();
   async function brokersFor(projectId) {
-    if (brokerMaps.has(projectId)) return brokerMaps.get(projectId);
+    if (brokerMaps.has(projectId)) {
+      const existing = brokerMaps.get(projectId);
+      // Reconcile cluster broker membership when cluster mode is toggled at runtime.
+      if (cluster?.enabled === true && !existing.has('cluster')) {
+        existing.set('cluster', createBudgetBroker({ raw: createClusterBroker({ cluster }), budget: hostBudget, readNode }));
+      } else if (cluster?.enabled !== true && existing.has('cluster')) {
+        const clusterBroker = existing.get('cluster');
+        if (!clusterBroker || clusterBroker.size === 0) existing.delete('cluster');
+      }
+      return existing;
+    }
     if (brokerInitializations.has(projectId)) return brokerInitializations.get(projectId);
     const building = (async () => {
       const limits = () => ({ maxRunningNodes: store.getProject(projectId)?.config?.maxRunningNodes ?? Infinity,
@@ -178,6 +188,10 @@ export async function apply(ctx, config = {}) {
     })();
     brokerInitializations.set(projectId, building);
     try { return await building; } finally { brokerInitializations.delete(projectId); }
+  }
+  function forgetProject(projectId) {
+    brokerMaps.delete(projectId);
+    brokerInitializations.delete(projectId);
   }
   const hostAdmission = createHostAdmission({ store, kernel, budget: hostBudget, brokersFor,
     start: (projectId, nodeId, options) => runtime.start(projectId, nodeId, options) });
@@ -228,12 +242,19 @@ export async function apply(ctx, config = {}) {
       // only recovers on the 30 s re-check, and any other waiting reason never
       // re-evaluated a freed slot at all (the wave6 silent-death report).
       try { auto?.notifyChange(projectId); } catch { /* advisory */ }
-      if (node?.execution?.sandboxProfile || node?.sandbox?.backend === 'opensandbox') {
+      if (isSandboxNode(node)) {
         // A container result must never launch a Host-shell GC/followup in manual mode.
         if (store.getProject(projectId)?.mode === 'auto') autoDispatch(projectId, { maxStarts: 4 }).catch(() => {});
         return;
       }
-      gcRunner?.run(projectId, nodeId, termination).catch(() => {});
+      // GC postmortem runs for abnormal terminations (timeout, stall, resource_lost)
+      // AND ordinary failed worker attempts (e.g. hostFinish stopReason:error where
+      // termination is null), never for completed/cancelled/deliberate stops or
+      // sandbox nodes.
+      const gcDecision = classifyGcTrigger(node, termination);
+      if (gcDecision.shouldRun) {
+        gcRunner?.run(projectId, nodeId, gcDecision.termination).catch(() => {});
+      }
       // Backfill immediately instead of waiting for the next 2 s tick — but
       // only for auto-mode projects. The sandbox branch above already gates on
       // mode; an unconditional dispatch here raced a manual startNode on the
@@ -278,6 +299,7 @@ export async function apply(ctx, config = {}) {
     cluster,
     clusterAdmin,
     kernel,
+    forgetProject,
     dispatchOnce,
     operatorAuthority,
     version: '0.11.0',
@@ -369,6 +391,7 @@ export async function apply(ctx, config = {}) {
     const timer = setInterval(() => {
       runtime.tick().catch(() => {});
     }, 1000);
+    timer.unref?.();
     return () => clearInterval(timer);
   }, 'metainfer-research-lab: timeout watchdog');
 

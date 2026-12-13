@@ -179,8 +179,11 @@ function normalizeCandidate(candidate, { branchId, run, nodeById = null }) {
   if (!title && !sourceNodeId && !action && !candidate?.kind && !candidate?.priority) return null;
   const signatureParts = [branchId, sourceNodeId ?? 'branch', kind, priority ?? '', action ?? ''];
   const signature = signatureParts.join('|');
-  const confidence = Number(object?.confidence);
-  const lowConfidence = (Number.isFinite(confidence) && confidence < 0.5)
+  const rawConfidence = object?.confidence;
+  const parsedConfidence = (rawConfidence === null || rawConfidence === undefined || typeof rawConfidence === 'boolean' || (typeof rawConfidence === 'string' && rawConfidence.trim() === ''))
+    ? null
+    : Number(rawConfidence);
+  const lowConfidence = (parsedConfidence !== null && Number.isFinite(parsedConfidence) && parsedConfidence < 0.5)
     || (Array.isArray(run.output?.reasonCodes) && run.output.reasonCodes.includes('low_confidence'));
   return {
     branchId,
@@ -229,6 +232,7 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
       continue;
     }
     if (!run.output || typeof run.output !== 'object') continue;
+    failedReports.delete(branchId);
     latestReports.set(branchId, {
       branchId,
       runId: run.id ?? null,
@@ -241,6 +245,7 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
 
   const nodeById = new Map((Array.isArray(nodes) ? nodes : []).filter((node) => node?.id).map((node) => [node.id, node]));
   const candidatesById = new Map();
+  const consumedOrder = [];
   const skipped = [];
   for (const run of branchRuns) {
     if (run.status !== 'completed' || !run.output || typeof run.output !== 'object') continue;
@@ -249,10 +254,6 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
     const raw = Array.isArray(run.output.candidates) ? run.output.candidates : [];
     const shapeCounts = new Map();
     for (let index = 0; index < raw.length; index += 1) {
-      if (candidatesById.size >= MAX_CANDIDATES) {
-        skipped.push({ branchId, runId: run.id ?? null, candidateIndex: index, reason: 'candidate_limit' });
-        continue;
-      }
       const normalized = normalizeCandidate(raw[index], { branchId, run, nodeById });
       if (!normalized) {
         skipped.push({ branchId, runId: run.id ?? null, candidateIndex: index, reason: 'candidate has no structural or descriptive fields' });
@@ -264,6 +265,26 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
       const candidateId = `cand:${branchId}:${normalized.sourceNodeId ?? 'branch'}:${normalized.kind}:${hash(normalized.signature)}:${ordinal}`;
       if (candidatesById.has(candidateId)) continue;
       const consumedRow = consumedById.get(candidateId) ?? null;
+      if (candidatesById.size >= MAX_CANDIDATES) {
+        if (consumedRow) {
+          skipped.push({ branchId, runId: run.id ?? null, candidateIndex: index, reason: 'candidate_limit' });
+          continue;
+        }
+        // Prioritize unconsumed candidates over historical consumed records so
+        // 500 old consumed candidates never starve fresh pending work.
+        let evicted = false;
+        while (consumedOrder.length > 0) {
+          const oldestConsumedId = consumedOrder.shift();
+          if (candidatesById.delete(oldestConsumedId)) {
+            evicted = true;
+            break;
+          }
+        }
+        if (!evicted) {
+          skipped.push({ branchId, runId: run.id ?? null, candidateIndex: index, reason: 'candidate_limit' });
+          continue;
+        }
+      }
       const block = project?.candidateBlocks && typeof project.candidateBlocks === 'object'
         ? project.candidateBlocks[candidateId] ?? null
         : null;
@@ -290,6 +311,7 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
         blockedReason: blocked ? block.reason ?? null : null,
         blockedStructureKey: blocked ? block.structureKey ?? structureKey : null,
       });
+      if (consumedRow) consumedOrder.push(candidateId);
     }
   }
 

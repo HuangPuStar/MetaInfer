@@ -1846,6 +1846,14 @@
     "ws.lineage.tokens": "tokens",
     "status.completed_unmet": "Not achieved",
     "status.completed_unmetHint": "The run completed but the report marks the goal as not achieved (success=false)",
-    "ws.copilot.model.keepCurrent": "Keep current · {model}"
+    "ws.copilot.model.keepCurrent": "Keep current · {model}",
+    "ws.trace.action.ask": "Ask a question",
+    "ws.trace.compareBaseline": "baseline",
+    "ws.trace.launchDur": "Launch duration",
+    "ws.usage.label.total": "Total",
+    "ws.usage.label.input": "Input",
+    "ws.usage.label.output": "Output",
+    "ws.usage.label.cacheRead": "Cache read",
+    "ws.usage.label.cacheWrite": "Cache write"
   }
 }

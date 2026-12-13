@@ -51,7 +51,7 @@ function buildMachineEntry(machine, group, node, fleet, rank, masterAddr) {
   const remoteWorktree = remotePathFor(machine, node.git.worktreePath, fleet.pathMap);
   const devices = (group.deviceIds ?? []).map((deviceId) => {
     const known = (machine.devices ?? []).find(
-      (device) => `${machine.machineId}:${device.id}` === deviceId,
+      (device) => device.id === deviceId || `${machine.machineId}:${device.id}` === deviceId,
     );
     return {
       id: deviceId,
@@ -84,8 +84,22 @@ const manifest = JSON.parse(fs.readFileSync(path.join(here, 'manifest.json'), 'u
 function quote(value) {
   return "'" + String(value).replace(/'/g, "'\\\\''") + "'";
 }
+const VALID_ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function sanitizeEnvMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [key, value] of Object.entries(raw)) {
+    if (!VALID_ENV_KEY.test(key)) continue;
+    out[key] = String(value);
+  }
+  return out;
+}
 function envPairs(machine, extra = {}) {
+  const baseEnv = machine.container?.env !== undefined
+    ? sanitizeEnvMap(machine.container.env)
+    : sanitizeEnvMap(manifest.containerEnv);
   const pairs = {
+    ...baseEnv,
     CUDA_VISIBLE_DEVICES: machine.cudaVisibleDevices,
     DSHEX_MACHINE_ID: machine.machineId,
     DSHEX_RANK: String(machine.rank),
@@ -93,10 +107,13 @@ function envPairs(machine, extra = {}) {
     DSHEX_GPUS: String(machine.devices.length),
     DSHEX_MASTER_ADDR: machine.masterAddr,
     DSHEX_MASTER_PORT: String(machine.masterPort),
-    ...(manifest.containerEnv ?? {}),
-    ...extra,
+    ...sanitizeEnvMap(extra),
   };
   return pairs;
+}
+function formatCommandString(commandArgs) {
+  if (commandArgs.length === 1) return String(commandArgs[0]);
+  return commandArgs.map((part) => quote(part)).join(' ');
 }
 function remoteCommand(machine, commandString, extraEnv = {}) {
   const pairs = envPairs(machine, extraEnv);
@@ -133,34 +150,37 @@ function runRemote(machineId, commandArgs) {
     console.error('unknown leased machine: ' + machineId + '; leased: ' + manifest.machines.map((m) => m.machineId).join(', '));
     process.exit(2);
   }
-  const commandString = commandArgs.map((part) => quote(part)).join(' ');
+  const commandString = formatCommandString(commandArgs);
   const remote = remoteCommand(machine, commandString);
   const ssh = machine.ssh ?? {};
   const result = spawnSync(ssh.command || 'ssh', sshArgs(machine, remote), { stdio: 'inherit' });
   process.exit(result.status ?? 1);
 }
 function launchAll(commandArgs) {
-  const commandString = commandArgs.map((part) => quote(part)).join(' ');
+  const commandString = formatCommandString(commandArgs);
   const children = manifest.machines.map((machine) => {
     const remote = remoteCommand(machine, commandString);
     const ssh = machine.ssh ?? {};
     const child = spawn(ssh.command || 'ssh', sshArgs(machine, remote), { stdio: 'inherit' });
-    return { machine, child };
+    return { machine, child, settled: false };
   });
   let pending = children.length;
   let exitCode = 0;
   if (pending === 0) process.exit(0);
+  const finishOne = (item, code) => {
+    if (item.settled) return;
+    item.settled = true;
+    if (code !== 0 && exitCode === 0) exitCode = code;
+    pending -= 1;
+    if (pending === 0) process.exit(exitCode);
+  };
   for (const item of children) {
-    item.child.on('exit', (code) => {
-      if (code && code !== 0 && exitCode === 0) exitCode = code;
-      pending -= 1;
-      if (pending === 0) process.exit(exitCode);
+    item.child.on('exit', (code, signal) => {
+      finishOne(item, code === null ? (signal ? 128 : 1) : code);
     });
     item.child.on('error', (error) => {
       console.error(item.machine.machineId + ': ' + error.message);
-      if (exitCode === 0) exitCode = 1;
-      pending -= 1;
-      if (pending === 0) process.exit(exitCode);
+      finishOne(item, 1);
     });
   }
 }
@@ -288,20 +308,22 @@ export async function prepareRemoteRun({ project, node, lease, cluster }) {
   ].join('\n');
   await writeFile(path.join(dir, 'README.md'), readme, 'utf8');
   // Keep the bundle out of git commits (shared repo exclude file is used by all worktrees).
-  const excludePath = path.join(project.repo.gitDir, 'info', 'exclude');
-  try {
-    await mkdir(path.dirname(excludePath), { recursive: true });
-    let current = '';
+  if (project?.repo?.gitDir) {
+    const excludePath = path.join(project.repo.gitDir, 'info', 'exclude');
     try {
-      current = await readFile(excludePath, 'utf8');
+      await mkdir(path.dirname(excludePath), { recursive: true });
+      let current = '';
+      try {
+        current = await readFile(excludePath, 'utf8');
+      } catch {
+        current = '';
+      }
+      if (!current.split('\n').some((line) => line.trim() === '.dshex-run/')) {
+        await writeFile(excludePath, `${current.replace(/\n$/, '')}\n.dshex-run/\n`, 'utf8');
+      }
     } catch {
-      current = '';
+      // info/exclude is best-effort; .dshex-run is also harmless if committed.
     }
-    if (!current.split('\n').some((line) => line.trim() === '.dshex-run/')) {
-      await writeFile(excludePath, `${current.replace(/\n$/, '')}\n.dshex-run/\n`, 'utf8');
-    }
-  } catch {
-    // info/exclude is best-effort; .dshex-run is also harmless if committed.
   }
   const prompt = [
     '',

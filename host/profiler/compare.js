@@ -11,6 +11,8 @@
  * "A vs B" readable: +12% means B is 12% slower on that kernel than A.
  */
 
+import { aggregateKernels } from './trace.js';
+
 /** Hard cap on returned rows; the totals always describe every kernel. */
 export const COMPARE_MAX_ROWS = 200;
 
@@ -34,7 +36,7 @@ export function compareTraces(entries, options = {}) {
   // name -> per-column {count, sumUs}
   const byName = new Map();
   list.forEach((entry, columnIndex) => {
-    const aggregates = entry.index.__aggregates ?? null;
+    const aggregates = aggregateKernels(entry.index);
     const rows = aggregates ? aggregates.rows : [];
     for (const row of rows) {
       if (!byName.has(row.name)) byName.set(row.name, columns.map(() => ({ count: 0, sumUs: 0 })));
@@ -68,7 +70,7 @@ export function compareTraces(entries, options = {}) {
   rows.sort((a, b) => (b.peakUs - a.peakUs) || a.name.localeCompare(b.name));
 
   const totals = list.map((entry, columnIndex) => {
-    const aggregates = entry.index.__aggregates ?? null;
+    const aggregates = aggregateKernels(entry.index);
     const totalUs = aggregates ? aggregates.totalKernelUs : 0;
     const kernelCount = entry.index.kernels?.length ?? 0;
     return {
