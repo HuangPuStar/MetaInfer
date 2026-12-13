@@ -16,6 +16,8 @@
 import { evaluateEscalationTriggers } from './triggers.js';
 import { getExpertDescriptor } from './registry.js';
 import { nodeFailureReason } from '../failure.js';
+import { isNonBlockingSuccessor } from '../kernel/runnable.js';
+import { replacementChainForNode } from './candidates.js';
 
 export const EXPERT_LEVELS = Object.freeze(['branch', 'lead', 'chief']);
 
@@ -115,22 +117,63 @@ function jsonBytes(value) {
   return Buffer.byteLength(JSON.stringify(value), 'utf8');
 }
 
+function parseFiniteNumber(value) {
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 function parentIdsOf(node) {
   if (Array.isArray(node?.parentIds) && node.parentIds.length > 0) return node.parentIds;
   return node?.parentId ? [node.parentId] : [];
 }
 
-/** The root of a node's subtree is the stable branch identity. */
-export function branchIdOf(nodeId, byId) {
+/**
+ * Resolve the canonical root of a node's branch.
+ * - Normal DAG: walks primary parent pointers to the root with no parents.
+ * - Missing parent: returns the highest ancestor present in `byId`.
+ * - Parent cycle (e.g. a <-> b or z -> b <-> a): returns the lexicographically
+ *   smallest node id inside the cycle so every entry point agrees on one root.
+ */
+function resolveBranchRoot(nodeId, byId, cache = null) {
+  if (cache && cache.has(nodeId)) return cache.get(nodeId);
+  const trail = [];
+  const indexById = new Map();
   let current = nodeId;
-  const seen = new Set();
-  while (typeof current === 'string' && byId.has(current) && !seen.has(current)) {
-    seen.add(current);
+  let root;
+  while (typeof current === 'string' && byId.has(current)) {
+    if (cache && cache.has(current)) {
+      root = cache.get(current);
+      break;
+    }
+    if (indexById.has(current)) {
+      const cycle = trail.slice(indexById.get(current));
+      root = [...cycle].sort()[0];
+      break;
+    }
+    indexById.set(current, trail.length);
+    trail.push(current);
     const parents = parentIdsOf(byId.get(current));
-    if (parents.length === 0) return current;
+    if (parents.length === 0) {
+      root = current;
+      break;
+    }
     current = parents[0];
   }
-  return seen.size > 0 ? [...seen][0] : nodeId;
+  if (root === undefined) {
+    root = trail.length > 0 ? trail[trail.length - 1] : nodeId;
+  }
+  if (cache) {
+    for (const id of trail) cache.set(id, root);
+    cache.set(nodeId, root);
+  }
+  return root;
+}
+
+/** The root of a node's subtree is the stable branch identity. */
+export function branchIdOf(nodeId, byId) {
+  return resolveBranchRoot(nodeId, byId, null);
 }
 
 export function branchEventKey(node) {
@@ -141,7 +184,7 @@ export function branchEventKey(node) {
 export function branchNodes(nodes, branchId) {
   const byId = new Map((Array.isArray(nodes) ? nodes : []).map((node) => [node.id, node]));
   return (Array.isArray(nodes) ? nodes : [])
-    .filter((node) => node && !node.archivedAt && branchIdOf(node.id, byId) === branchId)
+    .filter((node) => node && !node.archivedAt && node.kind !== 'gpu_job' && branchIdOf(node.id, byId) === branchId)
     .sort((a, b) => Number(a.timestamps?.createdAt ?? 0) - Number(b.timestamps?.createdAt ?? 0));
 }
 
@@ -178,7 +221,7 @@ export function validateEvidencePointers(evidence, nodes, { requireQuote = false
     }
     if (requireQuote) {
       const quote = pointer.quote;
-      if (typeof quote !== 'string' || quote.length === 0) errors.push(`evidence[${index}].quote is required`);
+      if (typeof quote !== 'string' || quote.trim().length === 0) errors.push(`evidence[${index}].quote is required`);
       else if (!quoteMatchesValue(value, quote)) errors.push(`evidence[${index}].quote is not present in ${field}`);
     }
   });
@@ -201,51 +244,60 @@ export function validateEvidencePointers(evidence, nodes, { requireQuote = false
  * squashing (a quote may span a line break the model normalised).
  */
 function quoteMatchesValue(value, quote) {
+  if (typeof quote !== 'string' || quote.trim().length === 0) return false;
   const json = JSON.stringify(value);
   if (json.includes(quote)) return true;
   if (typeof value === 'string' && value.includes(quote)) return true;
   const unescaped = quote.replace(/\\(["\\/bfnrt])/g, (match, code) => ({
     '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t',
   }[code] ?? match));
-  if (unescaped !== quote && (json.includes(unescaped) || (typeof value === 'string' && value.includes(unescaped)))) return true;
+  if (unescaped !== quote && unescaped.trim().length > 0 && (json.includes(unescaped) || (typeof value === 'string' && value.includes(unescaped)))) return true;
   const squash = (text) => text.replace(/\s+/g, ' ').trim();
-  return squash(json).includes(squash(quote)) || (typeof value === 'string' && squash(value).includes(squash(quote)));
+  const squashedQuote = squash(quote);
+  if (!squashedQuote) return false;
+  return squash(json).includes(squashedQuote) || (typeof value === 'string' && squash(value).includes(squashedQuote));
 }
 
-/** Compact one branch into a bounded BranchReport (<=15 nodes / <=20 KB). */
+/** Compact one branch into a bounded BranchReport (<=15 newest nodes / <=20 KB). */
 export function buildBranchReport({ branchId, nodes = [], inputNodes = null, bucketNodes = null, now = Date.now() }) {
   // `bucketNodes` is the O(n) path used by buildHierarchyReview: the caller has
   // already assigned each node to this branch once. Keep the old public shape
   // for direct callers, which still need the branchNodes scan.
   const all = Array.isArray(bucketNodes) ? bucketNodes : branchNodes(nodes, branchId);
   const source = all.length > 0 ? all : (Array.isArray(inputNodes) ? inputNodes : []);
-  const selected = [];
-  const compact = [];
+  const selectedNewestFirst = [];
+  const compactNewestFirst = [];
   const inputBytes = jsonBytes(source);
-  for (const node of source.slice(0, BRANCH_NODE_LIMIT)) {
+  // Pick the newest nodes first so long branches retain their live frontier
+  // (e.g. n19) under both the node-count cap and the byte cap, then restore
+  // chronological order for stable report sections.
+  const recentWindow = source.slice(-BRANCH_NODE_LIMIT).reverse();
+  for (const node of recentWindow) {
     const row = {
       id: node.id,
       title: text(node.title, 120),
       status: node.status,
       hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160),
-      confidence: Number.isFinite(Number(node.confidence ?? node.report?.confidence)) ? Number(node.confidence ?? node.report?.confidence) : null,
+      confidence: parseFiniteNumber(node.confidence ?? node.report?.confidence),
       summary: text(node.report?.summary, 240),
       updatedAt: Number(node.timestamps?.updatedAt ?? node.timestamps?.createdAt ?? 0),
     };
-    const candidateBytes = jsonBytes([...selected, row]);
-    if (selected.length > 0 && candidateBytes > BRANCH_BYTES_LIMIT) break;
-    selected.push(row);
-    compact.push(node);
+    const candidateBytes = jsonBytes([...selectedNewestFirst, row]);
+    if (selectedNewestFirst.length > 0 && candidateBytes > BRANCH_BYTES_LIMIT) break;
+    selectedNewestFirst.push(row);
+    compactNewestFirst.push(node);
   }
-  const verified = compact.filter((node) => node.status === 'completed')
+  const selected = selectedNewestFirst.reverse();
+  const compact = compactNewestFirst.reverse();
+  const verified = compact.filter((node) => node.status === 'completed' && node.report?.success !== false)
     .map((node) => ({ nodeId: node.id, hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160), confidence: Number(node.report?.confidence ?? node.confidence ?? 0) }));
-  const ruledOut = compact.filter((node) => node.status === 'failed' || node.status === 'cancelled')
+  const ruledOut = compact.filter((node) => node.status === 'failed' || node.status === 'cancelled'
+    || (node.status === 'completed' && node.report?.success === false))
     .map((node) => ({ nodeId: node.id, hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160), reason: nodeFailureReason(node, 160) }));
   const candidates = compact.filter((node) => node.status === 'proposed' || node.status === 'planned')
     .map((node) => ({ nodeId: node.id, title: text(node.title, 120), textOnly: true }));
   const active = compact.some((node) => node.status === 'running' || node.status === 'planned' || node.status === 'proposed');
-  const terminalFailures = compact.filter((node) => node.status === 'failed' || node.status === 'cancelled').length;
-  const health = active ? (terminalFailures >= compact.length && compact.length > 0 ? 'dead' : 'healthy') : (compact.length > 0 && terminalFailures === compact.length ? 'dead' : 'watch');
+  const health = active ? 'healthy' : (compact.length > 0 && ruledOut.length === compact.length ? 'dead' : 'watch');
   const evidence = compact.filter((node) => node.status === 'completed' && typeof node.report?.summary === 'string' && node.report.summary.length > 0)
     .slice(0, 5)
     .map((node) => ({ nodeId: node.id, field: 'report.summary', quote: text(node.report.summary, 80) }));
@@ -390,38 +442,14 @@ export function validateChiefDecision(decision, nodes) {
 /** One review tree: L0 reports -> L1 team compression -> one L2 arbiter. */
 export function buildHierarchyReview({ project, nodes = [], now = Date.now() }) {
   const byId = new Map((Array.isArray(nodes) ? nodes : []).map((node) => [node.id, node]));
-  const present = (Array.isArray(nodes) ? nodes : []).filter((node) => !node.archivedAt);
+  const present = (Array.isArray(nodes) ? nodes : []).filter((node) => !node.archivedAt && node.kind !== 'gpu_job');
   const active = present.filter((node) => ['planned', 'running', 'proposed'].includes(node.status));
 
   // One root lookup per node with path compression. buildBranchReport used to
   // scan all nodes once per branch (O(branches * nodes)); this pass is O(n) and
   // produces the branch buckets that buildBranchReport consumes directly.
   const rootCache = new Map();
-  const rootOf = (nodeId) => {
-    if (rootCache.has(nodeId)) return rootCache.get(nodeId);
-    const path = [];
-    const seen = new Set();
-    let current = nodeId;
-    let root;
-    while (typeof current === 'string' && byId.has(current) && !seen.has(current)) {
-      if (rootCache.has(current)) {
-        root = rootCache.get(current);
-        break;
-      }
-      seen.add(current);
-      path.push(current);
-      const parents = parentIdsOf(byId.get(current));
-      if (parents.length === 0) {
-        root = current;
-        break;
-      }
-      current = parents[0];
-    }
-    if (root === undefined) root = seen.size > 0 ? [...seen][0] : nodeId;
-    for (const id of path) rootCache.set(id, root);
-    rootCache.set(nodeId, root);
-    return root;
-  };
+  const rootOf = (nodeId) => resolveBranchRoot(nodeId, byId, rootCache);
 
   const branchBuckets = new Map();
   for (const node of present) {
@@ -505,7 +533,8 @@ export function buildHierarchyReview({ project, nodes = [], now = Date.now() }) 
     .map((node) => ({ nodeId: node.id, branchId: rootOf(node.id), eventKey: branchEventKey(node), status: node.status }))
     .filter((event) => !reviewedEvents.has(event.eventKey));
   const completed = present.filter((node) => node.status === 'completed').length;
-  const coveredCompleted = reports.reduce((sum, report) => sum + report.verified.length, 0);
+  const coveredCompleted = reports.reduce((sum, report) => sum + report.verified.length
+    + report.ruledOut.filter(row => byId.get(row.nodeId)?.status === 'completed').length, 0);
   return {
     enabled: true,
     generatedAt: now,
@@ -611,11 +640,13 @@ export function childVoteQuota({ project = {}, expertId = 'lab-lead', now = Date
   const sameExpert = votes.filter((vote) => vote.expertId === expertId);
   const rosterConfig = Array.isArray(project.config?.experts) ? null : project.config?.experts;
   const descriptorBudget = getExpertDescriptor(expertId)?.budget ?? {};
-  // A project override (`expert_update` -> project.expertOverrides) is the only
-  // per-project way to raise this quota — `config.expertsVotesPerHour` is dropped
-  // by normalizeConfig, so the override must be consulted here or the setting is
-  // displayed by `expert_list` and silently ignored by the throttle.
-  const overrideBudget = project?.expertOverrides?.[expertId]?.budget ?? null;
+  // A project override (`expert_update` -> project.config.expertOverrides) is
+  // the per-project way to raise this quota — `config.expertsVotesPerHour` is
+  // dropped by normalizeConfig, so the override must be consulted here or the
+  // setting is displayed by `expert_list` and silently ignored by the throttle.
+  const overrideBudget = project?.config?.expertOverrides?.[expertId]?.budget
+    ?? project?.expertOverrides?.[expertId]?.budget
+    ?? null;
   const limit = Math.max(1, Number(
     project.config?.expertsVotesPerHour
     ?? rosterConfig?.votesPerHour
@@ -655,9 +686,29 @@ export function childVoteWeight({ project = {}, nodes = [], parent = null, child
   const quota = childVoteQuota({ project, expertId, now });
   if (quota.used >= quota.limit) return { weight: 0, reason: 'quota_exceeded', quota };
   const prompt = text(child?.prompt, 500);
-  const duplicate = (nodes || []).some((node) => node && node.id !== child?.id && node.id !== child?.replacesNodeId && !node.archivedAt
-    && ((prompt && node.promptHash && child?.promptHash && node.promptHash === child.promptHash)
-      || (text(node.title, 200) === text(child?.title, 200) && text(node.prompt, 500) === prompt)));
+  const targetParentId = parent?.id ?? child?.parentId ?? null;
+  const parentsOfNode = (node) => (Array.isArray(node.parentIds) && node.parentIds.length > 0
+    ? node.parentIds
+    : (node.parentId ? [node.parentId] : []));
+  const excludedIds = new Set();
+  if (child?.id) excludedIds.add(child.id);
+  if (child?.replacesNodeId) {
+    excludedIds.add(child.replacesNodeId);
+    for (const chainNode of replacementChainForNode(nodes, child.replacesNodeId)) {
+      if (chainNode?.id) excludedIds.add(chainNode.id);
+    }
+  }
+  const duplicate = (nodes || []).some((node) => {
+    if (!node || excludedIds.has(node.id) || node.archivedAt) return false;
+    if (node.status === 'cancelled' || isNonBlockingSuccessor(node, now)) return false;
+    const nodeParents = parentsOfNode(node);
+    const sameParent = targetParentId !== null
+      ? (nodeParents.length === 0 || nodeParents.includes(targetParentId))
+      : nodeParents.length === 0;
+    if (!sameParent) return false;
+    return (Boolean(prompt && node.promptHash && child?.promptHash && node.promptHash === child.promptHash))
+      || (text(node.title, 200) === text(child?.title, 200) && text(node.prompt, 500) === prompt);
+  });
   if (duplicate) return { weight: 0, reason: 'duplicate', quota };
   return { weight: 1, reason: 'counted', quota, vote: { expertId, parentId: parent?.id ?? null, nodeId: child?.id ?? null, at: now, weight: 1 } };
 }

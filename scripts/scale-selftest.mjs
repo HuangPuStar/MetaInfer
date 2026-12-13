@@ -324,7 +324,9 @@ await test('HTTP state over 10,000 nodes stays under 3 MB and omits heavy fields
   assert.equal(first.nodes.length, 1000);
   assert.ok(bytes < 3 * 1024 * 1024, `HTTP state ${bytes} B < 3 MB`);
   const lean = first.nodes[0];
-  assert.deepEqual(Object.keys(lean).sort(), ['id', 'parentId', 'priority', 'promptChars', 'reportChars', 'status', 'timestamps', 'title']);
+  assert.deepEqual(Object.keys(lean).sort(), ['id', 'isLeaf', 'parentId', 'priority', 'promptChars', 'reportChars', 'sealed', 'status', 'timestamps', 'title']);
+  assert.equal(typeof lean.sealed, 'boolean');
+  assert.equal(typeof lean.isLeaf, 'boolean');
   assert.deepEqual(Object.keys(lean.priority), ['class']);
   assert.deepEqual(Object.keys(lean.timestamps).sort(), ['createdAt', 'updatedAt']);
   for (const field of ['prompt', 'successCriteria', 'git', 'attempts', 'report', 'parentIds']) {

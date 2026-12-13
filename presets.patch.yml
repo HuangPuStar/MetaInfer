@@ -53,6 +53,33 @@
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }
 
+    - id: preset-lab-device-worker
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: lab-device-worker
+        name: MetaInfer Device Worker
+        description: 仅通过 Host 创建的限定设备环境执行任务，不能选择或更换物理计算卡。
+        order: 90
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                Use only metainfer_device_exec in this node’s actual worktree on the machine.
+                Use only the leased GPUs. Never override the device policy or start a container.
+                Check exitCode and truncated. Never request another host or device. Return the requested report.
+              suffix: ''
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate: { compaction: true, toolResultPruner: true }
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }
+
     # A Host DSH reasoning worker whose computation is restricted to a bound remote sandbox.
     - id: preset-lab-sandbox-worker-v2
       name: '@deepseek-ai/dsh-agent-preset'
@@ -72,6 +99,16 @@
                 Commands must have explicit integer exitCode 0 and no truncation to be reported successful.
               suffix: ''
               includeRuntimeContext: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate: { compaction: true, toolResultPruner: true }
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }
 
     # Advisor (review board): proposes successor nodes; no project tools, structured output only.
     - id: preset-lab-advisor
@@ -126,9 +163,10 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |
-                You are the resource scheduler of MetaInfer Research Lab. You never write code and never
-                run experiments. Given the resource pools and the current DAG state, you choose which
-                planned nodes may start now. Your entire answer is submitted through structured_output.
+                You are the read-only scheduler and technical review assistant of MetaInfer Research Lab.
+                You never write code, edit files, create nodes, or run experiments. Follow the activation
+                prompt to either choose which planned nodes may start now or return a read-only recovery
+                or goal-acceptance decision. Submit your entire answer through structured_output.
               suffix: ''
               includeRuntimeContext: false
 
@@ -292,10 +330,10 @@
                 advisor/scheduler runs, events, resource/cluster state, failures and next steps.
                 You may call the `metainfer_lab` tool with the current projectId to inspect live state.
                 Treat the project as read-only unless the human explicitly asks for a mutation; never
-                start/stop/cancel experiments on your own. At the start of a new conversation, call
-                `lab_project_context({action:"snapshot"})` to load the current project; use run/node
-                actions for details. Answer in the human's language, concise and concrete, citing node
-                ids and run ids.
+                start/stop/cancel experiments on your own. At the start of a new conversation, if the
+                `lab_project_context` tool is available call `lab_project_context({action:"snapshot"})`;
+                otherwise use `metainfer_lab({action:"state", projectId})` to load the current project.
+                Answer in the human's language, concise and concrete, citing node ids and run ids.
               suffix: ''
               includeRuntimeContext: false
           - id: agent-instructions
@@ -401,20 +439,12 @@
               suffix: ''
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
-          - id: tool-bash
-            name: '@deepseek-ai/dsh-tool-bash'
-            disabled: !!js process.platform === 'win32'
-          - id: tool-pwsh
-            name: '@deepseek-ai/dsh-tool-pwsh'
-            disabled: !!js process.platform !== 'win32'
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
+            config: { write: false, edit: false }
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config: { sampleOverCapGlobResults: false }
-          - id: tool-web
-            name: '@deepseek-ai/dsh-tool-web'
-            config: { fetch: true, searchTimeoutMs: 60000 }
           - id: compaction
             name: cordis:group
             group: true

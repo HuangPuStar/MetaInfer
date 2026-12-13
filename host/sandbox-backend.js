@@ -1,7 +1,9 @@
+import { cleanupCandidate } from './sandbox-reconciliation.js';
+import { reportFault } from './observability/faults.js';
 /** Host-only v2 transport. Kernel durable intents are the authority; never replay uncertainty. */
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import { open, mkdir, lstat, realpath, readFile, link, unlink } from 'node:fs/promises';
+import { open, mkdir, lstat, realpath, readFile, readdir, link, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -38,7 +40,7 @@ function envelope(result) {
     && Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr) <= 24 * 1024 ** 2,
     'SANDBOX_TRANSPORT', 'Missing exact official SSH success or bounded process result');
   try { return JSON.parse(result.stdout); }
-  catch { sandboxFail('SANDBOX_TRANSPORT', 'Bridge response is not valid JSON'); }
+  catch (fault) { reportFault('sandbox-backend.envelope:41', fault); sandboxFail('SANDBOX_TRANSPORT', 'Bridge response is not valid JSON'); }
 }
 function uploadAcknowledged(result, bytes) {
   const value = toolValue(result, 65536);
@@ -262,7 +264,7 @@ function createLocalBridge(t, home) {
   };
 }
 
-export function createSandboxBackend({ ctx, readNode, commitBinding, configPath, requestsDir, decisionPath, configPaths, decisionPaths, clock = Date.now, transport } = {}) {
+export function createSandboxBackend({ ctx, readNode, commitBinding, configPath, requestsDir, decisionPath, configPaths, decisionPaths, cleanupDir, clock = Date.now, transport } = {}) {
   check(typeof readNode === 'function' && typeof commitBinding === 'function', 'SANDBOX_CONFIG', 'Backend requires scoped reads and kernel binding CAS');
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
   // Only the root-owned Web launcher can opt this Host into its own reviewed local target.
@@ -290,10 +292,25 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     try { bytes = await boundedFile(decisionFile[t.profile], 65536); }
     catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
     let value; try { value = JSON.parse(bytes.toString('utf8')); }
-    catch { sandboxFail('SANDBOX_CONFIG', 'Malformed historical admission decision'); }
+    catch (fault) { reportFault('sandbox-backend.admission:293', fault); sandboxFail('SANDBOX_CONFIG', 'Malformed historical admission decision'); }
     return admissionDecision(t, value);
   }
-  async function preflight(profile, { signal } = {}) {
+  // Independent operator receipt. A site-wide historical decision never
+  // authorizes removal of a Host claim, even for the same operation UUID.
+  async function reviewedCleanup(node) {
+    const candidate = cleanupCandidate(node);
+    if (!candidate) return null;
+    const dir = cleanupDir ?? path.join(home, 'metainfer-research-lab', 'opensandbox-cleanup');
+    try {
+      const stat = await lstat(dir);
+      check(stat.isDirectory() && await realpath(dir) === path.resolve(dir)
+        && (process.platform === 'win32' || (stat.uid === process.getuid() && !(stat.mode & 0o077))),
+        'SANDBOX_CONFIG', 'Expected a private operator cleanup directory');
+      const bytes = await boundedFile(path.join(dir, candidate.bindingId + '.json'), 65536);
+      return equal(JSON.parse(bytes.toString('utf8')), candidate) ? candidate : null;
+    } catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+  }
+  async function scan(profile, { signal } = {}) {
     const t = getSandboxTarget(profile); await configuration(t); check(!signal?.aborted, 'SANDBOX_CANCELLED', 'Cancelled before preflight');
     const decision = await admission(t);
     const value = envelope(profile === localProfile ? await localBridge.preflight(signal) : await call('ssh_exec', { alias: t.sshAlias, command: `${quote(t.python)} -B -I -c ${quote(preflightSource(t))}`, timeoutMs: 30000 }, { signal }));
@@ -305,6 +322,27 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
       && value.markers?.nativePending && (value.markers.nativePending.present === false || value.markers.nativePending.bytes === 0)
       && Array.isArray(value.unresolved),
       'SANDBOX_PREFLIGHT', 'Target identity/physical guard or STOP/Unknown/native pending blocks admission');
+    return { t, decision, value };
+  }
+  // Only the operator CLI calls this. It returns a draft, never a grant. Refuse
+  // to propose replacements for changed/missing approvals or uncertain creates.
+  async function reviewAdmission(profile, options) {
+    const { t, decision, value } = await scan(profile, options);
+    const accepted = decision?.accepted ?? [];
+    const prior = value.unresolved.filter(row => accepted.some(a => a.id === row?.identity && a.kind === row.kind));
+    historicalRows(prior, accepted);
+    const additions = value.unresolved.filter(row => !prior.includes(row));
+    if (!additions.length) return { ready:true, added:[], candidate:null };
+    check(additions.every(row => row?.kind === 'operations' && row.state === 'unknown'),
+      'SANDBOX_PREFLIGHT', 'Only historical unknown operations may be reviewed');
+    const candidate = { schemaVersion:1, kind:ADMISSION_DECISION_KIND, decisionId:randomUUID(), profile,
+      targetIdentity:t.targetIdentity, catalogSha256:t.catalogSha256, decidedAt:clock(),
+      accepted:[...accepted, ...additions.map(row => ({kind:row.kind, id:row.identity, state:row.state, fileSha256:row.fileSha256}))] };
+    historicalRows(value.unresolved, admissionDecision(t, candidate).accepted);
+    return { ready:false, added:additions.map(row => row.identity), candidate };
+  }
+  async function preflight(profile, options) {
+    const { decision, value } = await scan(profile, options);
     let historicalAdmission = null;
     if (decision) historicalAdmission = { decisionId: decision.decisionId, accepted: historicalRows(value.unresolved, decision.accepted) };
     else check(value.unresolved.length === 0, 'SANDBOX_PREFLIGHT', 'Target identity/physical guard or STOP/Unknown/native pending blocks admission');
@@ -352,7 +390,49 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
       b.operations[operationId] = { ...op, state: 'unknown', finishedAt: clock(), errorCode: /^[A-Z_]{1,64}$/.test(code ?? '') ? code : 'SANDBOX_UNKNOWN' };
       b.state = op.action === 'acquire' ? 'createUnknown' : op.action === 'release' ? 'cleanupPending' : 'unknown';
       await save(cap, n, b, operationId, 'node/sandbox_unknown', false);
-    } catch { /* A late owner/CAS failure must leave the durable intent, never overwrite a newer attempt. */ }
+    } catch (fault) { reportFault('sandbox-backend.unknown:355', fault); /* A late owner/CAS failure must leave the durable intent, never overwrite a newer attempt. */ }
+  }
+  const activeRequestFiles = new Set();
+  let lastRequestPruneAt = 0;
+  const STALE_REQUEST_AGE_MS = 3600_000;
+  const REQUEST_OVERFLOW_MAX = 64;
+  const REQUEST_OVERFLOW_MIN_AGE_MS = 15 * 60_000;
+  async function pruneStaleRequestFiles(directory, { force = false } = {}) {
+    const wallNow = Date.now();
+    if (!force && wallNow - lastRequestPruneAt < 600_000) return;
+    lastRequestPruneAt = wallNow;
+    try {
+      const dirStat = await lstat(directory);
+      if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) return;
+      if (path.resolve(await realpath(directory)).toLowerCase() !== path.resolve(directory).toLowerCase()) return;
+      const names = await readdir(directory);
+      const staleCutoff = wallNow - STALE_REQUEST_AGE_MS;
+      const overflowCutoff = wallNow - REQUEST_OVERFLOW_MIN_AGE_MS;
+      const retained = [];
+      for (const name of names) {
+        if (!name.endsWith('.json')) continue;
+        const full = path.join(directory, name);
+        if (activeRequestFiles.has(full)) continue;
+        try {
+          const st = await lstat(full);
+          if (!st.isFile() || st.isSymbolicLink()) continue;
+          if (st.mtimeMs < staleCutoff) {
+            await unlink(full).catch(() => {});
+          } else {
+            retained.push({ full, mtimeMs: st.mtimeMs });
+          }
+        } catch { /* ignore concurrent removal */ }
+      }
+      if (retained.length > REQUEST_OVERFLOW_MAX) {
+        retained.sort((a, b) => a.mtimeMs - b.mtimeMs);
+        const excess = retained.length - REQUEST_OVERFLOW_MAX;
+        for (let i = 0; i < excess; i++) {
+          if (retained[i].mtimeMs < overflowCutoff) {
+            await unlink(retained[i].full).catch(() => {});
+          }
+        }
+      }
+    } catch { /* best-effort housekeeping */ }
   }
   async function requestFile(request, keepBytes) {
     const directory = path.resolve(requestsDir); await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -363,6 +443,7 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     const h = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
     try { await h.writeFile(bytes); await h.sync(); } finally { await h.close(); }
     if (process.platform !== 'win32') { const d = await open(directory, constants.O_RDONLY); try { await d.sync(); } finally { await d.close(); } }
+    void pruneStaleRequestFiles(directory);
     return { file, requestHash: sha256(bytes), byteLength: bytes.length, ...(keepBytes ? { bytes } : {}) };
   }
   function ownedOperation(op, cap) {
@@ -387,6 +468,10 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
       && (waiting ? data.verifiedClean === false : data.verifiedClean === true), 'SANDBOX_REPLY', 'NoCapacity unexpectedly owns a provider/container');
     check(data.renders.length === (waiting || noCreation ? 0 : prior.gpuCount) && data.bdfs.length === data.renders.length && new Set(data.renders).size === data.renders.length
       && data.renders.every((render, i) => cap.t.devices.some(d => d.render === render && d.bdf === data.bdfs[i])), 'SANDBOX_REPLY', 'Protected/unknown/duplicate physical device mapping');
+    if (prior.allowedPhysicalDevices && !waiting && !noCreation) {
+      check(data.renders.every(render => prior.allowedPhysicalDevices.includes(Number(render.slice('/dev/dri/renderD'.length)) - 128)),
+        'SANDBOX_REPLY', 'Physical allocation does not match the requested allowlist');
+    }
     if (!waiting && !noCreation) check(uuid(data.providerId) && /^[a-f0-9]{64}$/.test(data.containerId), 'SANDBOX_REPLY', 'Missing physical sandbox identity');
     if (prior.managedId) check(data.managedId === prior.managedId, 'SANDBOX_REPLY', 'Managed identity changed');
     if (prior.containerId) check(data.containerId === prior.containerId && data.providerId === prior.providerId
@@ -403,31 +488,38 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     const operationId = randomUUID(), request = { profile: cap.profile, operationId, bindingId: b.bindingId, action, ...fields };
     const hostLocal = cap.profile === localProfile;
     const local = await requestFile(request, hostLocal);
-    b.operations ??= {}; b.operations[operationId] = { operationId, action, state: 'intent', requestHash: local.requestHash,
-      projectId: cap.projectId, nodeId: cap.nodeId, attempt: cap.attempt, sessionId: cap.sessionId, profile: cap.profile,
-      bindingId: b.bindingId, targetIdentity: cap.t.targetIdentity, createdAt: clock() };
-    if (action === 'release') b.state = 'cleanupPending';
-    n = await save(cap, n, b, operationId, 'node/sandbox_intent', running); const revision = n.rev;
-    async function guard() { const current = await fresh(cap, running); check(current.rev === revision && current.sandbox.operations[operationId]?.state === 'intent', 'SANDBOX_CAS', 'Operation owner/revision changed'); return current; }
+    activeRequestFiles.add(local.file);
     try {
-      await configuration(cap.t); await guard();
-      // Release must not inherit the aborted worker/prepare signal, including NO_CAPACITY.
-      const signal = running ? cap.signal : undefined;
-      const uploaded = hostLocal ? await localBridge.stage(operationId, local.bytes, signal)
-        : await call('ssh_upload', { alias: cap.t.sshAlias, localPath: local.file, remotePath: `${cap.t.remoteRoot}/requests/${operationId}.json` }, { signal });
-      delete local.bytes;
-      uploadAcknowledged(uploaded, local.byteLength);
-      await guard();
-      const timeoutMs = action === 'exec' ? fields.timeoutMs + 60000 : 120000;
-      const raw = hostLocal ? await localBridge.request(operationId, timeoutMs, signal) : await call('ssh_exec', { alias: cap.t.sshAlias,
-        command: `${quote(cap.t.python)} -B ${quote(cap.t.remoteRoot + '/bridge.py')} --request-id ${quote(operationId)}`, timeoutMs }, { signal });
-      n = await guard(); const reply = envelope(raw); check(reply && typeof reply.ok === 'boolean', 'SANDBOX_REPLY', 'Invalid Bridge envelope');
-      const validated = validate(reply, clone(n.sandbox)); b = clone(n.sandbox);
-      if (validated.binding) Object.assign(b, validated.binding);
-      if (action === 'release' && b.state === 'released' && b.verifiedClean === true) b.cancelRequested = false;
-      b.operations[operationId] = { ...b.operations[operationId], state: 'completed', finishedAt: clock(), result: validated.summary ?? { ok: true } };
-      await save(cap, n, b, operationId, 'node/sandbox_completed', running); return validated.value;
-    } catch (error) { await unknown(cap, operationId, error.code); throw error; }
+      b.operations ??= {}; b.operations[operationId] = { operationId, action, state: 'intent', requestHash: local.requestHash,
+        projectId: cap.projectId, nodeId: cap.nodeId, attempt: cap.attempt, sessionId: cap.sessionId, profile: cap.profile,
+        bindingId: b.bindingId, targetIdentity: cap.t.targetIdentity, createdAt: clock() };
+      if (action === 'release') b.state = 'cleanupPending';
+      n = await save(cap, n, b, operationId, 'node/sandbox_intent', running); const revision = n.rev;
+      async function guard() { const current = await fresh(cap, running); check(current.rev === revision && current.sandbox.operations[operationId]?.state === 'intent', 'SANDBOX_CAS', 'Operation owner/revision changed'); return current; }
+      try {
+        await configuration(cap.t); await guard();
+        // Release must not inherit the aborted worker/prepare signal, including NO_CAPACITY.
+        const signal = running ? cap.signal : undefined;
+        const uploaded = hostLocal ? await localBridge.stage(operationId, local.bytes, signal)
+          : await call('ssh_upload', { alias: cap.t.sshAlias, localPath: local.file, remotePath: `${cap.t.remoteRoot}/requests/${operationId}.json` }, { signal });
+        delete local.bytes;
+        uploadAcknowledged(uploaded, local.byteLength);
+        await guard();
+        const timeoutMs = action === 'exec' ? fields.timeoutMs + 60000 : 120000;
+        const raw = hostLocal ? await localBridge.request(operationId, timeoutMs, signal) : await call('ssh_exec', { alias: cap.t.sshAlias,
+          command: `${quote(cap.t.python)} -B ${quote(cap.t.remoteRoot + '/bridge.py')} --request-id ${quote(operationId)}`, timeoutMs }, { signal });
+        n = await guard(); const reply = envelope(raw); check(reply && typeof reply.ok === 'boolean', 'SANDBOX_REPLY', 'Invalid Bridge envelope');
+        const validated = validate(reply, clone(n.sandbox)); b = clone(n.sandbox);
+        if (validated.binding) Object.assign(b, validated.binding);
+        if (action === 'release' && b.state === 'released' && b.verifiedClean === true) b.cancelRequested = false;
+        b.operations[operationId] = { ...b.operations[operationId], state: 'completed', finishedAt: clock(), result: validated.summary ?? { ok: true } };
+        await save(cap, n, b, operationId, 'node/sandbox_completed', running);
+        await unlink(local.file).catch(() => {});
+        return validated.value;
+      } catch (error) { await unknown(cap, operationId, error.code); throw error; }
+    } finally {
+      activeRequestFiles.delete(local.file);
+    }
   }
   // One binding has exactly one writer. A status heartbeat overlapping the worker's first
   // exec used to surface as SANDBOX_UNKNOWN (an in-flight intent was treated as uncertainty) and
@@ -438,9 +530,14 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     // verifies physical absence, so it must not queue behind an in-flight exec lane. The node
     // ledger CAS in save() still fences any late exec completion.
     if (action === 'release') return rpcInner(cap, action, fields, validate, options);
-    const previous = lanes.get(cap.bindingId) ?? Promise.resolve();
+    const laneKey = options?.initial?.bindingId ?? cap.bindingId;
+    const previous = lanes.get(laneKey) ?? Promise.resolve();
     const next = previous.then(() => rpcInner(cap, action, fields, validate, options));
-    lanes.set(cap.bindingId, next.then(() => {}, () => {}));
+    const tail = next.then(() => {}, () => {});
+    lanes.set(laneKey, tail);
+    tail.finally(() => {
+      if (lanes.get(laneKey) === tail) lanes.delete(laneKey);
+    });
     return next;
   }
   function lease(b) { check(b?.state === 'ready' && b.verifiedClean === false && Number.isSafeInteger(b.expiresAt) && Math.min(b.expiresAt, b.localLeaseDeadline) - clock() > 30000,
@@ -454,7 +551,7 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     await rpc(cap, 'release', {}, (reply, prior) => ({ binding: bindingData(ok(reply), cap, prior, 'released'), value: true }), { running: false });
     n = await fresh(cap, false); return { binding: clone(n.sandbox), verifiedClean: n.sandbox.verifiedClean === true };
   }
-  async function prepare(project, input, { signal } = {}) {
+  async function prepare(project, input, { signal, beforeAcquire } = {}) {
     const { cap, node: n } = await capture(project, input, signal);
     if (n.sandbox) {
       check(n.sandbox.verifiedClean === true && !Object.values(n.sandbox.operations ?? {}).some(uncertain), 'SANDBOX_UNKNOWN', 'Existing binding must be reconciled/released before prepare');
@@ -462,13 +559,21 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     const gpuCount = n.needs?.gpu ?? 0, machines = n.needs?.machines ?? 1, timebox = n.timeboxMs ?? project.config?.nodeTimeoutMinutes * 60000;
     check(Number.isInteger(gpuCount) && gpuCount >= 0 && gpuCount <= 4 && machines === 1
       && Number.isInteger(timebox) && timebox > 0 && timebox + 120000 <= 7200000, 'SANDBOX_INPUT', 'Unsupported demand or fixed lease budget');
+    const policy = project.config?.devicePolicy;
+    const allowedPhysicalDevices = policy && gpuCount ? policy.physicalDevices ?? policy.allowedPhysicalDevices : null;
+    if (policy) check(equal(policy,n.admission?.devicePolicy), 'SANDBOX_SCOPE', 'Admission policy changed.');
+    if (allowedPhysicalDevices) check(cap.t.deviceSelection === true && allowedPhysicalDevices.length >= gpuCount
+      && allowedPhysicalDevices.every(index => cap.t.devices.some(d => d.render === `/dev/dri/renderD${128+index}`)),
+      'SANDBOX_INPUT','This Bridge cannot guarantee the selected device IDs.');
+    const selection = allowedPhysicalDevices ? { allowedPhysicalDevices:clone(allowedPhysicalDevices) } : {};
     const files = await readWorktreeFiles(cap.worktree.root, { guard: () => fresh(cap) }); await preflight(cap.profile, { signal }); await fresh(cap);
-    const binding = { backend: 'opensandbox', bindingId: randomUUID(), projectId: cap.projectId, nodeId: cap.nodeId,
+    const binding = { ...selection, backend: 'opensandbox', bindingId: randomUUID(), projectId: cap.projectId, nodeId: cap.nodeId,
       attempt: cap.attempt, sessionId: cap.sessionId, profile: cap.profile, targetIdentity: cap.t.targetIdentity,
       worktreePath: cap.worktree.root, worktreeIdentity: cap.worktree, state: 'creating', verifiedClean: false, gpuCount,
       sourceFiles: files.map(({ path, size, sha256 }) => ({ path, size, sha256 })),
       leaseSeconds: Math.ceil(timebox / 1000) + 120, localLeaseDeadline: clock() + Math.ceil(timebox / 1000) * 1000 + 120000, operations: {} };
-    const acquired = await rpc(cap, 'acquire', { projectId: cap.projectId, nodeId: cap.nodeId, attempt: cap.attempt, gpuCount, leaseSeconds: binding.leaseSeconds }, (reply, prior) => {
+    beforeAcquire?.(); // Synchronous boundary before the first potentially physical operation.
+    const acquired = await rpc(cap, 'acquire', { ...selection, projectId: cap.projectId, nodeId: cap.nodeId, attempt: cap.attempt, gpuCount, leaseSeconds: binding.leaseSeconds }, (reply, prior) => {
       if (reply.ok === false && reply.error?.code === 'NO_CAPACITY') return { binding: bindingData(reply.data, cap, prior, 'waiting'), value: 'waiting', summary: { code: 'NO_CAPACITY' } };
       return { binding: bindingData(ok(reply), cap, prior, 'ready'), value: 'ready' };
     }, { initial: binding });
@@ -541,6 +646,76 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     check(sourceFiles.every(file => returned.has(file.path)), 'SANDBOX_COLLECTION_DELETE_UNSUPPORTED', 'Deleting original source files is not supported; no Host files restored');
     return restoreWorktreeFiles(cap.worktree.root, payload, { guard: () => fresh(cap) });
   }
+  async function collectManifest(project, input, { signal } = {}) {
+    const { cap, node: n } = await capture(project, input, signal); cap.cleanPrior = false; lease(n.sandbox);
+    return rpc(cap, 'collect', { maxBytes: FILE_LIMITS.total }, reply => {
+      const data = ok(reply); validateFileManifest(data);
+      return { value: data, summary: { count: data.files.length, totalBytes: data.totalBytes } };
+    });
+  }
+  async function writeFiles(project, input, files, { signal } = {}) {
+    const list = Array.isArray(files) ? files : [];
+    if (list.length === 0) return { written: 0 };
+    const totalBytes = list.reduce((sum, f) => sum + Number(f?.size ?? 0), 0);
+    validateFileManifest({ files: list, totalBytes, truncated: false });
+    const { cap, node: n } = await capture(project, input, signal); cap.cleanPrior = false; lease(n.sandbox);
+    for (const f of list) {
+      await rpc(cap, 'write', { path: f.path, contentBase64: f.contentBase64, mode: 644 }, reply => {
+        const d = ok(reply); check(d?.path === f.path && d.size === f.size && d.sha256 === f.sha256, 'SANDBOX_FILES', 'Synced file verification failed');
+        return { value: d };
+      });
+    }
+    return { written: list.length };
+  }
+  async function prepareEphemeral(project, input, { files = [], gpuCount, timeoutMs, devicePolicy = null, signal, beforeAcquire } = {}) {
+    const { cap, node: n } = await capture(project, input, signal);
+    if (n.sandbox) {
+      check(n.sandbox.verifiedClean === true && !Object.values(n.sandbox.operations ?? {}).some(uncertain), 'SANDBOX_UNKNOWN', 'Existing binding must be reconciled/released before prepare');
+    }
+    const count = Number(gpuCount);
+    const effectiveTimeoutMs = Number(timeoutMs);
+    check(Number.isInteger(count) && count >= 1 && count <= 4
+      && Number.isInteger(effectiveTimeoutMs) && effectiveTimeoutMs >= 1000 && effectiveTimeoutMs + 120000 <= 7200000,
+      'SANDBOX_INPUT', 'Unsupported ephemeral GPU sandbox demand or fixed lease budget');
+    const allowedPhysicalDevices = devicePolicy ? devicePolicy.physicalDevices ?? devicePolicy.allowedPhysicalDevices : null;
+    if (allowedPhysicalDevices) {
+      check(cap.t.deviceSelection === true && allowedPhysicalDevices.length >= count
+        && (!devicePolicy.physicalDevices || devicePolicy.physicalDevices.length === count)
+        && allowedPhysicalDevices.every(index => cap.t.devices.some(d => d.render === `/dev/dri/renderD${128 + index}`)),
+        'SANDBOX_INPUT', 'This Bridge cannot guarantee the selected device IDs.');
+    }
+    const selection = allowedPhysicalDevices ? { allowedPhysicalDevices: clone(allowedPhysicalDevices) } : {};
+    const manifestFiles = Array.isArray(files) ? files : [];
+    if (manifestFiles.length > 0) {
+      const totalBytes = manifestFiles.reduce((sum, f) => sum + Number(f?.size ?? 0), 0);
+      validateFileManifest({ files: manifestFiles, totalBytes, truncated: false });
+    }
+    await preflight(cap.profile, { signal });
+    await fresh(cap);
+    const leaseSeconds = Math.max(60, Math.min(7200, Math.ceil(effectiveTimeoutMs / 1000) + 120));
+    const binding = {
+      ...selection, backend: 'opensandbox', bindingId: randomUUID(), projectId: cap.projectId, nodeId: cap.nodeId,
+      attempt: cap.attempt, sessionId: cap.sessionId, profile: cap.profile, targetIdentity: cap.t.targetIdentity,
+      worktreePath: cap.worktree.root, worktreeIdentity: cap.worktree, state: 'creating', verifiedClean: false, gpuCount: count,
+      sourceFiles: manifestFiles.map(({ path: p, size, sha256: h }) => ({ path: p, size, sha256: h })),
+      leaseSeconds, localLeaseDeadline: clock() + leaseSeconds * 1000, operations: {},
+    };
+    beforeAcquire?.();
+    const acquired = await rpc(cap, 'acquire', { ...selection, projectId: cap.projectId, nodeId: cap.nodeId, attempt: cap.attempt, gpuCount: count, leaseSeconds }, (reply, prior) => {
+      if (reply.ok === false && reply.error?.code === 'NO_CAPACITY') return { binding: bindingData(reply.data, cap, prior, 'waiting'), value: 'waiting', summary: { code: 'NO_CAPACITY' } };
+      return { binding: bindingData(ok(reply), cap, prior, 'ready'), value: 'ready' };
+    }, { initial: binding });
+    if (acquired === 'waiting') { const result = await releaseCap(cap); return { status: 'queued', binding: result.binding }; }
+    for (const f of manifestFiles) {
+      await rpc(cap, 'write', { path: f.path, contentBase64: f.contentBase64, mode: 644 }, reply => {
+        const d = ok(reply); check(d?.path === f.path && d.size === f.size && d.sha256 === f.sha256, 'SANDBOX_FILES', 'Staged file verification failed');
+        return { value: d };
+      });
+    }
+    const current = await fresh(cap);
+    lease(current.sandbox);
+    return { status: 'ready', binding: clone(current.sandbox) };
+  }
   async function release(project, input) { const { cap } = await capture(project, input, undefined, false); cap.cleanPrior = false; return releaseCap(cap); }
   async function heartbeat(project, input) {
     const { cap } = await capture(project, input); cap.cleanPrior = false;
@@ -556,5 +731,6 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     return rpc(cap, 'status', {}, (reply, prior) => { const d = ok(reply); check(d?.live === true, 'SANDBOX_REPLY', 'Sandbox is not live');
       return { binding: bindingData(d.binding, cap, prior, 'ready'), value: { binding: d.binding, live: true } }; });
   }
-  return { isSandbox: node => Boolean(profile(node)), target: getSandboxTarget, preflight, prepare, execute, collect, release, heartbeat };
+  void pruneStaleRequestFiles(path.resolve(requestsDir), { force: true });
+  return { hasAcquireBoundary: true, isSandbox: node => Boolean(profile(node)), target: getSandboxTarget, preflight, reviewAdmission, reviewedCleanup, prepare, prepareEphemeral, execute, collect, collectManifest, writeFiles, release, heartbeat };
 }

@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /**
  * M1 HTTP routes for the Host half.
  *
@@ -14,6 +15,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { publicView } from './kernel/actors.js';
+import { redactSensitiveText } from './redaction.js';
 import { kernelDetail, queryKernels, queryTimeline } from './profiler/trace.js';
 import { compareTraces } from './profiler/compare.js';
 import { actionCatalog, buildActionPrompt, buildNodeTask } from './profiler/prompts.js';
@@ -128,8 +130,19 @@ function okResult(result) {
 
 function fail(error) {
   const code = typeof error?.code === 'string' ? error.code : 'internal_error';
-  const message = typeof error?.message === 'string' ? error.message : String(error);
-  return json({ ok: false, error: publicView({ code, message }) });
+  const rawMessage = typeof error?.message === 'string' ? error.message : String(error);
+  const message = redactSensitiveText(rawMessage, { stripStacks: true });
+  const nextStep = typeof error?.nextStep === 'string' && error.nextStep.trim()
+    ? redactSensitiveText(error.nextStep.trim(), { stripStacks: true })
+    : undefined;
+  return json({ ok: false, error: publicView({ code, message, ...(nextStep ? { nextStep } : {}) }) });
+}
+
+function parseKernelIndex(raw) {
+  if (raw === null || raw === undefined) return NaN;
+  if (typeof raw === 'string' && raw.trim() === '') return NaN;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : NaN;
 }
 
 function query(request) {
@@ -191,7 +204,8 @@ function browserBootstrapRefusal(request, connection) {
       return bootstrapFailure('operator_browser_required', admission?.rejection === 401 ? 401 : 403);
     }
     return null;
-  } catch {
+  } catch (fault) {
+    reportFault('http.browserBootstrapRefusal:201', fault);
     return bootstrapFailure('operator_unavailable', 503);
   }
 }
@@ -399,10 +413,16 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
 
   route(`${PREFIX}/events/wait`, ['GET'], async (request) => {
     const params = query(request);
+    const parseOptNum = (raw, fallback) => {
+      if (raw === null || raw.trim() === '') return fallback;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : fallback;
+    };
     return ok(await service.waitForEvents(params.get('projectId'), {
-      after: params.get('after') === null ? null : Number(params.get('after')),
-      timeoutMs: params.get('timeoutMs') === null ? undefined : Number(params.get('timeoutMs')),
-      pollMs: params.get('pollMs') === null ? undefined : Number(params.get('pollMs')),
+      after: parseOptNum(params.get('after'), null),
+      timeoutMs: parseOptNum(params.get('timeoutMs'), undefined),
+      pollMs: parseOptNum(params.get('pollMs'), undefined),
+      signal: request.signal,
     }));
   });
 
@@ -482,7 +502,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     return ok(result);
   });
 
-  route(`${PREFIX}/retrospective`, ['GET', 'POST'], async (request) => {
+  route(`${PREFIX}/retrospective`, ['GET', 'POST'], async (request, actor) => {
     const params = query(request);
     if (request.method === 'GET') {
       return ok(service.listRetrospectives(params.get('projectId'), {
@@ -490,7 +510,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       }));
     }
     const body = await readJsonBody(request);
-    return ok(await service.generateRetrospective(body.projectId, body, null));
+    return ok(await service.generateRetrospective(body.projectId, body, actor));
   });
 
   route(`${PREFIX}/node`, ['GET'], async (request) => {
@@ -517,7 +537,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     return ok(await service.getEvents(
       params.get('projectId'),
       params.get('after') ?? 0,
-      { limit: limit === null ? 1000 : Number(limit) },
+      { limit: limit === null ? 1000 : Number(limit), tail: params.get('tail') === '1' },
     ));
   });
 
@@ -588,6 +608,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
         'content-type': mimeOf(file.name),
         'content-length': String(file.size),
         'content-disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`,
+        'x-content-type-options': 'nosniff',
         'cache-control': 'no-store',
       },
     });
@@ -649,7 +670,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     const body = await readJsonBody(request);
     // Same service result shape as the agent-tool action. The route is
     // operator-token policy: phase 2/3 may not be switched by a model session.
-    return ok(await service.advanceMigration(body.projectId, body, null, actor));
+    return okResult(await service.advanceMigration(body.projectId, body, null, actor));
   });
 
   // Issue #94: read one opened profiling trace. Opening/closing and node
@@ -673,6 +694,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
 
   route(`${PREFIX}/trace`, ['GET'], async (request) => {
     const params = query(request);
+    const numberOrUndefined = (value) => (value === null || value.trim() === '' ? undefined : Number(value));
     const traceId = params.get('traceId');
     const view = params.get('view') ?? 'summary';
     // DAG → trace hop: enumerate the trace files a node's worktree produced, so
@@ -681,7 +703,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     // show only nodes that actually have something to open.
     if (view === 'nodes') {
       const projectId = params.get('projectId');
-      const limit = params.get('limit') === null ? undefined : Number(params.get('limit'));
+      const limit = numberOrUndefined(params.get('limit'));
       const refresh = params.get('refresh') === '1';
       return ok(await service.nodeTraceIndex(projectId, { limit, refresh }));
     }
@@ -708,8 +730,9 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     if (!traceId) return ok({ traces: profiler ? profiler.list() : [] });
     const index = requireTrace(traceId);
     if (view === 'bytes') {
-      // Raw trace bytes, handed to the embedded Perfetto UI. Same-origin read:
-      // the browser fetches with its owner cookie, Perfetto parses in-browser.
+      // Raw trace bytes may come from a Host file opened via trace.open: require
+      // the Host-issued operator credential before returning raw bytes.
+      if (!operatorActor(request, service)) return operatorRequired();
       const payload = requireProfiler().bytes(traceId);
       if (!payload) {
         throw Object.assign(new Error(`trace bytes are unavailable: ${traceId}`), { code: 'trace_not_found' });
@@ -721,6 +744,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
           'content-type': 'application/json; charset=utf-8',
           'content-disposition': `inline; filename="${safeName}"`,
           'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
         },
       });
     }
@@ -730,12 +754,12 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
         sort: params.get('sort') ?? undefined,
         direction: params.get('direction') ?? undefined,
         query: params.get('q') ?? undefined,
-        limit: params.get('limit') === null ? undefined : Number(params.get('limit')),
-        offset: params.get('offset') === null ? undefined : Number(params.get('offset')),
+        limit: numberOrUndefined(params.get('limit')),
+        offset: numberOrUndefined(params.get('offset')),
       }));
     }
     if (view === 'kernel' || view === 'prompt') {
-      const detail = kernelDetail(index, Number(params.get('kernel')));
+      const detail = kernelDetail(index, parseKernelIndex(params.get('kernel')));
       if (!detail) {
         throw Object.assign(new Error(`unknown kernel index: ${params.get('kernel') ?? ''}`), { code: 'kernel_not_found' });
       }
@@ -750,11 +774,11 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     }
     if (view === 'timeline') {
       return ok(queryTimeline(index, {
-        from: params.get('from') === null ? undefined : Number(params.get('from')),
-        to: params.get('to') === null ? undefined : Number(params.get('to')),
+        from: numberOrUndefined(params.get('from')),
+        to: numberOrUndefined(params.get('to')),
         lane: params.get('lane') ?? undefined,
-        lanes: params.get('lanes') === null ? undefined : Number(params.get('lanes')),
-        limit: params.get('limit') === null ? undefined : Number(params.get('limit')),
+        lanes: numberOrUndefined(params.get('lanes')),
+        limit: numberOrUndefined(params.get('limit')),
       }));
     }
     throw Object.assign(new Error(`unknown trace view: ${view}`), { code: 'bad_request' });
@@ -764,10 +788,10 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     const body = await readJsonBody(request);
     const type = body.type;
     if (type === 'node.priority') {
-      return ok(await service.setNodePriority(body.projectId, body.nodeId, body.priority ?? body));
+      return okResult(await service.setNodePriority(body.projectId, body.nodeId, body.priority ?? body, actor));
     }
     if (type === 'node.edit') {
-      const result = await service.updateNode(body.projectId, body.nodeId, body);
+      const result = await service.updateNode(body.projectId, body.nodeId, body, actor);
       return ok(result);
     }
     if (type === 'project.update') {
@@ -783,6 +807,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     if (type === 'project.delete') {
       return ok(await service.deleteProject(body.projectId, {
         removeWorktrees: body.removeWorktrees === true,
+        removeGitRefs: body.removeGitRefs === true,
         exec: actor,
         claim: body.claim,
         chiefConfirmed: body.chiefConfirmed === true,
@@ -824,7 +849,9 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       }
       const index = typeof body.path === 'string' && body.path.trim() !== ''
         ? await store.openPath(body.path)
-        : store.openContent(body.content, body.name);
+        : (body.encoding === 'gzip-base64'
+          ? await store.openGzipBase64(body.contentBase64, body.name)
+          : store.openContent(body.content, body.name));
       return ok(store.summary(index.traceId));
     }
     if (type === 'trace.close') {
@@ -833,7 +860,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     }
     if (type === 'trace.task') {
       const index = requireTrace(body.traceId);
-      const detail = kernelDetail(index, Number(body.kernelIndex));
+      const detail = kernelDetail(index, parseKernelIndex(body.kernelIndex));
       if (!detail) {
         throw Object.assign(new Error(`unknown kernel index: ${body.kernelIndex ?? ''}`), { code: 'kernel_not_found' });
       }
@@ -861,6 +888,9 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
         title: body.title,
       }));
     }
+    if (type === 'project.copilot_retune') {
+      return ok(await service.retuneCopilotSessions(body.projectId));
+    }
     if (type === 'project.intake_start') {
       return ok(await service.startIntake({ schema: body.schema }));
     }
@@ -868,7 +898,15 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       return ok(await service.messageIntake(body.intakeId, body.text));
     }
     if (type === 'project.intake_confirm') {
-      return ok(await service.confirmIntake(body.intakeId, { start: body.start === true }));
+      return ok(await service.confirmIntake(body.intakeId, {
+        start: body.start === true,
+        config: body.config,
+        needs: body.needs,
+        ...(body.cpuOnly !== undefined ? { cpuOnly: body.cpuOnly } : {}),
+        ...(body.timeboxMinutes !== undefined ? { timeboxMinutes: body.timeboxMinutes } : {}),
+        createIfMissing: body.createIfMissing === true,
+        allowNestedRepo: body.allowNestedRepo === true,
+      }));
     }
     if (type === 'project.intake_discard') {
       return ok(await service.discardIntake(body.intakeId));
@@ -880,13 +918,29 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       return ok(await service.compilePlacementPolicyForProject(body.projectId, body.text));
     }
     if (type === 'migration.advance') {
-      return ok(await service.advanceMigration(body.projectId, body, null, actor));
+      return okResult(await service.advanceMigration(body.projectId, body, null, actor));
     }
     if (type === 'node.merge') {
       return ok(await service.createMergeNode(body.projectId, body));
     }
     if (type === 'project.push') {
       return ok(await service.pushProject(body.projectId, body));
+    }
+    if (type === 'project.deliver') {
+      return ok(await service.deliverToMain(body.projectId, body));
+    }
+    if (type === 'node.gpu_job') {
+      return ok(await service.runGpuJob(body.projectId, body.nodeId, {
+        command: body.command,
+        ...(body.cwd !== undefined ? { cwd: body.cwd } : {}),
+        ...(body.gpu !== undefined ? { gpu: body.gpu } : {}),
+        ...(body.timeoutMinutes !== undefined ? { timeoutMinutes: body.timeoutMinutes } : {}),
+        ...(body.queueWaitMs !== undefined ? { queueWaitMs: body.queueWaitMs } : {}),
+        ...(body.label !== undefined ? { label: body.label } : {}),
+      }));
+    }
+    if (type === 'notifications.test') {
+      return ok(await service.testNotification(body.projectId, body));
     }
     if (type === 'node.finish_merge') {
       return ok(await service.finishMerge(body.projectId, body.nodeId, body));
@@ -901,7 +955,7 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       return ok(await service.rejectProposal(body.projectId, body.nodeId));
     }
     if (type === 'auto.start') {
-      return ok(await service.autoStart(body.projectId));
+      return ok(await service.autoStart(body.projectId, { strategy: body.strategy, autonomy: body.autonomy }));
     }
     if (type === 'auto.stop') {
       return ok(await service.autoStop(body.projectId));
@@ -909,29 +963,30 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     if (type === 'auto.resume') {
       return ok(await service.autoResume(body.projectId));
     }
+    const expertExec = actor ? { kind: actor.kind, id: actor.id } : null;
     if (type === 'expert_hire') {
-      return ok(await service.hireExpert(body.projectId, body));
+      return ok(await service.hireExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_invite') {
-      return ok(await service.inviteExpert(body.projectId, body));
+      return ok(await service.inviteExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_update') {
-      return ok(await service.updateExpert(body.projectId, body));
+      return ok(await service.updateExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_rollback') {
-      return ok(await service.rollbackExpert(body.projectId, body));
+      return ok(await service.rollbackExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_drain') {
-      return ok(await service.drainExpert(body.projectId, body));
+      return ok(await service.drainExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_fire') {
-      return ok(await service.fireExpert(body.projectId, body));
+      return ok(await service.fireExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_create') {
-      return ok(await service.createExpert(body.projectId, body));
+      return ok(await service.createExpert(body.projectId, body, expertExec));
     }
     if (type === 'expert_delete') {
-      return ok(await service.deleteExpert(body.projectId, body));
+      return ok(await service.deleteExpert(body.projectId, body, expertExec));
     }
     const error = new Error(`unknown command: ${String(type)}`);
     error.code = 'unknown_command';
@@ -942,8 +997,9 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
     for (const dispose of disposers) {
       try {
         const pending = dispose();
-        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
-      } catch {
+        if (pending && typeof pending.catch === 'function') pending.catch(fault => reportFault('http.registerHttpRoutes:960', fault));
+      } catch (fault) {
+        reportFault('http.registerHttpRoutes:961', fault);
         // Route removal during teardown is best-effort.
       }
     }

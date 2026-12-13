@@ -141,7 +141,7 @@ await React.act(async () => {
   await wait(60);
 });
 check('advancing sends one migration command', commands.length === 1 && commands[0].type === 'migration.advance' && commands[0].phase === 2, JSON.stringify(commands));
-check('phase 2 sends the expert mode and dispatch switch', commands[0]?.expertsMode === 'hierarchy' && commands[0]?.dispatchStrategy === 'shadow-deterministic', JSON.stringify(commands));
+check('phase 2 sends the expert mode and dispatch switch', commands[0]?.expertsMode === 'hierarchy' && commands[0]?.dispatchStrategy === 'deterministic', JSON.stringify(commands));
 
 let openedSession = null;
 const sessions = await render(components.SessionsTab, {

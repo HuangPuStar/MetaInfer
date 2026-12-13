@@ -12,10 +12,12 @@ import { NODE_REPORT_SCHEMA } from './runtime.js';
 import { GC_SCHEMA } from './gc.js';
 import { DASHBOARD_CHAT_SCHEMA, WIDGET_DATA_RESULT_SCHEMA } from './dashboard.js';
 import { assertModelSchema } from './schema-check.js';
+import { AUTONOMOUS_REVIEW_SCHEMA } from './experts/autonomous-review.js';
 
 export const MODEL_SCHEMAS = Object.freeze([
   Object.freeze({ role: 'advisor', schema: ADVISOR_SCHEMA }),
   Object.freeze({ role: 'scheduler', schema: SCHEDULER_SCHEMA }),
+  Object.freeze({ role: 'autonomous-review', schema: AUTONOMOUS_REVIEW_SCHEMA }),
   Object.freeze({ role: 'branch', schema: BRANCH_REPORT_SCHEMA }),
   Object.freeze({ role: 'lead', schema: ADVISOR_SCHEMA }),
   Object.freeze({ role: 'chief', schema: CHIEF_SCHEMA }),

@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /**
  * M1 ProjectStore on DSH storageDomain.
  *
@@ -15,6 +16,7 @@
  *   /^[a-zA-Z0-9_-]+$/, so "/" is not allowed)
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,6 +27,9 @@ import { createEventStore } from './event-store.js';
 import { createLegacyEvents } from './legacy-events.js';
 import { WAL_KINDS, createWal, describeNodeChange } from './wal.js';
 import { configureActorKeyStore, flushActorKeyStore, migrateProjectActorKeys } from './kernel/actors.js';
+import { createStoragePaths } from './lab/storage-paths.js';
+import { createRecordMigration } from './lab/record-migration.js';
+import { createEventPagination } from './lab/event-pagination.js';
 
 /**
  * v2 is a clean break, not an upgrade: the plugin never reads a v1 record and
@@ -91,8 +96,72 @@ export function worktreeRootFor(projectId) {
   return path.join(dshHome(), 'metainfer-research-lab', 'worktrees', projectId);
 }
 
+const V2_KEY_RE = /^k2_([0-9a-f]+)_([0-9a-f]+)$/;
+
+/**
+ * True iff `${projectId}__${recordId}` has a UNIQUE `__` split position
+ * (including overlapping matches, so neither trailing `_` on `projectId` nor
+ * leading `_` on `recordId` nor internal `__` is allowed).
+ */
+export function isUnambiguousLegacyKeyPair(projectId, recordId) {
+  return typeof projectId === 'string' && projectId.length > 0
+    && typeof recordId === 'string' && recordId.length > 0
+    && !projectId.includes('__')
+    && !recordId.includes('__')
+    && !projectId.endsWith('_')
+    && !recordId.startsWith('_');
+}
+
+/**
+ * Collision-free, bijective physical storage key over `/^[a-zA-Z0-9_-]+$/`:
+ * - Plain unambiguous pairs keep legacy `${projectId}__${recordId}`.
+ * - All other pairs (e.g. `(p_, n)`, `(p, _n)`, `(p, child__n)`, `(p__child, n)`,
+ *   `(__k2, 1_p__child__n)`) use `k2_<hex(projectId)>_<hex(recordId)>`, which
+ *   contains ZERO `__` substrings and is therefore disjoint from every legacy key.
+ */
+export function recordStorageKey(projectId, recordId) {
+  if (isUnambiguousLegacyKeyPair(projectId, recordId)) {
+    return `${projectId}__${recordId}`;
+  }
+  const pHex = Buffer.from(String(projectId), 'utf8').toString('hex');
+  const rHex = Buffer.from(String(recordId), 'utf8').toString('hex');
+  return `k2_${pHex}_${rHex}`;
+}
+
 export function nodeStorageKey(projectId, nodeId) {
-  return `${projectId}__${nodeId}`;
+  return recordStorageKey(projectId, nodeId);
+}
+
+function decodeStorageKey(key) {
+  if (typeof key !== 'string' || key.length === 0) return { format: 'unknown' };
+  if (!key.includes('__')) {
+    const match = V2_KEY_RE.exec(key);
+    if (match && match[1].length % 2 === 0 && match[2].length % 2 === 0) {
+      const projectId = Buffer.from(match[1], 'hex').toString('utf8');
+      const recordId = Buffer.from(match[2], 'hex').toString('utf8');
+      if (projectId.length > 0 && recordId.length > 0) {
+        return { format: 'v2', projectId, recordId };
+      }
+    }
+    return { format: 'unknown' };
+  }
+  // Find every `__` split position including overlapping matches (e.g. `p___n`).
+  const splits = [];
+  for (let i = 0; i <= key.length - 2; i += 1) {
+    if (key[i] === '_' && key[i + 1] === '_' && i > 0 && i + 2 < key.length) {
+      splits.push({ projectId: key.slice(0, i), recordId: key.slice(i + 2) });
+    }
+  }
+  if (splits.length === 1) {
+    return { format: 'legacy_unique', projectId: splits[0].projectId, recordId: splits[0].recordId };
+  }
+  return { format: 'legacy_ambiguous', splits };
+}
+
+function storeClosedError(op) {
+  const error = new Error(`store is closing or closed: cannot execute ${op}`);
+  error.code = 'store_closed';
+  return error;
 }
 
 /** @returns {string} a fresh project id. */
@@ -133,7 +202,6 @@ export function unmigratedLegacyDomain() {
  * The permit travels in AsyncLocalStorage because a commit writes across awaits.
  */
 const writePermit = new AsyncLocalStorage();
-const projectLockScope = new AsyncLocalStorage();
 
 export function withWritePermit(fn) {
   return writePermit.run({ kernel: true }, fn);
@@ -142,7 +210,8 @@ export function withWritePermit(fn) {
 function readCtxConfig(ctx) {
   try {
     return ctx.config ?? {};
-  } catch {
+  } catch (fault) {
+    reportFault('store.readCtxConfig:211', fault);
     return {};
   }
 }
@@ -187,7 +256,7 @@ export async function openStore(ctx, config = {}) {
       const write = tables.actor_keys.put(record.key, record);
       if (write && typeof write.then === 'function') {
         actorKeyWrites.add(write);
-        write.catch(() => {}).finally(() => actorKeyWrites.delete(write));
+        write.catch(fault => reportFault('store.openStore:256', fault)).finally(() => actorKeyWrites.delete(write));
       }
       return write;
     },
@@ -197,19 +266,191 @@ export async function openStore(ctx, config = {}) {
   const wal = createWal({
     file: cfg?.kernel?.walFile ?? path.join(dshHome(), 'metainfer-research-lab', 'wal.sqlite'),
   });
+  const projectLockScope = new AsyncLocalStorage();
+  const PERSIST_SKIPPED = Symbol('persist_skipped');
+  let storeClosing = false;
+  let storeClosed = false;
+  const storageConflicts = [];
+  const pendingLegacyCleanup = new Map();
+  const projectEpochs = new Map();
+  const walSeeded = new Set();
+  const keyWriteChains = new Map();
+  const projectInFlight = new Map();
+  const projectBarriers = new Map();
+  /** Active post-delete filesystem cleanup guards: byteKey -> { label, segs, count, worktreeCount, rootCount } */
+  const activeCleanupPaths = new Map();
+  /** Active in-flight kernel write/recovery path claims: byteKey -> Set<{ kind, projectId, segs, label }> */
+  const activeClaimPaths = new Map();
+  /** Count of in-flight writes whose candidate path could not be unambiguously resolved. */
+  let activeAmbiguousClaims = 0;
+  const nodeWriteVersionsByProject = new Map();
+  const nodeCommittedVersionsByProject = new Map();
+  const pendingNodeVersionsByProject = new Map();
+  const lastCommittedNodesByProject = new Map();
+  const runWriteVersionsByProject = new Map();
+  const runCommittedVersionsByProject = new Map();
+  const pendingRunVersionsByProject = new Map();
+  const lastCommittedRunsByProject = new Map();
+  const cycleWriteVersionsByProject = new Map();
+  const cycleCommittedVersionsByProject = new Map();
+  const pendingCycleVersionsByProject = new Map();
+  const lastCommittedCyclesByProject = new Map();
+
+  function recordStorageConflict(table, key, reason) {
+    const entry = { table, key, reason, at: Date.now() };
+    storageConflicts.push(entry);
+    if (storageConflicts.length > 200) storageConflicts.shift();
+    ctx.logger?.warn?.(`[metainfer-lab] storage ownership conflict (${table}:${key}): ${reason}`);
+    console.warn(`[metainfer-lab] storage ownership conflict (${table}:${key}): ${reason}`);
+  }
+
+  function projectMap(rootMap, projectId) {
+    let map = rootMap.get(projectId);
+    if (!map) {
+      map = new Map();
+      rootMap.set(projectId, map);
+    }
+    return map;
+  }
+
+  function trackPendingStart(rootMap, projectId, recordId, version) {
+    const map = projectMap(rootMap, projectId);
+    let set = map.get(recordId);
+    if (!set) {
+      set = new Set();
+      map.set(recordId, set);
+    }
+    set.add(version);
+  }
+
+  function trackPendingEnd(rootMap, projectId, recordId, version) {
+    const map = projectMap(rootMap, projectId);
+    const set = map?.get(recordId);
+    if (!set) return;
+    set.delete(version);
+    if (set.size === 0) map.delete(recordId);
+    if (map.size === 0) rootMap.delete(projectId);
+  }
+
+  function hasNewerPending(rootMap, projectId, recordId, version) {
+    const set = rootMap.get(projectId)?.get(recordId);
+    if (!set) return false;
+    for (const v of set) {
+      if (v > version) return true;
+    }
+    return false;
+  }
+
+  function projectEpochOf(projectId) {
+    return projectEpochs.get(projectId) ?? 0;
+  }
+
+  const { hasActivePathClaim, tryAcquireCleanupPath, acquireCleanupPath, findActiveCleanupPath, acquirePathClaim } = createStoragePaths({ activeCleanupPaths, activeClaimPaths, activeAmbiguousClaims });
+
+  function trackInFlight(projectId, epoch, triggerPromise, drainPromise = triggerPromise) {
+    let set = projectInFlight.get(projectId);
+    if (!set) {
+      set = new Set();
+      projectInFlight.set(projectId, set);
+    }
+    const entry = { epoch, promise: drainPromise };
+    set.add(entry);
+    const cleanup = () => {
+      set.delete(entry);
+      if (set.size === 0) projectInFlight.delete(projectId);
+    };
+    triggerPromise.then(cleanup, cleanup);
+  }
+
   /**
-   * Seed the log the first time a project that predates it is asked about.
-   * Idempotent: `ensureBackfill` records a per-project marker in `wal_meta`.
+   * Prepare a serialized persistence write for `queueKey` while respecting
+   * active `deleteProject` barriers and generation epochs BEFORE touching the
+   * underlying table.
+   *
+   * Returns `{ raw, attach(fullPromise) }` so callers register the FULL promise
+   * (including `publishCommitted` WAL/change publication!) in `keyWriteChains`
+   * and `projectInFlight`. That guarantees `close()` drains both disk writes AND
+   * WAL publication of every previously accepted write before closing backends.
    */
-  function ensureWalSeed(projectId) {
+  function startSerializedPersist(projectId, queueKey, epoch, opFn) {
+    const barrier = projectBarriers.get(projectId);
+    const prevKey = keyWriteChains.get(queueKey);
+
+    const attach = (fullPromise) => {
+      if (fullPromise && typeof fullPromise.then === 'function') {
+        let tail;
+        const onSettled = () => {
+          if (keyWriteChains.get(queueKey) === tail) keyWriteChains.delete(queueKey);
+          return undefined;
+        };
+        // Register cleanup DIRECTLY on `fullPromise` BEFORE returning it to the
+        // caller so FIFO microtask ordering clears `keyWriteChains` and
+        // `projectInFlight` strictly before the caller's `await` resumes.
+        tail = fullPromise.then(onSettled, onSettled);
+        keyWriteChains.set(queueKey, tail);
+        trackInFlight(projectId, epoch, fullPromise, tail);
+      }
+      return fullPromise;
+    };
+
+    if (!barrier && !prevKey) {
+      if (storeClosed || projectEpochOf(projectId) !== epoch) {
+        return { raw: PERSIST_SKIPPED, attach };
+      }
+      return { raw: opFn(), attach };
+    }
+
+    const waitList = [];
+    if (barrier) waitList.push(barrier);
+    if (prevKey) waitList.push(prevKey);
+    const waitAll = waitList.length === 1 ? waitList[0] : Promise.allSettled(waitList);
+    const raw = waitAll.then(() => {
+      if (storeClosed || projectEpochOf(projectId) !== epoch) {
+        return PERSIST_SKIPPED;
+      }
+      return opFn();
+    });
+    return { raw, attach };
+  }
+
+  const {
+  clearPendingLegacyCleanup, resolveRecordOwnership, assertIncomingRecordOwnership,
+  assertCanonicalKeyUnconflicted, readTableRecord, putRecordWithMigration,
+  deleteNodeWithMigration, flushPendingLegacyCleanup,
+  } = createRecordMigration({
+  isUnambiguousLegacyKeyPair, recordStorageKey, decodeStorageKey, existing, tables,
+  pendingLegacyCleanup, recordStorageConflict, ctx,
+  });
+
+  /**
+   * Seed the DAG WAL for a project that predates it.
+   *
+   * ALWAYS reads the baseline exclusively from committed records
+   * (`lastCommittedNodesByProject`), never from uncommitted optimistic writes.
+   */
+  function ensureWalSeed(projectId, { strict = false, snapshotOverride = null } = {}) {
+    if (!projectId || storeClosed) return false;
+    if (walSeeded.has(projectId)) return true;
     try {
-      if (wal.latestSeq(projectId) > 0) return;
-      // indexFor() builds the projection on demand; without it a freshly opened
-      // store would skip seeding because no read had touched the project yet.
-      const entry = indexFor(projectId);
-      wal.ensureBackfill(projectId, [...entry.nodes.values()]);
+      if ((typeof wal.isBackfilled === 'function' && wal.isBackfilled(projectId)) || wal.latestSeq(projectId) > 0) {
+        walSeeded.add(projectId);
+        return true;
+      }
+      indexFor(projectId);
+      const committedMap = lastCommittedNodesByProject.get(projectId);
+      const snapshot = snapshotOverride ?? (committedMap ? [...committedMap.values()] : []);
+      wal.ensureBackfill(projectId, snapshot);
+      walSeeded.add(projectId);
+      return true;
     } catch (error) {
       console.warn('[metainfer-lab] wal seed failed:', error?.message ?? error);
+      if (strict) {
+        const wrapped = new Error(`wal seed failed for ${projectId}: ${error?.message ?? error}`);
+        wrapped.code = 'wal_seed_failed';
+        wrapped.cause = error;
+        throw wrapped;
+      }
+      return false;
     }
   }
   const archive = createEventArchive({
@@ -260,7 +501,8 @@ export async function openStore(ctx, config = {}) {
   const nodeListeners = new Set();
   let indexesBuilt = false;
 
-  function emptyIndex() {
+  function emptyIndex(projectId = null) {
+    const initialRev = projectId ? (getProject(projectId)?.revision ?? 0) : 0;
     return {
       nodes: new Map(),
       nodeOrder: [],
@@ -269,6 +511,7 @@ export async function openStore(ctx, config = {}) {
       cycles: [],
       children: new Map(),
       changes: [],
+      changeJournalStart: initialRev,
       changeOverflowAt: null,
     };
   }
@@ -323,12 +566,27 @@ export async function openStore(ctx, config = {}) {
   function buildIndexes() {
     if (indexesBuilt) return;
     indexesBuilt = true;
+    for (const [key, value] of tables.projects.entries()) {
+      const projectId = value?.id ?? key;
+      if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex(projectId));
+    }
+    const indexNodes = new Map();
     for (const [key, value] of tables.nodes.entries()) {
-      const projectId = key.split('__')[0];
-      if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex());
+      const resolved = resolveRecordOwnership(key, value);
+      if (resolved.status !== 'resolved') {
+        recordStorageConflict('nodes', key, resolved.reason);
+        continue;
+      }
+      const { projectId, recordId, format } = resolved;
+      if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex(projectId));
       const entry = indexes.get(projectId);
-      const node = value?.id ? value : { ...value, id: key.split('__').slice(1).join('__') };
+      const node = value?.id ? value : { ...value, id: recordId };
+      const existingFormat = indexNodes.get(`${projectId}\0${node.id}`);
+      // Prefer canonical v2 key if both v2 and uncleaned legacy key exist.
+      if (existingFormat === 'v2' && format !== 'v2') continue;
+      indexNodes.set(`${projectId}\0${node.id}`, format);
       entry.nodes.set(node.id, node);
+      projectMap(lastCommittedNodesByProject, projectId).set(node.id, node);
     }
     for (const entry of indexes.values()) {
       entry.nodeOrder = [...entry.nodes.values()].sort(nodeCompare);
@@ -340,39 +598,210 @@ export async function openStore(ctx, config = {}) {
         }
       }
     }
+    const indexRuns = new Map();
     for (const [key, value] of tables.runs.entries()) {
-      const projectId = key.split('__')[0];
-      if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex());
-      const run = { ...value, id: value?.id ?? key.split('__').slice(1).join('__') };
-      indexes.get(projectId).runs.push(run);
+      const resolved = resolveRecordOwnership(key, value);
+      if (resolved.status !== 'resolved') {
+        recordStorageConflict('runs', key, resolved.reason);
+        continue;
+      }
+      const { projectId, recordId, format } = resolved;
+      if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex(projectId));
+      const run = { ...value, id: recordId };
+      const seenKey = `${projectId}\0${run.id}`;
+      if (indexRuns.get(seenKey) === 'v2' && format !== 'v2') continue;
+      indexRuns.set(seenKey, format);
+      projectMap(lastCommittedRunsByProject, projectId).set(run.id, run);
     }
-    for (const entry of indexes.values()) entry.runs.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    for (const [projectId, runMap] of lastCommittedRunsByProject.entries()) {
+      const entry = indexes.get(projectId);
+      if (entry) entry.runs = [...runMap.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    }
+    const indexCycles = new Map();
     for (const [key, value] of tables.cycles.entries()) {
-      const projectId = key.split('__')[0];
-      if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex());
-      const cycle = { ...value, id: value?.id ?? key.split('__').slice(1).join('__') };
-      indexes.get(projectId).cycles.push(cycle);
+      const resolved = resolveRecordOwnership(key, value);
+      if (resolved.status !== 'resolved') {
+        recordStorageConflict('cycles', key, resolved.reason);
+        continue;
+      }
+      const { projectId, recordId, format } = resolved;
+      if (!indexes.has(projectId)) indexes.set(projectId, emptyIndex(projectId));
+      const cycle = { ...value, id: recordId };
+      const seenKey = `${projectId}\0${cycle.id}`;
+      if (indexCycles.get(seenKey) === 'v2' && format !== 'v2') continue;
+      indexCycles.set(seenKey, format);
+      projectMap(lastCommittedCyclesByProject, projectId).set(cycle.id, cycle);
     }
-    for (const entry of indexes.values()) entry.cycles.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    for (const [projectId, cycleMap] of lastCommittedCyclesByProject.entries()) {
+      const entry = indexes.get(projectId);
+      if (entry) entry.cycles = [...cycleMap.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    }
+  }
+
+  /**
+   * Rebuild one project's committed maps strictly from actual persistent
+   * `tables.*` state after a partial `deleteProject` failure, while preserving
+   * any newer-epoch in-flight optimistic entries until they settle right after
+   * the project barrier releases.
+   */
+  function rebuildProjectIndex(projectId, previousNodeIds = new Set()) {
+    const priorLiveIndex = indexes.get(projectId);
+    const pendingNodes = pendingNodeVersionsByProject.get(projectId);
+    const pendingRuns = pendingRunVersionsByProject.get(projectId);
+    const pendingCycles = pendingCycleVersionsByProject.get(projectId);
+    const hasPendingNode = (id) => (pendingNodes?.get(id)?.size ?? 0) > 0;
+    const hasPendingRun = (id) => (pendingRuns?.get(id)?.size ?? 0) > 0;
+    const hasPendingCycle = (id) => (pendingCycles?.get(id)?.size ?? 0) > 0;
+
+    const entry = emptyIndex(projectId);
+    const committedNodes = new Map();
+    const committedRuns = new Map();
+    const committedCycles = new Map();
+    const nodeFormats = new Map();
+    const runFormats = new Map();
+    const cycleFormats = new Map();
+
+    for (const [key, value] of tables.nodes.entries()) {
+      const resolved = resolveRecordOwnership(key, value);
+      if (resolved.status !== 'resolved' || resolved.projectId !== projectId) continue;
+      const node = value?.id ? value : { ...value, id: resolved.recordId };
+      if (nodeFormats.get(node.id) === 'v2' && resolved.format !== 'v2') continue;
+      nodeFormats.set(node.id, resolved.format);
+      entry.nodes.set(node.id, node);
+      committedNodes.set(node.id, node);
+    }
+    // Preserve newer-epoch optimistic writes queued behind the failed deleteProject
+    // barrier; their own publishCommitted/rollbackFailed will finalize them cleanly.
+    if (pendingNodes) {
+      for (const [nodeId, versions] of pendingNodes.entries()) {
+        if (!versions || versions.size === 0) continue;
+        const optimistic = priorLiveIndex?.nodes?.get(nodeId);
+        if (optimistic) entry.nodes.set(nodeId, optimistic);
+        else entry.nodes.delete(nodeId);
+      }
+    }
+    entry.nodeOrder = [...entry.nodes.values()].sort(nodeCompare);
+    for (const node of entry.nodes.values()) linkParents(entry, node);
+
+    for (const [key, value] of tables.runs.entries()) {
+      const resolved = resolveRecordOwnership(key, value);
+      if (resolved.status !== 'resolved' || resolved.projectId !== projectId) continue;
+      const run = { ...value, id: resolved.recordId };
+      if (runFormats.get(run.id) === 'v2' && resolved.format !== 'v2') continue;
+      runFormats.set(run.id, resolved.format);
+      committedRuns.set(run.id, run);
+    }
+    const mergedRuns = new Map(committedRuns);
+    if (pendingRuns && priorLiveIndex) {
+      const priorById = new Map(priorLiveIndex.runs.map((r) => [r.id, r]));
+      for (const [runId, versions] of pendingRuns.entries()) {
+        if (!versions || versions.size === 0) continue;
+        const optimistic = priorById.get(runId);
+        if (optimistic) mergedRuns.set(runId, optimistic);
+      }
+    }
+    entry.runs = [...mergedRuns.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+
+    for (const [key, value] of tables.cycles.entries()) {
+      const resolved = resolveRecordOwnership(key, value);
+      if (resolved.status !== 'resolved' || resolved.projectId !== projectId) continue;
+      const cycle = { ...value, id: resolved.recordId };
+      if (cycleFormats.get(cycle.id) === 'v2' && resolved.format !== 'v2') continue;
+      cycleFormats.set(cycle.id, resolved.format);
+      committedCycles.set(cycle.id, cycle);
+    }
+    const mergedCycles = new Map(committedCycles);
+    if (pendingCycles && priorLiveIndex) {
+      const priorById = new Map(priorLiveIndex.cycles.map((c) => [c.id, c]));
+      for (const [cycleId, versions] of pendingCycles.entries()) {
+        if (!versions || versions.size === 0) continue;
+        const optimistic = priorById.get(cycleId);
+        if (optimistic) mergedCycles.set(cycleId, optimistic);
+      }
+    }
+    entry.cycles = [...mergedCycles.values()].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+
+    const projectStillExists = tables.projects.get(projectId) !== undefined
+      || committedNodes.size > 0
+      || committedRuns.size > 0
+      || committedCycles.size > 0
+      || entry.nodes.size > 0
+      || entry.runs.length > 0
+      || entry.cycles.length > 0;
+    if (projectStillExists) {
+      indexes.set(projectId, entry);
+      if (committedNodes.size > 0) lastCommittedNodesByProject.set(projectId, committedNodes);
+      else lastCommittedNodesByProject.delete(projectId);
+      if (committedRuns.size > 0) lastCommittedRunsByProject.set(projectId, committedRuns);
+      else lastCommittedRunsByProject.delete(projectId);
+      if (committedCycles.size > 0) lastCommittedCyclesByProject.set(projectId, committedCycles);
+      else lastCommittedCyclesByProject.delete(projectId);
+    } else {
+      indexes.delete(projectId);
+      lastCommittedNodesByProject.delete(projectId);
+      lastCommittedRunsByProject.delete(projectId);
+      lastCommittedCyclesByProject.delete(projectId);
+    }
+
+    for (const oldId of previousNodeIds) {
+      if (!entry.nodes.has(oldId) && !hasPendingNode(oldId)) {
+        notifyNode(projectId, { id: oldId }, 'node.removed');
+      }
+    }
+    for (const surviving of entry.nodes.values()) {
+      if (!hasPendingNode(surviving.id)) {
+        notifyNode(projectId, surviving, 'node.updated');
+      }
+    }
+    // Keep unused helpers referenced for symmetry with node pending tracking.
+    void hasPendingRun;
+    void hasPendingCycle;
   }
 
   function indexFor(projectId) {
     if (!indexesBuilt) buildIndexes();
     let entry = indexes.get(projectId);
     if (!entry) {
-      entry = emptyIndex();
+      entry = emptyIndex(projectId);
       indexes.set(projectId, entry);
     }
     return entry;
   }
 
   /**
-   * Journal one node write for `changesSince`. Entries carry the project
-   * revision observed *before* the caller bumps it, and queries include
-   * `revision >= since`, so a client never misses a write because it raced the
-   * bump (duplicates are idempotent to apply).
+   * Journal one node write for `changesSince`. Entries carry the target commit
+   * revision (using `node.rev` when it already reflects the post-commit
+   * revision, or `revAtWrite + 1` for deletions), and queries filter strictly
+   * `change.revision > since` so `/changes?revision=N` never re-emits rev-N
+   * nodes when rev N+1 is a project-level mutation.
    */
-  function recordChange(projectId, nodeId, kind, status, rev) {
+  function projectNonMetaSnapshot(project) {
+    if (!project || typeof project !== 'object') return null;
+    const { revision: _rev, updatedAt: _upd, counters, ...rest } = project;
+    const { eventSeq: _eventSeq, ...otherCounters } = (counters && typeof counters === 'object') ? counters : {};
+    return { ...rest, counters: otherCounters };
+  }
+
+  function isSummaryOnlyNodeChange(prev, next) {
+    if (!prev || !next || typeof prev !== 'object' || typeof next !== 'object') return false;
+    if ((prev.status ?? null) !== (next.status ?? null)) return false;
+    const stripSummary = (node) => {
+      const {
+        title: _title,
+        rev: _rev,
+        timestamps,
+        lastCauseId: _lastCauseId,
+        ...rest
+      } = node;
+      const ts = timestamps && typeof timestamps === 'object' ? { ...timestamps } : {};
+      delete ts.updatedAt;
+      delete ts.lastActivityAt;
+      return { ...rest, timestamps: ts };
+    };
+    return isDeepStrictEqual(stripSummary(prev), stripSummary(next));
+  }
+
+  function recordChange(projectId, nodeId, kind, status, rev, revision = null, summaryOnly = false) {
     const entry = indexFor(projectId);
     if (entry.changes.length >= 5_000) {
       const dropped = entry.changes.shift();
@@ -383,19 +812,44 @@ export async function openStore(ctx, config = {}) {
       kind,
       status: status ?? null,
       rev: rev ?? 0,
-      revision: getProject(projectId)?.revision ?? 0,
+      revision: Number.isInteger(revision) ? revision : (getProject(projectId)?.revision ?? 0),
+      summaryOnly: summaryOnly === true,
       at: Date.now(),
     });
   }
 
-  /** Per-project async mutex so concurrent HTTP requests cannot interleave. */
+  /**
+   * Per-project async mutex with revocable ALS lock leases.
+   * - Active same-project reentrancy runs directly without self-deadlocking
+   *   and without revoking the outer lease on exit.
+   * - Once a lock holder exits (or throws), its lease token is immediately
+   *   revoked (`lease.active = false`) so any detached async work spawned
+   *   inside the lock observes `isProjectLocked(projectId) === false`.
+   */
   const locks = new Map();
   function withProjectLock(projectId, task) {
-    const previous = locks.get(projectId) ?? Promise.resolve();
     const inherited = projectLockScope.getStore();
-    const held = inherited ? new Set(inherited) : new Set();
-    held.add(projectId);
-    const run = previous.then(() => projectLockScope.run(held, task));
+    if (inherited?.get(projectId)?.active === true) {
+      return Promise.resolve().then(task);
+    }
+    const previous = locks.get(projectId) ?? Promise.resolve();
+    const run = previous.then(() => {
+      const lease = { active: true };
+      const held = new Map();
+      if (inherited) {
+        for (const [pid, token] of inherited.entries()) {
+          if (token?.active === true) held.set(pid, token);
+        }
+      }
+      held.set(projectId, lease);
+      return projectLockScope.run(held, async () => {
+        try {
+          return await task();
+        } finally {
+          lease.active = false;
+        }
+      });
+    });
     const tail = run.then(() => undefined, () => undefined);
     locks.set(projectId, tail);
     return run.finally(() => {
@@ -403,9 +857,9 @@ export async function openStore(ctx, config = {}) {
     });
   }
 
-  /** True when the current async call chain already holds this project's lock. */
+  /** True ONLY while the current async call chain holds an active lease for this project. */
   function isProjectLocked(projectId) {
-    return projectLockScope.getStore()?.has(projectId) === true;
+    return projectLockScope.getStore()?.get(projectId)?.active === true;
   }
 
   function getProject(projectId) {
@@ -428,11 +882,33 @@ export async function openStore(ctx, config = {}) {
 
   function saveProject(project) {
     guardWrite('saveProject');
-    return tables.projects.put(project.id, migrateProjectActorKeys(project));
+    if (storeClosing || storeClosed) return Promise.reject(storeClosedError('saveProject'));
+    const normalized = migrateProjectActorKeys(project);
+    const previousProject = getProject(project.id);
+    const projectContentChanged = previousProject !== undefined
+      && !isDeepStrictEqual(projectNonMetaSnapshot(previousProject), projectNonMetaSnapshot(normalized));
+    const epoch = projectEpochOf(project.id);
+    const markProjectMutation = (result) => {
+      if (result === PERSIST_SKIPPED || storeClosed || projectEpochOf(project.id) !== epoch) return;
+      if (projectContentChanged) {
+        const entry = indexFor(project.id);
+        entry.lastProjectMutationRev = Math.max(entry.lastProjectMutationRev ?? 0, Number(normalized.revision) || 0);
+      }
+    };
+    const { raw, attach } = startSerializedPersist(project.id, `projects:${project.id}`, epoch, () => tables.projects.put(project.id, normalized));
+    if (raw === PERSIST_SKIPPED) return Promise.resolve(undefined);
+    if (raw && typeof raw.then === 'function') {
+      return attach(raw.then((result) => {
+        markProjectMutation(result);
+        return result === PERSIST_SKIPPED ? undefined : result;
+      }));
+    }
+    markProjectMutation(raw);
+    return raw;
   }
 
   function getNode(projectId, nodeId) {
-    return tables.nodes.get(nodeStorageKey(projectId, nodeId));
+    return readTableRecord('nodes', projectId, nodeId);
   }
 
   /** O(page) list of one project's nodes, oldest first (stable order S1). */
@@ -478,91 +954,379 @@ export async function openStore(ctx, config = {}) {
 
   function notifyNode(projectId, node, kind) {
     for (const listener of nodeListeners) {
-      try { listener(projectId, node, kind); } catch { /* a projection must never fail a write */ }
+      try { listener(projectId, node, kind); } catch (fault) { reportFault('store.notifyNode:912', fault); /* a projection must never fail a write */ }
     }
   }
 
-  function saveNode(projectId, node) {
-    guardWrite('saveNode');
-    const entry = indexFor(projectId);
-    const key = nodeStorageKey(projectId, node.id);
-    const previous = entry.nodes.get(node.id);
-    if (previous) unlinkParents(entry, previous);
-    entry.nodes.set(node.id, node);
-    linkParents(entry, node);
-    if (previous) {
-      const at = entry.nodeOrder.findIndex((candidate) => candidate.id === node.id);
-      if (at >= 0) entry.nodeOrder.splice(at, 1);
-    }
-    insertSorted(entry.nodeOrder, node, nodeCompare);
-    recordChange(projectId, node.id, previous ? 'node.updated' : 'node.created', node.status, node.rev);
-    try {
-      const change = describeNodeChange(previous, node);
-      wal.append({
-        projectId,
-        nodeId: node.id,
-        kind: change.kind,
-        revision: getProject(projectId)?.revision ?? null,
-        payload: change.payload,
-      });
-    } catch (error) {
-      // The log must never block the write path; a failure is reported, not thrown.
-      console.warn('[metainfer-lab] wal append failed:', error?.message ?? error);
-    }
-    notifyNode(projectId, node, previous ? 'node.updated' : 'node.created');
-    return tables.nodes.put(key, node);
-  }
-
-  function deleteNode(projectId, nodeId) {
-    guardWrite('deleteNode');
-    const entry = indexFor(projectId);
-    const previous = entry.nodes.get(nodeId);
-    if (previous) unlinkParents(entry, previous);
-    entry.nodes.delete(nodeId);
+  function syncNodeInIndex(entry, nodeId, nextNode) {
+    const current = entry.nodes.get(nodeId);
+    if (current) unlinkParents(entry, current);
     const at = entry.nodeOrder.findIndex((candidate) => candidate.id === nodeId);
     if (at >= 0) entry.nodeOrder.splice(at, 1);
-    recordChange(projectId, nodeId, 'node.removed', null, null);
-    try {
-      wal.append({
-        projectId,
-        nodeId,
-        kind: 'node.removed',
-        revision: getProject(projectId)?.revision ?? null,
-        payload: previous ? { status: previous.status ?? null, title: previous.title ?? '' } : null,
-      });
-    } catch (error) {
-      console.warn('[metainfer-lab] wal append failed:', error?.message ?? error);
+    if (nextNode) {
+      entry.nodes.set(nodeId, nextNode);
+      linkParents(entry, nextNode);
+      insertSorted(entry.nodeOrder, nextNode, nodeCompare);
+    } else {
+      entry.nodes.delete(nodeId);
     }
-    notifyNode(projectId, { id: nodeId }, 'node.removed');
-    return tables.nodes.delete(nodeStorageKey(projectId, nodeId));
   }
 
-  /** Remove every record owned by one project (nodes/runs/cycles + events + project). */
+  function syncListRecord(list, recordId, nextRecord, compare) {
+    const at = list.findIndex((candidate) => candidate.id === recordId);
+    if (at >= 0) list.splice(at, 1);
+    if (nextRecord) insertSorted(list, nextRecord, compare);
+  }
+
+  function saveNode(projectId, node, options = null) {
+    guardWrite('saveNode');
+    if (storeClosing || storeClosed) return Promise.reject(storeClosedError('saveNode'));
+    const entry = indexFor(projectId);
+    const key = nodeStorageKey(projectId, node.id);
+    try {
+      assertIncomingRecordOwnership('nodes', key, projectId, node.id, node);
+      assertCanonicalKeyUnconflicted('nodes', key, projectId, node.id);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const epoch = projectEpochOf(projectId);
+    const revAtWrite = getProject(projectId)?.revision ?? 0;
+    const explicitRev = Number.isInteger(options?.revision) ? options.revision : null;
+
+    // For an unseeded pre-existing project with committed nodes, establish the
+    // WAL pre-mutation baseline BEFORE mutating tables/index so a baseline
+    // failure never loses sibling snapshots or corrupts history on restart.
+    const existingCommitted = lastCommittedNodesByProject.get(projectId);
+    if (!walSeeded.has(projectId) && !projectBarriers.has(projectId) && existingCommitted && existingCommitted.size > 0) {
+      try {
+        ensureWalSeed(projectId, { strict: true, snapshotOverride: [...existingCommitted.values()] });
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
+
+    const previousVisible = entry.nodes.get(node.id);
+    // Queue/persist FIRST so synchronous storage refusals mutate nothing and
+    // per-key writes strictly serialize at the persistence boundary.
+    const { raw: write, attach } = startSerializedPersist(
+      projectId,
+      `nodes:${key}`,
+      epoch,
+      () => putRecordWithMigration('nodes', projectId, node.id, key, node),
+    );
+    if (write === PERSIST_SKIPPED) return Promise.resolve(undefined);
+
+    const writeVersions = projectMap(nodeWriteVersionsByProject, projectId);
+    const version = (writeVersions.get(node.id) ?? 0) + 1;
+    writeVersions.set(node.id, version);
+    trackPendingStart(pendingNodeVersionsByProject, projectId, node.id, version);
+
+    // Keep synchronous read visibility for existing callers (e.g. scale-selftest),
+    // rolling back cleanly to authoritative committed state if the async put rejects.
+    syncNodeInIndex(entry, node.id, node);
+    notifyNode(projectId, node, previousVisible ? 'node.updated' : 'node.created');
+
+    const publishCommitted = (result, isAsync = false) => {
+      trackPendingEnd(pendingNodeVersionsByProject, projectId, node.id, version);
+      if (result === PERSIST_SKIPPED || storeClosed || projectEpochOf(projectId) !== epoch) return;
+      // Always fetch live index/committed maps fresh: a concurrent failed or
+      // succeeded deleteProject may have replaced the maps while this write waited.
+      const curEntry = indexFor(projectId);
+      const curCommittedVersions = projectMap(nodeCommittedVersionsByProject, projectId);
+      const curLastCommitted = projectMap(lastCommittedNodesByProject, projectId);
+      if (version < (curCommittedVersions.get(node.id) ?? 0)) return;
+      const preMutationCommitted = walSeeded.has(projectId) ? null : [...curLastCommitted.values()];
+      const prevCommitted = curLastCommitted.get(node.id);
+      curCommittedVersions.set(node.id, version);
+      curLastCommitted.set(node.id, node);
+      if (!hasNewerPending(pendingNodeVersionsByProject, projectId, node.id, version)) {
+        const needsSync = isAsync || curEntry.nodes.get(node.id) !== node;
+        if (needsSync) {
+          syncNodeInIndex(curEntry, node.id, node);
+          notifyNode(projectId, node, prevCommitted ? 'node.updated' : 'node.created');
+        }
+      }
+      const changeRev = explicitRev ?? (Number.isInteger(node.rev) && node.rev > revAtWrite ? node.rev : revAtWrite);
+      const summaryOnly = isSummaryOnlyNodeChange(prevCommitted, node);
+      recordChange(projectId, node.id, prevCommitted ? 'node.updated' : 'node.created', node.status, node.rev, changeRev, summaryOnly);
+      try {
+        if (!walSeeded.has(projectId) && !ensureWalSeed(projectId, { snapshotOverride: preMutationCommitted ?? [] })) return;
+        const change = describeNodeChange(prevCommitted, node);
+        wal.append({
+          projectId,
+          nodeId: node.id,
+          kind: change.kind,
+          revision: changeRev,
+          payload: change.payload,
+        });
+      } catch (error) {
+        // Once baseline is seeded, WAL append failures are reported, not thrown.
+        console.warn('[metainfer-lab] wal append failed:', error?.message ?? error);
+      }
+    };
+
+    const rollbackFailed = (error) => {
+      trackPendingEnd(pendingNodeVersionsByProject, projectId, node.id, version);
+      const curCommittedVersions = projectMap(nodeCommittedVersionsByProject, projectId);
+      if (!storeClosed
+        && projectEpochOf(projectId) === epoch
+        && !hasNewerPending(pendingNodeVersionsByProject, projectId, node.id, version)
+        && version > (curCommittedVersions.get(node.id) ?? 0)) {
+        const curEntry = indexFor(projectId);
+        const curLastCommitted = projectMap(lastCommittedNodesByProject, projectId);
+        const target = curLastCommitted.get(node.id) ?? undefined;
+        syncNodeInIndex(curEntry, node.id, target);
+        notifyNode(projectId, target ?? { id: node.id }, target ? 'node.updated' : 'node.removed');
+      }
+      throw error;
+    };
+
+    if (write && typeof write.then === 'function') {
+      return attach(write.then((result) => {
+        publishCommitted(result, true);
+        return result === PERSIST_SKIPPED ? undefined : result;
+      }, rollbackFailed));
+    }
+    publishCommitted(write, false);
+    return write;
+  }
+
+  function deleteNode(projectId, nodeId, options = null) {
+    guardWrite('deleteNode');
+    if (storeClosing || storeClosed) return Promise.reject(storeClosedError('deleteNode'));
+    const entry = indexFor(projectId);
+    const key = nodeStorageKey(projectId, nodeId);
+    try {
+      assertCanonicalKeyUnconflicted('nodes', key, projectId, nodeId);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const epoch = projectEpochOf(projectId);
+    const revAtWrite = getProject(projectId)?.revision ?? 0;
+    const explicitRev = Number.isInteger(options?.revision) ? options.revision : null;
+
+    // Establish pre-mutation WAL baseline BEFORE deleting from tables/index so
+    // a seed failure preserves the original pre-delete graph for retry/reopen.
+    const existingCommitted = lastCommittedNodesByProject.get(projectId);
+    if (!walSeeded.has(projectId) && !projectBarriers.has(projectId) && existingCommitted && existingCommitted.size > 0) {
+      try {
+        ensureWalSeed(projectId, { strict: true, snapshotOverride: [...existingCommitted.values()] });
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
+
+    const { raw: write, attach } = startSerializedPersist(
+      projectId,
+      `nodes:${key}`,
+      epoch,
+      () => deleteNodeWithMigration(projectId, nodeId, key),
+    );
+    if (write === PERSIST_SKIPPED) return Promise.resolve(undefined);
+
+    const writeVersions = projectMap(nodeWriteVersionsByProject, projectId);
+    const version = (writeVersions.get(nodeId) ?? 0) + 1;
+    writeVersions.set(nodeId, version);
+    trackPendingStart(pendingNodeVersionsByProject, projectId, nodeId, version);
+
+    syncNodeInIndex(entry, nodeId, undefined);
+    notifyNode(projectId, { id: nodeId }, 'node.removed');
+
+    const publishCommitted = (result, isAsync = false) => {
+      trackPendingEnd(pendingNodeVersionsByProject, projectId, nodeId, version);
+      if (result === PERSIST_SKIPPED || storeClosed || projectEpochOf(projectId) !== epoch) return;
+      const curEntry = indexFor(projectId);
+      const curCommittedVersions = projectMap(nodeCommittedVersionsByProject, projectId);
+      const curLastCommitted = projectMap(lastCommittedNodesByProject, projectId);
+      if (version < (curCommittedVersions.get(nodeId) ?? 0)) return;
+      const preMutationCommitted = walSeeded.has(projectId) ? null : [...curLastCommitted.values()];
+      const prevCommitted = curLastCommitted.get(nodeId);
+      curCommittedVersions.set(nodeId, version);
+      curLastCommitted.delete(nodeId);
+      if (!hasNewerPending(pendingNodeVersionsByProject, projectId, nodeId, version)) {
+        if (isAsync || curEntry.nodes.has(nodeId)) {
+          syncNodeInIndex(curEntry, nodeId, undefined);
+          notifyNode(projectId, { id: nodeId }, 'node.removed');
+        }
+      }
+      recordChange(projectId, nodeId, 'node.removed', null, null, explicitRev ?? (revAtWrite + 1));
+      try {
+        if (!walSeeded.has(projectId) && !ensureWalSeed(projectId, { snapshotOverride: preMutationCommitted ?? [] })) return;
+        wal.append({
+          projectId,
+          nodeId,
+          kind: 'node.removed',
+          revision: explicitRev ?? revAtWrite,
+          payload: prevCommitted ? { status: prevCommitted.status ?? null, title: prevCommitted.title ?? '' } : null,
+        });
+      } catch (error) {
+        console.warn('[metainfer-lab] wal append failed:', error?.message ?? error);
+      }
+    };
+
+    const rollbackFailed = (error) => {
+      trackPendingEnd(pendingNodeVersionsByProject, projectId, nodeId, version);
+      const curCommittedVersions = projectMap(nodeCommittedVersionsByProject, projectId);
+      if (!storeClosed
+        && projectEpochOf(projectId) === epoch
+        && !hasNewerPending(pendingNodeVersionsByProject, projectId, nodeId, version)
+        && version > (curCommittedVersions.get(nodeId) ?? 0)) {
+        const curEntry = indexFor(projectId);
+        const curLastCommitted = projectMap(lastCommittedNodesByProject, projectId);
+        const target = curLastCommitted.get(nodeId) ?? undefined;
+        syncNodeInIndex(curEntry, nodeId, target);
+        if (target) notifyNode(projectId, target, 'node.updated');
+      }
+      throw error;
+    };
+
+    if (write && typeof write.then === 'function') {
+      return attach(write.then((result) => {
+        publishCommitted(result, true);
+        return result === PERSIST_SKIPPED ? undefined : result;
+      }, rollbackFailed));
+    }
+    publishCommitted(write, false);
+    return write;
+  }
+
+  /** Remove every record owned by one project (nodes/runs/cycles + events + WAL + project). */
   async function deleteProject(projectId) {
     guardWrite('deleteProject');
+    if (storeClosing || storeClosed) throw storeClosedError('deleteProject');
+    if (!indexesBuilt) buildIndexes();
+    const priorNodeIds = new Set(indexes.get(projectId)?.nodes?.keys() ?? []);
+    const newEpoch = projectEpochOf(projectId) + 1;
+    projectEpochs.set(projectId, newEpoch);
+    walSeeded.delete(projectId);
     indexes.delete(projectId);
-    await archive.removeProject(projectId);
-    const prefix = `${projectId}__`;
-    for (const table of ['nodes', 'runs', 'cycles']) {
-      const keys = [];
-      for (const key of tables[table].keys()) {
-        if (key.startsWith(prefix)) keys.push(key);
+    lastCommittedNodesByProject.delete(projectId);
+    nodeWriteVersionsByProject.delete(projectId);
+    nodeCommittedVersionsByProject.delete(projectId);
+    pendingNodeVersionsByProject.delete(projectId);
+    lastCommittedRunsByProject.delete(projectId);
+    runWriteVersionsByProject.delete(projectId);
+    runCommittedVersionsByProject.delete(projectId);
+    pendingRunVersionsByProject.delete(projectId);
+    lastCommittedCyclesByProject.delete(projectId);
+    cycleWriteVersionsByProject.delete(projectId);
+    cycleCommittedVersionsByProject.delete(projectId);
+    pendingCycleVersionsByProject.delete(projectId);
+
+    const prevBarrier = projectBarriers.get(projectId);
+    let releaseBarrier;
+    const barrier = new Promise((resolve) => {
+      releaseBarrier = resolve;
+    });
+    projectBarriers.set(projectId, barrier);
+
+    try {
+      if (prevBarrier) await prevBarrier.catch(fault => reportFault('store.deleteProject:1175', fault));
+      // Drain all already-started persistence ops from older generations of this
+      // project BEFORE deleting from disk so an old in-flight put can never land
+      // after deletion or overwrite a recreated project of the same id.
+      while (true) {
+        const set = projectInFlight.get(projectId);
+        const older = set ? [...set].filter((item) => item.epoch < newEpoch).map((item) => item.promise) : [];
+        if (older.length === 0) break;
+        await Promise.allSettled(older);
       }
-      for (const key of keys) await tables[table].delete(key);
+
+      await archive.removeProject(projectId);
+      for (const table of ['nodes', 'runs', 'cycles']) {
+        const legacyKeys = [];
+        const v2Keys = [];
+        for (const [key, value] of tables[table].entries()) {
+          const resolved = resolveRecordOwnership(key, value);
+          if (resolved.status === 'resolved' && resolved.projectId === projectId) {
+            if (resolved.format === 'v2') v2Keys.push(key);
+            else legacyKeys.push(key);
+          } else if (resolved.status === 'ambiguous' || resolved.status === 'conflict') {
+            recordStorageConflict(table, key, resolved.reason);
+          }
+        }
+        // Delete superseded legacy keys BEFORE canonical v2 keys so a mid-delete
+        // failure can never resurrect an older legacy copy.
+        for (const key of legacyKeys) {
+          await tables[table].delete(key);
+          clearPendingLegacyCleanup(table, key);
+        }
+        for (const key of v2Keys) await tables[table].delete(key);
+      }
+      // Events & WAL: close the SQLite handle first (Windows cannot unlink an open
+      // database), drop the per-project event store, legacy JSON files, and WAL rows/meta.
+      eventStore.deleteProject(projectId);
+      legacyEvents.deleteProject(projectId);
+      wal.deleteProject(projectId);
+      await tables.projects.delete(projectId);
+      const pendingNodes = pendingNodeVersionsByProject.get(projectId);
+      const recreatedNodes = indexes.get(projectId)?.nodes;
+      for (const oldId of priorNodeIds) {
+        const hasPendingNew = (pendingNodes?.get(oldId)?.size ?? 0) > 0;
+        if (!hasPendingNew && !recreatedNodes?.has(oldId)) {
+          notifyNode(projectId, { id: oldId }, 'node.removed');
+        }
+      }
+    } catch (error) {
+      // Partial failure: rebuild in-memory committed maps from surviving disk
+      // records while preserving any newer-epoch queued optimistic writes.
+      rebuildProjectIndex(projectId, priorNodeIds);
+      throw error;
+    } finally {
+      if (projectBarriers.get(projectId) === barrier) projectBarriers.delete(projectId);
+      releaseBarrier();
     }
-    // Events: close the SQLite handle first (Windows cannot unlink an open
-    // database), then drop the file; the legacy per-record files go too.
-    eventStore.deleteProject(projectId);
-    legacyEvents.deleteProject(projectId);
-    await tables.projects.delete(projectId);
+  }
+
+  function validateEventEffectsOwnership(projectId, effects) {
+    if (!Array.isArray(effects) || !projectId) return;
+    for (const effect of effects) {
+      if (!effect || typeof effect !== 'object') continue;
+      if (effect.op === 'node.put' && effect.node) {
+        const nodeId = effect.nodeId ?? effect.node.id;
+        if (typeof nodeId === 'string' && nodeId.length > 0) {
+          const key = nodeStorageKey(projectId, nodeId);
+          assertIncomingRecordOwnership('nodes', key, projectId, nodeId, effect.node);
+          assertCanonicalKeyUnconflicted('nodes', key, projectId, nodeId);
+        }
+      } else if (effect.op === 'node.merge' && typeof effect.nodeId === 'string' && effect.nodeId.length > 0) {
+        const key = nodeStorageKey(projectId, effect.nodeId);
+        if (effect.set && typeof effect.set === 'object') {
+          assertIncomingRecordOwnership('nodes', key, projectId, effect.nodeId, effect.set);
+        }
+        assertCanonicalKeyUnconflicted('nodes', key, projectId, effect.nodeId);
+      } else if (effect.op === 'node.delete' && typeof effect.nodeId === 'string' && effect.nodeId.length > 0) {
+        const key = nodeStorageKey(projectId, effect.nodeId);
+        assertCanonicalKeyUnconflicted('nodes', key, projectId, effect.nodeId);
+      } else if (effect.op === 'run.put' && effect.run) {
+        const runId = effect.run.id;
+        if (typeof runId === 'string' && runId.length > 0) {
+          const key = recordStorageKey(projectId, runId);
+          assertIncomingRecordOwnership('runs', key, projectId, runId, effect.run);
+          assertCanonicalKeyUnconflicted('runs', key, projectId, runId);
+        }
+      } else if (effect.op === 'cycle.put' && effect.cycle) {
+        const cycleId = effect.cycle.id;
+        if (typeof cycleId === 'string' && cycleId.length > 0) {
+          const key = recordStorageKey(projectId, cycleId);
+          assertIncomingRecordOwnership('cycles', key, projectId, cycleId, effect.cycle);
+          assertCanonicalKeyUnconflicted('cycles', key, projectId, cycleId);
+        }
+      }
+    }
   }
 
   /**
-   * Append one LabEvent; mutates `project.counters.eventSeq` (caller saves project).
+   * Append one LabEvent; updates `project.counters.eventSeq` ONLY after the
+   * store append succeeds (caller saves project).
    * @returns {Promise<object>} the stored event.
    */
-  async function appendEvent(project, type, payload = {}) {
+  async function appendEvent(project, type, payload = {}, options = null) {
     guardWrite('appendEvent');
+    if (storeClosing || storeClosed) throw storeClosedError('appendEvent');
+    // Validate effect ownership BEFORE writing any redo event so a cross-project
+    // or conflicting commit never leaves an unrecoverable redo tail.
+    validateEventEffectsOwnership(project?.id, payload?.effects);
     project.counters = project.counters ?? {};
     const buildEvent = (seq) => {
       const event = {
@@ -581,15 +1345,17 @@ export async function openStore(ctx, config = {}) {
       }
       return event;
     };
-    project.counters.eventSeq = (project.counters.eventSeq ?? 0) + 1;
-    let event = buildEvent(project.counters.eventSeq);
+    const appendOptions = options?.idempotency ? { idempotency: options.idempotency } : undefined;
+    const candidateSeq = (project.counters.eventSeq ?? 0) + 1;
+    let event = buildEvent(candidateSeq);
     // Wave16: events live in the project's own SQLite store, not in the DSH
     // table DSH would re-parse at every boot. The store records the legacy
     // boundary in the same transaction as the first row, so a crash between the
     // two can never make an old record look new (or the reverse). No archiving
     // happens on the write path any more: the store is already indexed by seq.
     try {
-      eventStore.append(project.id, event);
+      if (appendOptions) eventStore.append(project.id, event, appendOptions);
+      else eventStore.append(project.id, event);
     } catch (error) {
       // Wave38 (join live verification): the seq counter lives in the project
       // record, but some writers append without holding the project lock, and
@@ -600,12 +1366,26 @@ export async function openStore(ctx, config = {}) {
       // once instead of failing the commit.
       if (error?.code !== 'event_seq_conflict') throw error;
       const storeMax = eventStore.maxSeq(project.id);
-      if (!(Number.isInteger(storeMax) && storeMax >= project.counters.eventSeq)) throw error;
-      project.counters.eventSeq = storeMax + 1;
-      event = buildEvent(project.counters.eventSeq);
-      eventStore.append(project.id, event);
+      if (!(Number.isInteger(storeMax) && storeMax >= candidateSeq)) throw error;
+      event = buildEvent(storeMax + 1);
+      if (appendOptions) eventStore.append(project.id, event, appendOptions);
+      else eventStore.append(project.id, event);
     }
+    project.counters.eventSeq = event.seq;
     return event;
+  }
+
+  /**
+   * Direct O(1) lookup for a confirmed commit recorded with `idempotencyKey`.
+   * Strictly bounded by the project's confirmed watermark (`counters.eventSeq`);
+   * never opens or scans legacy JSON files or cold archives.
+   */
+  function findIdempotency(projectId, key) {
+    if (typeof key !== 'string' || key.length === 0) return null;
+    if (typeof eventStore.findIdempotency !== 'function') return null;
+    const { total } = eventBounds(projectId);
+    if (total <= 0) return null;
+    return eventStore.findIdempotency(projectId, key, { maxSeq: total });
   }
 
   /**
@@ -623,293 +1403,10 @@ export async function openStore(ctx, config = {}) {
     if (seq > segTo) legacyEvents.deleteOne(projectId, seq);
   }
 
-  /**
-   * Per-project event source boundaries (wave16).
-   *
-   * [1 .. segTo]      archived segments (written before wave16)
-   * (segTo .. legacyTo] legacy per-record JSON files still on disk
-   * (legacyTo .. total] this project's SQLite event store
-   *
-   * `legacyTo` is the sequence number the pre-wave16 log ended at. It is
-   * persisted in the store's meta table before the first new row, so a crash can
-   * never move the boundary. For a project that has no store file yet, nothing
-   * has been written since the migration, so the whole confirmed range is legacy.
-   */
-  function eventBounds(projectId) {
-    const project = getProject(projectId);
-    const total = Number.isInteger(project?.counters?.eventSeq) ? project.counters.eventSeq : 0;
-    const stored = eventStore.legacyConfirm(projectId);
-    let legacyTo;
-    if (stored === null) {
-      const storedMax = eventStore.maxSeq(projectId);
-      legacyTo = storedMax > 0 ? Math.max(0, storedMax - 1) : total;
-    } else {
-      legacyTo = Math.min(stored, total);
-    }
-    return { total, legacyTo };
-  }
-
-  function segmentEnd(projectId) {
-    const descriptors = archive.listSegmentsSync(projectId);
-    return { descriptors, segTo: descriptors.length ? descriptors[descriptors.length - 1].to : 0 };
-  }
-
-  function warnLegacyGap(projectId, missing) {
-    if (missing.length === 0) return;
-    const key = `${projectId}:${missing[0]}`;
-    if (legacyGapWarned.has(key)) return;
-    legacyGapWarned.add(key);
-    ctx.logger?.warn?.(`[metainfer-lab] legacy event gap in ${projectId}: missing seq ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` (+${missing.length - 5})` : ''}`);
-  }
-
-  /**
-   * Read one inclusive seq range across all three sources. This is the single
-   * implementation behind recentEvents/readEvents/pageEvents; it never reads a
-   * source the requested range does not intersect.
-   */
-  function readEventRange(projectId, fromSeq, toSeq) {
-    const out = [];
-    if (toSeq < fromSeq) return out;
-    const { descriptors, segTo } = segmentEnd(projectId);
-    if (fromSeq <= segTo) {
-      for (const descriptor of descriptors) {
-        if (descriptor.to < fromSeq) continue;
-        if (descriptor.from > toSeq) break;
-        const events = archive.readSegmentSync(descriptor);
-        for (const event of events) {
-          if (event.seq >= fromSeq && event.seq <= toSeq) out.push(event);
-        }
-      }
-    }
-    const { legacyTo } = eventBounds(projectId);
-    const legacyFrom = Math.max(fromSeq, segTo + 1);
-    if (legacyFrom <= Math.min(legacyTo, toSeq)) {
-      if (legacyEvents.enabled()) {
-        const { events, missing } = legacyEvents.readRange(projectId, legacyFrom, Math.min(legacyTo, toSeq));
-        warnLegacyGap(projectId, missing);
-        for (const event of events) if (event.seq >= fromSeq && event.seq <= toSeq) out.push(event);
-      } else {
-        warnLegacyGap(projectId, [legacyFrom]);
-      }
-    }
-    const storeFrom = Math.max(fromSeq, legacyTo + 1);
-    if (storeFrom <= toSeq) {
-      for (const event of eventStore.read(projectId, { after: storeFrom - 1, to: toSeq })) out.push(event);
-    }
-    out.sort((a, b) => (a?.seq ?? 0) - (b?.seq ?? 0));
-    return out;
-  }
-
-  /** Last `limit` events, ascending. Bounded: reads at most `limit` records. */
-  function recentEvents(projectId, limit = 40) {
-    const { total } = eventBounds(projectId);
-    const size = Math.max(1, Math.min(5_000, Number.isFinite(limit) ? Math.trunc(limit) : 40));
-    if (total <= 0) return [];
-    return readEventRange(projectId, Math.max(1, total - size + 1), total);
-  }
-
-  /**
-   * One event page: O(log n + page), and — unlike wave9 — it does not load a
-   * project's whole history to answer it.
-   * @returns {{events: object[], nextSeq: number|null, total: number, hasMore: boolean}}
-   */
-  function pageEvents(projectId, { after = 0, limit = 100 } = {}) {
-    const size = Math.max(1, Math.min(1_000, Number.isFinite(limit) ? limit : 100));
-    const { total, legacyTo } = eventBounds(projectId);
-    const start = Math.max(0, Number.isFinite(after) ? Math.trunc(after) : 0);
-    if (start >= total) return { events: [], nextSeq: null, total, hasMore: false };
-    const { descriptors, segTo } = segmentEnd(projectId);
-    const page = [];
-    let cursor = start;
-
-    // 1. Archived segments ([1 .. segTo]).
-    if (cursor < segTo) {
-      for (const descriptor of descriptors) {
-        if (page.length >= size) break;
-        if (descriptor.to <= cursor) continue;
-        for (const event of archive.readSegmentSync(descriptor)) {
-          if (event.seq <= cursor) continue;
-          page.push({ ...event });
-          cursor = event.seq;
-          if (page.length >= size) break;
-        }
-      }
-    }
-
-    // 2. Legacy per-record JSON ((segTo .. legacyTo]). Only the page's range is
-    //    read; a missing record is reported, never silently dropped as "empty".
-    if (page.length < size && cursor < legacyTo) {
-      const from = Math.max(cursor, segTo) + 1;
-      const to = Math.min(legacyTo, from + (size - page.length) - 1);
-      if (from <= to) {
-        if (legacyEvents.enabled()) {
-          const { events, missing } = legacyEvents.readRange(projectId, from, to);
-          warnLegacyGap(projectId, missing);
-          for (const event of events) {
-            if (event.seq <= cursor) continue;
-            page.push({ ...event });
-            cursor = event.seq;
-            if (page.length >= size) break;
-          }
-        } else {
-          // The counter says those events exist but their files are not where we
-          // look: that is a broken install, not an empty history.
-          warnLegacyGap(projectId, [from]);
-        }
-      }
-    }
-
-    // 3. The project's event store ((legacyTo .. total]).
-    if (page.length < size && cursor < total) {
-      const events = eventStore.read(projectId, {
-        after: Math.max(cursor, legacyTo),
-        to: total,
-        limit: size - page.length,
-      });
-      for (const event of events) {
-        if (event.seq <= cursor) continue;
-        page.push({ ...event });
-        cursor = event.seq;
-      }
-    }
-
-    const hasMore = cursor < total;
-    return { events: page, nextSeq: hasMore ? cursor : null, total, hasMore };
-  }
-
-  /** @returns {Array<object>} events with seq > after, ascending (all of them). */
-  function listEvents(projectId, after = 0) {
-    const { total } = eventBounds(projectId);
-    const start = Math.max(0, Number.isFinite(after) ? Math.trunc(after) : 0);
-    if (start >= total) return [];
-    return readEventRange(projectId, start + 1, total);
-  }
-
-  /**
-   * Cancel the crash-recovery path's "unconfirmed tail" read: events the log
-   * holds beyond `acknowledged`, re-read from the same sources recovery always
-   * used (wave16 keeps that semantic; only the file format moved).
-   */
-  function readEventsAfter(projectId, acknowledged) {
-    // Crash recovery reads the PHYSICAL tail, which may extend past the
-    // acknowledged watermark (`counters.eventSeq`): those are exactly the events
-    // an interrupted commit left behind. Capping at the watermark would hide the
-    // very rows recovery must discard (the wave16 kernel regression).
-    const { total, legacyTo } = eventBounds(projectId);
-    const { segTo } = segmentEnd(projectId);
-    const physical = Math.max(total, legacyTo, segTo, eventStore.maxSeq(projectId));
-    if (acknowledged >= physical) return [];
-    return readEventRange(projectId, acknowledged + 1, physical);
-  }
-
-  /**
-   * Indexed event query for paths that used to filter the whole log:
-   * type/time-window lookups (observer escalation dedupe) and type lookups
-   * (expert rollback, retrospectives). New events are answered by SQLite; the
-   * legacy range is scanned only when the caller opts in (`includeLegacy`), so
-   * the hot observer tick never walks 90k files.
-   */
-  function queryEvents(projectId, options = {}) {
-    const { types = null, typePrefix = null, sinceAt = 0, nodeId = null, code = null, limit = 500, order = 'asc', includeLegacy = false } = options;
-    const size = Math.max(1, Math.min(5_000, Number.isFinite(limit) ? Math.trunc(limit) : 500));
-    let rows = eventStore.query(projectId, { types, typePrefix, sinceAt, nodeId, code, limit: size, order });
-    const matches = (event) => {
-      if (Array.isArray(types) && types.length > 0 && !types.includes(event.type)) return false;
-      if (typeof typePrefix === 'string' && typePrefix.length > 0 && !String(event.type ?? '').startsWith(typePrefix)) return false;
-      if (sinceAt > 0 && Number(event.at) < sinceAt) return false;
-      if (nodeId && event.nodeId !== nodeId) return false;
-      if (code && (event.data?.code ?? event.code) !== code) return false;
-      return true;
-    };
-    // Skip the file-by-file legacy scan when the caller's window starts after
-    // the migration point: no legacy record can match (wave16 perf guard).
-    const legacyAt = eventStore.legacyConfirmAt(projectId);
-    const legacyReachable = includeLegacy && (sinceAt <= 0 || legacyAt === null || Number(legacyAt) >= Number(sinceAt));
-    if (legacyReachable) {
-      const { legacyTo } = eventBounds(projectId);
-      if (legacyTo > 0) {
-        // readEventRange serves the archived part from segments and only walks
-        // the un-compacted tail as files (a full-window filter query, so rare).
-        const legacyMatches = readEventRange(projectId, 1, legacyTo).filter(matches);
-        rows = [...legacyMatches, ...rows].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-        if (order === 'desc') rows.reverse();
-        rows = rows.slice(0, size);
-      }
-    }
-    return rows;
-  }
-
-  /**
-   * Exact cause lookup for explain_node's out-of-window fallback. Indexed in the
-   * project store; the legacy fallback walks history once (only when the cause
-   * is genuinely older than the migration point).
-   */
-  function findEventByCause(projectId, causeId) {
-    const hit = eventStore.findByCause(projectId, causeId);
-    if (hit) return hit;
-    if (!legacyEvents.enabled()) return null;
-    const { legacyTo } = eventBounds(projectId);
-    if (legacyTo <= 0) return null;
-    for (const event of readEventRange(projectId, 1, legacyTo)) {
-      if (event?.causeId === causeId) return event;
-      if (event?.data?.causeId === causeId) return event;
-    }
-    return null;
-  }
-
-  /**
-   * Confirmed events with `seq > afterSeq` (bounded by `counters.eventSeq`).
-   * Long-poll and ledger readers use this so an unconfirmed commit tail is never
-   * exposed to a client.
-   */
-  function readConfirmedEvents(projectId, afterSeq = 0) {
-    const { total } = eventBounds(projectId);
-    if (!Number.isFinite(afterSeq) || afterSeq >= total) return [];
-    return readEventRange(projectId, Math.max(1, Math.trunc(afterSeq) + 1), total);
-  }
-
-  /**
-   * Optional maintenance: compact the legacy per-record log of one project into
-   * the same zstd segments the archive already uses. Kept OFF the boot path
-   * (wave16 removed the startup drain): until it runs, history is read on demand
-   * from the JSON files. Once compacted, the same read path serves it from far
-   * fewer files.
-   */
-  async function archiveEvents(projectId, { maxSegments = Infinity } = {}) {
-    if (!legacyEvents.enabled()) return { archived: 0, segments: (await archive.listSegments(projectId)).length };
-    const { legacyTo } = eventBounds(projectId);
-    const { segTo } = segmentEnd(projectId);
-    let from = segTo + 1;
-    let archived = 0;
-    let segments = 0;
-    while (from <= legacyTo && segments < maxSegments) {
-      const to = Math.min(legacyTo, from + archive.segmentSize - 1);
-      const { events, missing } = legacyEvents.readRange(projectId, from, to);
-      if (missing.length > 0) {
-        // A gap would break segment contiguity; leave the originals in place and
-        // report instead of writing a segment that pretends the range is whole.
-        throw Object.assign(new Error(`legacy event gap in ${projectId}: ${missing.slice(0, 5).join(', ')}`), { code: 'legacy_event_gap' });
-      }
-      const descriptor = await archive.writeSegment(projectId, events);
-      // Verify by reading the segment back before deleting anything: a verified
-      // archive is the only thing that may remove the original records.
-      const readBack = archive.readSegmentSync(descriptor);
-      if (readBack.length !== events.length || readBack[0]?.seq !== from || readBack[readBack.length - 1]?.seq !== to) {
-        throw Object.assign(new Error(`segment verification failed for ${projectId} ${from}-${to}`), { code: 'archive_verify_failed' });
-      }
-      for (const event of events) legacyEvents.deleteOne(projectId, event.seq);
-      archived += events.length;
-      segments += 1;
-      from = to + 1;
-    }
-    return { archived, segments: (await archive.listSegments(projectId)).length };
-  }
-
-  /** Compact every project's legacy log (explicit maintenance CLI only). */
-  async function drainEvents(projectId) {
-    const result = await archiveEvents(projectId);
-    return result.archived ?? 0;
-  }
+  const {
+  eventBounds, segmentEnd, recentEvents, pageEvents, listEvents, readEventsAfter,
+  queryEvents, findEventByCause, readConfirmedEvents, archiveEvents, drainEvents,
+  } = createEventPagination({ archive, legacyEvents, eventStore, legacyGapWarned, getProject, ctx });
 
   /** Bounded run page, newest first (S3). */
   function pageRuns(projectId, { limit = 50, cursor = null } = {}) {
@@ -931,19 +1428,30 @@ export async function openStore(ctx, config = {}) {
     const since = Number.isFinite(Number(sinceRevision)) ? Number(sinceRevision) : 0;
     if (since >= revision) return { unchanged: true, revision };
     const entry = indexFor(projectId);
-    if (entry.changes.length === 0 || (entry.changeOverflowAt !== null && since < entry.changeOverflowAt)) {
-      return { full: true, revision, reason: entry.changes.length === 0 ? 'journal_empty' : 'journal_overflow' };
+    if (since < (entry.changeJournalStart ?? 0)) {
+      return { full: true, revision, reason: 'journal_restarted' };
+    }
+    if (entry.changes.length === 0) {
+      return { full: true, revision, reason: 'journal_empty' };
+    }
+    if (entry.changeOverflowAt !== null && since <= entry.changeOverflowAt) {
+      return { full: true, revision, reason: 'journal_overflow' };
     }
     const latest = new Map();
+    let hasNonSummaryNodeChange = false;
+    const coveredRevs = new Set();
     for (const change of entry.changes) {
-      if (change.revision < since) continue;
+      if (change.revision <= since) continue;
+      if (change.summaryOnly !== true) hasNonSummaryNodeChange = true;
+      coveredRevs.add(change.revision);
       latest.set(change.nodeId, change);
     }
     const changed = [];
     const removed = [];
+    const committedNodes = lastCommittedNodesByProject.get(projectId);
     for (const change of latest.values()) {
       if (change.kind === 'node.removed') { removed.push(change.nodeId); continue; }
-      const node = entry.nodes.get(change.nodeId);
+      const node = committedNodes?.get(change.nodeId);
       if (!node) { removed.push(change.nodeId); continue; }
       changed.push({
         id: node.id,
@@ -954,20 +1462,92 @@ export async function openStore(ctx, config = {}) {
         updatedAt: node.timestamps?.updatedAt ?? null,
       });
     }
-    return { unchanged: false, revision, changed, removed, fromRevision: since };
+    let hasUncoveredRevision = false;
+    if (revision > since) {
+      if (revision - since > 5_000) {
+        hasUncoveredRevision = true;
+      } else {
+        for (let r = since + 1; r <= revision; r += 1) {
+          if (!coveredRevs.has(r)) {
+            hasUncoveredRevision = true;
+            break;
+          }
+        }
+      }
+    }
+    const projectMutated = (entry.lastProjectMutationRev ?? 0) > since;
+    const partial = projectMutated || hasNonSummaryNodeChange || hasUncoveredRevision || removed.length > 0;
+    return { unchanged: false, revision, changed, removed, fromRevision: since, partial };
   }
+
+  const byStartedDesc = (a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0);
 
   function saveRun(projectId, run) {
     guardWrite('saveRun');
+    if (storeClosing || storeClosed) return Promise.reject(storeClosedError('saveRun'));
     const entry = indexFor(projectId);
-    const at = entry.runs.findIndex((candidate) => candidate.id === run.id);
-    if (at >= 0) entry.runs.splice(at, 1);
-    insertSorted(entry.runs, run, (a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
-    return tables.runs.put(`${projectId}__${run.id}`, run);
+    const key = recordStorageKey(projectId, run.id);
+    try {
+      assertIncomingRecordOwnership('runs', key, projectId, run.id, run);
+      assertCanonicalKeyUnconflicted('runs', key, projectId, run.id);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const epoch = projectEpochOf(projectId);
+    const { raw: write, attach } = startSerializedPersist(
+      projectId,
+      `runs:${key}`,
+      epoch,
+      () => putRecordWithMigration('runs', projectId, run.id, key, run),
+    );
+    if (write === PERSIST_SKIPPED) return Promise.resolve(undefined);
+
+    const writeVersions = projectMap(runWriteVersionsByProject, projectId);
+    const version = (writeVersions.get(run.id) ?? 0) + 1;
+    writeVersions.set(run.id, version);
+    trackPendingStart(pendingRunVersionsByProject, projectId, run.id, version);
+    syncListRecord(entry.runs, run.id, run, byStartedDesc);
+
+    const publishCommitted = (result) => {
+      trackPendingEnd(pendingRunVersionsByProject, projectId, run.id, version);
+      if (result === PERSIST_SKIPPED || storeClosed || projectEpochOf(projectId) !== epoch) return;
+      const curEntry = indexFor(projectId);
+      const curCommittedVersions = projectMap(runCommittedVersionsByProject, projectId);
+      const curLastCommitted = projectMap(lastCommittedRunsByProject, projectId);
+      if (version < (curCommittedVersions.get(run.id) ?? 0)) return;
+      curCommittedVersions.set(run.id, version);
+      curLastCommitted.set(run.id, run);
+      if (!hasNewerPending(pendingRunVersionsByProject, projectId, run.id, version)) {
+        syncListRecord(curEntry.runs, run.id, run, byStartedDesc);
+      }
+    };
+
+    const rollbackFailed = (error) => {
+      trackPendingEnd(pendingRunVersionsByProject, projectId, run.id, version);
+      const curCommittedVersions = projectMap(runCommittedVersionsByProject, projectId);
+      if (!storeClosed
+        && projectEpochOf(projectId) === epoch
+        && !hasNewerPending(pendingRunVersionsByProject, projectId, run.id, version)
+        && version > (curCommittedVersions.get(run.id) ?? 0)) {
+        const curEntry = indexFor(projectId);
+        const curLastCommitted = projectMap(lastCommittedRunsByProject, projectId);
+        syncListRecord(curEntry.runs, run.id, curLastCommitted.get(run.id) ?? null, byStartedDesc);
+      }
+      throw error;
+    };
+
+    if (write && typeof write.then === 'function') {
+      return attach(write.then((result) => {
+        publishCommitted(result);
+        return result === PERSIST_SKIPPED ? undefined : result;
+      }, rollbackFailed));
+    }
+    publishCommitted(write);
+    return write;
   }
 
   function getRun(projectId, runId) {
-    return tables.runs.get(`${projectId}__${runId}`);
+    return readTableRecord('runs', projectId, runId);
   }
 
   function listRuns(projectId, limit = 50) {
@@ -976,11 +1556,70 @@ export async function openStore(ctx, config = {}) {
 
   function saveCycle(projectId, cycle) {
     guardWrite('saveCycle');
+    if (storeClosing || storeClosed) return Promise.reject(storeClosedError('saveCycle'));
     const entry = indexFor(projectId);
-    const at = entry.cycles.findIndex((candidate) => candidate.id === cycle.id);
-    if (at >= 0) entry.cycles.splice(at, 1);
-    insertSorted(entry.cycles, cycle, (a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
-    return tables.cycles.put(`${projectId}__${cycle.id}`, cycle);
+    const key = recordStorageKey(projectId, cycle.id);
+    try {
+      assertIncomingRecordOwnership('cycles', key, projectId, cycle.id, cycle);
+      assertCanonicalKeyUnconflicted('cycles', key, projectId, cycle.id);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const epoch = projectEpochOf(projectId);
+    const { raw: write, attach } = startSerializedPersist(
+      projectId,
+      `cycles:${key}`,
+      epoch,
+      () => putRecordWithMigration('cycles', projectId, cycle.id, key, cycle),
+    );
+    if (write === PERSIST_SKIPPED) return Promise.resolve(undefined);
+
+    const writeVersions = projectMap(cycleWriteVersionsByProject, projectId);
+    const version = (writeVersions.get(cycle.id) ?? 0) + 1;
+    writeVersions.set(cycle.id, version);
+    trackPendingStart(pendingCycleVersionsByProject, projectId, cycle.id, version);
+    syncListRecord(entry.cycles, cycle.id, cycle, byStartedDesc);
+
+    const publishCommitted = (result) => {
+      trackPendingEnd(pendingCycleVersionsByProject, projectId, cycle.id, version);
+      if (result === PERSIST_SKIPPED || storeClosed || projectEpochOf(projectId) !== epoch) return;
+      const curEntry = indexFor(projectId);
+      const curCommittedVersions = projectMap(cycleCommittedVersionsByProject, projectId);
+      const curLastCommitted = projectMap(lastCommittedCyclesByProject, projectId);
+      if (version < (curCommittedVersions.get(cycle.id) ?? 0)) return;
+      curCommittedVersions.set(cycle.id, version);
+      curLastCommitted.set(cycle.id, cycle);
+      if (!hasNewerPending(pendingCycleVersionsByProject, projectId, cycle.id, version)) {
+        syncListRecord(curEntry.cycles, cycle.id, cycle, byStartedDesc);
+      }
+    };
+
+    const rollbackFailed = (error) => {
+      trackPendingEnd(pendingCycleVersionsByProject, projectId, cycle.id, version);
+      const curCommittedVersions = projectMap(cycleCommittedVersionsByProject, projectId);
+      if (!storeClosed
+        && projectEpochOf(projectId) === epoch
+        && !hasNewerPending(pendingCycleVersionsByProject, projectId, cycle.id, version)
+        && version > (curCommittedVersions.get(cycle.id) ?? 0)) {
+        const curEntry = indexFor(projectId);
+        const curLastCommitted = projectMap(lastCommittedCyclesByProject, projectId);
+        syncListRecord(curEntry.cycles, cycle.id, curLastCommitted.get(cycle.id) ?? null, byStartedDesc);
+      }
+      throw error;
+    };
+
+    if (write && typeof write.then === 'function') {
+      return attach(write.then((result) => {
+        publishCommitted(result);
+        return result === PERSIST_SKIPPED ? undefined : result;
+      }, rollbackFailed));
+    }
+    publishCommitted(write);
+    return write;
+  }
+
+  function getCycle(projectId, cycleId) {
+    return readTableRecord('cycles', projectId, cycleId);
   }
 
   function listCycles(projectId, limit = 50) {
@@ -1000,7 +1639,17 @@ export async function openStore(ctx, config = {}) {
   }
 
   function writeStats() {
-    return { mode: writeGuard.mode, unpermitted: writeGuard.unpermitted, byOp: { ...writeGuard.byOp } };
+    const deferredLegacy = [];
+    for (const tableMap of pendingLegacyCleanup.values()) {
+      for (const entry of tableMap.values()) deferredLegacy.push({ ...entry });
+    }
+    return {
+      mode: writeGuard.mode,
+      unpermitted: writeGuard.unpermitted,
+      byOp: { ...writeGuard.byOp },
+      storageConflicts: [...storageConflicts],
+      pendingLegacyCleanup: deferredLegacy,
+    };
   }
 
   return {
@@ -1011,6 +1660,12 @@ export async function openStore(ctx, config = {}) {
     worktreeRootFor,
     withProjectLock,
     isProjectLocked,
+    projectEpochOf,
+    tryAcquireCleanupPath,
+    acquireCleanupPath,
+    findActiveCleanupPath,
+    acquirePathClaim,
+    hasActivePathClaim,
     getProject,
     listProjects,
     saveProject,
@@ -1024,7 +1679,9 @@ export async function openStore(ctx, config = {}) {
     subscribeNodes,
     deleteNode,
     deleteProject,
+    validateEventEffects: validateEventEffectsOwnership,
     appendEvent,
+    findIdempotency,
     archiveEvents,
     drainEvents,
     listEventSegments: (projectId) => archive.listSegments(projectId),
@@ -1037,6 +1694,10 @@ export async function openStore(ctx, config = {}) {
     findEventByCause,
     readConfirmedEvents,
     eventBounds,
+    eventStore: Object.freeze({
+      exists: (projectId) => eventStore.exists(projectId),
+      maxSeq: (projectId) => eventStore.maxSeq(projectId),
+    }),
     legacyEventsEnabled: () => legacyEvents.enabled(),
     changesSince,
     /**
@@ -1063,6 +1724,7 @@ export async function openStore(ctx, config = {}) {
     getRun,
     listRuns,
     saveCycle,
+    getCycle,
     listCycles,
     flushActorKeys: async () => {
       await flushActorKeyStore();
@@ -1070,8 +1732,22 @@ export async function openStore(ctx, config = {}) {
     },
     listActorKeys: () => [...tables.actor_keys.entries()].map(([, value]) => ({ ...value })),
     close: async () => {
-      try { eventStore.close(); } catch { /* already closed */ }
-      try { wal.close(); } catch { /* already closed */ }
+      // Stop accepting new writes immediately, but keep `storeClosed = false`
+      // until EVERY previously accepted write (including its WAL/changes
+      // publication) and active project deletion barrier has fully settled.
+      storeClosing = true;
+      while (true) {
+        const pending = [...projectBarriers.values()];
+        for (const set of projectInFlight.values()) {
+          for (const item of set) pending.push(item.promise);
+        }
+        if (pending.length === 0) break;
+        await Promise.allSettled(pending);
+      }
+      await flushPendingLegacyCleanup();
+      storeClosed = true;
+      try { eventStore.close(); } catch (fault) { reportFault('store.openStore:1677', fault); /* already closed */ }
+      try { wal.close(); } catch (fault) { reportFault('store.openStore:1678', fault); /* already closed */ }
       await flushActorKeyStore();
       if (actorKeyWrites.size > 0) await Promise.allSettled([...actorKeyWrites]);
       return domain.close();

@@ -116,7 +116,25 @@ export function createMetricsCollector({ clock = Date.now, ring = DEFAULT_RING }
   }
 
   function snapshot(projectId) {
-    const entry = entryFor(projectId);
+    const entry = byProject.get(projectId);
+    if (!entry) {
+      return {
+        dispatch: {
+          ...summarizeDurations([]),
+          started: 0,
+          skipped: 0,
+          skipReasons: {},
+          queueWait: summarizeDurations([]),
+          decisions: [],
+          lastAt: null,
+        },
+        snapshotBytes: {
+          ...summarizeDurations([]),
+          last: null,
+          lastAt: null,
+        },
+      };
+    }
     const dispatch = summarizeDurations(entry.dispatch);
     const snapshots = summarizeDurations(entry.snapshotBytes);
     const queueWait = summarizeDurations(entry.dispatchQueueWait);
@@ -149,21 +167,68 @@ export function createMetricsCollector({ clock = Date.now, ring = DEFAULT_RING }
  * Per-role run metrics from run records (already bounded by the caller).
  * @param {object[]} runs
  */
+function runTimestampOf(run) {
+  if (Number.isFinite(run?.startedAt)) return run.startedAt;
+  if (Number.isFinite(run?.endedAt)) return run.endedAt;
+  return null;
+}
+
+function updateLatestSample(current, value, ts, index) {
+  if (current === null) return { value, ts, index };
+  if (ts !== null) {
+    if (current.ts === null || ts > current.ts || (ts === current.ts && index > current.index)) {
+      return { value, ts, index };
+    }
+    return current;
+  }
+  return current.ts === null ? { value, ts, index } : current;
+}
+
+function persistedAdvisorSnapshotSeries(runs) {
+  const values = [];
+  let latest = null;
+  for (let index = 0; index < runs.length; index += 1) {
+    const run = runs[index];
+    if (run?.role !== 'advisor') continue;
+    if (!Number.isFinite(run?.snapshotBytes)) continue;
+    values.push(run.snapshotBytes);
+    latest = updateLatestSample(latest, run.snapshotBytes, runTimestampOf(run), index);
+  }
+  if (values.length === 0) return null;
+  return { ...summarizeDurations(values), last: latest?.value ?? null };
+}
+
 export function roleMetrics(runs) {
   const byRole = {};
-  for (const run of runs) {
+  for (let index = 0; index < runs.length; index += 1) {
+    const run = runs[index];
     const role = run?.role ?? 'unknown';
     if (!byRole[role]) {
-      byRole[role] = { runs: 0, failed: 0, durations: [], inputBytes: [], tokens: [] };
+      byRole[role] = {
+        runs: 0,
+        failed: 0,
+        durations: [],
+        inputBytes: [],
+        tokens: [],
+        lastInputBytes: null,
+        lastTokens: null,
+      };
     }
     const bucket = byRole[role];
+    const ts = runTimestampOf(run);
     bucket.runs += 1;
     if (run.status === 'failed') bucket.failed += 1;
     if (Number.isFinite(run.startedAt) && Number.isFinite(run.endedAt)) {
       bucket.durations.push(Math.max(0, run.endedAt - run.startedAt));
     }
-    if (Number.isFinite(run.inputBytes)) bucket.inputBytes.push(run.inputBytes);
-    if (Number.isFinite(run.usage?.totalTokens)) bucket.tokens.push(run.usage.totalTokens);
+    if (Number.isFinite(run.inputBytes)) {
+      bucket.inputBytes.push(run.inputBytes);
+      bucket.lastInputBytes = updateLatestSample(bucket.lastInputBytes, run.inputBytes, ts, index);
+    }
+    if (Number.isFinite(run.usage?.totalTokens)) {
+      bucket.tokens.push(run.usage.totalTokens);
+      bucket.lastTokens = updateLatestSample(bucket.lastTokens, run.usage.totalTokens, ts, index);
+    }
   }
   const out = {};
   for (const [role, bucket] of Object.entries(byRole)) {
@@ -172,8 +237,8 @@ export function roleMetrics(runs) {
       failed: bucket.failed,
       failRate: bucket.runs > 0 ? Number((bucket.failed / bucket.runs).toFixed(3)) : 0,
       duration: summarizeDurations(bucket.durations),
-      inputBytes: summarizeDurations(bucket.inputBytes),
-      tokens: summarizeDurations(bucket.tokens),
+      inputBytes: { ...summarizeDurations(bucket.inputBytes), last: bucket.lastInputBytes?.value ?? null },
+      tokens: { ...summarizeDurations(bucket.tokens), last: bucket.lastTokens?.value ?? null },
     };
   }
   return out;
@@ -202,7 +267,7 @@ export function computeProjectMetrics({
   budgetBytes = 12 * 1024,
   archived = 0,
 }) {
-  const hotNodes = (Array.isArray(nodes) ? nodes : []).filter((node) => !node?.archivedAt);
+  const hotNodes = (Array.isArray(nodes) ? nodes : []).filter((node) => !node?.archivedAt && node?.kind !== 'gpu_job');
   const archivedCount = Math.max(0, Number(archived) || 0);
   const rawCounts = {};
   for (const node of hotNodes) rawCounts[node.status] = (rawCounts[node.status] ?? 0) + 1;
@@ -228,14 +293,18 @@ export function computeProjectMetrics({
   const roles = roleMetrics(runs);
   const advisor = roles.advisor ?? null;
   const snapshot = live?.snapshotBytes ?? null;
+  const persistedSnapshot = persistedAdvisorSnapshotSeries(runs);
   const budget = budgetBytes;
-  const p50Bytes = snapshot?.p50 ?? advisor?.inputBytes?.p50 ?? null;
-  const p90Bytes = snapshot?.p90 ?? advisor?.inputBytes?.p90 ?? null;
+  const p50Bytes = snapshot?.p50 ?? persistedSnapshot?.p50 ?? advisor?.inputBytes?.p50 ?? null;
+  const p90Bytes = snapshot?.p90 ?? persistedSnapshot?.p90 ?? advisor?.inputBytes?.p90 ?? null;
+  const maxBytes = snapshot?.max ?? persistedSnapshot?.max ?? advisor?.inputBytes?.max ?? null;
+  const lastBytes = snapshot?.last ?? persistedSnapshot?.last ?? advisor?.inputBytes?.last ?? null;
   const tokenBudget = Number(project?.config?.auto?.maxTokens ?? 0);
   const p50Utilization = p50Bytes !== null && budget > 0 ? Number((p50Bytes / budget).toFixed(3)) : null;
   const p90Utilization = p90Bytes !== null && budget > 0 ? Number((p90Bytes / budget).toFixed(3)) : null;
-  const utilization = snapshot?.last && budget > 0
-    ? Number((snapshot.last / budget).toFixed(3))
+  const snapshotLast = snapshot?.last ?? persistedSnapshot?.last ?? null;
+  const utilization = snapshotLast && budget > 0
+    ? Number((snapshotLast / budget).toFixed(3))
     : p50Utilization;
   const cycle = {
     count: cycles.length,
@@ -248,8 +317,8 @@ export function computeProjectMetrics({
     inputBytes: {
       p50: p50Bytes,
       p90: p90Bytes,
-      max: snapshot?.max ?? advisor?.inputBytes?.max ?? null,
-      last: snapshot?.last ?? advisor?.inputBytes?.last ?? null,
+      max: maxBytes,
+      last: lastBytes,
       budget,
       p50Utilization,
       p90Utilization,
@@ -266,8 +335,8 @@ export function computeProjectMetrics({
       used: Number(project?.counters?.tokensUsed ?? 0),
       remaining: tokenBudget > 0 ? Math.max(0, tokenBudget - Number(project?.counters?.tokensUsed ?? 0)) : null,
     },
-    lastBytes: snapshot?.last ?? advisor?.inputBytes?.last ?? null,
-    maxBytes: snapshot?.max ?? advisor?.inputBytes?.max ?? null,
+    lastBytes,
+    maxBytes,
     p50Bytes,
     p90Bytes,
     avgTokens: advisor?.tokens?.avg ?? null,

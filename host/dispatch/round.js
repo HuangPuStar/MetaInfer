@@ -1,3 +1,4 @@
+import { reportFault } from '../observability/faults.js';
 /**
  * One dispatch round, shared by the long-running DeterministicStrategy and by
  * the synchronous `dispatchOnce` fast path.
@@ -14,6 +15,7 @@
  * @param {Array<object>} deps.candidates ordered runnable nodes
  * @param {(projectId: string, node: object) => object} deps.requestFor
  * @param {(request: object) => object|undefined} deps.brokerFor
+ * @param {(broker: object, request: object) => Promise<object>} [deps.acquire] Host admission, if wired
  * @param {(decision: object) => Promise<{ok: boolean, code?: string}>} deps.submit
  * @param {number} [deps.maxStarts]
  * @param {() => boolean} [deps.shouldStop]
@@ -25,6 +27,7 @@ export async function dispatchRound({
   candidates,
   requestFor,
   brokerFor,
+  acquire = (broker, request) => broker.acquire(request),
   submit,
   maxStarts = 32,
   shouldStop = () => false,
@@ -42,7 +45,13 @@ export async function dispatchRound({
   for (const node of candidates) {
     if (started >= maxStarts) break;
     if (shouldStop()) break;
-    const request = requestFor(projectId, node);
+    let request;
+    try { request = requestFor(projectId, node); }
+    catch (error) {
+      if (error.code === 'auto_stopped') break;
+      skipped.push({ nodeId: node.id, status: 'denied', code: error.code ?? 'invalid_request', message: error.message });
+      continue;
+    }
     const broker = brokerFor(request);
     if (!broker) {
       skipped.push({ nodeId: node.id, status: 'no_broker' });
@@ -50,7 +59,7 @@ export async function dispatchRound({
     }
     let result;
     try {
-      result = await broker.acquire(request);
+      result = await acquire(broker, request);
     } catch (error) {
       const outcome = { status: 'error', message: String(error?.message ?? error) };
       lastOutcome?.set(node.id, outcome);
@@ -64,12 +73,13 @@ export async function dispatchRound({
       // lower-ranked node consume a slot that frees *between* two attempts,
       // which is exactly how a p0 join starves behind p2 experiments (wave31).
       // Stop here; the next round sees the free slot and starts the head.
-      if (result.status === 'queued' && /maxRunningNodes=\d+ reached/.test(String(result.reason ?? ''))) {
+      if (result.status === 'queued' && (result.code === 'HOST_SLOTS' || /maxRunningNodes=\d+ reached/.test(String(result.reason ?? '')))) {
         skipped.push({ nodeId: node.id, status: result.status, reason: result.reason ?? null, position: result.position ?? null });
         capacityHeld = capacityHeld ?? node;
         break;
       }
-      if (!capacityHeld && result.status === 'queued') capacityHeld = node;
+      // A timed wait is not eligible for this round's second chance.
+      if (!capacityHeld && result.status === 'queued' && result.retryAfter == null) capacityHeld = node;
       skipped.push({ nodeId: node.id, status: result.status, reason: result.reason ?? null, position: result.position ?? null });
       continue;
     }
@@ -95,12 +105,14 @@ export async function dispatchRound({
   // consumed it. Re-acquiring here keeps dispatch ordered without giving up
   // backfill for slots that were free all along.
   if (capacityHeld && started > 0 && started < maxStarts && !startedNodeIds.includes(capacityHeld.id)) {
-    const request = requestFor(projectId, capacityHeld);
+    let request;
+    try { request = requestFor(projectId, capacityHeld); }
+    catch (fault) { reportFault('dispatch/round.dispatchRound:106', fault); return { started, startedNodeIds, skipped }; }
     const broker = brokerFor(request);
     if (broker) {
       let retry = null;
       try {
-        retry = await broker.acquire(request);
+        retry = await acquire(broker, request);
       } catch (error) {
         retry = { status: 'error', message: String(error?.message ?? error) };
       }

@@ -88,7 +88,8 @@ check('replacement_chain_exhausted still blocks (the retry cap is real)',
   JSON.stringify({ pending: retryExhaustedQueue.pending.length, blocked: retryExhaustedQueue.blocked.length }));
 
 // --- 3. the default prompts do not restrict branching to leaves ------------
-const orchestratorSource = readFileSync(new URL('../host/orchestrator.js', import.meta.url), 'utf8');
+const orchestratorSource = ['../host/orchestrator.js', '../host/experts/planning.js']
+  .map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 const activationSource = readFileSync(new URL('../host/experts/activation.js', import.meta.url), 'utf8');
 const payloadSource = readFileSync(new URL('../host/context/payload.js', import.meta.url), 'utf8');
 

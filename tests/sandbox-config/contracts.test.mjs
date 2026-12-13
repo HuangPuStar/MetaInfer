@@ -299,6 +299,11 @@ test('preflight STOP gate holds admission without inventing physical GPU use',()
   assert.equal(state.holdsResources(node),false); assert.ok(state.sandboxAdmissionBlock(node));
   const capacity=capacityOf({config:CONFIG},[node]); assert.equal(capacity.held.gpu,undefined); assert.equal(capacity.occupiedCount,0);
   assert.equal(isRunnableNode(node,1000),false);
+  // A real reservation still owns its quota, even behind a STOP gate.
+  const reserved=capacityOf({config:CONFIG},[{...node,hostBudgetReservation:{resources:{gpu:1}}}]);
+  assert.equal(reserved.held.gpu,1); assert.equal(reserved.occupiedCount,1);
+  const granted=capacityOf({config:CONFIG},[{...node,admission:{...node.admission,leaseId:'permit',resources:{gpu:2}}}]);
+  assert.equal(granted.held.gpu,2); assert.equal(granted.occupiedCount,1);
 });
 test('malformed stored target and orphan gate fail closed, not local',()=>{
   for(const sandboxProfile of [null,'pclab99',1]) assert.ok(state.sandboxAdmissionBlock(sandboxNode({execution:{profile:'bad',driver:'dsh',sandboxProfile}})));

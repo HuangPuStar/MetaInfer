@@ -1,5 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHostAdmission } from '../host/dispatch/host-admission.js';
+import { createSandboxRuntime } from '../host/sandbox-runtime.js';
+import { createSandboxBackend } from '../host/sandbox-backend.js';
+import { getSandboxTarget, sha256, canonicalJson } from '../host/sandbox-targets.js';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { createHostBudget } from '../host/dispatch/host-budget.js';
 import { createHostBudgetWriter } from '../host/dispatch/host-budget-writer.js';
 import { createDispatchEnvelope } from '../host/dispatch/envelope.js';
@@ -83,4 +91,123 @@ test('actual dispatch round uses post-reservation basis without changing raw lea
  }}});
  const result=await dispatchRound({projectId:'p',candidates:[candidate],requestFor:defaultRequestFor,brokerFor:()=>f.brokers.remote,submit:decision=>envelope.submit(actor,decision),maxStarts:1});
  assert.equal(result.started,1,JSON.stringify(result));assert.equal(f.readNode('p','b').status,'running');assert.equal(candidate.rev,1);
+});
+
+// Real cold adoption, raw lease, kernel and project budget; no Bridge/GPU.
+function sandboxLane(f, backend) {
+  const brokers = new Map([['sandbox-admission', f.brokers.remote]]);
+  let lane;
+  const admission = createHostAdmission({ ...f, brokersFor: async () => brokers, start: (...args) => lane.start(...args) });
+  lane = createSandboxRuntime({ ...f, backend: { ...backend, isSandbox: () => true },
+    admission: { ...admission, release: (pid, lease) => admission.release(pid, lease.nodeId, lease) },
+    worker: { select() { throw Error('fixture stops after re-admission, before effects'); } } });
+  return lane;
+}
+async function coldStart(f) {
+  f.rawRemote = createSandboxAdmissionBroker({ readNode: f.readNode, limits: () => ({maxRunningNodes:1,resourcePools:{gpu:4}}) });
+  f.brokers.remote = f.wrap(f.rawRemote);
+  await f.brokers.remote.adopt(f.readNode('p', 'b').admission);
+}
+
+test('manual recheck of a cold preflight gate releases the expired permit before a fresh admission', async () => {
+  const f = await fixture(); let ready = false, checks = 0;
+  const backend = { async preflight() { checks++; return { ready, blockers: ['STOP'] }; } };
+  const first = await sandboxLane(f, backend).start('p', 'b');
+  assert.equal(first.startOutcome.code, 'PREFLIGHT_BLOCKED');
+  const original = f.readNode('p','b');
+  await f.patch('b', { admission: { ...original.admission, hardEndAt: 1 } }, ['resourceWait']);
+  await coldStart(f);
+  const lane = sandboxLane(f, backend), held = f.readNode('p','b');
+  await lane.pumpLeases(); assert.equal(checks, 1);
+  assert.equal((await lane.recheckPreflight('p','b')).startOutcome.code, 'PREFLIGHT_BLOCKED');
+  assert.deepEqual(f.readNode('p','b'), held);
+  ready = true;
+  await lane.recheckPreflight('p','b');
+  const after = f.readNode('p','b');
+  assert.equal(checks, 4, 'manual recheck AND a new ordinary preflight');
+  assert.equal(after.status, 'failed'); // fixture stops at model selection
+  assert.notEqual(after.hostBudgetCleanup.leaseId, original.admission.leaseId);
+  assert.equal(after.sandboxGate, undefined); assert.equal(after.sandbox, undefined);
+  assert.equal(after.claim, undefined); assert.equal(f.rawRemote.size, 0); assert.equal(f.budget.snapshot('p').slotsUsed, 0);
+});
+
+test('recheck never clears a foreign hold or an already started effect', async () => {
+  for (const scenario of ['foreign','started','race']) {
+    const f = await fixture(); let changes = false;
+    const lane = sandboxLane(f, { async preflight() {
+      if (changes && scenario === 'race') await f.patch('b',{dispatchHold:{by:'operator'}});
+      return { ready: changes };
+    } });
+    await lane.start('p','b'); const original = f.readNode('p','b'); changes = true;
+    if (scenario === 'foreign') await f.patch('b',{dispatchHold:{by:'operator'}});
+    if (scenario === 'started') await f.patch('b',{hostBudgetReservation:{ ...original.hostBudgetReservation,effectStarted:true }});
+    assert.equal((await lane.recheckPreflight('p','b')).startOutcome.status,'held'); assert.equal(f.rawRemote.size,1);
+    const n = f.readNode('p','b'); assert.deepEqual(n.sandboxGate,original.sandboxGate); assert.deepEqual(n.claim,original.claim);
+    if (scenario !== 'started') assert.equal(n.dispatchHold.by, 'operator');
+  }
+});
+
+function releasedBinding() {
+  const t = getSandboxTarget('pclab19');
+  const owner = { projectId:'p', nodeId:'b', attempt:1, sessionId:'session-b', bindingId:randomUUID(), profile:t.profile, targetIdentity:t.targetIdentity };
+  const operations = {};
+  for (const [action, createdAt] of [['acquire',1],['exec',3],['release',5]]) {
+    const operationId = randomUUID(), request = { action, operationId, profile:owner.profile, bindingId:owner.bindingId };
+    operations[operationId] = { ...owner, ...request, createdAt, finishedAt: createdAt + 1,
+      requestHash:sha256(canonicalJson(request)), ...(action === 'exec' ? {state:'unknown',errorCode:'SANDBOX_CANCELLED'} : {state:'completed',result:{ok:true}}) };
+  }
+  return { ...owner, backend:'opensandbox', state:'released', verifiedClean:true, cancelRequested:false, operations,
+    providerId:randomUUID(), containerId:'c'.repeat(64), managedId:'mi-'+owner.bindingId, gpuCount:1,
+    renders:[t.devices[0].render], bdfs:[t.devices[0].bdf] };
+}
+
+test('only a separate exact resource review settles a cancelled attempt; unknown stays immutable', async () => {
+  const f = await fixture(), {lease} = await f.brokers.remote.acquire(f.req('b'));
+  const token = f.brokers.remote.tokenFor(lease.leaseId);
+  const claim = {leaseId:lease.leaseId,broker:lease.broker,decisionId:'review-test'};
+  await f.patch('b',{status:'running',admission:lease,claim,currentAttempt:1,sessionId:'session-b'});
+  assert.equal((await f.budget.bind(token,{brokerId:lease.broker,leaseId:lease.leaseId,launchGeneration:lease.launchGeneration,attempt:1,sessionId:'session-b'})).ok,true);
+  assert.equal((await f.budget.markExternal(token)).ok,true);
+  const sandbox = releasedBinding();
+  await f.patch('b',{status:'cancelled',sandbox,resourcesHeld:{gpu:1},termination:{verifiedClean:false},
+    attempts:[{attempt:1,sessionId:'session-b',status:'cancelled',endedAt:10}],
+    sandboxGate:{code:'sandbox_restart_held',profile:'pclab19',retryable:false,at:8,blockers:[]},
+    dispatchHold:{by:'sandbox-runtime',reason:'sandbox_held',code:'CLEANUP_UNRESOLVED',untilMs:null}});
+  await coldStart(f);
+  const dir = await mkdtemp(path.join(os.tmpdir(),'mi-reviewed-'));
+  const backend = createSandboxBackend({ readNode:f.readNode, commitBinding:assert.fail, cleanupDir:dir, transport:assert.fail });
+  const sweep = () => sandboxLane(f, backend).sweepOrphanBindings(Date.now()+120000);
+  await sweep(); assert.equal(f.budget.snapshot('p').slotsUsed,1); assert.equal(f.rawRemote.size,1);
+  const { cleanupCandidate } = await import('../host/sandbox-reconciliation.js');
+  const node = f.readNode('p','b'), candidate = cleanupCandidate(node);
+  assert.ok(candidate);
+  for (const change of [x=>Object.values(x.sandbox.operations)[1].action='acquire',
+    x=>Object.values(x.sandbox.operations)[1].state='intent', x=>x.sandbox.cancelRequested=true,
+    x=>Object.values(x.sandbox.operations)[2].requestHash='a'.repeat(64), x=>Object.values(x.sandbox.operations)[2].createdAt=2,
+    x=>Object.values(x.sandbox.operations)[2].result.ok=false, x=>x.sandbox.sessionId='other',
+    x=>x.hostBudgetReservation.bound.leaseId='other', x=>x.dispatchHold.by='operator']) {
+    const altered=structuredClone(node); change(altered); assert.equal(cleanupCandidate(altered),null);
+  }
+  const file = path.join(dir,sandbox.bindingId+'.json');
+  await writeFile(file,JSON.stringify({...candidate,proofSha256:'0'.repeat(64)}));
+  await sweep(); assert.equal(f.budget.snapshot('p').slotsUsed,1);
+  await writeFile(file,JSON.stringify(candidate)); await sweep();
+  const after = f.readNode('p','b');
+  assert.deepEqual(after.sandbox,sandbox); assert.equal(after.status,'cancelled'); assert.equal(after.report,undefined);
+  assert.equal(after.sandboxGate,undefined); assert.equal(after.dispatchHold,undefined);
+  assert.equal(after.claim,undefined); assert.equal(after.admission,undefined); assert.equal(after.hostBudgetReservation,undefined);
+  assert.equal(f.rawRemote.size,0); assert.equal(f.budget.snapshot('p').slotsUsed,0);
+  await sweep(); assert.deepEqual(f.readNode('p','b'),after);
+  const drift = structuredClone(sandbox); Object.values(drift.operations)[1].requestHash = 'f'.repeat(64);
+  await f.patch('b',{sandbox:drift}); assert.equal(f.budget.snapshot('p').slotsUsed,1);
+  await f.patch('b',{sandbox});
+  const {createRetryLifecycle} = await import('../host/runtime/retry-lifecycle.js');
+  const lifecycle = createRetryLifecycle({...f,requireNode:f.readNode, requireProject:id=>f.store.getProject(id),
+    start:f.readNode,needsSandbox:()=>true,lifetime:new AbortController()});
+  const retried = await lifecycle.retry('p','b');
+  assert.equal(retried.status, 'planned'); assert.equal(retried.sandbox,undefined);
+  assert.equal(retried.sandboxCleanupReview,undefined);
+  assert.deepEqual(retried.attempts.at(-1).sandbox,sandbox);
+  assert.deepEqual(retried.attempts.at(-1).sandboxCleanupReview,candidate);
+  assert.equal(f.budget.snapshot('p').slotsUsed,0);
 });

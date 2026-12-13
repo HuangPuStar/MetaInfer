@@ -18,6 +18,14 @@ import { isNonBlockingSuccessor } from '../kernel/runnable.js';
 
 const MAX_CANDIDATES = 500;
 const MAX_CONSUMPTIONS = 5000;
+const MAX_DECLINES = 1000;
+export const LEAD_DECLINE_PERSIST_CODES = new Set([
+  'duplicate_of_consumed',
+  'not_selected_by_lead',
+  'needs_human_scope_decision',
+  'low_confidence_only',
+  'blocked_by_failed_source',
+]);
 
 function text(value, max = 240) {
   if (typeof value !== 'string') return '';
@@ -147,6 +155,37 @@ export function candidateStructureKey(candidate, nodes) {
   });
 }
 
+function declineStatusBucket(status) {
+  return status === 'planned' || status === 'running' ? 'active' : (status ?? null);
+}
+
+/**
+ * Structural fingerprint for lead-level candidate declines. Branch-level
+ * candidates often have `sourceNodeId = null`, so include live experiment node
+ * states so any completion, failure, new node, or defer/restore automatically
+ * expires the decline and lets the lead reconsider with new evidence.
+ * `planned` and `running` share the `'active'` bucket and omit WIP commits so
+ * neither starting a queued node nor periodic `node/wip_checkpoint` commits
+ * prematurely expire declines before that node produces a finished result.
+ */
+export function leadDeclineStructureKey(candidate, nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const graph = list
+    .filter((node) => node?.id && !node.archivedAt && node.kind !== 'gpu_job')
+    .map((node) => {
+      const bucket = declineStatusBucket(node.status);
+      const commit = bucket === 'active' ? '' : (node.git?.headCommit ?? '');
+      return `${node.id}:${bucket}:${commit}:${isNonBlockingSuccessor(node) ? 'nb' : 'b'}`;
+    })
+    .sort();
+  return JSON.stringify({
+    candidateId: candidate?.candidateId ?? null,
+    branchId: candidate?.branchId ?? null,
+    sourceNodeId: candidate?.sourceNodeId ?? null,
+    graph,
+  });
+}
+
 function normalizeCandidate(candidate, { branchId, run, nodeById = null }) {
   if (candidate == null) return null;
   const object = typeof candidate === 'object' && !Array.isArray(candidate) ? candidate : null;
@@ -179,8 +218,11 @@ function normalizeCandidate(candidate, { branchId, run, nodeById = null }) {
   if (!title && !sourceNodeId && !action && !candidate?.kind && !candidate?.priority) return null;
   const signatureParts = [branchId, sourceNodeId ?? 'branch', kind, priority ?? '', action ?? ''];
   const signature = signatureParts.join('|');
-  const confidence = Number(object?.confidence);
-  const lowConfidence = (Number.isFinite(confidence) && confidence < 0.5)
+  const rawConfidence = object?.confidence;
+  const parsedConfidence = (rawConfidence === null || rawConfidence === undefined || typeof rawConfidence === 'boolean' || (typeof rawConfidence === 'string' && rawConfidence.trim() === ''))
+    ? null
+    : Number(rawConfidence);
+  const lowConfidence = (parsedConfidence !== null && Number.isFinite(parsedConfidence) && parsedConfidence < 0.5)
     || (Array.isArray(run.output?.reasonCodes) && run.output.reasonCodes.includes('low_confidence'));
   return {
     branchId,
@@ -229,6 +271,7 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
       continue;
     }
     if (!run.output || typeof run.output !== 'object') continue;
+    failedReports.delete(branchId);
     latestReports.set(branchId, {
       branchId,
       runId: run.id ?? null,
@@ -241,29 +284,63 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
 
   const nodeById = new Map((Array.isArray(nodes) ? nodes : []).filter((node) => node?.id).map((node) => [node.id, node]));
   const candidatesById = new Map();
+  const consumedOrder = [];
   const skipped = [];
+  const seenBranchRunIndex = new Map();
   for (const run of branchRuns) {
     if (run.status !== 'completed' || !run.output || typeof run.output !== 'object') continue;
     const branchId = fieldString(run.lens) || fieldString(run.output?.branchId) || null;
     if (!branchId) continue;
+    const branchRunOrdinal = seenBranchRunIndex.get(branchId) ?? 0;
+    seenBranchRunIndex.set(branchId, branchRunOrdinal + 1);
+    const runToken = fieldString(run.id) || `r${branchRunOrdinal}:${Number(run.startedAt ?? run.createdAt ?? 0)}`;
+    const runHash = hash(runToken);
     const raw = Array.isArray(run.output.candidates) ? run.output.candidates : [];
     const shapeCounts = new Map();
     for (let index = 0; index < raw.length; index += 1) {
-      if (candidatesById.size >= MAX_CANDIDATES) {
-        skipped.push({ branchId, runId: run.id ?? null, candidateIndex: index, reason: 'candidate_limit' });
-        continue;
-      }
       const normalized = normalizeCandidate(raw[index], { branchId, run, nodeById });
       if (!normalized) {
         skipped.push({ branchId, runId: run.id ?? null, candidateIndex: index, reason: 'candidate has no structural or descriptive fields' });
         continue;
       }
-      const shape = `${normalized.signature}|${hash(normalized.signature)}`;
+      const sigHash = hash(normalized.signature);
+      const shape = `${normalized.signature}|${sigHash}`;
       const ordinal = shapeCounts.get(shape) ?? 0;
       shapeCounts.set(shape, ordinal + 1);
-      const candidateId = `cand:${branchId}:${normalized.sourceNodeId ?? 'branch'}:${normalized.kind}:${hash(normalized.signature)}:${ordinal}`;
+      // Include per-run identity so newer branch runs' candidates never collide
+      // with and get dropped behind older runs' consumed ordinals.
+      const legacyCandidateId = `cand:${branchId}:${normalized.sourceNodeId ?? 'branch'}:${normalized.kind}:${sigHash}:${ordinal}`;
+      const candidateId = `cand:${branchId}:${normalized.sourceNodeId ?? 'branch'}:${normalized.kind}:${sigHash}:${runHash}:${ordinal}`;
       if (candidatesById.has(candidateId)) continue;
-      const consumedRow = consumedById.get(candidateId) ?? null;
+      const legacyConsumed = consumedById.get(legacyCandidateId) ?? null;
+      const legacyMatchesRun = Boolean(
+        legacyConsumed
+        && (
+          (legacyConsumed.runId && run.id && legacyConsumed.runId === run.id)
+          || (!legacyConsumed.runId && branchRunOrdinal === 0)
+        ),
+      );
+      const consumedRow = consumedById.get(candidateId) ?? (legacyMatchesRun ? legacyConsumed : null);
+      if (candidatesById.size >= MAX_CANDIDATES) {
+        if (consumedRow) {
+          skipped.push({ branchId, runId: run.id ?? null, candidateIndex: index, reason: 'candidate_limit' });
+          continue;
+        }
+        // Prioritize unconsumed candidates over historical consumed records so
+        // 500 old consumed candidates never starve fresh pending work.
+        let evicted = false;
+        while (consumedOrder.length > 0) {
+          const oldestConsumedId = consumedOrder.shift();
+          if (candidatesById.delete(oldestConsumedId)) {
+            evicted = true;
+            break;
+          }
+        }
+        if (!evicted) {
+          skipped.push({ branchId, runId: run.id ?? null, candidateIndex: index, reason: 'candidate_limit' });
+          continue;
+        }
+      }
       const block = project?.candidateBlocks && typeof project.candidateBlocks === 'object'
         ? project.candidateBlocks[candidateId] ?? null
         : null;
@@ -277,6 +354,19 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
       // blocked forever and starved the project queue.
       const obsoleteParentSuccessorBlock = block?.code === 'parent_already_has_successor';
       const blocked = Boolean(!consumedRow && block && !obsoleteParentSuccessorBlock && (!block.structureKey || block.structureKey === structureKey));
+      const decline = !consumedRow && !blocked && project?.candidateDeclines && typeof project.candidateDeclines === 'object'
+        ? project.candidateDeclines[candidateId] ?? null
+        : null;
+      const declineStructureKey = decline && decline.code !== 'duplicate_of_consumed'
+        ? leadDeclineStructureKey({ candidateId, ...normalized }, nodes)
+        : null;
+      const declined = Boolean(
+        decline
+        && (
+          decline.code === 'duplicate_of_consumed'
+          || (decline.structureKey && decline.structureKey === declineStructureKey)
+        ),
+      );
       candidatesById.set(candidateId, {
         candidateId,
         ...normalized,
@@ -289,7 +379,12 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
         blockedCode: blocked ? block.code ?? null : null,
         blockedReason: blocked ? block.reason ?? null : null,
         blockedStructureKey: blocked ? block.structureKey ?? structureKey : null,
+        declined,
+        declinedAt: declined ? decline.at ?? null : null,
+        declinedCode: declined ? decline.code ?? null : null,
+        declinedReason: declined ? decline.reason ?? null : null,
       });
+      if (consumedRow) consumedOrder.push(candidateId);
     }
   }
 
@@ -297,11 +392,14 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
     if (a.branchId !== b.branchId) return a.branchId.localeCompare(b.branchId);
     if ((a.sourceNodeId ?? '') !== (b.sourceNodeId ?? '')) return (a.sourceNodeId ?? '').localeCompare(b.sourceNodeId ?? '');
     if (a.kind !== b.kind) return a.kind.localeCompare(b.kind);
-    return a.ordinal - b.ordinal;
+    if (a.ordinal !== b.ordinal) return a.ordinal - b.ordinal;
+    const byTime = Number(a.reportAt ?? 0) - Number(b.reportAt ?? 0);
+    return byTime !== 0 ? byTime : String(a.candidateId).localeCompare(String(b.candidateId));
   });
-  const pending = candidates.filter((candidate) => !candidate.consumed && !candidate.blocked);
+  const pending = candidates.filter((candidate) => !candidate.consumed && !candidate.blocked && !candidate.declined);
   const consumed = candidates.filter((candidate) => candidate.consumed);
   const blocked = candidates.filter((candidate) => candidate.blocked);
+  const declined = candidates.filter((candidate) => candidate.declined);
   const reports = [...latestReports.values()].sort((a, b) => a.branchId.localeCompare(b.branchId));
   return {
     generatedAt: now,
@@ -309,6 +407,7 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
     pending,
     consumed,
     blocked,
+    declined,
     skipped,
     reports,
     failedReports: [...failedReports.values()].sort((a, b) => a.branchId.localeCompare(b.branchId)),
@@ -316,6 +415,7 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
     pendingCount: pending.length,
     consumedCount: consumed.length,
     blockedCount: blocked.length,
+    declinedCount: declined.length,
     skippedCount: skipped.length,
     lowConfidenceCount: candidates.filter((candidate) => candidate.lowConfidence).length,
     nodeIds: Array.isArray(nodes) ? nodes.map((node) => node.id).filter(Boolean) : [],
@@ -330,6 +430,10 @@ export function candidateSkipReason(queue, { events = 0, reports = null } = {}) 
   if (queue.blockedCount > 0 && queue.pendingCount === 0) {
     const sample = queue.blocked[0];
     return `all branch-report candidates structurally blocked: ${sample.blockedCode ?? 'structural_block'}; ${sample.blockedReason ?? 'no reason recorded'}`;
+  }
+  if (queue.declinedCount > 0 && queue.pendingCount === 0) {
+    const sample = queue.declined[0];
+    return `all remaining branch-report candidates declined by lead (${queue.declinedCount}): ${sample.declinedCode ?? 'lead_declined'}; ${sample.declinedReason ?? 'waiting for new DAG evidence'}`;
   }
   if (queue.considered === 0) {
     if (reportCount === 0) {
@@ -366,6 +470,7 @@ export function candidateStats(queue, { consumedThisCycle = 0, events = 0, skipR
     reports: queue?.reports.length ?? 0,
     failedReports: queue?.failedReports.length ?? 0,
     blocked: queue?.blockedCount ?? 0,
+    declined: queue?.declinedCount ?? 0,
     blockedReason: queue?.blocked?.[0]?.blockedReason ?? null,
     events: Array.isArray(events) ? events.length : Number(events) || 0,
     eventCount: Array.isArray(events) ? events.length : Number(events) || 0,
@@ -373,4 +478,4 @@ export function candidateStats(queue, { consumedThisCycle = 0, events = 0, skipR
   };
 }
 
-export { MAX_CANDIDATES, MAX_CONSUMPTIONS };
+export { MAX_CANDIDATES, MAX_CONSUMPTIONS, MAX_DECLINES };

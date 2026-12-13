@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /**
  * Round 38: role-run failure classification.
  *
@@ -23,17 +24,18 @@ export const RETRYABLE_ROLE_ERROR_CODES = Object.freeze(new Set([
   'provider_unavailable',
 ]));
 
+const HTTP_STATUS_CTX = '(?:https?(?:\\/\\d(?:\\.\\d)?)?\\s+|status(?:\\s*code)?[\\s:=]+|code[\\s:=]+|error[\\s:(\\[]+|\\blead:\\s*|\\()';
 const STREAM_RE = /(stream disconnected|disconnected before completion|reconnecting|os error 110|econnreset|econnrefused|etimedout|epipe|socket hang up|connection reset|network error|fetch failed|upstream connect error|premature close|connection closed)/i;
 const TIMEOUT_RE = /(timed out|deadline exceeded|run exceeded)/i;
-const PERMISSION_RE = /(permission denied|permission_required|forbidden|unauthori[sz]ed|not allowed|eacces|eperm|401|403)/i;
+const PERMISSION_RE = new RegExp(`(permission denied|permission_required|forbidden|unauthori[sz]ed|not allowed|eacces|eperm|${HTTP_STATUS_CTX}(?:401|403)\\b|^\\s*(?:401|403)\\s*$)`, 'i');
 const SCHEMA_RE = /(schema|structured[_ -]?output|validation|required property|additionalproperties|must be (?:an?|one of|of type)|invalid (?:output|result|payload))/i;
 const JSON_RE = /(unexpected token|unexpected end of json|json\.parse|parse error|invalid json|json parse|unterminated string|end of json input)/i;
-const RATE_RE = /(rate limit|too many requests|429|overloaded|capacity exceeded)/i;
+const RATE_RE = new RegExp(`(rate limit|too many requests|${HTTP_STATUS_CTX}429\\b|^\\s*429\\s*$|overloaded|capacity exceeded)`, 'i');
 // Provider quota exhaustion (insufficient_quota / 402 / 额度已用尽) is not a
 // failure to retry with backoff: it recovers at the provider's reset time.
-const QUOTA_RE = /(insufficient_quota|quota[_ ]?exhausted|quota exceeded|out of quota|额度|余额不足|402)/i;
-const PROVIDER_RE = /(provider|upstream|502|503|504|500|bad gateway|service unavailable|internal server error)/i;
-const AUTH_RE = /(api key|authentication|unauthorized|forbidden|401|403)/i;
+const QUOTA_RE = new RegExp(`(insufficient_quota|quota[_ ]?exhausted|quota exceeded|out of quota|额度|余额不足|\\b402\\s+payment\\s+required\\b|${HTTP_STATUS_CTX}402\\b|^\\s*402\\s*$)`, 'i');
+const PROVIDER_RE = new RegExp(`(provider|upstream|${HTTP_STATUS_CTX}(?:500|502|503|504)\\b|^\\s*(?:500|502|503|504)\\s*$|bad gateway|service unavailable|internal server error)`, 'i');
+const AUTH_RE = new RegExp(`(api key|authentication|unauthorized|forbidden|${HTTP_STATUS_CTX}(?:401|403)\\b|^\\s*(?:401|403)\\s*$)`, 'i');
 
 function textOf(value) {
   if (value === undefined || value === null) return '';
@@ -130,19 +132,23 @@ function classifyCode({ failureInfo, childInfo, diagnostic, stopReason, rawText,
   ].filter(Boolean).join(' | ');
   const lower = combined.toLowerCase();
 
-  if (parseError) return 'invalid_json';
+  const normalizedStop = String(stopReason ?? '').toLowerCase();
+  // Classify transport/timeout/quota/rate/cancellation BEFORE parseError: a
+  // disconnected stream or timeout often leaves truncated partial JSON in
+  // rawText, which must remain retryable instead of becoming invalid_json.
   if (STREAM_RE.test(combined)) return 'stream_disconnected';
-  if (String(stopReason ?? '').toLowerCase() === 'timeout' || TIMEOUT_RE.test(lower) || /run_timeout/i.test(failureInfo?.code ?? '')) {
+  if (normalizedStop === 'timeout' || TIMEOUT_RE.test(lower) || /run_timeout/i.test(failureInfo?.code ?? '')) {
     return 'run_timeout';
   }
+  if (['aborted', 'cancelled', 'canceled'].includes(normalizedStop)) return 'run_cancelled';
   if (QUOTA_RE.test(combined)) return 'provider_quota_exhausted';
+  if (RATE_RE.test(combined)) return 'provider_rate_limited';
+  if (parseError) return 'invalid_json';
   if (PERMISSION_RE.test(combined) || AUTH_RE.test(combined)) return 'permission_denied';
   if (SCHEMA_RE.test(combined)) return 'invalid_schema';
   if (/query_budget_exceeded/i.test(failureInfo?.code ?? '') || /tool calls, budget/i.test(combined)) return 'query_budget_exceeded';
-  if (RATE_RE.test(combined)) return 'provider_rate_limited';
   if (PROVIDER_RE.test(combined)) return 'provider_unavailable';
-  if (String(stopReason ?? '').toLowerCase() === 'refusal') return 'model_refused';
-  if (['aborted', 'cancelled', 'canceled'].includes(String(stopReason ?? '').toLowerCase())) return 'run_cancelled';
+  if (normalizedStop === 'refusal') return 'model_refused';
   if (missingStructured) return 'missing_structured_output';
   if (failureInfo || childInfo || diagnostic) return 'subagent_error';
   return 'unknown_role_error';
@@ -252,8 +258,9 @@ export function formatRoleFailure(record) {
   if (record?.errorDetail && typeof record.errorDetail === 'object') {
     try {
       detail = JSON.stringify(record.errorDetail);
-    } catch {
-      detail = '';
+    } catch (error) {
+      reportFault('roles.format-detail',error);
+      detail = 'unavailable';
     }
   }
   const suffix = `[code=${code}; retryable=${retryable}${detail ? `; detail=${truncate(detail, 2400)}` : ''}]`;

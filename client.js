@@ -1,3 +1,4 @@
+// Generated from client-src/ and locale/ by node scripts/build-client.mjs. Do not edit this bundle directly.
 /**
  * MetaInfer Research Lab — Client half (M1: project wizard + DAG workspace).
  *
@@ -130,11 +131,11 @@ window.__ModuleLoader__.load({
       'node/messaged': 'log.type.node.messaged',
       'node/terminated': 'log.type.node.terminated',
       'node/sealed': 'log.type.node.sealed',
-      'node/resource_waiting': 'log.type.node.resource_waiting',
-      'node/resource_granted': 'log.type.node.resource_granted',
-      'node/resource_lost': 'log.type.node.resource_lost',
-      'node/escalated': 'log.type.node.escalated',
-      'node/model_changed': 'log.type.node.model_changed',
+      'node/resource_waiting': 'log.type.node/resource_waiting',
+      'node/resource_granted': 'log.type.node/resource_granted',
+      'node/resource_lost': 'log.type.node/resource_lost',
+      'node/escalated': 'log.type.node/escalated',
+      'node/model_changed': 'log.type.node/model_changed',
       'node/retried': 'log.type.node.retried',
       'cycle/started': 'log.type.cycle.started',
       'cycle/finished': 'log.type.cycle.finished',
@@ -148,9 +149,16 @@ window.__ModuleLoader__.load({
       'auto/stopped': 'log.type.auto.stopped',
       'auto/resumed': 'log.type.auto.resumed',
       'auto/paused': 'log.type.auto.paused',
+      'auto/recovery_started': 'log.type.auto.recovery_started',
+      'auto/recovery_created': 'log.type.auto.recovery_created',
+      'auto/decision': 'log.type.auto.decision',
+      'auto/goal_reached': 'log.type.auto.goal_reached',
+      'auto/goal_check': 'log.type.auto.goal_check',
+      'auto/recovery_backoff': 'log.type.auto.recovery_backoff',
+      'auto/approval': 'log.type.auto.approval',
+      'auto/restart_resumed': 'log.type.auto.restart_resumed',
+      'auto/phase_started': 'log.type.auto.phase_started',
       'cycle/completed': 'log.type.cycle.completed',
-      'auto/started': 'log.type.auto.started',
-      'auto/stopped': 'log.type.auto.stopped',
       'project.created': 'log.type.project.created',
       'project.updated': 'log.type.project.updated',
       'node.created': 'log.type.node.created',
@@ -166,11 +174,11 @@ window.__ModuleLoader__.load({
       'auto.started': 'log.type.auto.started',
       'auto.stopped': 'log.type.auto.stopped',
       'node.sealed': 'log.type.node.sealed',
-      'node.resource_waiting': 'log.type.node.resource_waiting',
-      'node.resource_granted': 'log.type.node.resource_granted',
-      'node.resource_lost': 'log.type.node.resource_lost',
-      'node.escalated': 'log.type.node.escalated',
-      'node.model_changed': 'log.type.node.model_changed',
+      'node.resource_waiting': 'log.type.node/resource_waiting',
+      'node.resource_granted': 'log.type.node/resource_granted',
+      'node.resource_lost': 'log.type.node/resource_lost',
+      'node.escalated': 'log.type.node/escalated',
+      'node.model_changed': 'log.type.node/model_changed',
       'node.retried': 'log.type.node.retried',
       'cycle.started': 'log.type.cycle.started',
       'cycle.finished': 'log.type.cycle.finished',
@@ -182,6 +190,15 @@ window.__ModuleLoader__.load({
       'gc.finished': 'log.type.gc.finished',
       'auto.resumed': 'log.type.auto.resumed',
       'auto.paused': 'log.type.auto.paused',
+      'auto.recovery_started': 'log.type.auto.recovery_started',
+      'auto.recovery_created': 'log.type.auto.recovery_created',
+      'auto.decision': 'log.type.auto.decision',
+      'auto.goal_reached': 'log.type.auto.goal_reached',
+      'auto.goal_check': 'log.type.auto.goal_check',
+      'auto.recovery_backoff': 'log.type.auto.recovery_backoff',
+      'auto.approval': 'log.type.auto.approval',
+      'auto.restart_resumed': 'log.type.auto.restart_resumed',
+      'auto.phase_started': 'log.type.auto.phase_started',
     };
 
     /** Monospace stack the Host uses for ids, paths and hashes. */
@@ -264,12 +281,175 @@ window.__ModuleLoader__.load({
       "dashboard.staleRevision": "上次刷新后项目已变化",
       "dashboard.title": "仪表盘",
       "dashboard.updatedAt": "最近更新",
-      "dashboard.widgets": "Dashboard widgets",
+      "dashboard.widgets": "仪表盘组件",
+      "device.allowed": "允许使用的物理卡号",
+      "device.allowedHelp": "每个 GPU 任务只能从此列表分配。留空不限制候选卡。",
+      "device.capacity": "节点申请的 GPU 数超过了允许列表中的卡数。",
+      "device.changed": "此项目的物理卡限制已在别处更新。请重置表单，核对最新限制后再保存。",
+      "device.clear": "清空卡号限制",
+      "device.clearWithModules": "清空卡号限制和依赖预检",
+      "device.clusterLocal": "Cluster 仅支持单机 Local 放置下的物理卡限制。多机或 Fleet 请勿指定物理卡号。",
+      "device.count": "申请的 GPU 数必须与指定的物理卡数量一致，或选择 0 张卡仅使用 CPU。",
+      "device.direct": "任务直接在执行机器的项目工作目录中使用 GPU，无需镜像。指定卡号时仅可使用单机，填写的是机器上的物理卡号。",
+      "device.directUnsupported": "当前主机未声明支持按物理卡号直接执行。请更新主机后刷新页面。",
+      "device.exact": "指定使用的物理卡号",
+      "device.exactHelp": "每个 GPU 任务必须使用列出的全部卡，不会改用其他卡。",
+      "device.invalid": "每个列表最多 64 个物理卡号，须为 0–1023 的整数，以逗号分隔，不可重复或留空项。",
+      "device.legacy": "旧项目没有固定执行模式。要限制物理卡，请新建项目并选择执行模式。",
+      "device.modulesFuture": "修改仅影响使用默认执行配置的新节点，不会更改已有节点。",
+      "device.modulesHint": "用逗号分隔，如 torch, tilelang。启动前检查执行机器原生 Python 环境，不自动安装。",
+      "device.modulesInvalid": "请输入 1–16 个不重复的 Python 顶层模块名，以逗号分隔。",
+      "device.modulesPolicy": "如需预检依赖，请先填写允许使用或指定使用的物理卡号。",
+      "device.modulesUnsupported": "当前环境不支持依赖预检，请检查主机版本和执行模式。",
+      "device.poolsChanged": "项目资源池已在其他会话中更新。请重置后核对并重新保存。",
+      "device.requiredPythonModules": "预检 Python 模块（可选）",
+      "device.sandboxUnsupported": "本站 OpenSandbox 暂不支持按物理卡号分配。申请卡数不保证分配到某张指定卡；需要指定卡时请更换支持该功能的执行模式。",
+      "device.subset": "指定卡号必须全部包含在允许列表中。",
+      "device.syntax": "输入 0–1023 的物理卡号，用逗号分隔。两项留空即不限制。CPU 任务不申请计算卡。",
+      "device.title": "物理计算卡限制（可选）",
+      "device.unsupported": "未获取到物理卡限制能力，暂时无法指定卡号。请检查 Host 版本及连接。",
+      "device.wait.all": "等待 GPU {devices}",
+      "device.wait.cardHolder": "GPU {devices} 被 {project}占用",
+      "device.wait.check": "请检查物理卡号和设备权限",
+      "device.wait.choice": "等待 GPU {devices} 中的 {count} 张",
+      "device.wait.count": "共 {count} 个节点等卡",
+      "device.wait.failedHolder": "（占用节点 {node} 已失败）",
+      "device.wait.generic": "等待 GPU",
+      "device.wait.holder": "被 {project}占用",
+      "device.wait.identity": "{name}（{id}）",
+      "device.wait.minutes": "已等 {minutes} 分钟",
+      "device.wait.node": "节点 {node}：{label}",
+      "device.wait.oldest": "最早排队的节点 {node}：{label}",
+      "device.wait.one": "等待 GPU {devices}",
+      "device.wait.recent": "已等不足 1 分钟",
+      "device.wait.running": "另有 {count} 个节点运行中",
+      "device.wait.separator": "、",
+      "device.wait.stale": "上次更新时：{label}",
+      "device.wait.unavailable": "GPU {devices} 不可用",
+      "device.wait.unknownHolder": "占用项目未知",
+      "device.wait.unknownTime": "等待时长未知",
+      "error.catalog.invalid_needs_wire": "资源填写方式和当前插件版本不匹配。请刷新页面，重新选择资源后再试。若仍失败，请更新并重新加载插件。",
+      "error.catalog.unknown_actionable": "操作未能完成；请刷新状态确认当前项目与节点情况后再试，必要时展开技术诊断排查。",
+      "error.code.already_running": "该任务已经在运行中；无需重复启动，可等待其完成或先取消后再试。",
+      "error.code.appeal_window_required": "仍在申诉窗口期内，暂时不能执行",
+      "error.code.artifact_too_large": "工作树中存在超过大小限制的产物文件；请清理大文件或移至共享存储后重试。",
+      "error.code.auto_budget_exhausted": "自动运行预算（时间、轮次、Token 或费用）已达上限；请在项目设置中调整预算上限，或转为手动继续。",
+      "error.code.auto_stopped": "自动运行已停止或代次已失效；如需继续，请重新开启自动模式或手动启动节点。",
+      "error.code.bad_request": "请求参数无效或超出允许范围；请检查表单填写的数值、资源需求或必填项后重试。",
+      "error.code.bad_state": "当前对象状态不允许执行此操作；请刷新页面查看最新状态后再试。",
+      "error.code.budget_exhausted": "当前项目或运行预算已耗尽；请先检查并提高预算额度，或暂停非必要实验后再试。",
+      "error.code.chief_confirmation_required": "这项操作还需要 chief 确认",
+      "error.code.claim_evidence_required": "这项操作需要更多已验证证据才能执行",
+      "error.code.cleanup_in_progress": "该节点正在执行资源与进程清理核验；请稍候片刻待清理完成后再操作。",
+      "error.code.cleanup_unconfirmed": "尚未确认旧任务的进程和设备已彻底清理；出于安全保护暂不释放资源，请核实后重试清理。",
+      "error.code.cluster_busy": "集群配置正在更新或协调器忙碌；请稍等数秒后重试。",
+      "error.code.cluster_config_invalid": "集群配置项存在格式或取值错误；请核对地址、令牌、机器及设备列表后重新保存。",
+      "error.code.cluster_inventory_empty": "集群协调器当前没有可用机器或 GPU 清单；请先在集群设置中启用并注册机器。",
+      "error.code.cluster_lease_expired": "集群 GPU 租约已过期或失效；请重新发起启动或重试以申请新租约。",
+      "error.code.cluster_lease_invalid": "集群返回的设备租约与当前节点或策略不匹配；已拒绝启动，请检查集群状态与设备白名单。",
+      "error.code.cluster_release_unconfirmed": "集群 GPU 租约归还尚未收到协调器确认；设备保持隔离占位，请检查协调器连接并等待重试确认。",
+      "error.code.cluster_unavailable": "集群模式未启用或协调器当前不可达；请检查集群设置与协调器连接（不会静默回退本机执行）。",
+      "error.code.conflict": "状态发生并发冲突；请刷新最新项目状态后重新提交操作。",
+      "error.code.deliver_ignored_collision": "主工作目录存在被忽略但未追踪的同名文件，交付可能覆盖本地数据；请先备份或移走冲突文件后重试。",
+      "error.code.deliver_manifest_collision": "交付清单路径存在未追踪文件或目录冲突；请先清理或移走该路径后再执行交付。",
+      "error.code.device_policy_invalid": "固定物理卡或白名单配置不合法；请填写去重后的非负整数卡号，并确保指定卡属于白名单且与申请卡数一致。",
+      "error.code.device_policy_unsupported": "当前执行后端或站点不支持指定物理卡号；请改用支持物理卡隔离的后端或清除卡号限制。",
+      "error.code.device_unavailable": "指定的物理 GPU 当前不可用或未通过启动预检；请检查设备占用与环境模块后重试。",
+      "error.code.execution_in_use": "当前仍有运行中、排队中或待清理任务；请先停止并确认所有任务释放后再修改执行或设备配置。",
+      "error.code.execution_mode_fixed": "项目创建后执行模式不可更改；如需切换执行模式，请新建项目。",
+      "error.code.execution_mode_mismatch": "节点执行配置与项目执行模式不匹配；请检查节点的执行档位或新建匹配模式的项目。",
+      "error.code.fleet_path_map_required": "远端 Fleet 机器缺少共享工作目录路径映射（pathMap）；请在集群设置中补全映射后再启动。",
+      "error.code.fleet_unavailable": "没有可用的远程 Fleet 机器满足多机需求；请在集群设置中注册 Fleet 机器，或改为单机执行。",
+      "error.code.forbidden": "当前策略或权限禁止执行此操作；请检查项目的沙箱模式（如只读模式）或操作权限设置。",
+      "error.code.forbidden_action": "当前角色或模式无权执行该动作；请切换至具备权限的操作方式后再试。",
+      "error.code.git_missing": "找不到 Git：请安装 Git，或让 DSH 在包含 git 的环境里启动",
+      "error.code.git_push_failed": "推送 Git 分支或标签到远端失败；请检查远端地址、网络与推送凭据后重试。",
+      "error.code.gpu_busy": "GPU 资源或节点并发配额正被占用；请等待当前任务结束、取消多余任务，或稍后重试。",
+      "error.code.gpu_job_aborted": "按需 GPU 子任务在启动或执行期间被中止；如需运行，请在父节点活跃时重新触发。",
+      "error.code.gpu_job_child_unsettled": "仍有运行中或清理未确认的按需 GPU 子任务；父实验已保持隔离占位，请待子任务确认释放后重试。",
+      "error.code.gpu_job_failed": "按需 GPU 子任务命令退出异常；请打开该 GPU 子任务查看标准输出与错误日志排查原因。",
+      "error.code.gpu_job_timeout": "按需 GPU 子任务超出时间盒已被强制终止；请优化命令耗时或适当调大超时上限后重试。",
+      "error.code.gpu_job_unsupported_in_sandbox": "当前 OpenSandbox 节点处于「整节点占卡」模式或已直接持有 GPU；请直接使用 metainfer_sandbox 执行，或将项目切换为「按需占卡」模式。",
+      "error.code.gpu_lease_lost": "运行期间集群 GPU 租约失效，系统已安全终止子进程；请检查集群健康状态后重试。",
+      "error.code.gpu_pool_insufficient": "请求的 GPU 数量超过项目 GPU 资源池或本节点配额上限；请降低申请卡数或调大项目 GPU 池。",
+      "error.code.hardcoded_gpu_device": "检测到命令或脚本硬编码了 GPU 可见性变量（如 CUDA/HIP/ROCR_VISIBLE_DEVICES）；请移除硬编码并遵循系统注入的设备变量。",
+      "error.code.host_budget_held": "资源预算或清理还没结算完，暂时不能操作",
+      "error.code.host_budget_permit": "资源准入凭据已失效或被并发变更；请刷新状态后重新启动该节点。",
+      "error.code.host_deadline": "节点已超出运行截止时间；如需继续，请调大时间盒后重试该节点。",
+      "error.code.human_confirmation_required": "这项操作需要人类确认，请在确认框中确认后重试",
+      "error.code.invalid_needs": "资源需求填写无效或超出项目资源池限制；请检查资源名与非负整数数量后重新提交。",
+      "error.code.invalid_repo": "所选目录不是有效的项目仓库路径；请检查路径是否存在且可读写后重新验证。",
+      "error.code.invalid_state": "当前节点或项目模式不支持此操作；请检查节点状态、CPU-only 标记及 GPU 模式后再试。",
+      "error.code.max_deferred_reached": "延后（deferred）节点数量已达上限；请先恢复、清理或归档部分延后节点后再试。",
+      "error.code.max_nodes": "项目实验节点数已达到上限；请先在项目设置中提高 maxNodes 上限，或归档不需要的分支。",
+      "error.code.merge_conflicts": "合并过程中存在代码冲突；请打开该合并节点继续对话解决冲突，完成后再点击完成合并。",
+      "error.code.merge_disabled": "当前项目已禁止多父节点合并；如需合并，请在项目设置中开启合并策略。",
+      "error.code.merge_incomplete": "合并工作树仍有未解决的冲突或未完成步骤；请解决全部冲突后再提交完成合并。",
+      "error.code.merge_prepare_failed": "准备合并工作树失败；请确认所有父节点均已完成且提交完整后重试。",
+      "error.code.model_not_allowed": "所选模型不在当前项目允许的模型列表中；请在项目设置中放行该模型或改选其他模型。",
+      "error.code.model_profile_unknown": "未找到指定的模型档位；请在项目设置中检查已注册的模型选项。",
+      "error.code.model_unresolved": "无法解析该角色可用的模型配置；请在项目设置中指定有效的模型或检查默认模型。",
+      "error.code.needs_increase_requires_readmission": "运行中只能缩减资源；增加资源需要重新准入（节点会重排）",
+      "error.code.needs_required": "该节点必须声明资源需求（needs），或标记为纯 CPU（cpuOnly）",
+      "error.code.network_error": "无法连接到插件服务端或网络请求中断；请确认 DSH 服务正常运行后重试。",
+      "error.code.no_upgrade": "项目未配置更强一档的升级模型；请在项目设置中补充高阶模型选项后再升级重试。",
+      "error.code.node_deadline_elapsed": "节点运行时间盒已到期；请调大时间盒并重新启动或重试。",
+      "error.code.node_not_cancellable": "该节点当前不处于可取消状态；请刷新确认节点最新状态。",
+      "error.code.node_not_dispatchable": "该节点当前不满足调度启动条件；请检查其状态、优先级及资源池配额。",
+      "error.code.node_not_editable": "该节点当前状态不允许编辑",
+      "error.code.node_not_found": "未找到对应节点，可能已被删除或归档；请刷新 DAG 视图。",
+      "error.code.node_not_retryable": "仅失败或已取消的实验节点支持重试；请先检查节点当前状态。",
+      "error.code.node_not_startable": "仅 planned 状态的实验节点可直接启动；请刷新确认状态或先批准待确认提案。",
+      "error.code.node_sealed": "该节点已有子节点（已封存）",
+      "error.code.not_found": "未找到目标项目或节点；请刷新列表后重试。",
+      "error.code.nothing_to_push": "当前没有新增分支或标签需要推送到远端。",
+      "error.code.persist_failed": "服务端保存本次结果失败；请刷新检查当前状态并在必要时重试操作。",
+      "error.code.priority_frozen": "仅待运行（planned）或待确认（proposed）节点可调整优先级；运行中及已结束节点不可修改。",
+      "error.code.project_busy": "项目里还有运行中的节点，先停止再操作",
+      "error.code.project_not_found": "未找到该项目，可能已被删除；请返回项目列表刷新。",
+      "error.code.provider_auth_failed": "模型服务鉴权失败；请检查 DSH 中的模型 API 密钥或登录态后重试。",
+      "error.code.provider_quota_exhausted": "模型服务额度已用尽；请等待额度恢复、更换账户，或切换至其他可用模型后重试。",
+      "error.code.provider_rate_limited": "模型服务触发限流；请稍等片刻后重试，或降低并发运行数。",
+      "error.code.provider_unavailable": "模型服务当前不可用；请稍后重试或切换其他已配置的模型。",
+      "error.code.resource_not_available": "所需资源在当前项目资源池中不存在或额度不足；请调整资源需求或在项目设置中扩容。",
+      "error.code.restart_cluster_release_unconfirmed": "服务重启时集群 GPU 租约尚未确认归还；设备保持隔离占位，请检查协调器状态待确认后恢复。",
+      "error.code.restart_sandbox_release_unconfirmed": "服务重启时临时 OpenSandbox GPU 容器释放尚未确认；系统将持续核销释放，请待确认后恢复。",
+      "error.code.runtime_disposed": "服务端运行时正在关闭或重载；请稍候片刻待服务就绪后刷新页面。",
+      "error.code.sandbox_held": "沙箱资源处于待核验隔离状态；请按管理员流程完成沙箱清理核验后再启动。",
+      "error.code.sandbox_input": "沙箱运行参数不合法；请核对镜像、资源数量与超时上限后重试。",
+      "error.code.sandbox_not_supported": "当前沙箱站点不支持此操作或配置；请调整配置或更换支持的执行模式。",
+      "error.code.sandbox_release_unconfirmed": "临时 OpenSandbox GPU 容器释放尚未收到确认；容器占位保持隔离，系统将重试核销。",
+      "error.code.sandbox_unavailable": "OpenSandbox 站点未配置或当前不可用；请检查站点配置（不会回退本机执行）。",
+      "error.code.sigkill_survived": "强制终止后仍有子进程存活；设备已隔离保护，请在宿主机排查残留进程后再恢复。",
+      "error.code.stale_basis": "项目或节点在操作期间已更新；系统已拒绝过期的写入，请刷新后重试。",
+      "error.code.unauthorized": "缺少操作鉴权或会话已失效；请刷新页面重新获取操作凭据。",
+      "error.code.unknown_command": "当前运行的插件服务端不识别该操作命令；请刷新页面，若仍失败请更新并重新加载插件。",
+      "error.code.unsupported": "当前执行驱动或节点类型不支持此操作；请检查执行档位与节点类型限制。",
+      "error.diagnostic.toggle": "查看脱敏技术诊断",
       "error.http": "请求失败（HTTP {status}）",
       "error.network": "无法连接 Host 服务",
       "error.nextStep": "下一步：{nextStep}",
+      "error.outcome.admission_in_progress": "资源准入正在处理中；请稍候片刻待当前准入结果落地，无需重复点击。",
+      "error.outcome.cluster_queued": "任务已进入资源队列等待空闲 GPU；空闲后将自动启动，也可随时取消排队。",
+      "error.outcome.gpu_job_stop_unconfirmed": "按需 GPU 子任务停止或设备归还尚未完全确认；GPU 保持隔离占位，请稍后刷新核实。",
+      "error.outcome.held_generic": "操作未立即放行，当前节点处于安全隔离状态；请先查看节点状态并完成核验。",
+      "error.outcome.host_already_active": "该节点已有活动中的尝试正在执行；请勿重复启动。",
+      "error.outcome.host_cleanup_unconfirmed": "上次运行的进程或工作区清理尚未确认；节点暂被隔离，请确认无残留后再操作。",
+      "error.outcome.host_effects_unconfirmed": "外部副作用或资源预留尚未确认落地；为防重复占卡已暂缓执行，请刷新确认状态。",
+      "error.outcome.host_permit_lost": "启动前资源准入凭据已失效；请刷新后重新发起启动。",
+      "error.outcome.host_stop_unconfirmed": "已请求停止，但进程或设备释放尚未完全确认；节点与资源将保持隔离占位直至确认退出。",
+      "error.outcome.preflight_blocked": "启动前环境或设备预检未通过；请根据节点检查器中的预检信息修复环境后再启动。",
+      "error.outcome.queued_position": "任务已进入资源队列（当前排第 {position} 位），空出 GPU 后将自动启动。",
       "error.unauthorized": "没有访问权限",
       "error.unknown": "请求失败",
+      "gpuMode.scope.blocked.devicePolicy": "当前配置了固定物理卡或白名单，已自动使用「整节点占卡」模式。",
+      "gpuMode.scope.blocked.externalDriver": "非 DSH 执行驱动（如 Codex）无内置按需 GPU 工具，已使用「整节点占卡」模式。",
+      "gpuMode.scope.blocked.merge": "多父合并节点不支持按需 GPU 模式。",
+      "gpuMode.scope.blocked.multiMachine": "多机任务（machines > 1）仅支持「整节点占卡」模式，已自动停用按需 GPU。",
+      "gpuMode.scope.blocked.opensandbox": "OpenSandbox 容器模式不支持本机按需 GPU，已自动使用「整节点占卡」模式。",
+      "gpuMode.scope.blocked.readOnly": "当前项目为只读沙箱模式（read-only），已禁用按需 GPU 模式。",
+      "gpuMode.scope.blocked.remoteFleetOnly": "当前集群仅配置了远端 Fleet 机器、无可用本地卡，按需 GPU 仅支持本机执行，已自动使用「整节点占卡」模式。",
+      "gpuMode.scope.summary": "支持在 Local、单机 Cluster 与 OpenSandbox 模式下自由切换「按需占卡」（含指定物理卡白名单的 cgroup 内核隔离或临时 GPU 容器隔离）或「整节点占卡」；仅排除只读模式、Codex/合并节点及多机 Fleet。",
       "guide.arch.advisor": "Advisor / Reviewer",
       "guide.arch.advisorSub": "review · propose successors",
       "guide.arch.agents": "DSH Subagents",
@@ -520,6 +700,9 @@ window.__ModuleLoader__.load({
       "intake.creating": "创建中…",
       "intake.empty": "还没有消息。先描述你的项目目标、仓库路径和初始任务。",
       "intake.error": "对话失败",
+      "intake.execution.locked": "进入对话后，执行模式、卡数、物理卡限制与依赖预检将固定。确认创建时会启动根节点。",
+      "intake.execution.mismatch": "草稿中的执行模式或卡数与所选配置不一致。请关闭后重新创建。",
+      "intake.execution.next": "下一步：描述项目",
       "intake.group.limits": "并发与资源",
       "intake.group.repo": "仓库",
       "intake.group.research": "研究设置",
@@ -528,12 +711,14 @@ window.__ModuleLoader__.load({
       "intake.help.brief": "研究目标 / 背景",
       "intake.help.initialPrompt": "根节点要执行的初始任务",
       "intake.help.name": "项目显示名称",
-      "intake.help.pools": "资源池，例如 {\"gpu\":4}",
-      "intake.help.repoPath": "本地 git 仓库绝对路径",
+      "intake.help.pools": "GPU 数量，0 表示仅使用 CPU。以用户选择的资源配额为准。",
+      "intake.help.repoPath": "本机已有目录的绝对路径，无需提前初始化 Git。",
       "intake.help.timeout": "节点默认执行时限（分钟）",
-      "intake.intro": "用对话描述项目；助手按手工表单字段帮你补全，最后确认创建。未填写的字段使用默认值。",
+      "intake.intro": "请核对右侧配置和物理卡号。确认创建时，如有需要会在本地目录初始化 Git 并创建初始提交，然后启动根节点。",
       "intake.missing": "还需填写",
-      "intake.placeholder": "例如：在 /home/sglang-das 上优化 Qwen3.8，先做正确性验证，4 张本地 GPU…",
+      "intake.pending": "项目「{name}」已创建，根节点尚未启动",
+      "intake.pendingFallback": "项目已创建，但根节点尚未立即启动；进入项目后可查看排队或资源状态并手动启动。",
+      "intake.placeholder": "例如：在 /data/project 优化算子，先验证正确性，再测量性能。",
       "intake.preview": "当前配置",
       "intake.ready": "必填项已齐，可以创建",
       "intake.send": "发送",
@@ -543,17 +728,27 @@ window.__ModuleLoader__.load({
       "intl.locale": "zh-CN",
       "landing.clusterConfig": "集群设置",
       "landing.delete": "删除项目",
-      "landing.delete.body": "项目记录与节点数据将被删除。Git 分支与 tag 默认保留。",
+      "landing.delete.body": "将删除项目记录与节点数据。默认保留节点 worktree、本地 Git 分支和 tag。",
       "landing.delete.cancel": "取消",
       "landing.delete.close": "关闭删除确认",
-      "landing.delete.confirm": "删除项目",
+      "landing.delete.confirm": "确认删除项目",
+      "landing.delete.confirmRefs": "确认删除项目并清理本地文件与引用",
       "landing.delete.confirmTitle": "删除项目「{name}」？",
+      "landing.delete.deletedRefs": "已删除 {count} 个本地引用。",
+      "landing.delete.deletedWorktrees": "已删除 {count} 个节点 worktree。",
       "landing.delete.deleting": "正在删除…",
+      "landing.delete.dismiss": "关闭清理结果",
       "landing.delete.error": "删除项目失败",
       "landing.delete.error.project_busy": "项目仍有节点在运行，无法删除",
       "landing.delete.error.project_not_found": "项目不存在或已被删除",
+      "landing.delete.kept": "以下引用已保留：",
+      "landing.delete.result": "项目「{name}」已删除 · 本地 Git 清理结果",
+      "landing.delete.scope": "仅清理本项目节点创建的内容，不删除远端分支、远端 tag 或您的其他 Git 引用。",
+      "landing.delete.unknown": "未收到 Git 引用清理结果，请核对本地分支和 tag。",
       "landing.delete.warning": "此操作不可撤销。",
-      "landing.delete.worktrees": "同时删除节点 worktree（Git 分支与 tag 保留）",
+      "landing.delete.warningRefs": "此操作不可撤销。请先备份需要保留的节点文件和提交。",
+      "landing.delete.warnings": "清理警告：",
+      "landing.delete.worktrees": "同时删除本项目节点的 worktree、本地 Git 分支和 tag",
       "landing.host.down": "Host 服务不可用",
       "landing.host.ready": "Host 服务就绪",
       "landing.host.version": "版本 {version}",
@@ -562,6 +757,7 @@ window.__ModuleLoader__.load({
       "landing.projects.error": "无法加载项目列表",
       "landing.projects.loading": "正在加载项目列表…",
       "landing.projects.mode.auto": "自动挡",
+      "landing.projects.mode.autonomous": "全权限自动",
       "landing.projects.mode.manual": "手动挡",
       "landing.projects.nodes": "{count} 个节点",
       "landing.projects.open": "打开",
@@ -569,7 +765,16 @@ window.__ModuleLoader__.load({
       "landing.projects.updated": "更新于 {time}",
       "log.type.advisor.finished": "专家组完成",
       "log.type.advisor.started": "专家组开始",
+      "log.type.auto.approval": "全权限自动审批提案",
+      "log.type.auto.decision": "全权限自动决策",
+      "log.type.auto.goal_check": "全权限自动目标评估",
+      "log.type.auto.goal_reached": "全权限自动目标达成",
       "log.type.auto.paused": "自动挡暂停",
+      "log.type.auto.phase_started": "全权限自动进入下一阶段",
+      "log.type.auto.recovery_backoff": "全权限自动恢复退避",
+      "log.type.auto.recovery_created": "全权限自动新建修复节点",
+      "log.type.auto.recovery_started": "全权限自动开始恢复",
+      "log.type.auto.restart_resumed": "重启后恢复全权限自动",
       "log.type.auto.resumed": "自动挡继续",
       "log.type.auto.started": "自动挡启动",
       "log.type.auto.stopped": "自动挡停止",
@@ -587,6 +792,7 @@ window.__ModuleLoader__.load({
       "log.type.node.messaged": "节点对话",
       "log.type.node.proposed": "节点提案",
       "log.type.node.rejected": "节点拒绝",
+      "log.type.node.retried": "节点重试",
       "log.type.node.sealed": "节点封存",
       "log.type.node.started": "节点启动",
       "log.type.node.terminated": "节点终止",
@@ -595,7 +801,6 @@ window.__ModuleLoader__.load({
       "log.type.node/resource_granted": "节点获得资源",
       "log.type.node/resource_lost": "节点资源丢失",
       "log.type.node/resource_waiting": "节点等待资源",
-      "log.type.node.retried": "节点重试",
       "log.type.project.created": "项目创建",
       "log.type.project.updated": "项目更新",
       "log.type.scheduler.finished": "调度器完成",
@@ -633,15 +838,45 @@ window.__ModuleLoader__.load({
       "wizard.creating": "正在创建…",
       "wizard.error": "创建项目失败",
       "wizard.error.noProject": "Host 未返回项目 id",
+      "wizard.execution.capacity": "项目 GPU 池总量",
+      "wizard.execution.cluster": "Cluster · 集群",
+      "wizard.execution.cluster.hint": "由协调器分配资源，在执行机器的工作目录中直接使用 GPU，无需镜像。指定卡号仅限单机本地放置。",
+      "wizard.execution.clusterDisabled": "集群尚未启用。可以先创建项目或运行 CPU 任务；使用 GPU 前请先启用协调器。",
+      "wizard.execution.clusterEmpty": "协调器当前未登记 GPU。仍可配置项目并运行 CPU 任务。",
+      "wizard.execution.cpu": "0 表示仅使用 CPU，当前最多申请 {max} 张卡。",
+      "wizard.execution.fixed": "OpenSandbox 资源池最多 {pool} 张卡，单节点最多 {perNode} 张卡，固定租约最长 {minutes} 分钟。",
+      "wizard.execution.invalid": "请检查卡数和机器数。节点申请不能超过项目资源池或后端上限。",
+      "wizard.execution.local": "Local · 本地",
+      "wizard.execution.local.hint": "在 DSH 主机的工作目录中直接使用 GPU，无需沙箱或容器镜像。",
+      "wizard.execution.machines": "仅 Cluster 可选。留空由协调器安排；填写 1–8 台，且不能超过节点申请的卡数。",
+      "wizard.execution.noSite": "当前站点未配置 OpenSandbox，暂不可选。",
+      "wizard.execution.nodeGpu": "根节点申请 GPU 数",
+      "wizard.execution.opensandbox": "OpenSandbox · 隔离沙箱",
+      "wizard.execution.opensandbox.hint": "在站点配置的隔离容器中运行实验。",
+      "wizard.execution.policy": "资源池是项目的总配额，节点按需申请。资源不足时不会自动切换执行后端。",
+      "wizard.execution.range": "请输入 {min} 至 {max} 之间的整数。",
+      "wizard.execution.reloadHost": "未获取到新版执行能力。请重载 MetaInfer Host 并刷新页面后，再新建项目或清理本地 Git 引用。",
+      "wizard.execution.site": "站点：{site}",
+      "wizard.execution.title": "执行模式",
       "wizard.git.install": "自动安装 Git",
       "wizard.git.installing": "正在安装 Git…",
+      "wizard.gpuMode.blockedHint": "当前模式（只读沙箱、非 DSH 驱动、多机任务或纯远端 Fleet）不支持按需借卡，已自动使用「整节点占卡」模式。",
+      "wizard.gpuMode.hint": "按需借卡模式下，AI 读代码与思考阶段占 0 GPU，仅在调用 gpu_job_run 执行算力命令时短暂独占指定/可用显卡（配置物理卡白名单时自动启用内核 cgroup 隔离；OpenSandbox 下自动拉起临时 GPU 容器并在结束后立即销毁）。",
+      "wizard.gpuMode.label": "GPU 占用模式",
+      "wizard.gpuMode.nodeLifetime": "整节点占卡（经典模式）",
+      "wizard.gpuMode.onDemand": "思考不占 GPU，仅跑实验时按需借卡并返回结果",
       "wizard.initialPrompt": "根节点提示词",
       "wizard.initialPrompt.placeholder": "描述根节点要执行的第一个实验、约束与要产出的报告。",
-      "wizard.intro": "绑定一个 Git 仓库，为根节点写好实验指令。",
+      "wizard.intro": "选择本地目录或远程仓库，填写根节点的实验指令。本地目录不需要提前初始化 Git。",
       "wizard.limits": "运行上限",
       "wizard.maxNodeTimeoutMinutes": "单节点时限上限",
       "wizard.maxNodes": "节点总数上限",
       "wizard.maxRunningNodes": "并发节点上限",
+      "wizard.model.effort": "默认思考挡位",
+      "wizard.model.inherit": "沿用 DSH 默认",
+      "wizard.model.model": "默认模型",
+      "wizard.model.pickModelHint": "请为该提供方选择一个具体模型，或将提供方切回“沿用 DSH 默认”。",
+      "wizard.model.provider": "默认模型提供方",
       "wizard.name": "项目名称",
       "wizard.name.placeholder": "默认使用仓库目录名",
       "wizard.nodeTimeoutMinutes": "默认执行时限",
@@ -651,12 +886,15 @@ window.__ModuleLoader__.load({
       "wizard.pool.value": "数量",
       "wizard.pools": "资源池",
       "wizard.pools.duplicate": "资源名不能重复",
-      "wizard.pools.hint": "键值对，例如 gpu: 1；调度器按资源池容量分配节点。",
+      "wizard.pools.hint": "可选：添加其他资源，如 cpu。卡数请在上方的执行模式中设置。",
       "wizard.pools.required": "至少需要一个有效的资源池",
+      "wizard.repo.allowNestedRepo": "允许在已有 Git 仓库的子目录内独立初始化仓库",
       "wizard.repo.baseBranch": "基准分支",
       "wizard.repo.branches": "共 {count} 个分支",
       "wizard.repo.clean": "工作区干净",
       "wizard.repo.commit": "基准提交",
+      "wizard.repo.createHint": "目录尚不存在，点击创建项目时会自动新建目录、执行 git init (main) 并完成首次提交，无需手动命令行操作。",
+      "wizard.repo.createIfMissing": "目录不存在时自动新建目录并初始化 Git (main)",
       "wizard.repo.dirty": "工作区有未提交改动",
       "wizard.repo.error": "仓库准备失败",
       "wizard.repo.error.bad_path": "路径无效：请填写本机目录的绝对路径，或 Git 仓库 URL",
@@ -672,8 +910,10 @@ window.__ModuleLoader__.load({
       "wizard.repo.error.remote_cache_invalid": "本地缓存仓库已损坏",
       "wizard.repo.error.remote_clone_failed": "克隆远程仓库失败",
       "wizard.repo.error.remote_invalid": "无法识别的仓库地址",
+      "wizard.repo.error.repo_index_not_empty": "暂存区有待提交的文件，未自动提交。请先处理暂存区或选择其他目录。",
       "wizard.repo.error.repo_init_failed": "无法自动初始化仓库或创建初始提交",
       "wizard.repo.error.repo_not_found": "目录不存在",
+      "wizard.repo.error.repo_not_root": "此目录位于其他 Git 仓库内。请选择仓库根目录或独立目录。",
       "wizard.repo.gitDir": "Git 目录",
       "wizard.repo.hint.bad_path": "Windows 路径示例：D:\\work\\repo；远程仓库示例：https://github.com/owner/repo。",
       "wizard.repo.hint.bare": "请选择带工作区的普通仓库。",
@@ -683,14 +923,17 @@ window.__ModuleLoader__.load({
       "wizard.repo.hint.git_install_unsupported": "请手动安装：Windows 运行 winget install --id Git.Git -e；macOS 运行 brew install git；Linux 用系统包管理器安装。",
       "wizard.repo.hint.git_missing": "点击下方「自动安装 Git」，或从 git-scm.com 安装后重试。",
       "wizard.repo.hint.invalid_repo": "请填写本机已存在的目录，或可访问的仓库 URL。",
-      "wizard.repo.hint.no_commits": "请在该仓库完成一次提交后重试。",
-      "wizard.repo.hint.not_git": "请确认目录可写；也可以在该目录手动执行 git init 与首次提交后重试。",
+      "wizard.repo.hint.no_commits": "请检查分支和仓库状态，或选择一个独立的新目录。",
+      "wizard.repo.hint.not_git": "请确认这是可写的独立目录，然后重试。",
       "wizard.repo.hint.remote_cache_invalid": "删除提示中的缓存目录后重试。",
       "wizard.repo.hint.remote_clone_failed": "请检查地址、网络与访问权限；私有仓库需本机 Git 凭据。",
       "wizard.repo.hint.remote_invalid": "支持 https://、ssh://、git@host:owner/repo 与 file:// 形式。",
-      "wizard.repo.hint.repo_init_failed": "请检查目录权限，或手动执行 git init 与 git commit 后重试。",
+      "wizard.repo.hint.repo_init_failed": "请检查目录写入权限和可用空间后重试。",
       "wizard.repo.hint.repo_not_found": "请先创建该目录，或改用已有目录。",
+      "wizard.repo.initHint": "只在本地创建初始提交，纳入符合条件的源码和文本。忽略项及被过滤的文件不会进入节点工作区。",
+      "wizard.repo.pendingInit": "创建项目时自动初始化 Git",
       "wizard.repo.prepared.initialCommit": "已创建初始提交",
+      "wizard.repo.prepared.localCreate": "将自动新建目录",
       "wizard.repo.prepared.localInit": "已自动初始化并提交",
       "wizard.repo.prepared.remoteCache": "已复用本地缓存",
       "wizard.repo.prepared.remoteClone": "已克隆到本地缓存",
@@ -703,6 +946,7 @@ window.__ModuleLoader__.load({
       "wizard.required.name": "请填写项目名称",
       "wizard.required.prompt": "请填写根节点提示词",
       "wizard.required.repo": "请先验证仓库并选择基准分支",
+      "wizard.section.model": "模型、思考挡位与 GPU 占用策略",
       "wizard.section.repo": "① 绑定 Git 仓库",
       "wizard.section.research": "② 研究设定",
       "wizard.timeouts": "执行时限（分钟）",
@@ -747,8 +991,50 @@ window.__ModuleLoader__.load({
       "ws.audit.ledger.title": "假设账本",
       "ws.audit.openNode": "打开节点",
       "ws.audit.refresh": "刷新",
+      "ws.audit.tail": "事件记录仅显示最近 1000 条。",
       "ws.audit.title": "审计 · 争议",
-      "ws.auto.budget.cycles": "最大 cycle 数：{count}",
+      "ws.auto.autonomous.bestNode": "最优 {nodeId}",
+      "ws.auto.autonomous.briefFallback": "当前项目 brief：{brief}",
+      "ws.auto.autonomous.confirmIntro": "全权限自动会在既有预算与安全边界内自主推进实验，自动审批常规技术提案并在遇困时新建修复节点。",
+      "ws.auto.autonomous.confirmTitle": "开启全权限自动？",
+      "ws.auto.autonomous.continueOptimize": "继续优化（超越目标）",
+      "ws.auto.autonomous.deliverBest": "交付 {nodeId} 到主仓库",
+      "ws.auto.autonomous.error.extraPhases": "额外规划阶段必须为 {min} 到 {limit} 之间的整数",
+      "ws.auto.autonomous.error.goalPolicy": "请选择有效的目标达成后策略",
+      "ws.auto.autonomous.error.goalTooLong": "目标描述不能超过 {max} 字",
+      "ws.auto.autonomous.error.maxRecoveries": "最大恢复次数必须为 {min} 到 {limit} 之间的整数",
+      "ws.auto.autonomous.extraPhasesHint": "达到每阶段轮次上限后自动进入下一阶段（整数 {min}–{max}，默认 0）；不重置时长、支出、恢复次数或节点上限",
+      "ws.auto.autonomous.extraPhasesLabel": "额外规划阶段（高级）",
+      "ws.auto.autonomous.goalHint": "{count}/{max} 字 · 留空时默认使用项目研究目标",
+      "ws.auto.autonomous.goalInProgress": "目标进行中",
+      "ws.auto.autonomous.goalLabel": "目标描述（可选）",
+      "ws.auto.autonomous.goalPlaceholder": "描述期望达成的指标或验收目标；留空则使用项目研究目标（brief）",
+      "ws.auto.autonomous.goalPolicy.optimize": "预算内持续优化",
+      "ws.auto.autonomous.goalPolicy.stop": "目标达成即停",
+      "ws.auto.autonomous.goalPolicyHint.optimize": "达成目标后继续在剩余预算内探索更优方案，直至触发预算上限或手动停止。",
+      "ws.auto.autonomous.goalPolicyHint.stop": "检测到目标已达成后立即暂停并保留当前最优节点。",
+      "ws.auto.autonomous.goalPolicyLabel": "目标达成后策略",
+      "ws.auto.autonomous.goalReached": "目标已达成",
+      "ws.auto.autonomous.goalReachedOptimizing": "目标已达成 · 持续优化中",
+      "ws.auto.autonomous.lastAction": "决策：{text}",
+      "ws.auto.autonomous.locateBestNode": "在 DAG 中定位最优节点 {nodeId}",
+      "ws.auto.autonomous.maxRecoveriesHint": "允许自动创建修复节点的上限（整数 {min}–{max}，默认 6）",
+      "ws.auto.autonomous.maxRecoveriesLabel": "最大恢复次数",
+      "ws.auto.autonomous.paused": "全权限自动已暂停",
+      "ws.auto.autonomous.phase": "阶段 {phase}/{total}",
+      "ws.auto.autonomous.policyShort.optimize": "持续优化",
+      "ws.auto.autonomous.policyShort.stop": "达成即停",
+      "ws.auto.autonomous.recoveries": "恢复 {used}/{max}",
+      "ws.auto.autonomous.resume": "继续全权限自动",
+      "ws.auto.autonomous.resumeOnRestart": "Host 重启后自动继续全权限自动（不重置恢复次数与预算）",
+      "ws.auto.autonomous.running": "全权限自动运行中",
+      "ws.auto.autonomous.scope.approve": "自动审批普通技术提案（高风险或越界操作仍会拦截并暂停等待人工介入）",
+      "ws.auto.autonomous.scope.bounds": "项目轮次、时长、节点数、Token、费用上限与隔离安全边界始终生效，不会自动提权或绕过预算",
+      "ws.auto.autonomous.scope.goal": "目标达成后按所选策略执行：目标达成即停，或在预算内持续优化",
+      "ws.auto.autonomous.scope.recover": "节点失败、停滞或受阻时自动诊断并创建修复/恢复节点（不超过所设最大恢复次数）",
+      "ws.auto.autonomous.scopeTitle": "授权范围与安全边界",
+      "ws.auto.autonomous.start": "确认开启全权限自动",
+      "ws.auto.budget.cycles": "每次开启最多 {count} 轮",
       "ws.auto.budget.idle": "空转熔断：连续 {count} 轮无进展",
       "ws.auto.budget.nodes": "节点上限：{count}",
       "ws.auto.budget.wallClock": "最长运行时间：{hours} 小时",
@@ -757,63 +1043,72 @@ window.__ModuleLoader__.load({
       "ws.auto.confirmIntro": "自动挡会持续调用模型并占用资源，达到任一预算上限后自动暂停。",
       "ws.auto.confirmTitle": "切换到自动挡？",
       "ws.auto.cost": "cost {used}/{max}",
-      "ws.auto.costHint": "这会持续消耗模型额度与资源。",
-      "ws.auto.cycles": "cycle {count}/{max}",
+      "ws.auto.costHint": "手动重开时，轮次和连续空转次数从零开始。项目节点、用量和费用上限仍然有效。",
+      "ws.auto.cycles": "本次 {count}/{max} 轮",
       "ws.auto.elapsed": "已运行 {time}",
       "ws.auto.error": "自动挡操作失败",
       "ws.auto.off": "手动",
       "ws.auto.pause.awaitingConfirmation": "等待人工确认提案",
+      "ws.auto.pause.deadlock": "所有分支阻塞死锁",
       "ws.auto.pause.errors": "连续错误过多",
+      "ws.auto.pause.goalReached": "目标已达成",
       "ws.auto.pause.hostRestarted": "Host 重启后自动挡已停止，请确认后继续",
       "ws.auto.pause.idle": "空转熔断",
       "ws.auto.pause.maxCost": "已达成本预算",
-      "ws.auto.pause.maxCycles": "已达最大 cycle 数",
+      "ws.auto.pause.maxCycles": "本次轮次已用完",
+      "ws.auto.pause.maxDeferred": "搁置节点数已达上限",
       "ws.auto.pause.maxNodes": "已达节点上限",
+      "ws.auto.pause.maxNodesHint": "活跃实验节点已达上限（{{max}} 个），请先在设置中提高节点总数上限，或归档不需要的分支后再继续。",
       "ws.auto.pause.maxTokens": "已达 token 预算",
+      "ws.auto.pause.maxTotalWallClock": "已达项目累计总时间预算",
       "ws.auto.pause.maxWallClock": "已达最长运行时间",
+      "ws.auto.pause.needUserDecision": "需要你做出决定",
       "ws.auto.pause.noProgress": "连续多轮没有新进展",
+      "ws.auto.pause.quota_backoff": "模型配额已用尽，等待重置",
+      "ws.auto.pause.recoveryBlocked": "自动恢复受阻，需人工介入",
+      "ws.auto.pause.recoveryExhausted": "自动恢复次数已用尽",
       "ws.auto.pause.resourcesQueued": "集群资源排队中",
       "ws.auto.pause.unknown": "未知原因",
       "ws.auto.paused": "自动挡已暂停",
-      "ws.auto.resume": "继续",
+      "ws.auto.resume": "重新开启自动挡（轮次清零）",
       "ws.auto.running": "自动运行中",
       "ws.auto.start": "启动自动挡",
       "ws.auto.stepOnlyManual": "自动挡运行时不可手动 Step",
       "ws.auto.stop": "停止",
+      "ws.auto.stopUnconfirmed": "已停止自动调度，但仍有 {count} 个任务未确认结束（资源保持隔离占用）：{nodes}",
+      "ws.auto.switchRequiresStop": "请先停止当前自动挡后再切换档位",
       "ws.auto.title": "自动挡",
       "ws.auto.tokens": "tokens {used}/{max}",
+      "ws.auto.totalCycles": "累计 {count} 轮",
       "ws.auto.viewPending": "查看待确认",
       "ws.auto.waiting": "等待人工确认",
-      "ws.auto.waiting.generic": "等待中",
-      "ws.auto.waiting.capacityFull": "等待运行槽位释放",
-      "ws.auto.waiting.awaitingGpu": "等待 GPU 配额释放",
       "ws.auto.waiting.awaitingConfirmation": "等待人工确认提案",
+      "ws.auto.waiting.awaitingGpu": "等待 GPU 配额释放",
+      "ws.auto.waiting.capacityFull": "等待运行槽位释放",
+      "ws.auto.waiting.generic": "等待中",
       "ws.auto.waiting.quota_backoff": "配额退避中",
-      "error.code.human_confirmation_required": "这项操作需要人类确认，请在确认框中确认后重试",
-      "error.code.claim_evidence_required": "这项操作需要更多已验证证据才能执行",
-      "error.code.chief_confirmation_required": "这项操作还需要 chief 确认",
-      "error.code.appeal_window_required": "仍在申诉窗口期内，暂时不能执行",
-      "error.code.needs_required": "该节点必须声明资源需求（needs），或标记为纯 CPU（cpuOnly）",
-      "error.code.needs_increase_requires_readmission": "运行中只能缩减资源；增加资源需要重新准入（节点会重排）",
-      "error.code.node_not_editable": "该节点当前状态不允许编辑",
-      "error.code.git_missing": "找不到 Git：请安装 Git，或让 DSH 在包含 git 的环境里启动",
-      "error.code.project_busy": "项目里还有运行中的节点，先停止再操作",
-      "error.code.node_sealed": "该节点已有子节点（已封存）",
-      "error.code.host_budget_held": "资源预算或清理还没结算完，暂时不能操作",
       "ws.back": "← 项目列表",
       "ws.busy": "执行中…",
+      "ws.cancel.confirmBody": "这会中断当前尝试并释放它占用的资源，节点将记为已取消；已产生的提交会保留。确认终止吗？",
+      "ws.cancel.confirmLabel": "终止节点",
+      "ws.cancel.confirmTitle": "终止运行中的节点？",
+      "ws.cancel.queue": "取消排队",
+      "ws.cancel.queueBody": "确认取消此节点的排队请求？节点会标记为已取消。如果它已经启动，本次运行也会停止。",
       "ws.canvas.empty": "没有节点，检查项目状态后刷新。",
       "ws.canvas.fit": "适应画布",
+      "ws.canvas.gpuJobsToggleHint": "切换画布上已完成的按需 GPU 子任务卡片（运行中或未确认释放的 GPU 任务始终保持可见）",
+      "ws.canvas.hideGpuJobs": "折叠 GPU 子任务 ({count})",
       "ws.canvas.hint": "拖拽平移 · 滚轮缩放 · 点击节点查看详情",
-      "ws.canvas.searchPlaceholder": "搜索节点号 / 标题",
+      "ws.canvas.label": "实验 DAG 画布",
       "ws.canvas.searchGo": "定位",
       "ws.canvas.searchHint": "输入节点号（或标题片段）后回车定位；快捷键 / 或 Ctrl+F",
       "ws.canvas.searchHit": "已定位 {id}",
-      "ws.canvas.searchMiss": "没有匹配的节点",
       "ws.canvas.searchMatches": "命中 {count} 个（{index}/{count}）",
+      "ws.canvas.searchMiss": "没有匹配的节点",
       "ws.canvas.searchNext": "下一个匹配",
+      "ws.canvas.searchPlaceholder": "搜索节点号 / 标题",
       "ws.canvas.searchPrev": "上一个匹配",
-      "ws.canvas.label": "实验 DAG 画布",
+      "ws.canvas.showGpuJobs": "显示 GPU 子任务 ({count})",
       "ws.canvas.zoomIn": "放大",
       "ws.canvas.zoomOut": "缩小",
       "ws.card.remaining": "⏱ {time}",
@@ -909,11 +1204,11 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.error.busy": "仍有节点持有 GPU 租约，无法应用集群配置；请等待任务完成或停止相关节点后重试。",
       "ws.clusterConfig.error.invalid": "集群配置无效",
       "ws.clusterConfig.error.unavailable": "Host 未启用集群管理",
-      "ws.clusterConfig.fleet.baremetal.hint": "裸机模式（runtime=none）：SSH 直接在远端主机执行，无需容器名/工作目录；请用 pathMap 把 worktree 映射到远端可访问路径，并确保远端已有代码与 Python/DCU 环境。",
+      "ws.clusterConfig.fleet.baremetal.hint": "通过 SSH 直接使用远端机器的 GPU 和原生环境，无需镜像。请确保远端能访问项目工作目录，并已安装所需的 Python 包和驱动。",
       "ws.clusterConfig.fleet.container.env": "环境变量（每行 KEY=VALUE）",
       "ws.clusterConfig.fleet.container.env.invalid": "环境变量每行应为 KEY=VALUE 格式",
       "ws.clusterConfig.fleet.container.name": "容器名",
-      "ws.clusterConfig.fleet.container.runtime": "容器运行时",
+      "ws.clusterConfig.fleet.container.runtime": "执行方式",
       "ws.clusterConfig.fleet.container.user": "容器内用户",
       "ws.clusterConfig.fleet.container.workdir": "容器工作目录",
       "ws.clusterConfig.fleet.devices": "设备",
@@ -925,9 +1220,11 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.fleet.devices.memory": "显存 MiB",
       "ws.clusterConfig.fleet.devices.model": "型号",
       "ws.clusterConfig.fleet.devices.remove": "移除设备",
+      "ws.clusterConfig.fleet.direct": "直连机器（SSH）",
       "ws.clusterConfig.fleet.enabled": "启用远程舰队",
       "ws.clusterConfig.fleet.hide": "收起远程舰队设置",
-      "ws.clusterConfig.fleet.hint": "控制机 DSH 可能没有本地 GPU；worker 会通过 SSH 进入远程容器执行，代码/worktree 位于共享 NFS。若容器内看到的路径与本地不同，请设置路径映射（Windows 本机路径如 C:\\... 必须映射到容器内 POSIX/NFS 路径）。",
+      "ws.clusterConfig.fleet.hint": "新机器默认通过 SSH 直连。Cluster 项目需要直连机器；既有配置不会自动切换。若共享工作目录的本地和远端路径不同，请填写路径映射。",
+      "ws.clusterConfig.fleet.legacyHint": "这是兼容旧项目的容器配置。要将这台机器用于明确选择 Cluster 的项目，请管理员确认远端环境后，手动选择“直连机器（SSH）”并保存。",
       "ws.clusterConfig.fleet.machine.add": "＋ 添加远程机器",
       "ws.clusterConfig.fleet.machine.advanced": "机器高级设置",
       "ws.clusterConfig.fleet.machine.id": "machineId",
@@ -943,7 +1240,7 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.fleet.machines": "远程机器",
       "ws.clusterConfig.fleet.machines.empty": "还没有远程机器",
       "ws.clusterConfig.fleet.masterPort": "Master 通信端口",
-      "ws.clusterConfig.fleet.pathMap": "全局路径映射（本地 → 容器/NFS）",
+      "ws.clusterConfig.fleet.pathMap": "全局路径映射（本地 → 远端工作目录）",
       "ws.clusterConfig.fleet.pathMap.add": "＋ 添加路径映射",
       "ws.clusterConfig.fleet.pathMap.from": "本地路径",
       "ws.clusterConfig.fleet.pathMap.remove": "移除路径映射",
@@ -1033,9 +1330,6 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveBody": "批准后节点进入待执行队列；若这是父节点的第一个子节点，父节点将被封存。",
       "ws.confirm.approveTitle": "批准该提案？",
       "ws.confirm.cancel": "取消",
-      "ws.cancel.confirmTitle": "终止运行中的节点？",
-      "ws.cancel.confirmBody": "这会中断当前尝试并释放它占用的资源，节点将记为已取消；已产生的提交会保留。确认终止吗？",
-      "ws.cancel.confirmLabel": "终止节点",
       "ws.confirm.close": "关闭确认",
       "ws.confirm.reject": "拒绝",
       "ws.confirm.rejectBody": "提案将被删除，父节点保持可继续对话。",
@@ -1057,23 +1351,23 @@ window.__ModuleLoader__.load({
       "ws.copilot.layoutProbeCopied": "布局链路已复制",
       "ws.copilot.layoutProbeFailed": "复制失败，请手动选取下方文本",
       "ws.copilot.layoutProbeHint": "点一下收集原生嵌入的布局链路，可直接粘贴反馈",
+      "ws.copilot.legacyOpenFailed": "这条旧会话无法在原生视图打开。",
+      "ws.copilot.legacyTag": "[旧]",
       "ws.copilot.loadError": "对话加载失败",
       "ws.copilot.loading": "正在准备原生 Copilot 会话…",
-      "ws.copilot.nativeTitle": "项目 Copilot（原生会话）",
-      "ws.copilot.newSession": "＋ 新会话",
-      "ws.copilot.model.label": "下一轮模型",
-      "ws.copilot.model.current": "当前会话模型",
-      "ws.copilot.model.unknown": "未知",
-      "ws.copilot.model.keep": "保持不变",
-      "ws.copilot.model.keepCurrent": "保持不变 · {model}",
-      "ws.copilot.model.switch": "切换 Copilot 模型",
-      "ws.copilot.model.save": "保存模型",
       "ws.copilot.model.created": "创建时的模型 · {model}",
       "ws.copilot.model.createdAt": "创建时",
+      "ws.copilot.model.current": "当前会话模型",
       "ws.copilot.model.invalid": "模型格式无效",
+      "ws.copilot.model.keep": "保持不变",
+      "ws.copilot.model.keepCurrent": "保持不变 · {model}",
+      "ws.copilot.model.label": "下一轮模型",
+      "ws.copilot.model.save": "保存模型",
+      "ws.copilot.model.switch": "切换 Copilot 模型",
+      "ws.copilot.model.unknown": "未知",
+      "ws.copilot.nativeTitle": "项目 Copilot（原生会话）",
+      "ws.copilot.newSession": "＋ 新会话",
       "ws.copilot.noSessions": "还没有私密会话",
-      "ws.copilot.legacyTag": "[旧]",
-      "ws.copilot.legacyOpenFailed": "这条旧会话无法在原生视图打开。",
       "ws.copilot.openNative": "在 DSH 原生窗口打开",
       "ws.copilot.openTrajectory": "在 DSH 中原生打开轨迹",
       "ws.copilot.pending": "Copilot 正在分析整个项目…",
@@ -1094,6 +1388,13 @@ window.__ModuleLoader__.load({
       "ws.cost.chip": "${amount}",
       "ws.cost.total": "累计成本",
       "ws.cost.unpriced": "未计价",
+      "ws.dag.parentGpuCount": "GPU任务×{total}",
+      "ws.dag.parentGpuRunning": "GPU运行中 {running}/{total}",
+      "ws.deliver.button": "交付并合入主目录",
+      "ws.deliver.done": "已交付 {node} → {branch}（主目录已更新：{applied}）",
+      "ws.deliver.failed": "交付失败：{error}",
+      "ws.deliver.running": "交付中…",
+      "ws.deliver.skipped": "工作目录有未提交改动，已安全跳过本次交付",
       "ws.dirty": "有未提交改动",
       "ws.escalate.action": "⇧ 用更强模型重试",
       "ws.escalate.busy": "正在升级…",
@@ -1298,6 +1599,54 @@ window.__ModuleLoader__.load({
       "ws.gc.run": "善后运行",
       "ws.gc.summary": "摘要",
       "ws.gc.title": "善后报告（GC）",
+      "ws.gpu.accountingTitle": "GPU 预算与实时占用",
+      "ws.gpu.cpuOnlyChip": "仅 CPU（不占 GPU）",
+      "ws.gpu.onDemandDual": "按需预算 ≤{requested} 卡 · 当前占用 {held} 卡",
+      "ws.gpuJob.allocatedDevices": "分配的物理卡",
+      "ws.gpuJob.badge": "按需 GPU 任务",
+      "ws.gpuJob.broker": "资源来源",
+      "ws.gpuJob.brokerCluster": "集群协调器",
+      "ws.gpuJob.brokerLocal": "本机资源池",
+      "ws.gpuJob.brokerOpenSandbox": "OpenSandbox 临时 GPU 容器",
+      "ws.gpuJob.cancel": "取消 GPU 子任务",
+      "ws.gpuJob.chipHeldCount": "占用中 {count} 卡",
+      "ws.gpuJob.chipHeldDevices": "占用中 {count} 卡 [{devices}]",
+      "ws.gpuJob.chipReleasedCount": "已释放（曾用 {count} 卡）",
+      "ws.gpuJob.chipReleasedDevices": "已释放（曾用 {count} 卡 [{devices}]）",
+      "ws.gpuJob.command": "执行命令",
+      "ws.gpuJob.cwd": "子目录",
+      "ws.gpuJob.detailHint": "该节点由父实验按需调用 gpu_job_run 生成，仅记录本次独占 GPU 执行结果；不会封存父节点，也不计入实验节点上限。",
+      "ws.gpuJob.detailTitle": "按需 GPU 子任务详情",
+      "ws.gpuJob.duration": "执行耗时",
+      "ws.gpuJob.durationRunning": "运行中",
+      "ws.gpuJob.durationSeconds": "{seconds} 秒",
+      "ws.gpuJob.exitCode": "退出码",
+      "ws.gpuJob.exitCodeChip": "退出码 {code}",
+      "ws.gpuJob.gpuCount": "申请 GPU 数",
+      "ws.gpuJob.inspectChild": "查看子任务 {id}",
+      "ws.gpuJob.isolation": "硬件隔离方式",
+      "ws.gpuJob.isolationCgroup": "Linux cgroup 内核设备隔离",
+      "ws.gpuJob.isolationEnv": "环境变量隔离",
+      "ws.gpuJob.isolationOpenSandbox": "OpenSandbox 临时容器隔离",
+      "ws.gpuJob.jobId": "子任务 ID",
+      "ws.gpuJob.loadingLogs": "正在加载完整命令与输出日志…",
+      "ws.gpuJob.occupancy": "设备占用状态",
+      "ws.gpuJob.occupancyHeld": "占用中（{count} 卡）",
+      "ws.gpuJob.occupancyReleased": "已确认释放",
+      "ws.gpuJob.openParent": "跳转到父节点",
+      "ws.gpuJob.status.aborted": "已中止",
+      "ws.gpuJob.status.lease_lost": "租约失效",
+      "ws.gpuJob.status.persist_failed": "落盘失败",
+      "ws.gpuJob.status.release_unconfirmed": "释放待确认",
+      "ws.gpuJob.status.sigkill_survived": "进程未退出",
+      "ws.gpuJob.status.timed_out": "已超时",
+      "ws.gpuJob.status.unverified_restart": "重启待核验",
+      "ws.gpuJob.stderr": "标准错误（尾部）",
+      "ws.gpuJob.stdout": "标准输出（尾部）",
+      "ws.gpuJob.summaryRow": "物理卡 [{devices}] · {occupancy} · {duration}",
+      "ws.gpuJob.unconfirmedBadge": "清理待确认",
+      "ws.gpuJob.unconfirmedGeneric": "GPU 进程退出或租约归还尚未确认，设备保持隔离占位，请勿忽略。",
+      "ws.gpuJobs.title": "按需 GPU 子实验记录",
       "ws.held": "{key} 占用 {held}",
       "ws.history.open": "历史",
       "ws.history.openHint": "打开变更日志（WAL）与 DAG 生长回放",
@@ -1311,6 +1660,7 @@ window.__ModuleLoader__.load({
       "ws.inspector.completedAt": "完成",
       "ws.inspector.createdAt": "创建",
       "ws.inspector.createdBy": "创建者",
+      "ws.inspector.detailUnavailable": "完整节点详情加载失败。重新加载成功后才能编辑提示词和成功标准。",
       "ws.inspector.empty": "在画布或左栏选择一个节点。",
       "ws.inspector.error": "保存失败",
       "ws.inspector.errorLabel": "错误",
@@ -1343,6 +1693,27 @@ window.__ModuleLoader__.load({
       "ws.inspector.updatedAt": "更新",
       "ws.inspector.worktree": "worktree 路径",
       "ws.inspector.worktreeRoot": "worktree 根目录",
+      "ws.lineage.ancestors": "祖先链（根 → 父）",
+      "ws.lineage.attempts": "尝试",
+      "ws.lineage.busy": "生成中…",
+      "ws.lineage.children": "一级子节点",
+      "ws.lineage.counts": "祖先 {ancestors} · 一级子节点 {children}",
+      "ws.lineage.createdAt": "生成时间",
+      "ws.lineage.download": "下载血缘线报告",
+      "ws.lineage.duration": "用时",
+      "ws.lineage.empty": "没有可导出的血缘线",
+      "ws.lineage.error": "错误",
+      "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
+      "ws.lineage.preview": "预览血缘线",
+      "ws.lineage.previewHint": "在 MetaInfer 内直接预览血缘线报告（无需下载）",
+      "ws.lineage.previewTitle": "血缘线 · {id}",
+      "ws.lineage.project": "项目",
+      "ws.lineage.result": "运行结果",
+      "ws.lineage.self": "当前节点",
+      "ws.lineage.summary": "摘要",
+      "ws.lineage.timebox": "时间盒",
+      "ws.lineage.title": "节点血缘线 · {id}",
+      "ws.lineage.tokens": "tokens",
       "ws.loadError": "无法加载项目状态",
       "ws.loading": "正在加载项目状态…",
       "ws.loadingHint": "拉取 state / events 失败时会按 1.5s → 3s → 5s 退避重试。",
@@ -1361,27 +1732,6 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "创建合并节点",
       "ws.menu.detail": "打开详情窗口",
       "ws.menu.escalate": "升级模型重试",
-      "ws.lineage.title": "节点血缘线 · {id}",
-      "ws.lineage.project": "项目",
-      "ws.lineage.createdAt": "生成时间",
-      "ws.lineage.counts": "祖先 {ancestors} · 一级子节点 {children}",
-      "ws.lineage.ancestors": "祖先链（根 → 父）",
-      "ws.lineage.self": "当前节点",
-      "ws.lineage.children": "一级子节点",
-      "ws.lineage.timebox": "时间盒",
-      "ws.lineage.summary": "摘要",
-      "ws.lineage.result": "运行结果",
-      "ws.lineage.attempts": "尝试",
-      "ws.lineage.duration": "用时",
-      "ws.lineage.tokens": "tokens",
-      "ws.lineage.error": "错误",
-      "ws.lineage.download": "下载血缘线报告",
-      "ws.lineage.preview": "预览血缘线",
-      "ws.lineage.previewHint": "在 MetaInfer 内直接预览血缘线报告（无需下载）",
-      "ws.lineage.previewTitle": "血缘线 · {id}",
-      "ws.lineage.busy": "生成中…",
-      "ws.lineage.hint": "高亮链上所有祖先 + 一级子节点，并导出为 Markdown 文件",
-      "ws.lineage.empty": "没有可导出的血缘线",
       "ws.menu.files": "查看文件",
       "ws.menu.fit": "适应视图",
       "ws.menu.native": "打开原生会话",
@@ -1433,14 +1783,16 @@ window.__ModuleLoader__.load({
       "ws.merge.selected": "已选 {count}/{max}",
       "ws.merge.state.clean": "无冲突",
       "ws.merge.state.committed": "已提交",
-      "ws.merge.state.failed": "合并失败",
       "ws.merge.state.conflict": "存在冲突",
+      "ws.merge.state.failed": "合并失败",
       "ws.merge.state.pending": "待合并",
       "ws.merge.submit": "创建合并节点",
       "ws.merge.title": "合并状态",
       "ws.mode": "模式",
       "ws.mode.auto": "自动",
       "ws.mode.autoHint": "自动挡在后续阶段提供",
+      "ws.mode.autonomous": "全权限自动",
+      "ws.mode.autonomousHint": "全权限自动：自动审批普通技术提案、遇困新建修复节点并围绕目标推进",
       "ws.mode.manual": "手动",
       "ws.model.catalogEmpty": "模型目录为空，暂时无法选择 provider/model。",
       "ws.model.context": "上下文 {count}",
@@ -1501,6 +1853,8 @@ window.__ModuleLoader__.load({
       "ws.native.sessionId": "Session",
       "ws.native.title": "会话与轨迹（DSH 原生）",
       "ws.native.trajectory": "在 DSH 中打开轨迹",
+      "ws.needs.cpuOnlyHint": "该节点标记为仅 CPU（cpuOnly），不能申请 GPU 或调用 gpu_job_run。",
+      "ws.needs.gpuAccounting": "当前 GPU 计费口径：{summary}（在按需模式下修改 GPU 数量会更新本节点的按需上限，思考阶段仍占 0 卡）。",
       "ws.needs.machines": "machines（远程机器数）",
       "ws.needs.noPools": "项目没有资源池键，无法添加需求。",
       "ws.needs.poolKey": "资源键",
@@ -1514,6 +1868,9 @@ window.__ModuleLoader__.load({
       "ws.nodeTrace.open": "打开",
       "ws.nodeTrace.scanning": "正在扫描…",
       "ws.nodeTrace.title": "Profile 追踪",
+      "ws.notify.browserTitle": "MetaInfer 提醒：{name}",
+      "ws.notify.pausedBody": "自动挡已暂停（{reason}），请及时查看处理。",
+      "ws.notify.waitingBody": "有新的实验提案等待你审批确认。",
       "ws.obs.close": "关闭可观测性",
       "ws.obs.endpoints": "真实端点：/state /status /metrics /events /explain /intents /experts",
       "ws.obs.failures.count": "{count} 次",
@@ -1691,6 +2048,7 @@ window.__ModuleLoader__.load({
       "ws.settings.advisorMaySelectModels": "允许顾问选择模型",
       "ws.settings.advisorTimeoutSeconds": "专家组超时（秒）",
       "ws.settings.advisorTimeoutSeconds.hint": "单次 advisor/reviewer 运行的最长等待时间；默认 240 秒（30–1800）。",
+      "ws.settings.autoDeliverBest": "运行结束或预算到期时自动交付最优节点到主目录",
       "ws.settings.autoUpgrade": "失败后自动升级模型",
       "ws.settings.cluster.connected": "协调器已连接",
       "ws.settings.cluster.disconnected": "协调器未连接",
@@ -1704,6 +2062,8 @@ window.__ModuleLoader__.load({
       "ws.settings.clusterPriority.invalid": "集群调度优先级需要在 0–100 之间",
       "ws.settings.clusterPriorityHint": "多个项目竞争同一块 GPU 时，数值越大越早获得协调器租约；仅在集群模式下有意义。",
       "ws.settings.error": "保存设置失败",
+      "ws.settings.gpuMode": "GPU 占用模式",
+      "ws.settings.hardWallClockStop": "时间预算到期时强停仍在跑的节点",
       "ws.settings.idleCycleLimit": "空转熔断（连续无进展轮数）",
       "ws.settings.invalid": "请检查数字字段与资源池设置",
       "ws.settings.maxAttempts": "单节点最大尝试次数",
@@ -1715,6 +2075,7 @@ window.__ModuleLoader__.load({
       "ws.settings.maxProposalsPerPass": "每轮最多提案数",
       "ws.settings.maxRunningNodes": "并发节点上限",
       "ws.settings.maxTokens": "自动挡 token 预算（0 = 关闭）",
+      "ws.settings.maxTotalWallClockMinutes": "项目累计总墙钟上限（分钟，0=不限）",
       "ws.settings.maxWallClockMinutes": "最长运行时间（分钟）",
       "ws.settings.migration.advance": "推进阶段",
       "ws.settings.migration.advanced": "已推进到阶段 {phase}",
@@ -1741,6 +2102,12 @@ window.__ModuleLoader__.load({
       "ws.settings.migration.target": "目标阶段",
       "ws.settings.migration.title": "迁移阶段",
       "ws.settings.model.advisor": "advisor",
+      "ws.settings.model.defaultEffort": "默认思考强度",
+      "ws.settings.model.defaultEffortHint": "所有未单独指定思考强度的角色都继承它，默认 max；模型不支持时会自动降级并在运行记录里注明",
+      "ws.settings.model.effort": "思考强度",
+      "ws.settings.model.effort.inherit": "跟随默认",
+      "ws.settings.model.effortDefaultSuffix": "（默认）",
+      "ws.settings.model.effortHint": "该角色使用所选模型的思考强度；留空表示跟随下面的默认思考强度",
       "ws.settings.model.model": "model",
       "ws.settings.model.provider": "provider",
       "ws.settings.model.scheduler": "scheduler",
@@ -1756,13 +2123,20 @@ window.__ModuleLoader__.load({
       "ws.settings.modelOption.tags": "标签（逗号分隔）",
       "ws.settings.modelOptions.hint": "定义可路由的模型档位；每项包含 id、provider、model 与价格（每百万 token）。",
       "ws.settings.models.hint": "留空使用 profile 默认模型（provider 与 model 需同时填写）；思考强度可以只选挡位、模型留空继承。",
-      "ws.settings.model.effort": "思考强度",
-      "ws.settings.model.effort.inherit": "跟随默认",
-"ws.settings.model.effortDefaultSuffix": "（默认）",
-            "ws.settings.model.effortHint": "该角色使用所选模型的思考强度；留空表示跟随下面的默认思考强度",
-      "ws.settings.model.defaultEffort": "默认思考强度",
-      "ws.settings.model.defaultEffortHint": "所有未单独指定思考强度的角色都继承它，默认 max；模型不支持时会自动降级并在运行记录里注明",
+      "ws.settings.nodeStallMinutes": "实验节点失活强杀阈值（分钟，0=关闭）",
       "ws.settings.nodeTimeoutMinutes": "默认执行时限（分钟）",
+      "ws.settings.notifications.browserEnable": "开启浏览器桌面通知",
+      "ws.settings.notifications.changed": "通知配置已在别处更新。请重置表单，核对最新 Webhook 设置后再保存。",
+      "ws.settings.notifications.hint": "在暂停、等待人工决策、自动挡熔断、预算耗尽、节点失活强杀或成果交付时主动推送通知。",
+      "ws.settings.notifications.partial": "部分渠道失败",
+      "ws.settings.notifications.test": "发送测试通知",
+      "ws.settings.notifications.testFail": "测试通知失败：{error}",
+      "ws.settings.notifications.testOk": "测试通知发送成功（{sent}/{total}）",
+      "ws.settings.notifications.testing": "发送中…",
+      "ws.settings.notifications.title": "主动通知（Webhook 与浏览器桌面提醒）",
+      "ws.settings.notifications.urlRequired": "请先填写 Webhook 地址后再发送测试通知",
+      "ws.settings.notifications.webhookKind": "Webhook 格式",
+      "ws.settings.notifications.webhookUrl": "Webhook 地址（自动识别飞书 / 钉钉 / 企业微信 / Slack / 通用 JSON）",
       "ws.settings.pageHint": "项目配置、预算与模型、迁移开关都在这里集中管理；保存后立即生效。",
       "ws.settings.placement.catalog": "可用标签与 GPU 型号",
       "ws.settings.placement.catalogEmpty": "当前 fleet 没有可用标签或 GPU 型号；配置 Fleet 后策略才会生效。",
@@ -1859,6 +2233,7 @@ window.__ModuleLoader__.load({
       "ws.successor.intro": "创建后父节点会被封存（HEAD 打 tag，对话转为只读），新节点为待执行状态。",
       "ws.successor.needKey": "资源",
       "ws.successor.needValue": "数量",
+      "ws.successor.onDemandHint": "父节点 GPU 口径：{summary}（按需模式下后继节点思考期占 0 卡，所填 GPU 数量将作为按需实验上限）。",
       "ws.successor.removeNeed": "移除资源",
       "ws.successor.required.prompt": "请填写任务提示词",
       "ws.successor.required.promptMin": "任务提示词至少需要 10 个字符",
@@ -1888,6 +2263,7 @@ window.__ModuleLoader__.load({
       "ws.termination.title": "终止记录",
       "ws.termination.verifiedClean": "已验证无残留",
       "ws.termination.yes": "是",
+      "ws.trace.action.ask": "自由提问",
       "ws.trace.action.bound": "是否 compute / memory bound",
       "ws.trace.action.call-context": "完整代码调用上下文",
       "ws.trace.action.code-path": "为什么选中这个 kernel",
@@ -1905,6 +2281,7 @@ window.__ModuleLoader__.load({
       "ws.trace.chatEmpty": "还没有与这个 trace 相关的对话。",
       "ws.trace.chooseFile": "选择本地 trace",
       "ws.trace.close": "关闭 trace",
+      "ws.trace.compareBaseline": "基准",
       "ws.trace.compareBusy": "正在对比…",
       "ws.trace.compareClose": "关闭对比",
       "ws.trace.compareDelta": "Δ",
@@ -1929,6 +2306,7 @@ window.__ModuleLoader__.load({
       "ws.trace.kernels": "Kernel 聚合",
       "ws.trace.laneEmpty": "该视图范围内没有 span",
       "ws.trace.launch": "启动算子",
+      "ws.trace.launchDur": "单次耗时",
       "ws.trace.layout": "Grid / Block",
       "ws.trace.loading": "正在解析 trace…",
       "ws.trace.menu": "Kernel 操作",
@@ -1998,6 +2376,11 @@ window.__ModuleLoader__.load({
       "ws.usage.cacheWrite": "缓存写 {count}",
       "ws.usage.chip": "{count} tokens",
       "ws.usage.input": "输入 {count}",
+      "ws.usage.label.cacheRead": "缓存读",
+      "ws.usage.label.cacheWrite": "缓存写",
+      "ws.usage.label.input": "输入",
+      "ws.usage.label.output": "输出",
+      "ws.usage.label.total": "总计",
       "ws.usage.output": "输出 {count}",
       "ws.usage.title": "Token 用量",
       "ws.usage.total": "总计 {count}",
@@ -2111,11 +2494,174 @@ window.__ModuleLoader__.load({
       "dashboard.title": "Dashboard",
       "dashboard.updatedAt": "Last updated",
       "dashboard.widgets": "Dashboard widgets",
+      "device.allowed": "Allowed physical device IDs",
+      "device.allowedHelp": "GPU tasks can use only these devices. Leave empty to allow any available device.",
+      "device.capacity": "The requested GPU count exceeds the allowed device list.",
+      "device.changed": "Device restrictions changed elsewhere. Reset the form and review the latest policy before saving.",
+      "device.clear": "Clear device restrictions",
+      "device.clearWithModules": "Clear device restrictions and dependency checks",
+      "device.clusterLocal": "Cluster device restrictions require single-machine local placement. They are unavailable for multiple machines or Fleet.",
+      "device.count": "Request exactly as many GPUs as the number of pinned IDs, or choose 0 for CPU only.",
+      "device.direct": "Tasks use GPUs directly in the project working directory on the execution machine. No image is needed. Device selection requires a single machine and uses its physical IDs.",
+      "device.directUnsupported": "This Host does not advertise direct device selection. Update the Host and refresh the page.",
+      "device.exact": "Exact physical device IDs",
+      "device.exactHelp": "Each GPU task must use all listed devices. No substitution is allowed.",
+      "device.invalid": "Use up to 64 unique, comma-separated integers from 0 to 1023 in each list. Empty entries are not allowed.",
+      "device.legacy": "This legacy project has no fixed execution mode. Create a project and select an execution mode to restrict physical devices.",
+      "device.modulesFuture": "Changes apply only to new nodes that use the default execution profile.",
+      "device.modulesHint": "Enter comma-separated names, e.g. torch, tilelang. The machine’s native Python environment is checked before launch. Nothing is installed.",
+      "device.modulesInvalid": "Enter 1–16 unique top-level Python module names separated by commas.",
+      "device.modulesPolicy": "Specify allowed or exact physical device IDs to enable dependency checks.",
+      "device.modulesUnsupported": "Dependency checks are unavailable. Check the Host version and execution mode.",
+      "device.poolsChanged": "Resource pools changed in another session. Reset and review the latest configuration before saving.",
+      "device.requiredPythonModules": "Required Python modules (optional)",
+      "device.sandboxUnsupported": "This OpenSandbox site cannot select physical device IDs. A GPU count does not guarantee a particular card. Choose another supported mode if you need a specific device.",
+      "device.subset": "Every exact device ID must be on the allowed list.",
+      "device.syntax": "Enter comma-separated physical IDs from 0 to 1023, not GPU counts. Leave both fields empty for no restriction. CPU tasks request no devices.",
+      "device.title": "Physical device restrictions (optional)",
+      "device.unsupported": "Device restrictions are unavailable. Check the Host version and connection.",
+      "device.wait.all": "Waiting for GPUs {devices}",
+      "device.wait.cardHolder": "GPU {devices} held by {project}",
+      "device.wait.check": "Check the physical GPU IDs and device permissions",
+      "device.wait.choice": "Waiting for {count} of GPUs {devices}",
+      "device.wait.count": "Nodes waiting for GPUs: {count}",
+      "device.wait.failedHolder": " (holding node {node} failed)",
+      "device.wait.generic": "Waiting for a GPU",
+      "device.wait.holder": "Held by {project}",
+      "device.wait.identity": "{name} ({id})",
+      "device.wait.minutes": "Waited {minutes} min",
+      "device.wait.node": "Node {node}: {label}",
+      "device.wait.oldest": "Longest wait, node {node}: {label}",
+      "device.wait.one": "Waiting for GPU {devices}",
+      "device.wait.recent": "Waited < 1 min",
+      "device.wait.running": "Other nodes running: {count}",
+      "device.wait.separator": ", ",
+      "device.wait.stale": "At last update: {label}",
+      "device.wait.unavailable": "GPU {devices} unavailable",
+      "device.wait.unknownHolder": "Holding project unknown",
+      "device.wait.unknownTime": "Wait time unknown",
+      "error.catalog.invalid_needs_wire": "Resource needs format is incompatible with the currently running Host; refresh the page or reload the Host plugin to sync versions.",
+      "error.catalog.unknown_actionable": "The operation could not be completed; refresh the project status and try again, or inspect technical details below.",
+      "error.code.already_running": "This task is already running; wait for it to finish or cancel it before starting again.",
+      "error.code.appeal_window_required": "The appeal window is still open; the action cannot run yet",
+      "error.code.artifact_too_large": "An untracked file in the worktree exceeds the size limit; remove large artifacts or move them to shared storage and retry.",
+      "error.code.auto_budget_exhausted": "Automatic run budget (time, cycles, tokens, or cost) is exhausted; raise the budget in Project Settings or continue manually.",
+      "error.code.auto_stopped": "Automatic mode has stopped or its generation expired; restart Auto mode or launch the node manually.",
+      "error.code.bad_request": "Invalid or out-of-range request parameters; review the form inputs, resource needs, and required fields, then retry.",
+      "error.code.bad_state": "The current state does not allow this action; refresh the view to check the latest status.",
+      "error.code.budget_exhausted": "The configured budget has been exhausted; review and increase the budget limit or pause lower-priority work before retrying.",
+      "error.code.chief_confirmation_required": "This action still needs the chief confirmation",
+      "error.code.claim_evidence_required": "This action needs more verified evidence before it can run",
+      "error.code.cleanup_in_progress": "Cleanup and resource verification are currently running for this node; wait a moment and try again.",
+      "error.code.cleanup_unconfirmed": "Prior process and device cleanup is not yet confirmed; resources remain isolated until cleanup is verified.",
+      "error.code.cluster_busy": "Cluster configuration is updating or the coordinator is busy; wait a few seconds and retry.",
+      "error.code.cluster_config_invalid": "Cluster configuration contains invalid values; check the URL, token, machines, and device entries before saving.",
+      "error.code.cluster_inventory_empty": "No cluster machines or GPUs are currently registered; configure and register machines in Cluster Settings first.",
+      "error.code.cluster_lease_expired": "The cluster GPU lease expired before execution; start or retry the node to request a fresh lease.",
+      "error.code.cluster_lease_invalid": "The cluster lease does not match this node or device policy; launch was refused—verify cluster status and allowlist.",
+      "error.code.cluster_release_unconfirmed": "Cluster GPU lease release has not been acknowledged by the coordinator; devices remain held while release retries.",
+      "error.code.cluster_unavailable": "Cluster mode is disabled or the coordinator is unreachable; check Cluster Settings (local GPU fallback is disabled).",
+      "error.code.conflict": "A concurrent state change conflicted with your request; refresh to load the latest state and retry.",
+      "error.code.deliver_ignored_collision": "Delivery would overwrite an ignored untracked file in the main repository; back up or move the conflicting file first.",
+      "error.code.deliver_manifest_collision": "The delivery manifest path conflicts with an untracked file or directory; move or clean that path and retry.",
+      "error.code.device_policy_invalid": "Physical GPU pin or allowlist is invalid; use unique non-negative integers where pinned devices belong to the allowlist and match GPU count.",
+      "error.code.device_policy_unsupported": "The selected backend or site does not support physical GPU pinning; switch backends or clear device pinning.",
+      "error.code.device_unavailable": "The requested physical GPU is unavailable or failed preflight; check device occupancy and required modules.",
+      "error.code.execution_in_use": "Active, queued, or unverified-cleanup tasks exist; stop and confirm cleanup of all tasks before changing execution or device settings.",
+      "error.code.execution_mode_fixed": "Execution mode is locked after project creation; create a new project to use a different execution mode.",
+      "error.code.execution_mode_mismatch": "Node execution settings do not match the project backend; adjust the execution profile or create a matching project.",
+      "error.code.fleet_path_map_required": "Remote Fleet machines require a shared worktree pathMap; add pathMap in Cluster Settings before launching.",
+      "error.code.fleet_unavailable": "No registered remote Fleet machines can satisfy this multi-machine request; register Fleet machines or run single-machine.",
+      "error.code.forbidden": "This operation is blocked by project policy or permissions; check sandbox mode (e.g. read-only) or operator permissions.",
+      "error.code.forbidden_action": "This role or mode is not permitted to perform that action; use an authorized operator action instead.",
+      "error.code.git_missing": "Git was not found: install Git, or start DSH where git is on PATH",
+      "error.code.git_push_failed": "Failed to push Git branches or tags to the remote; verify the remote URL, network, and Git credentials.",
+      "error.code.gpu_busy": "GPUs or this node’s concurrent GPU budget are busy; wait for active runs to finish, cancel unneeded work, or retry shortly.",
+      "error.code.gpu_job_aborted": "The on-demand GPU child job was aborted during acquisition or execution; trigger a new run while the parent node is active.",
+      "error.code.gpu_job_child_unsettled": "An on-demand GPU child job is still active or unverified clean; the parent node remains held until child release is confirmed.",
+      "error.code.gpu_job_failed": "The on-demand GPU command exited with an error; open the GPU child node to inspect stdout and stderr logs.",
+      "error.code.gpu_job_timeout": "The on-demand GPU command exceeded its timebox and was terminated; optimize the command or raise the timeout and retry.",
+      "error.code.gpu_job_unsupported_in_sandbox": "This OpenSandbox node uses Node-Lifetime GPU mode or already holds GPU(s); run GPU commands via metainfer_sandbox directly or switch the project to On-Demand GPU mode.",
+      "error.code.gpu_lease_lost": "The cluster GPU lease was lost while running and the subprocess was terminated; check cluster health and retry.",
+      "error.code.gpu_pool_insufficient": "Requested GPU count exceeds the project GPU pool or this node’s requestedGpu budget; lower the count or increase the pool.",
+      "error.code.hardcoded_gpu_device": "Hardcoded GPU visibility variables (such as CUDA/HIP/ROCR_VISIBLE_DEVICES) were detected; remove them and rely on Host-injected isolation.",
+      "error.code.host_budget_held": "Budget or cleanup is still unresolved; the action is blocked",
+      "error.code.host_budget_permit": "Admission permit expired or changed concurrently; refresh the workspace and start the node again.",
+      "error.code.host_deadline": "The node exceeded its hard deadline; increase the timebox and retry if you want to continue.",
+      "error.code.human_confirmation_required": "This action needs a human confirmation; confirm it in the dialog and retry",
+      "error.code.invalid_needs": "Resource needs are invalid or exceed the project pools; check resource names and non-negative integer amounts.",
+      "error.code.invalid_repo": "The selected directory is not a valid repository path; check that the path exists and is accessible.",
+      "error.code.invalid_state": "This action is not valid for the current node or project mode; check node status, CPU-only flag, and GPU mode.",
+      "error.code.max_deferred_reached": "Deferred node limit reached; resume, clean up, or archive existing deferred nodes before deferring more.",
+      "error.code.max_nodes": "Project experiment node limit reached; raise maxNodes in Project Settings or archive unneeded branches.",
+      "error.code.merge_conflicts": "Merge conflicts were detected; open the merge node to resolve conflicts before clicking Finish Merge.",
+      "error.code.merge_disabled": "Multi-parent merges are disabled for this project; enable merge policy in Project Settings first.",
+      "error.code.merge_incomplete": "The merge worktree still has unresolved conflicts or pending steps; resolve all conflicts before finishing.",
+      "error.code.merge_prepare_failed": "Failed to prepare the merge worktree; confirm all selected parent nodes completed with valid commits.",
+      "error.code.model_not_allowed": "The chosen model is not allowed by this project; add it in Project Settings or pick an allowed model.",
+      "error.code.model_profile_unknown": "The referenced model profile was not found; check registered model options in Project Settings.",
+      "error.code.model_unresolved": "Could not resolve a valid model for this role; configure a role or default model in Project Settings.",
+      "error.code.needs_increase_requires_readmission": "A running node can only shrink resources; an increase requires re-admission",
+      "error.code.needs_required": "This node must declare resource needs (or cpuOnly for a pure-CPU node)",
+      "error.code.network_error": "Could not reach the Host service or the connection dropped; verify DSH is running and retry.",
+      "error.code.no_upgrade": "No stronger model tier is configured for escalation; add a higher-tier option in Project Settings first.",
+      "error.code.node_deadline_elapsed": "This node’s deadline has already elapsed; increase its timebox and retry.",
+      "error.code.node_not_cancellable": "This node is not in a cancellable state; refresh to view its latest status.",
+      "error.code.node_not_dispatchable": "This node is not eligible for dispatch; check its status, priority class, and pool limits.",
+      "error.code.node_not_editable": "This node cannot be edited in its current state",
+      "error.code.node_not_found": "The requested node was not found; it may have been removed or archived—refresh the DAG.",
+      "error.code.node_not_retryable": "Only failed or cancelled experiment nodes can be retried; check the node status first.",
+      "error.code.node_not_startable": "Only planned experiment nodes can be started directly; refresh or approve pending proposals first.",
+      "error.code.node_sealed": "This node already has children (sealed)",
+      "error.code.not_found": "The requested project or node was not found; refresh the list and try again.",
+      "error.code.nothing_to_push": "There are no new branches or tags to push to the remote.",
+      "error.code.persist_failed": "The Host failed to persist the latest state update; refresh to verify status and retry if needed.",
+      "error.code.priority_frozen": "Priority can only be changed while a node is planned or proposed; running and terminal nodes are frozen.",
+      "error.code.project_busy": "The project still has running nodes; stop them first",
+      "error.code.project_not_found": "The project was not found and may have been deleted; return to the project list.",
+      "error.code.provider_auth_failed": "Model provider authentication failed; check your API key or login state in DSH and retry.",
+      "error.code.provider_quota_exhausted": "Model provider quota is exhausted; wait for quota reset, switch accounts, or select another configured model.",
+      "error.code.provider_rate_limited": "Model provider rate limit reached; wait briefly and retry, or lower concurrent runs.",
+      "error.code.provider_unavailable": "Model provider is currently unavailable; retry shortly or switch to another configured model.",
+      "error.code.resource_not_available": "Requested resource is missing from project pools or exceeds available capacity; adjust needs or expand project pools.",
+      "error.code.restart_cluster_release_unconfirmed": "Host restarted while a cluster GPU lease was active; devices remain isolated until coordinator release is confirmed.",
+      "error.code.restart_sandbox_release_unconfirmed": "Host restarted while an ephemeral OpenSandbox GPU container was active; release reconciliation is pending confirmation.",
+      "error.code.runtime_disposed": "The Host runtime is shutting down or reloading; wait a moment and refresh the page.",
+      "error.code.sandbox_held": "Sandbox resources are held pending reconciliation; complete administrator cleanup verification before starting.",
+      "error.code.sandbox_input": "Invalid sandbox parameters; check image, resource amounts, and timeout limits before retrying.",
+      "error.code.sandbox_not_supported": "The configured sandbox site does not support this operation or setting; adjust settings or use another mode.",
+      "error.code.sandbox_release_unconfirmed": "Ephemeral OpenSandbox GPU container release has not been verified clean yet; the reservation stays held until reconciliation succeeds.",
+      "error.code.sandbox_unavailable": "OpenSandbox site is not configured or unavailable; check site configuration (local fallback is disabled).",
+      "error.code.sigkill_survived": "A subprocess survived forceful termination; devices are quarantined—inspect leftover host processes before reusing.",
+      "error.code.stale_basis": "The project or node changed concurrently; the stale update was rejected—refresh and retry.",
+      "error.code.unauthorized": "Missing or expired operator authorization; refresh the page to reacquire credentials.",
+      "error.code.unknown_command": "The running Host does not recognize this command; ensure Host and Client versions match and refresh.",
+      "error.code.unsupported": "This execution driver or node type does not support the requested action; review profile and node limits.",
+      "error.diagnostic.toggle": "Show sanitized technical details",
       "error.http": "Request failed (HTTP {status})",
       "error.network": "Could not reach the Host service",
       "error.nextStep": "Next step: {nextStep}",
+      "error.outcome.admission_in_progress": "Resource admission is already in progress; wait for it to finish without clicking again.",
+      "error.outcome.cluster_queued": "Queued waiting for free GPUs; the task will start automatically when capacity opens, or you can cancel the queue entry.",
+      "error.outcome.gpu_job_stop_unconfirmed": "On-demand GPU child stop or lease release is not yet confirmed; GPUs remain isolated until verified.",
+      "error.outcome.held_generic": "Action was held under Host safety isolation; inspect the node status and confirm cleanup before retrying.",
+      "error.outcome.host_already_active": "An active attempt is already running for this node; do not launch a duplicate.",
+      "error.outcome.host_cleanup_unconfirmed": "Prior process or worktree cleanup is unconfirmed; the node remains held until verified clean.",
+      "error.outcome.host_effects_unconfirmed": "External effects or resource reservations could not be confirmed; execution was held to avoid double allocation.",
+      "error.outcome.host_permit_lost": "The admission permit became invalid before launch; refresh and start the node again.",
+      "error.outcome.host_stop_unconfirmed": "Stop was requested, but process exit or device release is not yet confirmed; resources remain isolated until verified.",
+      "error.outcome.preflight_blocked": "Pre-launch environment or device preflight failed; fix the preflight issue shown in the inspector and start again.",
+      "error.outcome.queued_position": "Queued waiting for GPUs (position #{position}); the task will launch automatically when capacity frees up.",
       "error.unauthorized": "Not authorised",
       "error.unknown": "Request failed",
+      "gpuMode.scope.blocked.devicePolicy": "Physical GPU pinning or allowlist is active, so Node-Lifetime GPU mode is used.",
+      "gpuMode.scope.blocked.externalDriver": "Non-DSH execution drivers (such as Codex) lack the built-in on-demand GPU tool, so Node-Lifetime mode is used.",
+      "gpuMode.scope.blocked.merge": "Multi-parent merge nodes do not support On-Demand GPU mode.",
+      "gpuMode.scope.blocked.multiMachine": "Multi-machine tasks (machines > 1) require Node-Lifetime GPU mode; On-Demand GPU is disabled.",
+      "gpuMode.scope.blocked.opensandbox": "OpenSandbox container mode does not support Host On-Demand GPU jobs, so Node-Lifetime mode is used.",
+      "gpuMode.scope.blocked.readOnly": "Read-only sandbox mode disables Host On-Demand GPU jobs, so Node-Lifetime mode is used.",
+      "gpuMode.scope.blocked.remoteFleetOnly": "This cluster only has remote Fleet machines with no local GPUs; On-Demand GPU supports local single-machine execution only, so Node-Lifetime mode is used.",
+      "gpuMode.scope.summary": "Selectable across Local, single-machine Cluster, and OpenSandbox (including physical card allowlists with kernel cgroup or ephemeral container isolation). Excludes read-only, Codex/merge, and multi-machine Fleet; Node-Lifetime mode remains selectable.",
       "guide.arch.advisor": "Advisor / Reviewer",
       "guide.arch.advisorSub": "review · propose successors",
       "guide.arch.agents": "DSH Subagents",
@@ -2366,6 +2912,9 @@ window.__ModuleLoader__.load({
       "intake.creating": "Creating…",
       "intake.empty": "No messages yet. Start with the project goal, repository path and initial task.",
       "intake.error": "Conversation failed",
+      "intake.execution.locked": "The execution mode, card counts, device restrictions and dependency checks are fixed for this conversation. Confirming creation starts the root node.",
+      "intake.execution.mismatch": "The draft no longer matches your backend or card selection. Close it and start again.",
+      "intake.execution.next": "Next: describe the project",
       "intake.group.limits": "Concurrency and resources",
       "intake.group.repo": "Repository",
       "intake.group.research": "Research setup",
@@ -2374,12 +2923,14 @@ window.__ModuleLoader__.load({
       "intake.help.brief": "Research goal / background",
       "intake.help.initialPrompt": "Initial task for the root node",
       "intake.help.name": "Project display name",
-      "intake.help.pools": "Resource pools, e.g. {\"gpu\":4}",
-      "intake.help.repoPath": "Absolute path to a local git repository",
+      "intake.help.pools": "GPU count. 0 means CPU only. Use the resource limits selected by the user.",
+      "intake.help.repoPath": "Absolute path to an existing local directory. No Git setup required.",
       "intake.help.timeout": "Default node timebox in minutes",
-      "intake.intro": "Describe the project in conversation; the assistant fills the same fields as the manual form, and you confirm creation. Unfilled fields use defaults.",
+      "intake.intro": "Review the settings and physical GPU numbers. Confirming creates a local Git baseline if needed, then starts the root node.",
       "intake.missing": "Still required",
-      "intake.placeholder": "e.g. optimize Qwen3.8 in /home/sglang-das, correctness first, four local GPUs…",
+      "intake.pending": "Project “{name}” created. The root node has not started.",
+      "intake.pendingFallback": "Project created, but the root node has not started yet; open the project to inspect queue or resource status and start it.",
+      "intake.placeholder": "For example: optimize the operator in /data/project. Verify correctness before benchmarking.",
       "intake.preview": "Current form",
       "intake.ready": "Required fields complete; ready to create",
       "intake.send": "Send",
@@ -2389,17 +2940,27 @@ window.__ModuleLoader__.load({
       "intl.locale": "en-US",
       "landing.clusterConfig": "Cluster settings",
       "landing.delete": "Delete project",
-      "landing.delete.body": "The project record and node data are deleted. Git branches and tags are kept by default.",
+      "landing.delete.body": "The project record and node data will be deleted. Node worktrees, local Git branches and tags are kept by default.",
       "landing.delete.cancel": "Cancel",
       "landing.delete.close": "Close delete confirmation",
-      "landing.delete.confirm": "Delete project",
+      "landing.delete.confirm": "Confirm project deletion",
+      "landing.delete.confirmRefs": "Delete project and clean up local files and refs",
       "landing.delete.confirmTitle": "Delete project “{name}”?",
+      "landing.delete.deletedRefs": "Deleted local refs: {count}.",
+      "landing.delete.deletedWorktrees": "Node worktrees removed: {count}.",
       "landing.delete.deleting": "Deleting…",
+      "landing.delete.dismiss": "Dismiss cleanup report",
       "landing.delete.error": "Could not delete the project",
       "landing.delete.error.project_busy": "A node is still running in this project; it cannot be deleted",
       "landing.delete.error.project_not_found": "The project does not exist or was already deleted",
+      "landing.delete.kept": "Refs kept:",
+      "landing.delete.result": "Project “{name}” deleted · Local Git cleanup",
+      "landing.delete.scope": "Only items created by this project's nodes are eligible. Remote branches, remote tags and your other Git refs will not be deleted.",
+      "landing.delete.unknown": "No Git cleanup report was returned. Check your local branches and tags.",
       "landing.delete.warning": "This action cannot be undone.",
-      "landing.delete.worktrees": "Also delete node worktrees (Git branches and tags are kept)",
+      "landing.delete.warningRefs": "This cannot be undone. Back up any node files and commits you want to keep first.",
+      "landing.delete.warnings": "Cleanup warnings:",
+      "landing.delete.worktrees": "Also delete this project's node worktrees, local Git branches and tags",
       "landing.host.down": "Host service unavailable",
       "landing.host.ready": "Host service ready",
       "landing.host.version": "version {version}",
@@ -2408,6 +2969,7 @@ window.__ModuleLoader__.load({
       "landing.projects.error": "Could not load the project list",
       "landing.projects.loading": "Loading projects…",
       "landing.projects.mode.auto": "Auto",
+      "landing.projects.mode.autonomous": "Full Auto",
       "landing.projects.mode.manual": "Manual",
       "landing.projects.nodes": "{count} nodes",
       "landing.projects.open": "Open",
@@ -2415,7 +2977,16 @@ window.__ModuleLoader__.load({
       "landing.projects.updated": "Updated {time}",
       "log.type.advisor.finished": "advisor finished",
       "log.type.advisor.started": "advisor started",
+      "log.type.auto.approval": "Autonomous proposal approved",
+      "log.type.auto.decision": "Autonomous decision",
+      "log.type.auto.goal_check": "Autonomous goal check",
+      "log.type.auto.goal_reached": "Autonomous goal reached",
       "log.type.auto.paused": "auto paused",
+      "log.type.auto.phase_started": "Autonomous phase started",
+      "log.type.auto.recovery_backoff": "Autonomous recovery backoff",
+      "log.type.auto.recovery_created": "Autonomous recovery node created",
+      "log.type.auto.recovery_started": "Autonomous recovery started",
+      "log.type.auto.restart_resumed": "Autonomous mode resumed after restart",
       "log.type.auto.resumed": "auto resumed",
       "log.type.auto.started": "auto started",
       "log.type.auto.stopped": "auto stopped",
@@ -2433,6 +3004,7 @@ window.__ModuleLoader__.load({
       "log.type.node.messaged": "node message",
       "log.type.node.proposed": "node proposed",
       "log.type.node.rejected": "node rejected",
+      "log.type.node.retried": "Node retried",
       "log.type.node.sealed": "node sealed",
       "log.type.node.started": "node started",
       "log.type.node.terminated": "node terminated",
@@ -2441,7 +3013,6 @@ window.__ModuleLoader__.load({
       "log.type.node/resource_granted": "Node got resources",
       "log.type.node/resource_lost": "Node lost resources",
       "log.type.node/resource_waiting": "Node waiting for resources",
-      "log.type.node.retried": "Node retried",
       "log.type.project.created": "project created",
       "log.type.project.updated": "project updated",
       "log.type.scheduler.finished": "scheduler finished",
@@ -2479,15 +3050,45 @@ window.__ModuleLoader__.load({
       "wizard.creating": "Creating…",
       "wizard.error": "Could not create the project",
       "wizard.error.noProject": "The Host did not return a project id",
+      "wizard.execution.capacity": "Project GPU pool size",
+      "wizard.execution.cluster": "Cluster",
+      "wizard.execution.cluster.hint": "The coordinator allocates resources. Tasks use GPUs directly in the assigned machine’s working directory, without an image. Physical IDs require single-machine local placement.",
+      "wizard.execution.clusterDisabled": "The cluster is disabled. You can still create projects and run CPU tasks. Enable the coordinator before requesting GPUs.",
+      "wizard.execution.clusterEmpty": "No GPUs are registered with the coordinator. You can still configure the project and run CPU tasks.",
+      "wizard.execution.cpu": "0 means CPU only. The current limit is {max} GPU(s).",
+      "wizard.execution.fixed": "OpenSandbox: up to {pool} GPUs per pool, {perNode} per node and {minutes} minutes per fixed lease.",
+      "wizard.execution.invalid": "Check the GPU and machine counts. A node must fit both the project pool and the backend limits.",
+      "wizard.execution.local": "Local",
+      "wizard.execution.local.hint": "Use GPUs directly in the DSH machine’s working directory. No sandbox or container image is required.",
+      "wizard.execution.machines": "Optional for Cluster only. Leave blank for coordinator placement, or specify 1–8 machines, not exceeding the requested GPUs.",
+      "wizard.execution.noSite": "OpenSandbox is unavailable because no site is configured.",
+      "wizard.execution.nodeGpu": "Root node GPUs",
+      "wizard.execution.opensandbox": "OpenSandbox",
+      "wizard.execution.opensandbox.hint": "Run experiments in isolated containers at the configured site.",
+      "wizard.execution.policy": "The pool sets the project quota. Each node requests what it needs. Insufficient capacity never switches the backend automatically.",
+      "wizard.execution.range": "Enter an integer from {min} to {max}.",
+      "wizard.execution.reloadHost": "Updated capabilities are unavailable. Reload the MetaInfer Host and refresh this page before creating a project or cleaning up local Git refs.",
+      "wizard.execution.site": "Site: {site}",
+      "wizard.execution.title": "Execution mode",
       "wizard.git.install": "Install Git automatically",
       "wizard.git.installing": "Installing Git…",
+      "wizard.gpuMode.blockedHint": "On-demand GPU mode is disabled for read-only sandboxes, non-DSH drivers, multi-machine jobs, and remote-only Fleet clusters; Node-Lifetime mode is used.",
+      "wizard.gpuMode.hint": "On-demand mode keeps GPUs free while AI reads code or thinks, borrowing GPU only during gpu_job_run (using kernel cgroup isolation with physical card policies, or ephemeral GPU containers in OpenSandbox).",
+      "wizard.gpuMode.label": "GPU Allocation Mode",
+      "wizard.gpuMode.nodeLifetime": "Hold GPU for whole node (classic)",
+      "wizard.gpuMode.onDemand": "Thinking uses 0 GPU; borrow GPU on demand per experiment job",
       "wizard.initialPrompt": "Root node prompt",
       "wizard.initialPrompt.placeholder": "Describe the first experiment the root node should run, its constraints and the report it must produce.",
-      "wizard.intro": "Bind a Git repository and write the root node instruction.",
+      "wizard.intro": "Choose a local directory or remote repository and enter the root instructions. Local directories need no prior Git setup.",
       "wizard.limits": "Run limits",
       "wizard.maxNodeTimeoutMinutes": "Max node timebox",
       "wizard.maxNodes": "Max total nodes",
       "wizard.maxRunningNodes": "Max concurrent nodes",
+      "wizard.model.effort": "Thinking Effort",
+      "wizard.model.inherit": "Use DSH default",
+      "wizard.model.model": "Default Model",
+      "wizard.model.pickModelHint": "Select a specific model under this provider, or clear provider to inherit DSH default.",
+      "wizard.model.provider": "Default Provider",
       "wizard.name": "Project name",
       "wizard.name.placeholder": "Defaults to the repository directory name",
       "wizard.nodeTimeoutMinutes": "Default node timebox",
@@ -2497,12 +3098,15 @@ window.__ModuleLoader__.load({
       "wizard.pool.value": "Amount",
       "wizard.pools": "Resource pools",
       "wizard.pools.duplicate": "Resource names must be unique",
-      "wizard.pools.hint": "Key/value pairs, e.g. gpu: 1; the scheduler allocates nodes within pool capacity.",
+      "wizard.pools.hint": "Optional: add other resources such as cpu. Set card counts under Execution mode above.",
       "wizard.pools.required": "At least one valid resource pool is required",
+      "wizard.repo.allowNestedRepo": "Allow standalone git init inside a parent repo subdir",
       "wizard.repo.baseBranch": "Base branch",
       "wizard.repo.branches": "{count} branches",
       "wizard.repo.clean": "Working tree clean",
       "wizard.repo.commit": "Base commit",
+      "wizard.repo.createHint": "Directory does not exist yet. Creating the project will automatically mkdir, git init -b main, and create an initial commit.",
+      "wizard.repo.createIfMissing": "Auto-create missing directory & git init (main)",
       "wizard.repo.dirty": "Working tree has uncommitted changes",
       "wizard.repo.error": "Repository setup failed",
       "wizard.repo.error.bad_path": "Invalid path: enter an absolute local directory or a Git repository URL",
@@ -2518,8 +3122,10 @@ window.__ModuleLoader__.load({
       "wizard.repo.error.remote_cache_invalid": "The local cached clone is damaged",
       "wizard.repo.error.remote_clone_failed": "Could not clone the remote repository",
       "wizard.repo.error.remote_invalid": "Unrecognised repository address",
+      "wizard.repo.error.repo_index_not_empty": "Staged files were left untouched. Resolve the staged changes or choose another directory.",
       "wizard.repo.error.repo_init_failed": "Could not initialise the repository or create the initial commit",
       "wizard.repo.error.repo_not_found": "The directory does not exist",
+      "wizard.repo.error.repo_not_root": "This directory belongs to a parent Git repository. Choose its root or a standalone directory.",
       "wizard.repo.gitDir": "Git directory",
       "wizard.repo.hint.bad_path": "Windows example: D:\\work\\repo; remote example: https://github.com/owner/repo.",
       "wizard.repo.hint.bare": "Choose a normal repository with a working tree.",
@@ -2529,14 +3135,17 @@ window.__ModuleLoader__.load({
       "wizard.repo.hint.git_install_unsupported": "Install manually: run winget install --id Git.Git -e on Windows, brew install git on macOS, or use the system package manager on Linux.",
       "wizard.repo.hint.git_missing": "Click “Install Git automatically” below, or install Git from git-scm.com and retry.",
       "wizard.repo.hint.invalid_repo": "Enter an existing local directory or a reachable repository URL.",
-      "wizard.repo.hint.no_commits": "Create one commit in the repository, then retry.",
-      "wizard.repo.hint.not_git": "Check that the directory is writable, or run git init and a first commit there, then retry.",
+      "wizard.repo.hint.no_commits": "Check the branch and repository state or choose a new standalone directory.",
+      "wizard.repo.hint.not_git": "Choose a writable standalone directory and retry.",
       "wizard.repo.hint.remote_cache_invalid": "Delete the cache directory shown in the message, then retry.",
       "wizard.repo.hint.remote_clone_failed": "Check the address, network and access rights; private repositories need local Git credentials.",
       "wizard.repo.hint.remote_invalid": "Use https://, ssh://, git@host:owner/repo or file:// form.",
-      "wizard.repo.hint.repo_init_failed": "Check directory permissions, or run git init and git commit manually, then retry.",
+      "wizard.repo.hint.repo_init_failed": "Check write access and available disk space, then retry.",
       "wizard.repo.hint.repo_not_found": "Create the directory first, or choose an existing one.",
+      "wizard.repo.initHint": "The first local commit includes eligible source and text files. Ignored or filtered files stay outside node worktrees.",
+      "wizard.repo.pendingInit": "Git will be initialized when you create the project",
       "wizard.repo.prepared.initialCommit": "Initial commit created",
+      "wizard.repo.prepared.localCreate": "Will auto-create directory",
       "wizard.repo.prepared.localInit": "Initialised and committed automatically",
       "wizard.repo.prepared.remoteCache": "Reused the local cache",
       "wizard.repo.prepared.remoteClone": "Cloned into the local cache",
@@ -2549,6 +3158,7 @@ window.__ModuleLoader__.load({
       "wizard.required.name": "Enter a project name",
       "wizard.required.prompt": "Enter the root node prompt",
       "wizard.required.repo": "Validate a repository and choose a base branch first",
+      "wizard.section.model": "Model, Thinking & GPU Strategy",
       "wizard.section.repo": "① Bind a Git repository",
       "wizard.section.research": "② Research setup",
       "wizard.timeouts": "Time limits (minutes)",
@@ -2593,8 +3203,50 @@ window.__ModuleLoader__.load({
       "ws.audit.ledger.title": "Hypothesis ledger",
       "ws.audit.openNode": "Open node",
       "ws.audit.refresh": "Refresh",
+      "ws.audit.tail": "Only the latest 1,000 events are shown.",
       "ws.audit.title": "Audit · disputes",
-      "ws.auto.budget.cycles": "Max cycles: {count}",
+      "ws.auto.autonomous.bestNode": "Best {nodeId}",
+      "ws.auto.autonomous.briefFallback": "Project brief: {brief}",
+      "ws.auto.autonomous.confirmIntro": "Full-permission auto drives experiments autonomously within your budgets and safety boundaries, auto-approving standard technical proposals and creating recovery nodes when blocked.",
+      "ws.auto.autonomous.confirmTitle": "Start Full-Permission Auto?",
+      "ws.auto.autonomous.continueOptimize": "Continue optimizing",
+      "ws.auto.autonomous.deliverBest": "Deliver {nodeId} to main",
+      "ws.auto.autonomous.error.extraPhases": "Extra planning phases must be an integer between {min} and {limit}",
+      "ws.auto.autonomous.error.goalPolicy": "Choose a valid goal policy",
+      "ws.auto.autonomous.error.goalTooLong": "Goal cannot exceed {max} characters",
+      "ws.auto.autonomous.error.maxRecoveries": "Max recoveries must be an integer between {min} and {limit}",
+      "ws.auto.autonomous.extraPhasesHint": "Automatically start another planning phase after maxCycles (integer {min}–{max}, default 0); does not reset wall-clock, spend, recoveries, or node caps",
+      "ws.auto.autonomous.extraPhasesLabel": "Extra planning phases (advanced)",
+      "ws.auto.autonomous.goalHint": "{count}/{max} chars · Uses project brief when empty",
+      "ws.auto.autonomous.goalInProgress": "Goal in progress",
+      "ws.auto.autonomous.goalLabel": "Goal (optional)",
+      "ws.auto.autonomous.goalPlaceholder": "Describe the target metric or acceptance goal; leave empty to use the project brief",
+      "ws.auto.autonomous.goalPolicy.optimize": "Keep optimizing within budget",
+      "ws.auto.autonomous.goalPolicy.stop": "Stop when goal is reached",
+      "ws.auto.autonomous.goalPolicyHint.optimize": "Continue exploring improvements after reaching the goal until a budget limit or manual stop.",
+      "ws.auto.autonomous.goalPolicyHint.stop": "Pause immediately once the goal is reached and highlight the best node.",
+      "ws.auto.autonomous.goalPolicyLabel": "When goal is reached",
+      "ws.auto.autonomous.goalReached": "Goal reached",
+      "ws.auto.autonomous.goalReachedOptimizing": "Goal reached · Optimizing",
+      "ws.auto.autonomous.lastAction": "Action: {text}",
+      "ws.auto.autonomous.locateBestNode": "Locate best node {nodeId} in the DAG",
+      "ws.auto.autonomous.maxRecoveriesHint": "Maximum autonomous recovery nodes allowed (integer {min}–{max}, default 6)",
+      "ws.auto.autonomous.maxRecoveriesLabel": "Max recoveries",
+      "ws.auto.autonomous.paused": "Full Auto paused",
+      "ws.auto.autonomous.phase": "Phase {phase}/{total}",
+      "ws.auto.autonomous.policyShort.optimize": "Keep optimizing",
+      "ws.auto.autonomous.policyShort.stop": "Stop on goal",
+      "ws.auto.autonomous.recoveries": "Recoveries {used}/{max}",
+      "ws.auto.autonomous.resume": "Resume Full Auto",
+      "ws.auto.autonomous.resumeOnRestart": "Resume full-permission auto after Host restart (preserves recovery count and budgets)",
+      "ws.auto.autonomous.running": "Full Auto running",
+      "ws.auto.autonomous.scope.approve": "Auto-approve standard technical proposals (high-risk or out-of-bounds actions are still blocked and paused for human review)",
+      "ws.auto.autonomous.scope.bounds": "Project cycle, wall-clock, node, token, cost caps and isolation boundaries always apply; no silent privilege escalation or budget bypass",
+      "ws.auto.autonomous.scope.goal": "Once the goal is reached, follow your chosen policy: stop immediately or keep optimizing within budget",
+      "ws.auto.autonomous.scope.recover": "Automatically diagnose failures or stalls and create recovery nodes (capped by the max recoveries limit below)",
+      "ws.auto.autonomous.scopeTitle": "Authorized Scope & Safety Boundaries",
+      "ws.auto.autonomous.start": "Start Full Auto",
+      "ws.auto.budget.cycles": "Cycles per run: {count}",
       "ws.auto.budget.idle": "Idle fuse: {count} consecutive cycles without progress",
       "ws.auto.budget.nodes": "Max nodes: {count}",
       "ws.auto.budget.wallClock": "Max wall clock: {hours} h",
@@ -2603,63 +3255,72 @@ window.__ModuleLoader__.load({
       "ws.auto.confirmIntro": "Auto mode keeps calling models and using resources until any budget limit pauses it.",
       "ws.auto.confirmTitle": "Switch to auto mode?",
       "ws.auto.cost": "cost {used}/{max}",
-      "ws.auto.costHint": "This keeps consuming model quota and resources.",
-      "ws.auto.cycles": "cycle {count}/{max}",
+      "ws.auto.costHint": "Manual restarts reset cycle and idle counts. Project node, token and cost limits still apply.",
+      "ws.auto.cycles": "This run: {count}/{max} cycles",
       "ws.auto.elapsed": "elapsed {time}",
       "ws.auto.error": "Auto mode action failed",
       "ws.auto.off": "Manual",
       "ws.auto.pause.awaitingConfirmation": "Waiting for proposal approval",
+      "ws.auto.pause.deadlock": "All branches deadlocked",
       "ws.auto.pause.errors": "Too many consecutive errors",
+      "ws.auto.pause.goalReached": "Goal reached",
       "ws.auto.pause.hostRestarted": "Auto mode stopped after the Host restarted; confirm to resume",
       "ws.auto.pause.idle": "Idle fuse tripped",
       "ws.auto.pause.maxCost": "Cost budget reached",
-      "ws.auto.pause.maxCycles": "Max cycles reached",
+      "ws.auto.pause.maxCycles": "Cycle limit reached for this run",
+      "ws.auto.pause.maxDeferred": "Too many deferred nodes",
       "ws.auto.pause.maxNodes": "Max nodes reached",
+      "ws.auto.pause.maxNodesHint": "Active experiment nodes reached maxNodes ({{max}}); raise Max total nodes in Settings or archive unneeded branches before resuming.",
       "ws.auto.pause.maxTokens": "Token budget reached",
+      "ws.auto.pause.maxTotalWallClock": "Cumulative wall-clock budget reached",
       "ws.auto.pause.maxWallClock": "Max wall clock reached",
+      "ws.auto.pause.needUserDecision": "Your decision is needed",
       "ws.auto.pause.noProgress": "No progress for several cycles",
+      "ws.auto.pause.quota_backoff": "Provider quota exhausted; waiting for reset",
+      "ws.auto.pause.recoveryBlocked": "Automatic recovery blocked; human input required",
+      "ws.auto.pause.recoveryExhausted": "Automatic recovery quota exhausted",
       "ws.auto.pause.resourcesQueued": "Queued for cluster resources",
       "ws.auto.pause.unknown": "Unknown reason",
       "ws.auto.paused": "Auto paused",
-      "ws.auto.resume": "Resume",
+      "ws.auto.resume": "Resume with a fresh cycle count",
       "ws.auto.running": "Auto running",
       "ws.auto.start": "Start auto mode",
       "ws.auto.stepOnlyManual": "Stop auto mode before stepping manually",
       "ws.auto.stop": "Stop",
+      "ws.auto.stopUnconfirmed": "Auto scheduler stopped, but {count} running task(s) did not confirm termination (resources remain isolated/held): {nodes}",
+      "ws.auto.switchRequiresStop": "Stop the current auto mode before switching tiers",
       "ws.auto.title": "Auto mode",
       "ws.auto.tokens": "tokens {used}/{max}",
+      "ws.auto.totalCycles": "{count} cycles in total",
       "ws.auto.viewPending": "View pending proposals",
       "ws.auto.waiting": "Waiting for approval",
-      "ws.auto.waiting.generic": "Waiting",
-      "ws.auto.waiting.capacityFull": "Waiting for a free run slot",
-      "ws.auto.waiting.awaitingGpu": "Waiting for GPU quota",
       "ws.auto.waiting.awaitingConfirmation": "Waiting for human confirmation",
+      "ws.auto.waiting.awaitingGpu": "Waiting for GPU quota",
+      "ws.auto.waiting.capacityFull": "Waiting for a free run slot",
+      "ws.auto.waiting.generic": "Waiting",
       "ws.auto.waiting.quota_backoff": "Quota backoff",
-      "error.code.human_confirmation_required": "This action needs a human confirmation; confirm it in the dialog and retry",
-      "error.code.claim_evidence_required": "This action needs more verified evidence before it can run",
-      "error.code.chief_confirmation_required": "This action still needs the chief confirmation",
-      "error.code.appeal_window_required": "The appeal window is still open; the action cannot run yet",
-      "error.code.needs_required": "This node must declare resource needs (or cpuOnly for a pure-CPU node)",
-      "error.code.needs_increase_requires_readmission": "A running node can only shrink resources; an increase requires re-admission",
-      "error.code.node_not_editable": "This node cannot be edited in its current state",
-      "error.code.git_missing": "Git was not found: install Git, or start DSH where git is on PATH",
-      "error.code.project_busy": "The project still has running nodes; stop them first",
-      "error.code.node_sealed": "This node already has children (sealed)",
-      "error.code.host_budget_held": "Budget or cleanup is still unresolved; the action is blocked",
       "ws.back": "← Projects",
       "ws.busy": "Working…",
+      "ws.cancel.confirmBody": "This interrupts the current attempt and releases its resources; the node is marked cancelled and any commits already made are kept. Stop it?",
+      "ws.cancel.confirmLabel": "Stop node",
+      "ws.cancel.confirmTitle": "Stop the running node?",
+      "ws.cancel.queue": "Cancel queued node",
+      "ws.cancel.queueBody": "Cancel this queued request? The node will be marked cancelled. If the node has already started, the current run will also stop.",
       "ws.canvas.empty": "No nodes — check the project state and refresh.",
       "ws.canvas.fit": "Fit",
+      "ws.canvas.gpuJobsToggleHint": "Toggle historical on-demand GPU job child cards on the DAG canvas (running/unconfirmed jobs always stay visible)",
+      "ws.canvas.hideGpuJobs": "Hide GPU jobs ({count})",
       "ws.canvas.hint": "Drag to pan · scroll to zoom · click a node for details",
-      "ws.canvas.searchPlaceholder": "Search node id or title",
+      "ws.canvas.label": "experiment DAG canvas",
       "ws.canvas.searchGo": "Go",
       "ws.canvas.searchHint": "Type a node id (or part of a title) and press Enter; shortcut / or Ctrl+F",
       "ws.canvas.searchHit": "Located {id}",
-      "ws.canvas.searchMiss": "No matching node",
       "ws.canvas.searchMatches": "{count} matches ({index}/{count})",
+      "ws.canvas.searchMiss": "No matching node",
       "ws.canvas.searchNext": "Next match",
+      "ws.canvas.searchPlaceholder": "Search node id or title",
       "ws.canvas.searchPrev": "Previous match",
-      "ws.canvas.label": "experiment DAG canvas",
+      "ws.canvas.showGpuJobs": "Show GPU jobs ({count})",
       "ws.canvas.zoomIn": "Zoom in",
       "ws.canvas.zoomOut": "Zoom out",
       "ws.card.remaining": "⏱ {time}",
@@ -2755,11 +3416,11 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.error.busy": "A node still holds a GPU lease, so the cluster configuration cannot be applied; wait for it to finish or stop the node and retry.",
       "ws.clusterConfig.error.invalid": "Invalid cluster configuration",
       "ws.clusterConfig.error.unavailable": "Cluster administration is not enabled on the Host",
-      "ws.clusterConfig.fleet.baremetal.hint": "Bare metal (runtime=none): SSH executes directly on the remote host; no container name/workdir is needed. Use pathMap to map the worktree to a remote-visible path and make sure the code and Python/DCU environment already exist there.",
+      "ws.clusterConfig.fleet.baremetal.hint": "Run directly over SSH using the remote machine’s GPUs and native environment. No image is required. Check that the worktree is accessible and that Python dependencies and drivers are installed.",
       "ws.clusterConfig.fleet.container.env": "Environment (one KEY=VALUE per line)",
       "ws.clusterConfig.fleet.container.env.invalid": "Each environment line must be KEY=VALUE",
       "ws.clusterConfig.fleet.container.name": "Container name",
-      "ws.clusterConfig.fleet.container.runtime": "Container runtime",
+      "ws.clusterConfig.fleet.container.runtime": "Execution method",
       "ws.clusterConfig.fleet.container.user": "Container user",
       "ws.clusterConfig.fleet.container.workdir": "Container workdir",
       "ws.clusterConfig.fleet.devices": "Devices",
@@ -2771,9 +3432,11 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.fleet.devices.memory": "Memory MiB",
       "ws.clusterConfig.fleet.devices.model": "Model",
       "ws.clusterConfig.fleet.devices.remove": "Remove device",
+      "ws.clusterConfig.fleet.direct": "Direct SSH",
       "ws.clusterConfig.fleet.enabled": "Enable remote fleet",
       "ws.clusterConfig.fleet.hide": "Hide remote fleet settings",
-      "ws.clusterConfig.fleet.hint": "The DSH control machine may have no local GPU; workers execute over SSH inside remote containers while the code/worktree lives on shared NFS. Set a path map when the container sees a different path (Windows paths such as C:\\... must map to a POSIX/NFS path inside the Linux container).",
+      "ws.clusterConfig.fleet.hint": "New machines default to direct SSH. Cluster projects require direct execution. Existing machines are not changed automatically. Map the shared worktree if the local and remote paths differ.",
+      "ws.clusterConfig.fleet.legacyHint": "This container configuration is for legacy projects. Before using this machine for a project explicitly set to Cluster, ask an administrator to verify its native environment, select Direct SSH and save.",
       "ws.clusterConfig.fleet.machine.add": "+ Add remote machine",
       "ws.clusterConfig.fleet.machine.advanced": "Machine advanced settings",
       "ws.clusterConfig.fleet.machine.id": "machineId",
@@ -2789,7 +3452,7 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.fleet.machines": "Remote machines",
       "ws.clusterConfig.fleet.machines.empty": "No remote machines yet",
       "ws.clusterConfig.fleet.masterPort": "Master port",
-      "ws.clusterConfig.fleet.pathMap": "Global path map (local → container/NFS)",
+      "ws.clusterConfig.fleet.pathMap": "Global path map (local → remote worktree)",
       "ws.clusterConfig.fleet.pathMap.add": "+ Add path mapping",
       "ws.clusterConfig.fleet.pathMap.from": "Local path",
       "ws.clusterConfig.fleet.pathMap.remove": "Remove path mapping",
@@ -2879,9 +3542,6 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveBody": "The node joins the planned queue; if it is the parent's first child the parent is sealed.",
       "ws.confirm.approveTitle": "Approve this proposal?",
       "ws.confirm.cancel": "Cancel",
-      "ws.cancel.confirmTitle": "Stop the running node?",
-      "ws.cancel.confirmBody": "This interrupts the current attempt and releases its resources; the node is marked cancelled and any commits already made are kept. Stop it?",
-      "ws.cancel.confirmLabel": "Stop node",
       "ws.confirm.close": "Close confirmation",
       "ws.confirm.reject": "Reject",
       "ws.confirm.rejectBody": "The proposal is deleted and the parent stays unsealed.",
@@ -2903,23 +3563,23 @@ window.__ModuleLoader__.load({
       "ws.copilot.layoutProbeCopied": "Layout chain copied",
       "ws.copilot.layoutProbeFailed": "Copy failed; select the text below manually",
       "ws.copilot.layoutProbeHint": "Collect the embedded native layout chain as text you can paste back",
-      "ws.copilot.loadError": "Could not load the conversation",
-      "ws.copilot.loading": "Preparing the native Copilot session…",
-      "ws.copilot.nativeTitle": "Project Copilot (native session)",
-      "ws.copilot.newSession": "＋ New session",
-      "ws.copilot.model.label": "Next-turn model",
-      "ws.copilot.model.current": "Current session model",
-      "ws.copilot.model.unknown": "unknown",
-      "ws.copilot.model.keep": "Keep current",
-      "ws.copilot.model.keepCurrent": "Keep current · {model}",
-      "ws.copilot.model.switch": "Switch Copilot model",
-      "ws.copilot.model.save": "Save model",
-      "ws.copilot.model.created": "Created with · {model}",
-      "ws.copilot.model.createdAt": "created",
-      "ws.copilot.model.invalid": "Invalid model",
-      "ws.copilot.noSessions": "No private session yet",
       "ws.copilot.legacyOpenFailed": "This legacy conversation could not be opened in the native view.",
       "ws.copilot.legacyTag": "[legacy]",
+      "ws.copilot.loadError": "Could not load the conversation",
+      "ws.copilot.loading": "Preparing the native Copilot session…",
+      "ws.copilot.model.created": "Created with · {model}",
+      "ws.copilot.model.createdAt": "created",
+      "ws.copilot.model.current": "Current session model",
+      "ws.copilot.model.invalid": "Invalid model",
+      "ws.copilot.model.keep": "Keep current",
+      "ws.copilot.model.keepCurrent": "Keep current · {model}",
+      "ws.copilot.model.label": "Next-turn model",
+      "ws.copilot.model.save": "Save model",
+      "ws.copilot.model.switch": "Switch Copilot model",
+      "ws.copilot.model.unknown": "unknown",
+      "ws.copilot.nativeTitle": "Project Copilot (native session)",
+      "ws.copilot.newSession": "＋ New session",
+      "ws.copilot.noSessions": "No private session yet",
       "ws.copilot.openNative": "Open in DSH native window",
       "ws.copilot.openTrajectory": "Open native trajectory in DSH",
       "ws.copilot.pending": "Copilot is analyzing the whole project…",
@@ -2940,6 +3600,13 @@ window.__ModuleLoader__.load({
       "ws.cost.chip": "${amount}",
       "ws.cost.total": "Cumulative cost",
       "ws.cost.unpriced": "unpriced",
+      "ws.dag.parentGpuCount": "GPU jobs ×{total}",
+      "ws.dag.parentGpuRunning": "GPU active {running}/{total}",
+      "ws.deliver.button": "Deliver to Main Directory",
+      "ws.deliver.done": "Delivered {node} → {branch} (main updated: {applied})",
+      "ws.deliver.failed": "Delivery failed: {error}",
+      "ws.deliver.running": "Delivering…",
+      "ws.deliver.skipped": "Working tree has uncommitted changes; delivery was safely skipped",
       "ws.dirty": "Uncommitted changes",
       "ws.escalate.action": "⇧ Retry with a stronger model",
       "ws.escalate.busy": "Escalating…",
@@ -3144,6 +3811,54 @@ window.__ModuleLoader__.load({
       "ws.gc.run": "GC run",
       "ws.gc.summary": "Summary",
       "ws.gc.title": "Postmortem (GC)",
+      "ws.gpu.accountingTitle": "GPU budget & live occupancy",
+      "ws.gpu.cpuOnlyChip": "CPU-only (0 GPU)",
+      "ws.gpu.onDemandDual": "On-demand budget ≤{requested} GPU · Held {held} GPU",
+      "ws.gpuJob.allocatedDevices": "Allocated physical GPUs",
+      "ws.gpuJob.badge": "On-Demand GPU Job",
+      "ws.gpuJob.broker": "Resource broker",
+      "ws.gpuJob.brokerCluster": "Cluster coordinator",
+      "ws.gpuJob.brokerLocal": "Local resource pool",
+      "ws.gpuJob.brokerOpenSandbox": "OpenSandbox ephemeral GPU container",
+      "ws.gpuJob.cancel": "Cancel GPU job",
+      "ws.gpuJob.chipHeldCount": "Holding {count} GPU",
+      "ws.gpuJob.chipHeldDevices": "Holding {count} GPU [{devices}]",
+      "ws.gpuJob.chipReleasedCount": "Released (used {count} GPU)",
+      "ws.gpuJob.chipReleasedDevices": "Released (used {count} GPU [{devices}])",
+      "ws.gpuJob.command": "Command",
+      "ws.gpuJob.cwd": "Subdirectory",
+      "ws.gpuJob.detailHint": "Materialized by the parent worker via gpu_job_run to record one exclusive GPU execution; never seals the parent and never counts toward maxNodes.",
+      "ws.gpuJob.detailTitle": "On-Demand GPU Job Details",
+      "ws.gpuJob.duration": "Duration",
+      "ws.gpuJob.durationRunning": "Running",
+      "ws.gpuJob.durationSeconds": "{seconds}s",
+      "ws.gpuJob.exitCode": "Exit code",
+      "ws.gpuJob.exitCodeChip": "Exit {code}",
+      "ws.gpuJob.gpuCount": "Requested GPUs",
+      "ws.gpuJob.inspectChild": "Inspect {id}",
+      "ws.gpuJob.isolation": "Hardware isolation",
+      "ws.gpuJob.isolationCgroup": "Linux cgroup kernel device isolation",
+      "ws.gpuJob.isolationEnv": "Environment variable isolation",
+      "ws.gpuJob.isolationOpenSandbox": "OpenSandbox ephemeral container",
+      "ws.gpuJob.jobId": "Job ID",
+      "ws.gpuJob.loadingLogs": "Loading full command and output logs…",
+      "ws.gpuJob.occupancy": "Device occupancy",
+      "ws.gpuJob.occupancyHeld": "Held ({count} GPU)",
+      "ws.gpuJob.occupancyReleased": "Released (verified)",
+      "ws.gpuJob.openParent": "Open parent node",
+      "ws.gpuJob.status.aborted": "Aborted",
+      "ws.gpuJob.status.lease_lost": "Lease lost",
+      "ws.gpuJob.status.persist_failed": "Persist failed",
+      "ws.gpuJob.status.release_unconfirmed": "Release unconfirmed",
+      "ws.gpuJob.status.sigkill_survived": "Process survived kill",
+      "ws.gpuJob.status.timed_out": "Timed out",
+      "ws.gpuJob.status.unverified_restart": "Restart unverified",
+      "ws.gpuJob.stderr": "Standard error (tail)",
+      "ws.gpuJob.stdout": "Standard output (tail)",
+      "ws.gpuJob.summaryRow": "Devices [{devices}] · {occupancy} · {duration}",
+      "ws.gpuJob.unconfirmedBadge": "Cleanup unconfirmed",
+      "ws.gpuJob.unconfirmedGeneric": "GPU process exit or lease release is not yet confirmed; devices remain isolated.",
+      "ws.gpuJobs.title": "On-Demand GPU Sub-Jobs",
       "ws.held": "{key} held {held}",
       "ws.history.open": "History",
       "ws.history.openHint": "Open the DAG change log (WAL) and the growth replay",
@@ -3157,6 +3872,7 @@ window.__ModuleLoader__.load({
       "ws.inspector.completedAt": "Completed",
       "ws.inspector.createdAt": "Created",
       "ws.inspector.createdBy": "Created by",
+      "ws.inspector.detailUnavailable": "Could not load full node details. Retry before editing the prompt or success criteria.",
       "ws.inspector.empty": "Select a node on the canvas or in the task list.",
       "ws.inspector.error": "Save failed",
       "ws.inspector.errorLabel": "Error",
@@ -3189,6 +3905,27 @@ window.__ModuleLoader__.load({
       "ws.inspector.updatedAt": "Updated",
       "ws.inspector.worktree": "Worktree path",
       "ws.inspector.worktreeRoot": "Worktree root",
+      "ws.lineage.ancestors": "Ancestor chain (root → parent)",
+      "ws.lineage.attempts": "attempts",
+      "ws.lineage.busy": "Building…",
+      "ws.lineage.children": "First-level children",
+      "ws.lineage.counts": "Ancestors {ancestors} · first-level children {children}",
+      "ws.lineage.createdAt": "Generated at",
+      "ws.lineage.download": "Download lineage report",
+      "ws.lineage.duration": "duration",
+      "ws.lineage.empty": "No lineage to export",
+      "ws.lineage.error": "Error",
+      "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
+      "ws.lineage.preview": "Preview lineage",
+      "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
+      "ws.lineage.previewTitle": "Lineage · {id}",
+      "ws.lineage.project": "Project",
+      "ws.lineage.result": "Result",
+      "ws.lineage.self": "Current node",
+      "ws.lineage.summary": "Summary",
+      "ws.lineage.timebox": "Timebox",
+      "ws.lineage.title": "Node lineage · {id}",
+      "ws.lineage.tokens": "tokens",
       "ws.loadError": "Could not load project state",
       "ws.loading": "Loading project state…",
       "ws.loadingHint": "state / events polls back off 1.5s → 3s → 5s while failing.",
@@ -3207,27 +3944,6 @@ window.__ModuleLoader__.load({
       "ws.menu.createMerge": "Create merge node",
       "ws.menu.detail": "Open details",
       "ws.menu.escalate": "Escalate model",
-      "ws.lineage.title": "Node lineage · {id}",
-      "ws.lineage.project": "Project",
-      "ws.lineage.createdAt": "Generated at",
-      "ws.lineage.counts": "Ancestors {ancestors} · first-level children {children}",
-      "ws.lineage.ancestors": "Ancestor chain (root → parent)",
-      "ws.lineage.self": "Current node",
-      "ws.lineage.children": "First-level children",
-      "ws.lineage.timebox": "Timebox",
-      "ws.lineage.summary": "Summary",
-      "ws.lineage.result": "Result",
-      "ws.lineage.attempts": "attempts",
-      "ws.lineage.duration": "duration",
-      "ws.lineage.tokens": "tokens",
-      "ws.lineage.error": "Error",
-      "ws.lineage.download": "Download lineage report",
-      "ws.lineage.preview": "Preview lineage",
-      "ws.lineage.previewHint": "Preview the lineage report in MetaInfer (no download)",
-      "ws.lineage.previewTitle": "Lineage · {id}",
-      "ws.lineage.busy": "Building…",
-      "ws.lineage.hint": "Highlight every ancestor plus first-level children and export as Markdown",
-      "ws.lineage.empty": "No lineage to export",
       "ws.menu.files": "Browse files",
       "ws.menu.fit": "Fit view",
       "ws.menu.native": "Open native session",
@@ -3279,14 +3995,16 @@ window.__ModuleLoader__.load({
       "ws.merge.selected": "Selected {count}/{max}",
       "ws.merge.state.clean": "Clean",
       "ws.merge.state.committed": "Committed",
-      "ws.merge.state.failed": "Merge failed",
       "ws.merge.state.conflict": "Conflict",
+      "ws.merge.state.failed": "Merge failed",
       "ws.merge.state.pending": "Pending",
       "ws.merge.submit": "Create merge node",
       "ws.merge.title": "Merge state",
       "ws.mode": "Mode",
       "ws.mode.auto": "Auto",
       "ws.mode.autoHint": "Auto mode arrives in a later phase",
+      "ws.mode.autonomous": "Full Auto",
+      "ws.mode.autonomousHint": "Full-permission auto: auto-approve standard technical proposals, create recovery nodes when blocked, and pursue the goal",
       "ws.mode.manual": "Manual",
       "ws.model.catalogEmpty": "The model catalog is empty; provider/model cannot be chosen right now.",
       "ws.model.context": "context {count}",
@@ -3347,6 +4065,8 @@ window.__ModuleLoader__.load({
       "ws.native.sessionId": "Session",
       "ws.native.title": "Session & trajectory (DSH native)",
       "ws.native.trajectory": "Open trajectory in DSH",
+      "ws.needs.cpuOnlyHint": "This node is marked CPU-only (cpuOnly) and cannot request GPUs or invoke gpu_job_run.",
+      "ws.needs.gpuAccounting": "GPU accounting: {summary} (editing GPU count in on-demand mode updates the node’s on-demand budget while thinking stays at 0 GPU).",
       "ws.needs.machines": "machines (remote machine count)",
       "ws.needs.noPools": "This project has no resource-pool keys, so needs cannot be added.",
       "ws.needs.poolKey": "Resource key",
@@ -3360,6 +4080,9 @@ window.__ModuleLoader__.load({
       "ws.nodeTrace.open": "Open",
       "ws.nodeTrace.scanning": "Scanning…",
       "ws.nodeTrace.title": "Profile traces",
+      "ws.notify.browserTitle": "MetaInfer Alert: {name}",
+      "ws.notify.pausedBody": "Auto mode paused ({reason}). Check the workspace.",
+      "ws.notify.waitingBody": "New experiment proposals are waiting for your approval.",
       "ws.obs.close": "Close observability",
       "ws.obs.endpoints": "real endpoints: /state /status /metrics /events /explain /intents /experts",
       "ws.obs.failures.count": "{count}×",
@@ -3537,6 +4260,7 @@ window.__ModuleLoader__.load({
       "ws.settings.advisorMaySelectModels": "Let the advisor choose models",
       "ws.settings.advisorTimeoutSeconds": "Advisor timeout (seconds)",
       "ws.settings.advisorTimeoutSeconds.hint": "Maximum wait for one advisor/reviewer run; default 240 s (30-1800).",
+      "ws.settings.autoDeliverBest": "Auto-deliver best completed node when run finishes",
       "ws.settings.autoUpgrade": "Auto-upgrade model after failures",
       "ws.settings.cluster.connected": "coordinator connected",
       "ws.settings.cluster.disconnected": "coordinator disconnected",
@@ -3550,6 +4274,8 @@ window.__ModuleLoader__.load({
       "ws.settings.clusterPriority.invalid": "Cluster scheduling priority must be between 0 and 100",
       "ws.settings.clusterPriorityHint": "When several projects contend for the same GPU, higher values are granted coordinator leases sooner; only meaningful in cluster mode.",
       "ws.settings.error": "Could not save settings",
+      "ws.settings.gpuMode": "GPU Allocation Mode",
+      "ws.settings.hardWallClockStop": "Hard-kill running nodes when wall-clock expires",
       "ws.settings.idleCycleLimit": "Idle fuse (consecutive no-progress cycles)",
       "ws.settings.invalid": "Check the numeric fields and resource pools",
       "ws.settings.maxAttempts": "Max attempts per node",
@@ -3561,6 +4287,7 @@ window.__ModuleLoader__.load({
       "ws.settings.maxProposalsPerPass": "Max proposals per pass",
       "ws.settings.maxRunningNodes": "Max concurrent nodes",
       "ws.settings.maxTokens": "Auto-mode token budget (0 = off)",
+      "ws.settings.maxTotalWallClockMinutes": "Cumulative total wall-clock cap (min, 0=off)",
       "ws.settings.maxWallClockMinutes": "Max wall clock (minutes)",
       "ws.settings.migration.advance": "Advance phase",
       "ws.settings.migration.advanced": "Advanced to phase {phase}",
@@ -3587,6 +4314,12 @@ window.__ModuleLoader__.load({
       "ws.settings.migration.target": "Target phase",
       "ws.settings.migration.title": "Migration phase",
       "ws.settings.model.advisor": "advisor",
+      "ws.settings.model.defaultEffort": "Default thinking effort",
+      "ws.settings.model.defaultEffortHint": "Inherited by every role that does not pin its own effort; defaults to max and degrades with a note when the model does not support it",
+      "ws.settings.model.effort": "Thinking effort",
+      "ws.settings.model.effort.inherit": "Inherit default",
+      "ws.settings.model.effortDefaultSuffix": " (default)",
+      "ws.settings.model.effortHint": "Thinking strength for this role; empty inherits the default below",
       "ws.settings.model.model": "model",
       "ws.settings.model.provider": "provider",
       "ws.settings.model.scheduler": "scheduler",
@@ -3601,14 +4334,21 @@ window.__ModuleLoader__.load({
       "ws.settings.modelOption.remove": "Remove model option",
       "ws.settings.modelOption.tags": "tags (comma separated)",
       "ws.settings.modelOptions.hint": "Define routable model tiers: id, provider, model and prices per million tokens.",
-      "ws.settings.model.effort": "Thinking effort",
-      "ws.settings.model.effort.inherit": "Inherit default",
-      "ws.settings.model.effortHint": "Thinking strength for this role; empty inherits the default below",
-      "ws.settings.model.effortDefaultSuffix": " (default)",
-      "ws.settings.model.defaultEffort": "Default thinking effort",
-      "ws.settings.model.defaultEffortHint": "Inherited by every role that does not pin its own effort; defaults to max and degrades with a note when the model does not support it",
       "ws.settings.models.hint": "Leave blank to use the profile default (provider and model go together); the thinking effort can be pinned on its own while the model is inherited.",
+      "ws.settings.nodeStallMinutes": "Experiment stall kill (min, 0=off)",
       "ws.settings.nodeTimeoutMinutes": "Default node timebox (minutes)",
+      "ws.settings.notifications.browserEnable": "Enable Browser Desktop Alerts",
+      "ws.settings.notifications.changed": "Notifications changed elsewhere. Reset the form and review the latest webhook settings before saving.",
+      "ws.settings.notifications.hint": "Send alerts on pause, human decision needed, breaker trip, budget end, stall kill, or delivery.",
+      "ws.settings.notifications.partial": "some channels failed",
+      "ws.settings.notifications.test": "Send Test Notification",
+      "ws.settings.notifications.testFail": "Notification test failed: {error}",
+      "ws.settings.notifications.testOk": "Test notification sent ({sent}/{total})",
+      "ws.settings.notifications.testing": "Sending…",
+      "ws.settings.notifications.title": "Proactive Notifications (Webhook & Browser)",
+      "ws.settings.notifications.urlRequired": "Enter a Webhook URL before sending a test notification",
+      "ws.settings.notifications.webhookKind": "Webhook Format",
+      "ws.settings.notifications.webhookUrl": "Webhook URL (Feishu / DingTalk / WeCom / Slack / Custom)",
       "ws.settings.pageHint": "Project configuration, budgets, models and migration switches live here; changes apply on save.",
       "ws.settings.placement.catalog": "Available labels and GPU models",
       "ws.settings.placement.catalogEmpty": "No fleet labels or GPU models yet; the policy takes effect after the fleet is configured.",
@@ -3705,6 +4445,7 @@ window.__ModuleLoader__.load({
       "ws.successor.intro": "The parent is sealed on creation (HEAD is tagged, its conversation becomes read-only) and the new node starts as planned.",
       "ws.successor.needKey": "Resource",
       "ws.successor.needValue": "Amount",
+      "ws.successor.onDemandHint": "Parent GPU accounting: {summary} (in on-demand mode the successor holds 0 GPU while thinking, and the GPU count sets its on-demand budget).",
       "ws.successor.removeNeed": "Remove resource",
       "ws.successor.required.prompt": "Enter the task prompt",
       "ws.successor.required.promptMin": "The task prompt must be at least 10 characters",
@@ -3734,6 +4475,7 @@ window.__ModuleLoader__.load({
       "ws.termination.title": "Termination record",
       "ws.termination.verifiedClean": "Verified clean",
       "ws.termination.yes": "yes",
+      "ws.trace.action.ask": "Ask a question",
       "ws.trace.action.bound": "Compute or memory bound?",
       "ws.trace.action.call-context": "Full code call context",
       "ws.trace.action.code-path": "Why was this kernel selected?",
@@ -3751,6 +4493,7 @@ window.__ModuleLoader__.load({
       "ws.trace.chatEmpty": "No conversation about this trace yet.",
       "ws.trace.chooseFile": "Choose local trace",
       "ws.trace.close": "Close trace",
+      "ws.trace.compareBaseline": "baseline",
       "ws.trace.compareBusy": "Comparing…",
       "ws.trace.compareClose": "Close comparison",
       "ws.trace.compareDelta": "Δ",
@@ -3775,6 +4518,7 @@ window.__ModuleLoader__.load({
       "ws.trace.kernels": "Kernel aggregates",
       "ws.trace.laneEmpty": "No spans in this view window",
       "ws.trace.launch": "Launch op",
+      "ws.trace.launchDur": "Launch duration",
       "ws.trace.layout": "Grid / Block",
       "ws.trace.loading": "Parsing trace…",
       "ws.trace.menu": "Kernel actions",
@@ -3844,6 +4588,11 @@ window.__ModuleLoader__.load({
       "ws.usage.cacheWrite": "cache write {count}",
       "ws.usage.chip": "{count} tokens",
       "ws.usage.input": "input {count}",
+      "ws.usage.label.cacheRead": "Cache read",
+      "ws.usage.label.cacheWrite": "Cache write",
+      "ws.usage.label.input": "Input",
+      "ws.usage.label.output": "Output",
+      "ws.usage.label.total": "Total",
       "ws.usage.output": "output {count}",
       "ws.usage.title": "Token usage",
       "ws.usage.total": "total {count}",
@@ -3897,7 +4646,7 @@ window.__ModuleLoader__.load({
       '.rl-page-subtitle { margin: 0; max-width: 760px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
       '.rl-badge { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 18px; white-space: nowrap; flex: none; }',
       '.rl-badge-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--dsw-alias-brand-primary); flex: none; }',
-      '.rl-landing-list { width: 100%; max-width: 1280px; margin: 20px auto 0; }',
+      '.rl-landing-list { width: 100%; max-width: 1280px; margin: 20px auto 0; container: rl-project-list / inline-size; }',
       '.rl-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-left: auto; }',
       '.rl-card.rl-card-embedded { border: 0; background: transparent; padding: 0; }',
       '.rl-card { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }',
@@ -3924,6 +4673,14 @@ window.__ModuleLoader__.load({
       '.rl-hint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
       '.rl-error-text { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }',
       '.rl-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }',
+      '.rl-device-policy { display: grid; gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--dsw-alias-border-l1); }',
+      '.rl-device-policy .rl-btn { justify-self: start; }',
+      '.rl-execution-choice { display: flex; align-items: flex-start; gap: 8px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); padding: 10px; cursor: pointer; min-width: 0; }',
+      '.rl-execution-choice[data-selected="true"] { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-execution-choice input { margin: 3px 0 0; accent-color: var(--dsw-alias-brand-primary); flex: none; }',
+      '.rl-execution-choice .rl-hint { display: block; margin: 4px 0 0; }',
+      '.rl-cleanup-report { flex: none; max-height: 35vh; overflow: auto; padding: 12px 16px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size: 13px; overflow-wrap: anywhere; }',
+      '.rl-cleanup-report p { margin: 4px 0; white-space: pre-wrap; }',
       '.rl-form-row { display: flex; align-items: flex-end; gap: 8px; }',
       '.rl-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }',
       '.rl-files-actions { display: flex; margin: 8px 0; }',
@@ -4021,7 +4778,15 @@ window.__ModuleLoader__.load({
       '.rl-project-row:hover { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l2); }',
       '.rl-project-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
       '.rl-project-main { display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-width: 0; }',
+      '.rl-project-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; }',
+      '.rl-project-id { display: block; color: var(--dsw-alias-label-secondary); font: 11px/15px ' + MONO + '; overflow-wrap: anywhere; }',
       '.rl-project-title { font-size: 13px; font-weight: 500; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-topbar-name, .rl-topbar-title .rl-project-id { display: block; overflow: hidden; text-overflow: ellipsis; }',
+      '.rl-device-wait { display: block; box-sizing: border-box; min-width: 0; padding: 5px 9px; border-inline-start: 3px solid var(--dsw-alias-state-warning-primary, var(--dsw-alias-brand-primary)); border-radius: 4px; background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-brand-primary)) 12%, transparent); color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }',
+      '.rl-device-wait strong { font-size: 13px; font-weight: 600; }',
+      '.rl-workspace-device-wait { flex: none; max-height: max(76px, 24vh); overflow: auto; margin: 6px 12px; }',
+      '.rl-queue-device-wait { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--dsw-alias-label-primary); }',
+      '@container rl-project-list (max-width: 560px) { .rl-project-row { flex-direction: column; align-items: stretch; gap: 6px; } .rl-project-row .rl-project-side { flex-direction: row; flex-wrap: wrap; justify-content: space-between; } }',
       '.rl-project-path { color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-project-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }',
       '.rl-project-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
@@ -4250,7 +5015,7 @@ window.__ModuleLoader__.load({
       '.rl-dag-menu-sub { position: absolute; z-index: 21; min-width: 190px; }',
       '.rl-dag-menu-sub-flip { left: auto; right: 100%; }',
       '.rl-rail-window-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
-      '.rl-node-windows { position: absolute; inset: 0; z-index: 30; pointer-events: none; }',
+      '.rl-node-windows { position: absolute; inset: 0; z-index: 20; pointer-events: none; }',
       '.rl-node-window { position: absolute; display: flex; flex-direction: column; min-width: 320px; max-width: calc(100% - 16px); border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(10px); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); pointer-events: auto; overflow: hidden; }',
       '.rl-wal-detail-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; min-height: 0; }',
       '.rl-history-window .rl-node-window-panel { padding: 12px; }',
@@ -4411,8 +5176,8 @@ window.__ModuleLoader__.load({
       '.rl-step-banner-ok { color: var(--dsw-alias-state-success-primary); }',
       '.rl-sealed-banner { box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 17px; }',
       '.rl-lock-badge { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
-      '.rl-overlay-layer { position: absolute; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; padding: clamp(10px, 3vw, 24px); background: var(--dsw-alias-bg-mask-2, transparent); pointer-events: auto; }',
-      '.rl-overlay-layer-drawer-above { z-index: 8; }',
+      '.rl-overlay-layer { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: clamp(10px, 3vw, 24px); background: var(--dsw-alias-bg-mask-2, transparent); pointer-events: auto; }',
+      '.rl-overlay-layer-drawer-above { z-index: 42; }',
       '.rl-modal { box-sizing: border-box; display: flex; flex-direction: column; width: min(760px, 100%); max-height: 100%; min-height: 0; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 20px; }',
       '.rl-modal-wide { width: min(880px, 100%); }',
       '.rl-modal-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 12px 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
@@ -4473,15 +5238,38 @@ window.__ModuleLoader__.load({
       '.rl-need-row > .rl-input { flex: 1 1 auto; }',
       '.rl-need-row > .rl-input[type=number] { flex: 0 0 96px; }',
       '.rl-modal-note { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 17px; }',
-      '.rl-overlay-layer-top { z-index: 9; }',
-      '.rl-overlay-layer-confirm { z-index: 10; }',
+      '.rl-overlay-layer-top { z-index: 44; }',
+      '.rl-overlay-layer-confirm { z-index: 46; }',
       '.rl-modal-narrow { width: min(480px, 100%); }',
       '.rl-confirm-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
       '.rl-auto-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
       '.rl-auto-chip-running { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); }',
       '.rl-auto-chip-paused, .rl-auto-chip-waiting { border-color: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary); }',
+      '.rl-auto-chip-autonomous { border-width: 1px; }',
       '.rl-auto-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
       '.rl-auto-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
+      '.rl-segment-item-autonomous { color: var(--dsw-alias-state-warn-primary, #c98a12); }',
+      '.rl-segment-active-autonomous { background: var(--dsw-alias-state-warn-primary, #c98a12); color: #ffffff; }',
+      '.rl-modal-autonomy { width: min(560px, 100%); }',
+      '.rl-autonomy-notice { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-state-warn-primary, #c98a12); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-autonomy-notice-title { margin: 0; color: var(--dsw-alias-state-warn-primary, #c98a12); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-autonomy-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }',
+      '.rl-autonomy-bar { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; flex: none; padding: 5px 12px; border-bottom: 0.5px solid var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 18px; }',
+      '.rl-autonomy-bar-paused, .rl-autonomy-bar-waiting { border-bottom-color: var(--dsw-alias-state-warn-primary, #c98a12); }',
+      '.rl-autonomy-bar-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 1 1 auto; }',
+      '.rl-autonomy-bar-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }',
+      '.rl-autonomy-bar-actions .rl-btn { height: 22px; padding: 0 8px; font-size: 11px; }',
+      '.rl-autonomy-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; background: var(--dsw-alias-state-warn-primary, #c98a12); color: #ffffff; font-size: 10.5px; font-weight: 500; line-height: 16px; white-space: nowrap; }',
+      '.rl-autonomy-status { color: var(--dsw-alias-label-primary); font-weight: 500; white-space: nowrap; }',
+      '.rl-autonomy-pill { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 4px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 10.5px; line-height: 16px; white-space: nowrap; }',
+      '.rl-autonomy-pill-goal { border-color: var(--dsw-alias-state-success-primary, #2f9e63); color: var(--dsw-alias-state-success-primary, #2f9e63); }',
+      '.rl-autonomy-pill-warn { border-color: var(--dsw-alias-state-warn-primary, #c98a12); color: var(--dsw-alias-state-warn-primary, #c98a12); }',
+      '.rl-autonomy-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; }',
+      '.rl-autonomy-node-btn { box-sizing: border-box; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-brand-primary); border-radius: 4px; background: transparent; color: var(--dsw-alias-brand-primary); font: inherit; font-size: 10.5px; line-height: 16px; cursor: pointer; white-space: nowrap; }',
+      '.rl-autonomy-node-btn:hover { background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-autonomy-node-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-autonomy-action { min-width: 0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 11px; }',
+      '.rl-chip-autonomous { border: 0.5px solid var(--dsw-alias-state-warn-primary, #c98a12); color: var(--dsw-alias-state-warn-primary, #c98a12); }',
       '.rl-budget-list { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0 0 0 16px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
       '.rl-chip-warn { border: 0.5px solid var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary); }',
       '.rl-proposal-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 0.5px dashed var(--dsw-alias-state-warn-primary); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
@@ -4533,6 +5321,8 @@ window.__ModuleLoader__.load({
       '.rl-reviewer-actions { display: flex; align-items: flex-end; }',
       '.rl-model-option-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr) 118px minmax(0, 1fr) 88px 88px auto; gap: 6px; align-items: end; }',
       '.rl-settings-checkbox-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }',
+      '.rl-checkbox { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; cursor: pointer; user-select: none; }',
+      '.rl-checkbox input[type=checkbox] { width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-brand-primary); flex: none; cursor: pointer; }',
       '.rl-model-picker { display: flex; flex-direction: column; gap: 6px; }',
       '.rl-node-waiting { border-style: dashed; }',
       '.rl-wait-panel { border-color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-brand-primary)); }',
@@ -4811,9 +5601,407 @@ window.__ModuleLoader__.load({
       '.rl-trace-chat-text { min-width: 0; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }',
       '.rl-trace-chat-user .rl-trace-chat-text { color: var(--dsw-alias-label-primary); }',
       '.rl-trace-chat-role { flex: none; }',
+      '.rl-error-diagnostic { margin-top: 4px; font-size: 11px; color: var(--dsw-alias-label-secondary); }',
+      '.rl-error-diagnostic summary { cursor: pointer; user-select: none; color: var(--dsw-alias-label-tertiary); }',
+      '.rl-error-diagnostic code { display: block; margin-top: 4px; padding: 4px 6px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); overflow-wrap: anywhere; white-space: pre-wrap; }',
+      '.rl-node-gpujob { border-style: dashed; }',
+      '.rl-gpumode-scope { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }',
       '@media (max-width: 1100px) { .rl-trace-grid { grid-template-columns: minmax(0, 1fr); } .rl-trace-detail { max-height: 320px; } }',
     ].join('\n');
     // #endregion
+
+    /**
+     * Best-effort fallbacks still leave a breadcrumb without dumping prompts,
+     * credentials, project identifiers, input text, paths, stacks or server bodies.
+     * Scopes are static strings at call sites. Retain only a bounded time cache.
+     */
+    const clientFaultTimes = new Map();
+    const clientFaultTypes = new Set([
+      'AbortError', 'Error', 'LabRequestError', 'NetworkError', 'NotAllowedError',
+      'QuotaExceededError', 'RangeError', 'SecurityError', 'SyntaxError', 'TypeError',
+    ]);
+    function reportClientFault(scope, error) {
+      if (isAbortError(error)) return;
+      const type = clientFaultTypes.has(error?.name) ? error.name : 'Error';
+      const id = `${scope}:${type}`;
+      const now = Date.now();
+      if (now - (clientFaultTimes.get(id) ?? -Infinity) < 60000) return;
+      clientFaultTimes.set(id, now);
+      if (clientFaultTimes.size > 128) clientFaultTimes.delete(clientFaultTimes.keys().next().value);
+      globalThis.console?.warn?.('[MetaInfer]', scope, type);
+    }
+
+    /**
+     * Localized, sanitized client error catalog and startOutcome notice formatter.
+     *
+     * Design invariants:
+     * - The primary error line is ALWAYS strictly in the active UI language
+     *   (plain cause + recommended next step + `[STABLE_CODE]`) — never spliced
+     *   with raw English/machine details or untranslated Host `nextStep` strings.
+     * - Sanitized diagnostic text (credentials, tokens, webhook secrets, stack
+     *   traces, and raw Host paths scrubbed) is kept separately in `diagnostic` for
+     *   optional expandable inspection (`LabErrorAlert`).
+     * - Raw error codes are validated as short identifiers only so arbitrary
+     *   untrusted strings never render inside `[...]`.
+     */
+
+    const VALID_ERROR_CODE_RE = /^[A-Za-z][A-Za-z0-9_.-]{1,47}$/;
+
+    const KNOWN_ERROR_KEYS = Object.freeze({
+      human_confirmation_required: 'error.code.human_confirmation_required',
+      claim_evidence_required: 'error.code.claim_evidence_required',
+      chief_confirmation_required: 'error.code.chief_confirmation_required',
+      appeal_window_required: 'error.code.appeal_window_required',
+      needs_required: 'error.code.needs_required',
+      needs_increase_requires_readmission: 'error.code.needs_increase_requires_readmission',
+      stale_basis: 'error.code.stale_basis',
+      conflict: 'error.code.conflict',
+      already_running: 'error.code.already_running',
+      node_not_editable: 'error.code.node_not_editable',
+      node_not_startable: 'error.code.node_not_startable',
+      node_not_retryable: 'error.code.node_not_retryable',
+      node_not_cancellable: 'error.code.node_not_cancellable',
+      node_not_dispatchable: 'error.code.node_not_dispatchable',
+      node_sealed: 'error.code.node_sealed',
+      node_deadline_elapsed: 'error.code.node_deadline_elapsed',
+      priority_frozen: 'error.code.priority_frozen',
+      project_busy: 'error.code.project_busy',
+      bad_request: 'error.code.bad_request',
+      invalid_needs: 'error.code.invalid_needs',
+      resource_not_available: 'error.code.resource_not_available',
+      gpu_busy: 'error.code.gpu_busy',
+      gpu_pool_insufficient: 'error.code.gpu_pool_insufficient',
+      gpu_job_aborted: 'error.code.gpu_job_aborted',
+      gpu_job_timeout: 'error.code.gpu_job_timeout',
+      gpu_job_failed: 'error.code.gpu_job_failed',
+      gpu_lease_lost: 'error.code.gpu_lease_lost',
+      gpu_job_unsupported_in_sandbox: 'error.code.gpu_job_unsupported_in_sandbox',
+      hardcoded_gpu_device: 'error.code.hardcoded_gpu_device',
+      sigkill_survived: 'error.code.sigkill_survived',
+      cluster_release_unconfirmed: 'error.code.cluster_release_unconfirmed',
+      restart_cluster_release_unconfirmed: 'error.code.restart_cluster_release_unconfirmed',
+      sandbox_release_unconfirmed: 'error.code.sandbox_release_unconfirmed',
+      restart_sandbox_release_unconfirmed: 'error.code.restart_sandbox_release_unconfirmed',
+      gpu_job_child_unsettled: 'error.code.gpu_job_child_unsettled',
+      cluster_unavailable: 'error.code.cluster_unavailable',
+      cluster_busy: 'error.code.cluster_busy',
+      cluster_config_invalid: 'error.code.cluster_config_invalid',
+      cluster_inventory_empty: 'error.code.cluster_inventory_empty',
+      cluster_lease_invalid: 'error.code.cluster_lease_invalid',
+      cluster_lease_expired: 'error.code.cluster_lease_expired',
+      fleet_unavailable: 'error.code.fleet_unavailable',
+      fleet_path_map_required: 'error.code.fleet_path_map_required',
+      execution_mode_mismatch: 'error.code.execution_mode_mismatch',
+      execution_mode_fixed: 'error.code.execution_mode_fixed',
+      execution_in_use: 'error.code.execution_in_use',
+      device_policy_invalid: 'error.code.device_policy_invalid',
+      device_policy_unsupported: 'error.code.device_policy_unsupported',
+      device_unavailable: 'error.code.device_unavailable',
+      sandbox_unavailable: 'error.code.sandbox_unavailable',
+      sandbox_held: 'error.code.sandbox_held',
+      sandbox_not_supported: 'error.code.sandbox_not_supported',
+      sandbox_input: 'error.code.sandbox_input',
+      max_nodes: 'error.code.max_nodes',
+      max_deferred_reached: 'error.code.max_deferred_reached',
+      merge_disabled: 'error.code.merge_disabled',
+      merge_conflicts: 'error.code.merge_conflicts',
+      merge_incomplete: 'error.code.merge_incomplete',
+      merge_prepare_failed: 'error.code.merge_prepare_failed',
+      deliver_manifest_collision: 'error.code.deliver_manifest_collision',
+      deliver_ignored_collision: 'error.code.deliver_ignored_collision',
+      cleanup_unconfirmed: 'error.code.cleanup_unconfirmed',
+      cleanup_in_progress: 'error.code.cleanup_in_progress',
+      host_budget_held: 'error.code.host_budget_held',
+      host_budget_permit: 'error.code.host_budget_permit',
+      host_deadline: 'error.code.host_deadline',
+      auto_stopped: 'error.code.auto_stopped',
+      auto_budget_exhausted: 'error.code.auto_budget_exhausted',
+      budget_exhausted: 'error.code.budget_exhausted',
+      provider_rate_limited: 'error.code.provider_rate_limited',
+      provider_quota_exhausted: 'error.code.provider_quota_exhausted',
+      provider_auth_failed: 'error.code.provider_auth_failed',
+      provider_unavailable: 'error.code.provider_unavailable',
+      model_not_allowed: 'error.code.model_not_allowed',
+      model_profile_unknown: 'error.code.model_profile_unknown',
+      model_unresolved: 'error.code.model_unresolved',
+      no_upgrade: 'error.code.no_upgrade',
+      unknown_command: 'error.code.unknown_command',
+      runtime_disposed: 'error.code.runtime_disposed',
+      artifact_too_large: 'error.code.artifact_too_large',
+      nothing_to_push: 'error.code.nothing_to_push',
+      git_push_failed: 'error.code.git_push_failed',
+      git_missing: 'error.code.git_missing',
+      invalid_repo: 'error.code.invalid_repo',
+      not_found: 'error.code.not_found',
+      node_not_found: 'error.code.node_not_found',
+      project_not_found: 'error.code.project_not_found',
+      unauthorized: 'error.code.unauthorized',
+      forbidden: 'error.code.forbidden',
+      forbidden_action: 'error.code.forbidden_action',
+      unsupported: 'error.code.unsupported',
+      invalid_state: 'error.code.invalid_state',
+      bad_state: 'error.code.bad_state',
+      persist_failed: 'error.code.persist_failed',
+      network_error: 'error.code.network_error',
+      host_stop_unconfirmed: 'error.outcome.host_stop_unconfirmed',
+      host_effects_unconfirmed: 'error.outcome.host_effects_unconfirmed',
+      host_cleanup_unconfirmed: 'error.outcome.host_cleanup_unconfirmed',
+      host_already_active: 'error.outcome.host_already_active',
+      host_permit_lost: 'error.outcome.host_permit_lost',
+      preflight_blocked: 'error.outcome.preflight_blocked',
+      cluster_queued: 'error.outcome.cluster_queued',
+      admission_in_progress: 'error.outcome.admission_in_progress',
+      gpu_job_stop_unconfirmed: 'error.outcome.gpu_job_stop_unconfirmed',
+    });
+
+    const ERROR_CATALOG = KNOWN_ERROR_KEYS;
+
+    /**
+     * Scrub secrets, JSON/env key-value credentials, webhook URL tokens & paths,
+     * stack traces, and raw Host filesystem paths from diagnostic strings.
+     */
+    function sanitizeErrorDetail(raw, maxLen = 260) {
+      if (raw === null || raw === undefined) return '';
+      let text = String(raw);
+      if (text.trim() === '') return '';
+      // Drop stack trace lines before collapsing whitespace.
+      const lines = text.split(/\r?\n/);
+      const keptLines = [];
+      for (const line of lines) {
+        if (/^\s*at\s+(?:[^\s(]+\s*\(|file:\/\/\/|\/|[A-Za-z]:\\)/.test(line)) break;
+        keptLines.push(line);
+      }
+      text = keptLines.join(' ').trim();
+      if (text === '') return '';
+      // Redact auth headers & bearer/basic tokens
+      text = text.replace(/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '$1 [REDACTED]');
+      // Redact common provider / VCS / webhook API tokens & JWTs
+      text = text.replace(/\b(?:sk|pk|rk|ghp|gho|ghu|ghs|glpat|xox[baprs])-[A-Za-z0-9._-]{8,}\b/gi, '[REDACTED]');
+      text = text.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]');
+      // Redact embedded URL credentials: scheme://user:pass@host
+      text = text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gi, '$1[REDACTED]@');
+      // Redact webhook path credentials (Slack /services/T/B/SECRET, Discord /webhooks/ID/SECRET, Feishu /hook/SECRET)
+      text = text.replace(/(\/services\/[^/\s?#]+\/[^/\s?#]+\/)[^/\s?#"'`,;)\]}]+/gi, '$1[REDACTED]');
+      text = text.replace(/(\/webhooks?\/[^/\s?#]+\/)[^/\s?#"'`,;)\]}]+/gi, '$1[REDACTED]');
+      text = text.replace(/(\/(?:open-apis\/bot\/v\d+\/|bot\/v\d+\/)?hooks?\/)[^/\s?#"'`,;)\]}]+/gi, '$1[REDACTED]');
+      // Redact secret query parameters (?key=..., ?token=..., &api_key=..., &secret=...)
+      text = text.replace(/([?&](?:key|token|access_token|api_?key|secret|password|passwd|sig|signature|auth|webhook_key)=)[^&\s#"'`,;)\]}]+/gi, '$1[REDACTED]');
+      // Redact JSON quoted keys and prefixed env/key=value secret assignments
+      text = text.replace(
+        /(["']?[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|webhook[_-]?secret|secret|password|passwd|token|credential)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}\])]+)/gi,
+        '$1[REDACTED]',
+      );
+      // Redact raw Host absolute paths (POSIX and Windows)
+      text = text.replace(/(?:file:\/\/\/[A-Za-z0-9._/@:%+-]+)|(?:(?<![A-Za-z0-9_:])\/(?:home|root|data|var|tmp|etc|opt|srv|usr|mnt|Users|private)\/[^\s"'`,;)\]]+)/g, '<path>');
+      text = text.replace(/\b[A-Za-z]:\\(?:[^\s"'`,;)\]]+\\?)+/g, '<path>');
+      text = text.replace(/\s+/g, ' ').trim();
+      if (text.length > maxLen) return text.slice(0, Math.max(0, maxLen - 1)).trimEnd() + '…';
+      return text;
+    }
+
+    function normalizedErrorCodeOf(error) {
+      if (!error || typeof error !== 'object') return '';
+      const code = typeof error.code === 'string' ? error.code.trim() : '';
+      return VALID_ERROR_CODE_RE.test(code) ? code : '';
+    }
+
+    function stableCodeTagOf(code) {
+      const clean = typeof code === 'string' && VALID_ERROR_CODE_RE.test(code.trim()) ? code.trim() : '';
+      return clean !== '' ? clean.toUpperCase() : '';
+    }
+
+    function matchErrorPattern(rawMessage) {
+      const text = String(rawMessage ?? '');
+      if (text === '') return null;
+      if (/needs\s+must\s+be\s+an\s+array\s+of\s*\{\s*key\s*,\s*amount\s*\}/i.test(text)) {
+        return { key: 'error.catalog.invalid_needs_wire', code: 'INVALID_NEEDS' };
+      }
+      if (/failed to fetch|networkerror|load failed|fetch failed|econnrefused|err_connection_refused/i.test(text)) {
+        return { key: 'error.code.network_error', code: 'NETWORK_ERROR' };
+      }
+      return null;
+    }
+
+    function lookupErrorCatalogKey(code) {
+      if (!code) return '';
+      const lower = code.toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(ERROR_CATALOG, code)) return ERROR_CATALOG[code];
+      if (Object.prototype.hasOwnProperty.call(ERROR_CATALOG, lower)) return ERROR_CATALOG[lower];
+      return '';
+    }
+
+    function safeTranslate(t, key, params) {
+      if (typeof t !== 'function' || !key) return '';
+      const value = params ? t(key, params) : t(key);
+      return typeof value === 'string' && value !== '' && value !== key ? value : '';
+    }
+
+    /**
+     * Resolve any error into structured `{ headline, code, diagnostic }`:
+     * - `headline`: pure target-language cause + recommended action + `[STABLE_CODE]`
+     *   (NEVER mixes raw English/machine details into the primary line).
+     * - `code`: validated short stable code (e.g. `GPU_BUSY`, `INVALID_NEEDS`,
+     *   `BUDGET_EXHAUSTED`, `CLIENT_ERROR`).
+     * - `diagnostic`: sanitized technical detail (secrets/paths/stacks stripped)
+     *   for optional expandable inspection.
+     */
+    function formatClientErrorParts(error, t) {
+      if (error === null || error === undefined) {
+        const fallback = safeTranslate(t, 'error.unknown') || 'Request failed';
+        return { headline: fallback + ' [UNKNOWN_ERROR]', code: 'UNKNOWN_ERROR', diagnostic: '' };
+      }
+      if (typeof operatorCredentialIssueOf === 'function' && operatorCredentialIssueOf(error)) {
+        const rawCode = normalizedErrorCodeOf(error);
+        const code = stableCodeTagOf(rawCode) || 'OPERATOR_CREDENTIAL_REQUIRED';
+        const base = typeof operatorCredentialMessage === 'function'
+          ? operatorCredentialMessage(t)
+          : (safeTranslate(t, 'ws.operator.missing') || 'Operator credential unavailable');
+        return {
+          headline: base + ' [' + code + ']',
+          code,
+          diagnostic: sanitizeErrorDetail(typeof error?.message === 'string' ? error.message : ''),
+        };
+      }
+
+      const isObj = typeof error === 'object';
+      const rawCode = isObj ? normalizedErrorCodeOf(error) : '';
+      const rawMessage = isObj ? (typeof error.message === 'string' ? error.message : '') : String(error);
+      const rawNextStep = typeof nextStepOf === 'function'
+        ? nextStepOf(error)
+        : (isObj && typeof error.nextStep === 'string' ? error.nextStep.trim() : '');
+      const cleanDetail = sanitizeErrorDetail(rawMessage);
+      const cleanNextStep = sanitizeErrorDetail(rawNextStep);
+      const diagnostic = [cleanDetail, cleanNextStep && cleanNextStep !== cleanDetail ? cleanNextStep : '']
+        .filter(Boolean)
+        .join(' | ');
+
+      // 1. Known wire / transport patterns (always emit a stable code even when raw error lacked one)
+      const pattern = matchErrorPattern(rawMessage);
+      if (pattern !== null) {
+        const localized = safeTranslate(t, pattern.key) || safeTranslate(t, 'error.unknown') || 'Request failed';
+        return {
+          headline: localized + ' [' + pattern.code + ']',
+          code: pattern.code,
+          diagnostic,
+        };
+      }
+
+      // 2. Known Host/runtime/provider/outcome code catalog
+      const catalogKey = lookupErrorCatalogKey(rawCode);
+      if (catalogKey !== '') {
+        const code = stableCodeTagOf(rawCode);
+        const localized = safeTranslate(t, catalogKey) || safeTranslate(t, 'error.unknown') || 'Request failed';
+        return {
+          headline: localized + (code ? ' [' + code + ']' : ''),
+          code: code || 'UNKNOWN_ERROR',
+          diagnostic,
+        };
+      }
+
+      // 3. Transport TypeError
+      if (isObj && error.name === 'TypeError') {
+        const localized = safeTranslate(t, 'error.code.network_error') || safeTranslate(t, 'error.network') || 'Could not reach the Host service';
+        return {
+          headline: localized + ' [NETWORK_ERROR]',
+          code: 'NETWORK_ERROR',
+          diagnostic,
+        };
+      }
+
+      // 4. Unknown or unmapped code: stay strictly in target language + [STABLE_CODE],
+      // keeping sanitized raw text only in `diagnostic` (no cross-language splicing).
+      const stableCode = stableCodeTagOf(rawCode) || 'CLIENT_ERROR';
+      const fallback = safeTranslate(t, 'error.catalog.unknown_actionable')
+        || safeTranslate(t, 'error.unknown')
+        || 'Request failed';
+      return {
+        headline: fallback + ' [' + stableCode + ']',
+        code: stableCode,
+        diagnostic,
+      };
+    }
+
+    /** Format any client error into pure target-language guidance + `[STABLE_CODE]`. */
+    function formatClientError(error, t) {
+      return formatClientErrorParts(error, t).headline;
+    }
+
+    /**
+     * Translate a Host command response's `startOutcome` (`held` / `queued`) into
+     * pure target-language UI feedback + `[STABLE_CODE]`, keeping sanitized raw
+     * machine reason only in `diagnostic`.
+     */
+    function formatStartOutcomeNotice(outcome, action, t) {
+      if (!outcome || typeof outcome !== 'object') {
+        return { blocked: false, severity: 'ok', text: '', code: '', diagnostic: '' };
+      }
+      const status = typeof outcome.status === 'string' ? outcome.status.trim().toLowerCase() : '';
+      const rawCode = typeof outcome.code === 'string' && VALID_ERROR_CODE_RE.test(outcome.code.trim())
+        ? outcome.code.trim()
+        : '';
+      const rawDetail = typeof outcome.message === 'string' && outcome.message.trim() !== ''
+        ? outcome.message
+        : (typeof outcome.reason === 'string' ? outcome.reason : '');
+      const diagnostic = sanitizeErrorDetail(rawDetail);
+
+      if (status === 'held') {
+        const key = lookupErrorCatalogKey(rawCode) || (action === 'node.cancel'
+          ? 'error.outcome.host_stop_unconfirmed'
+          : 'error.outcome.held_generic');
+        const code = stableCodeTagOf(rawCode) || (action === 'node.cancel' ? 'HOST_STOP_UNCONFIRMED' : 'ACTION_HELD');
+        const localized = safeTranslate(t, key) || safeTranslate(t, 'error.outcome.held_generic') || 'Action held pending Host verification';
+        return {
+          blocked: true,
+          severity: 'warn',
+          code,
+          text: localized + ' [' + code + ']',
+          diagnostic,
+        };
+      }
+
+      if (status === 'queued') {
+        const pos = Number.isSafeInteger(outcome.position) && outcome.position > 0 ? outcome.position : null;
+        const code = stableCodeTagOf(rawCode) || 'CLUSTER_QUEUED';
+        const base = pos !== null
+          ? (safeTranslate(t, 'error.outcome.queued_position', { position: String(pos) }) || safeTranslate(t, 'error.outcome.cluster_queued'))
+          : safeTranslate(t, 'error.outcome.cluster_queued');
+        return {
+          blocked: false,
+          severity: 'info',
+          code,
+          text: (base || 'Queued waiting for resources') + ' [' + code + ']',
+          diagnostic,
+        };
+      }
+
+      return { blocked: false, severity: 'ok', text: '', code: stableCodeTagOf(rawCode), diagnostic };
+    }
+
+    /**
+     * Reusable alert block showing pure localized error copy with an optional
+     * collapsed `<details>` diagnostic drawer (secrets/paths/stacks scrubbed).
+     */
+    function LabErrorAlert({ headline, diagnostic = '', className = 'rl-error-text', onDismiss = null, t }) {
+      const text = typeof headline === 'string' ? headline.trim() : '';
+      const diag = sanitizeErrorDetail(diagnostic);
+      if (text === '') return null;
+      return h(
+        'div',
+        { className, role: 'alert' },
+        h('span', null, text),
+        diag !== '' && diag !== text
+          ? h(
+              'details',
+              { className: 'rl-error-diagnostic', 'data-testid': 'error-diagnostic' },
+              h('summary', null, safeTranslate(t, 'error.diagnostic.toggle') || 'Details'),
+              h('code', { className: 'rl-mono' }, diag),
+            )
+          : null,
+        typeof onDismiss === 'function'
+          ? h(LabButton, { label: safeTranslate(t, 'ws.action.dismiss') || '✕', variant: 'ghost', onClick: onDismiss })
+          : null,
+      );
+    }
 
     // #region Host API client
     /** Error carrying the Host error-envelope code (or a transport code). */
@@ -4855,7 +6043,8 @@ window.__ModuleLoader__.load({
     function operatorLocation() {
       try {
         return globalThis.location ?? (globalThis.window && globalThis.window.location) ?? null;
-      } catch {
+      } catch (error) {
+        reportClientFault('operator.location', error);
         return null;
       }
     }
@@ -4864,7 +6053,7 @@ window.__ModuleLoader__.load({
     function reloadOperatorPage() {
       const location = operatorLocation();
       if (location === null || typeof location.reload !== 'function') return;
-      try { location.reload(); } catch { /* the banner remains visible */ }
+      try { location.reload(); } catch (error) { reportClientFault('operator.reload', error); }
     }
 
     function emitOperatorCredentialEvent(type) {
@@ -4873,7 +6062,7 @@ window.__ModuleLoader__.load({
         : (typeof globalThis.dispatchEvent === 'function' ? globalThis : null);
       const Ctor = (globalThis.window && globalThis.window.CustomEvent) || globalThis.CustomEvent;
       if (target === null || typeof Ctor !== 'function') return;
-      try { target.dispatchEvent(new Ctor(type)); } catch { /* UI state is best effort */ }
+      try { target.dispatchEvent(new Ctor(type)); } catch (error) { reportClientFault('operator.credentialEvent', error); }
     }
 
     function setOperatorCredential(credential) {
@@ -4930,7 +6119,7 @@ window.__ModuleLoader__.load({
         target?.addEventListener(OPERATOR_READY_EVENT, onReady);
         target?.addEventListener(OPERATOR_ISSUE_EVENT, onIssue);
         setReady(operatorCredentialReady && operatorToken() !== '');
-        void acquireOperatorCredential(t).catch(() => {});
+        void acquireOperatorCredential(t).catch(error => reportClientFault('operator.credentialBootstrap', error));
         return () => {
           target?.removeEventListener(OPERATOR_READY_EVENT, onReady);
           target?.removeEventListener(OPERATOR_ISSUE_EVENT, onIssue);
@@ -4943,37 +6132,9 @@ window.__ModuleLoader__.load({
       return t('ws.operator.missing') + ' ' + t('ws.operator.nextStep');
     }
 
-    /** Turn a thrown value into one localized, actionable line. */
-    const KNOWN_ERROR_KEYS = Object.freeze({
-      human_confirmation_required: 'error.code.human_confirmation_required',
-      claim_evidence_required: 'error.code.claim_evidence_required',
-      chief_confirmation_required: 'error.code.chief_confirmation_required',
-      appeal_window_required: 'error.code.appeal_window_required',
-      needs_required: 'error.code.needs_required',
-      needs_increase_requires_readmission: 'error.code.needs_increase_requires_readmission',
-      node_not_editable: 'error.code.node_not_editable',
-      git_missing: 'error.code.git_missing',
-      project_busy: 'error.code.project_busy',
-      node_sealed: 'error.code.node_sealed',
-      host_budget_held: 'error.code.host_budget_held',
-    });
-    function knownErrorTextOf(error, t) {
-      const code = error && typeof error.code === 'string' ? error.code : '';
-      const key = KNOWN_ERROR_KEYS[code];
-      if (!key) return '';
-      const text = t(key);
-      return text === key ? '' : text;
-    }
+    /** Turn a thrown value into one localized, actionable, sanitized line. */
     function describeError(error, t) {
-      if (operatorCredentialIssueOf(error)) return operatorCredentialMessage(t);
-      const known = knownErrorTextOf(error, t);
-      if (known !== '') return known;
-      const nextStep = nextStepOf(error);
-      if (nextStep !== '') return t('error.nextStep', { nextStep });
-      if (error instanceof LabRequestError) return error.message || t('error.unknown');
-      if (error && error.name === 'TypeError') return t('error.network');
-      if (error instanceof Error && error.message) return error.message;
-      return t('error.unknown');
+      return formatClientError(error, t);
     }
 
     /**
@@ -5068,7 +6229,8 @@ window.__ModuleLoader__.load({
       let startAt = Infinity;
       let endAt = -Infinity;
       let pages = 0;
-      let lastEventCount = 0;
+      let nodesDone = false;
+      let eventsDone = false;
       let truncated = null;
       while (pages < maxPages) {
         let url = ROUTES.replay + '?projectId=' + encodeURIComponent(projectId)
@@ -5084,26 +6246,42 @@ window.__ModuleLoader__.load({
         const pageEnd = Number(data?.endAt);
         if (Number.isFinite(pageStart)) startAt = Math.min(startAt, pageStart);
         if (Number.isFinite(pageEnd)) endAt = Math.max(endAt, pageEnd);
-        for (const node of Array.isArray(data?.nodes) ? data?.nodes : []) {
-          if (node && typeof node?.id === 'string') nodes.set(node?.id, node);
+        // Nodes and events have independent cursors. Never restart the node
+        // stream at page one just because more event pages are available.
+        if (!nodesDone) {
+          for (const node of Array.isArray(data?.nodes) ? data.nodes : []) {
+            if (node && typeof node.id === 'string') nodes.set(node.id, node);
+          }
+          for (const edge of Array.isArray(data?.edges) ? data.edges : []) {
+            if (!edge || typeof edge.from !== 'string' || typeof edge.to !== 'string') continue;
+            edges.set(edge.from + '\u0000' + edge.to, edge);
+          }
+          cursor = typeof data?.nextNodeCursor === 'string' && data.nextNodeCursor ? data.nextNodeCursor : null;
+          nodesDone = cursor === null;
         }
-        for (const edge of Array.isArray(data?.edges) ? data?.edges : []) {
-          if (!edge || typeof edge.from !== 'string' || typeof edge.to !== 'string') continue;
-          edges.set(edge.from + '\u0000' + edge.to, edge);
+        if (!eventsDone) {
+          const pageEvents = Array.isArray(data?.events) ? data.events : [];
+          let lastSeq = afterSeq;
+          for (const event of pageEvents) {
+            if (!event || !Number.isFinite(Number(event.seq))) continue;
+            events.set(Number(event.seq), event);
+            lastSeq = Math.max(lastSeq, Number(event.seq));
+          }
+          // The store may cap or underfill a page. Only the Host knows whether
+          // another page exists. Keep an older-Host fallback for linked upgrades.
+          const more = typeof data?.eventHasMore === 'boolean'
+            ? data.eventHasMore
+            : pageEvents.length >= Math.min(eventLimit, 1000);
+          const nextSeq = Math.max(lastSeq, Number(data?.nextSeq) || 0);
+          if (more && nextSeq <= afterSeq) {
+            truncated = { pages, nodes: !nodesDone, events: true };
+            break;
+          }
+          afterSeq = nextSeq;
+          eventsDone = !more;
         }
-        const pageEvents = Array.isArray(data?.events) ? data?.events : [];
-        lastEventCount = pageEvents.length;
-        for (const event of pageEvents) {
-          if (event && Number.isFinite(Number(event?.seq))) events.set(Number(event?.seq), event);
-        }
-        const nextSeq = Number(data?.nextSeq);
-        if (Number.isFinite(nextSeq)) afterSeq = Math.max(afterSeq, nextSeq);
-        const nextCursor = typeof data?.nextNodeCursor === 'string' && data?.nextNodeCursor ? data?.nextNodeCursor : null;
-        cursor = nextCursor;
-        const nodesDone = nextCursor === null;
-        const eventsDone = pageEvents.length < eventLimit;
         if (nodesDone && eventsDone) break;
-        if (pages === maxPages) truncated = { pages: maxPages, nodes: nextCursor !== null, events: !eventsDone };
+        if (pages === maxPages) truncated = { pages, nodes: !nodesDone, events: !eventsDone };
       }
       return {
         projectId,
@@ -5126,7 +6304,8 @@ window.__ModuleLoader__.load({
         if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length;
         if (typeof Buffer !== 'undefined') return Buffer.byteLength(text, 'utf8');
         return text.length;
-      } catch {
+      } catch (error) {
+        reportClientFault('payload.byteCount', error);
         return 0;
       }
     }
@@ -5139,9 +6318,16 @@ window.__ModuleLoader__.load({
       inspectRepo(repoPath, signal, t) {
         return requestJson(ROUTES.repo + '?path=' + encodeURIComponent(repoPath), { signal }, t);
       },
-      /** Validate and prepare in one step: the Host initialises or clones as needed. */
-      prepareRepo(repoPath, signal, t) {
-        return requestJson(ROUTES.repoPrepare, { method: 'POST', body: { repoPath }, signal }, t);
+      /** Local checks are read-only. Only an explicit remote request may clone. */
+      prepareRepo(repoPath, signal, t, options = {}) {
+        const preview = /^(?:[a-z]:[\\/]|[\\/])/i.test(repoPath);
+        const body = {
+          repoPath,
+          ...(preview ? { preview: true } : {}),
+          ...(options?.createIfMissing === true ? { createIfMissing: true } : {}),
+          ...(options?.allowNestedRepo === true ? { allowNestedRepo: true } : {}),
+        };
+        return requestJson(ROUTES.repoPrepare, { method: 'POST', body, signal }, t);
       },
       gitStatus(signal, t) {
         return requestJson(ROUTES.git, { signal }, t);
@@ -5278,17 +6464,15 @@ window.__ModuleLoader__.load({
       fetchChanges(projectId, revision, signal, t) {
         return requestJson('api/metainfer-research-lab/changes?projectId=' + encodeURIComponent(projectId) + '&revision=' + encodeURIComponent(String(revision)), { signal }, t);
       },
-      fetchEvents(projectId, after, signal, t, limit) {
-        const cursor = typeof after === 'number' && Number.isFinite(after) ? after : 0;
-        // `cursor` is the first unseen seq. Send one before it so a Host that
-        // treats `after` as exclusive cannot skip an event; the hook filters
-        // duplicates, so an inclusive Host is safe too.
-        const afterParam = cursor > 0 ? cursor - 1 : 0;
+      fetchEvents(projectId, after, signal, t, limit, tail = false) {
+        // `after` is exclusive; page.nextSeq is the last scanned event, not
+        // the first unseen one. Only the initial view requests a recent tail.
+        const afterParam = Number.isFinite(after) && after > 0 ? after : 0;
         const limitParam = Number.isFinite(Number(limit)) && Number(limit) > 0
           ? '&limit=' + encodeURIComponent(String(Math.trunc(Number(limit))))
           : '';
         return requestJson(
-          ROUTES.events + '?projectId=' + encodeURIComponent(projectId) + '&after=' + encodeURIComponent(String(afterParam)) + limitParam,
+          ROUTES.events + '?projectId=' + encodeURIComponent(projectId) + '&after=' + encodeURIComponent(String(afterParam)) + limitParam + (tail ? '&tail=1' : ''),
           { signal },
           t,
         );
@@ -5297,7 +6481,8 @@ window.__ModuleLoader__.load({
         return requestJson(ROUTES.runs + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
       },
       fetchModels(projectId, signal, t) {
-        return requestJson(ROUTES.models + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+        const qs = projectId ? '?projectId=' + encodeURIComponent(projectId) : '';
+        return requestJson(ROUTES.models + qs, { signal }, t);
       },
       fetchCluster(projectId, signal, t) {
         return requestJson(ROUTES.cluster + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
@@ -5323,15 +6508,15 @@ window.__ModuleLoader__.load({
         return requestJson(ROUTES.commands, { method: 'POST', body: Object.assign({ type: 'trace.open' }, asObject(payload)) }, t);
       },
       /** Trace files a DAG node produced (read-only; the Host scans the worktree). */
-      fetchTraceCandidates(projectId, nodeId, t) {
+      fetchTraceCandidates(projectId, nodeId, t, signal) {
         const search = new URLSearchParams({ view: 'candidates', projectId, nodeId });
-        return requestJson(ROUTES.trace + '?' + search.toString(), {}, t);
+        return requestJson(ROUTES.trace + '?' + search.toString(), { signal }, t);
       },
       /** Nodes that actually produced traces (cached Host scan; refresh=1 bypasses the cache). */
-      fetchTraceNodes(projectId, t, refresh = false) {
+      fetchTraceNodes(projectId, t, refresh = false, signal) {
         const search = new URLSearchParams({ view: 'nodes', projectId });
         if (refresh === true) search.set('refresh', '1');
-        return requestJson(ROUTES.trace + '?' + search.toString(), {}, t);
+        return requestJson(ROUTES.trace + '?' + search.toString(), { signal }, t);
       },
       /** Multi-trace comparison aligned by kernel name; first id is the baseline. */
       fetchTraceCompare(traceIds, t) {
@@ -5346,11 +6531,31 @@ window.__ModuleLoader__.load({
         const headers = { accept: 'application/json' };
         const operator = operatorToken();
         if (operator !== '') headers['x-metainfer-operator'] = operator;
-        return fetch(ROUTES.trace + '?traceId=' + encodeURIComponent(traceId) + '&view=bytes', { headers }).then((response) => {
+        return fetch(ROUTES.trace + '?traceId=' + encodeURIComponent(traceId) + '&view=bytes', { headers }).then(async (response) => {
           if (!response || response.ok === false) {
             throw new LabRequestError('trace_bytes_unavailable', t('ws.trace.perfetto.unavailable'), response?.status);
           }
-          return response.arrayBuffer();
+          const disposition = typeof response.headers?.get === 'function' ? String(response.headers.get('content-disposition') || '') : '';
+          const buffer = await response.arrayBuffer();
+          if (disposition === '' && buffer && buffer.byteLength > 0 && buffer.byteLength < 65536) {
+            try {
+              const decoded = new TextDecoder().decode(buffer);
+              if (decoded.trimStart().startsWith('{')) {
+                const payload = JSON.parse(decoded);
+                if (payload && payload.ok === false && payload.error) {
+                  throw new LabRequestError(
+                    firstString(payload.error.code, 'trace_bytes_unavailable'),
+                    sanitizeErrorDetail(firstString(payload.error.message, t('ws.trace.perfetto.unavailable'))),
+                    response?.status,
+                  );
+                }
+              }
+            } catch (parseErr) {
+              reportClientFault('payload.parse', parseErr);
+              if (parseErr instanceof LabRequestError) throw parseErr;
+            }
+          }
+          return buffer;
         });
       },
       traceBytesUrl(traceId) {
@@ -5639,7 +6844,7 @@ window.__ModuleLoader__.load({
     function nodeHasChildrenOf(node, nodes) {
       const id = nodeIdOf(node);
       if (!id) return false;
-      return asArray(nodes).some((candidate) => nodeParentIdOf(candidate) === id);
+      return asArray(nodes).some((candidate) => nodeKindOf(candidate) !== 'gpu_job' && nodeParentIdsOf(candidate).includes(id));
     }
     /** Prefer the Host-derived `isLeaf` flag; fall back to scanning parent links. */
     function nodeIsLeafOf(node, nodes) {
@@ -5715,10 +6920,16 @@ window.__ModuleLoader__.load({
      * @param {{status: string, childCount?: number, sealed?: boolean, isMerge?: boolean}} input
      * @returns {string[]} action ids in menu order
      */
-    function nodeActionsOf({ status, childCount = 0, sealed = false, isMerge = false } = {}) {
+    function nodeActionsOf({ status, childCount = 0, sealed = false, isMerge = false, queued = false, isGpuJob = false } = {}) {
+      if (isGpuJob === true) {
+        const actions = ['detail'];
+        if (status === 'running') actions.push('cancel');
+        actions.push('copy');
+        return actions;
+      }
       const leaf = childCount === 0;
       const actions = ['detail', 'child', 'files', 'trace', 'native'];
-      if (status === 'planned') actions.push('start');
+      if (status === 'planned') actions.push(queued ? 'cancel' : 'start');
       if (status === 'running') {
         actions.push('cancel');
         if (isMerge) actions.push('continue');
@@ -5728,20 +6939,531 @@ window.__ModuleLoader__.load({
       if (status === 'proposed') actions.push('approve', 'reject');
       if (status === 'failed' || status === 'cancelled') actions.push('retry');
       if (status === 'failed') actions.push('escalate');
-      // Priority only reorders dispatch: a finished node, or one that already
-      // produced a successor, has nothing left to schedule.
-      if ((status === 'planned' || status === 'running') && leaf) actions.push('priority');
+      // Priority is a pre-run scheduling hint accepted by the Host only while a
+      // node is planned or proposed (running and terminal nodes return priority_frozen).
+      if (status === 'planned' || status === 'proposed') actions.push('priority');
       actions.push('copy');
       return actions;
     }
     // #endregion node-actions
 
     function nodeCanContinueOf(node, nodes) {
+      if (nodeKindOf(node) === 'gpu_job') return false;
       const status = nodeStatusOf(node);
       const isLeaf = nodeIsLeafOf(node, nodes);
       const sealed = nodeSealedOf(node);
       const isMerge = nodeIsMergeOf(node);
       return (status === 'completed' && isLeaf && !sealed) || (status === 'running' && isMerge);
+    }
+
+    /**
+     * View-model helpers and focused UI components for decoupled on-demand GPU
+     * execution (`gpuMode: 'on_demand'`) and persistent `kind: 'gpu_job'` child
+     * nodes. Keeps GPU-job presentation decoupled from `workspace.js` and
+     * `node-inspector.js`.
+     */
+
+    function nodeIsGpuJobOf(node) {
+      return firstString(asObject(node).kind) === 'gpu_job';
+    }
+
+    function nodeGpuJobOf(node) {
+      const raw = asObject(node).gpuJob;
+      return raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+    }
+
+    function nodeRequestedGpuOf(node) {
+      const value = finiteNumber(asObject(node).requestedGpu);
+      return value !== null && Number.isSafeInteger(value) && value > 0 ? value : 0;
+    }
+
+    function nodeCpuOnlyOf(node) {
+      return asObject(node).cpuOnly === true;
+    }
+
+    /** Translate any gpu_job node/job status to pure localized UI copy. */
+    function gpuJobStatusLabelOf(status, t) {
+      const raw = firstString(status).toLowerCase();
+      const map = {
+        running: 'status.running',
+        completed: 'status.completed',
+        failed: 'status.failed',
+        cancelled: 'status.cancelled',
+        planned: 'status.planned',
+        timed_out: 'ws.gpuJob.status.timed_out',
+        timeout: 'ws.gpuJob.status.timed_out',
+        aborted: 'ws.gpuJob.status.aborted',
+        lease_lost: 'ws.gpuJob.status.lease_lost',
+        persist_failed: 'ws.gpuJob.status.persist_failed',
+        release_unconfirmed: 'ws.gpuJob.status.release_unconfirmed',
+        unverified_restart: 'ws.gpuJob.status.unverified_restart',
+        sigkill_survived: 'ws.gpuJob.status.sigkill_survived',
+      };
+      const key = map[raw];
+      if (key && typeof t === 'function') {
+        const text = t(key);
+        if (text && text !== key) return text;
+      }
+      return typeof t === 'function' ? t('common.unknown') : 'unknown';
+    }
+
+    /** Whether a `gpu_job` node is still actively holding GPUs or unconfirmed cleanup. */
+    function gpuJobIsUnconfirmedOf(node) {
+      if (!node || typeof node !== 'object') return false;
+      const job = nodeGpuJobOf(node);
+      const termination = nodeTerminationOf(node);
+      return termination?.verifiedClean === false
+        || job?.killSurvived === true
+        || job?.releaseUnconfirmed === true;
+    }
+
+    function gpuJobHeldGpuOf(node) {
+      if (!node || typeof node !== 'object') return 0;
+      const directHeld = finiteNumber(asObject(node.resourcesHeld).gpu);
+      if (directHeld !== null && directHeld > 0) return Math.round(directHeld);
+      const leaseGpu = finiteNumber(asObject(node.lease?.resources).gpu);
+      if (leaseGpu !== null && leaseGpu > 0 && !(node.lease?.state === 'released' && node.lease?.verifiedClean === true)) {
+        return Math.round(leaseGpu);
+      }
+      const job = nodeGpuJobOf(node);
+      const jobGpu = finiteNumber(job?.gpu);
+      if ((nodeStatusOf(node) === 'running' || gpuJobIsUnconfirmedOf(node)) && jobGpu !== null && jobGpu > 0) {
+        return Math.round(jobGpu);
+      }
+      return 0;
+    }
+
+    function gpuJobUnconfirmedReasonTextOf(node, t) {
+      const termination = nodeTerminationOf(node);
+      const job = nodeGpuJobOf(node) || {};
+      const errCode = firstString(asObject(node?.error).code);
+      const rawCode = firstString(termination?.reason, errCode, job.status);
+      const code = stableCodeTagOf(rawCode) || 'CLEANUP_UNCONFIRMED';
+      const catalogKey = lookupErrorCatalogKey(rawCode);
+      const localized = catalogKey ? safeTranslate(t, catalogKey) : '';
+      const body = localized || safeTranslate(t, 'ws.gpuJob.unconfirmedGeneric') || 'GPU cleanup is unconfirmed';
+      return body + ' [' + code + ']';
+    }
+
+    /**
+     * Single client-side capability predicate mirroring `host/execution.js:supportsOnDemandGpu`
+     * so the wizard, intake modal, settings tab, and resource editor share exact
+     * eligibility rules and user explanations.
+     */
+    function isOnDemandScopeCompatible({
+      executionMode = 'local',
+      workerSandboxMode = 'auto',
+      driver = 'dsh',
+      kind = 'experiment',
+      machines = 1,
+      clusterPlacementMode = null,
+      clusterLocalAvailable = null,
+      capabilities = null,
+      cluster = null,
+    } = {}) {
+      if (workerSandboxMode === 'read-only') {
+        return { eligible: false, reasonKey: 'gpuMode.scope.blocked.readOnly' };
+      }
+      if (typeof driver === 'string' && driver !== '' && driver !== 'dsh') {
+        return { eligible: false, reasonKey: 'gpuMode.scope.blocked.externalDriver' };
+      }
+      if (kind === 'merge' || kind === 'gpu_job') {
+        return { eligible: false, reasonKey: 'gpuMode.scope.blocked.merge' };
+      }
+      const machineNum = Number(machines);
+      if (Number.isFinite(machineNum) && machineNum > 1) {
+        return { eligible: false, reasonKey: 'gpuMode.scope.blocked.multiMachine' };
+      }
+      if (executionMode === 'cluster') {
+        const placement = firstString(clusterPlacementMode, capabilities?.clusterPlacementMode, cluster?.placementMode);
+        if (placement === 'fleet') {
+          return { eligible: false, reasonKey: 'gpuMode.scope.blocked.remoteFleetOnly' };
+        }
+        if (clusterLocalAvailable === false) {
+          return { eligible: false, reasonKey: 'gpuMode.scope.blocked.remoteFleetOnly' };
+        }
+        const capEnabled = capabilities?.clusterEnabled === true;
+        const capLocal = finiteNumber(capabilities?.clusterLocalGpuCount);
+        const capTotal = finiteNumber(capabilities?.clusterGpuTotal);
+        if (capEnabled && capLocal !== null && capLocal === 0 && (capTotal === null || capTotal > 0)) {
+          return { eligible: false, reasonKey: 'gpuMode.scope.blocked.remoteFleetOnly' };
+        }
+        if (cluster && cluster.enabled === true && Array.isArray(cluster.devices)) {
+          const localMid = firstString(cluster.machineId);
+          const localCount = cluster.devices.filter((d) => d && (!localMid || !d.machineId || d.machineId === localMid)).length;
+          const totalCluster = finiteNumber(cluster.pools?.gpu?.total) ?? clusterMachinesOf(cluster).reduce((sum, m) => sum + asArray(m?.devices).length, 0);
+          if (localCount === 0 && totalCluster > 0) {
+            return { eligible: false, reasonKey: 'gpuMode.scope.blocked.remoteFleetOnly' };
+          }
+        }
+      }
+      return { eligible: true, reasonKey: '' };
+    }
+
+    /**
+     * Summarize a node's dual GPU accounting (declared `requestedGpu` budget vs
+     * currently held GPU lease, and for `gpu_job` children: historical allocated
+     * devices vs live occupancy).
+     */
+    function nodeEffectiveGpuSummaryOf(node, project, t) {
+      if (nodeIsGpuJobOf(node)) {
+        const job = nodeGpuJobOf(node);
+        const devs = asArray(job?.allocatedDevices).length > 0
+          ? asArray(job?.allocatedDevices)
+          : asArray(asObject(node?.lease).physicalDevices);
+        const heldGpu = gpuJobHeldGpuOf(node);
+        const unconfirmed = gpuJobIsUnconfirmedOf(node);
+        const allocatedCount = Math.max(
+          heldGpu,
+          numberOr(job?.gpu, 0),
+          numberOr(asObject(node?.needs).gpu, 0),
+        );
+        const devText = devs.map((d) => String(d)).join(',');
+        let label = '';
+        if (heldGpu > 0 || unconfirmed) {
+          label = devText !== ''
+            ? t('ws.gpuJob.chipHeldDevices', { count: Math.max(1, heldGpu || allocatedCount), devices: devText })
+            : t('ws.gpuJob.chipHeldCount', { count: Math.max(1, heldGpu || allocatedCount) });
+        } else {
+          label = devText !== ''
+            ? t('ws.gpuJob.chipReleasedDevices', { count: Math.max(1, allocatedCount), devices: devText })
+            : t('ws.gpuJob.chipReleasedCount', { count: Math.max(1, allocatedCount) });
+        }
+        return {
+          kind: 'gpu_job',
+          requestedGpu: allocatedCount,
+          heldGpu,
+          unconfirmed,
+          devices: devs.map((d) => String(d)),
+          label,
+        };
+      }
+      if (nodeCpuOnlyOf(node)) {
+        return {
+          kind: 'cpu_only',
+          requestedGpu: 0,
+          heldGpu: 0,
+          unconfirmed: false,
+          devices: [],
+          label: t('ws.gpu.cpuOnlyChip'),
+        };
+      }
+      const cfg = project ? projectConfig(project) : {};
+      const execution = asObject(node?.execution);
+      const scope = isOnDemandScopeCompatible({
+        executionMode: cfg.executionMode,
+        devicePolicy: cfg.devicePolicy,
+        workerSandboxMode: cfg.workerSandboxMode,
+        driver: firstString(execution.driver) || 'dsh',
+        kind: firstString(asObject(node).kind) || 'experiment',
+      });
+      const onDemand = cfg.gpuMode === 'on_demand' && scope.eligible;
+      const requestedGpu = nodeRequestedGpuOf(node);
+      const needsGpu = numberOr(asObject(node?.needs).gpu, 0);
+      const heldGpu = numberOr(asObject(node?.resourcesHeld).gpu, numberOr(asObject(node?.lease?.resources).gpu, 0));
+      if (onDemand && needsGpu === 0 && requestedGpu > 0) {
+        return {
+          kind: 'on_demand',
+          requestedGpu,
+          heldGpu,
+          unconfirmed: false,
+          devices: [],
+          label: t('ws.gpu.onDemandDual', { requested: requestedGpu, held: heldGpu }),
+        };
+      }
+      if (requestedGpu > 0 && requestedGpu !== needsGpu) {
+        return {
+          kind: 'dual',
+          requestedGpu,
+          heldGpu,
+          unconfirmed: false,
+          devices: [],
+          label: t('ws.gpu.onDemandDual', { requested: requestedGpu, held: heldGpu }),
+        };
+      }
+      return {
+        kind: 'standard',
+        requestedGpu: Math.max(requestedGpu, needsGpu),
+        heldGpu,
+        unconfirmed: false,
+        devices: [],
+        label: '',
+      };
+    }
+
+    /** Concise scope & compatibility notice for gpuMode selectors. */
+    function GpuModeScopeHint({ blocked, reasonKey, t }) {
+      return h(
+        'div',
+        { className: 'rl-gpumode-scope' },
+        blocked && reasonKey
+          ? h('p', { className: 'rl-hint' }, t(reasonKey))
+          : null,
+        h('p', { className: 'rl-hint' }, t('gpuMode.scope.summary')),
+      );
+    }
+
+    /** Dedicated inspector view for a `kind: 'gpu_job'` child node. */
+    function GpuJobInspectorSection({ node, nodes, busy, loadingDetail = false, detailFailed = false, onRetryDetail = null, onCancel, onSelectNode, t }) {
+      const job = nodeGpuJobOf(node) || {};
+      const status = nodeStatusOf(node);
+      const parentId = firstString(asObject(node).parentId, job.parentNodeId);
+      const parentNode = parentId !== '' ? asArray(nodes).find((n) => nodeIdOf(n) === parentId) ?? null : null;
+      const lease = asObject(node?.lease);
+      const devices = asArray(job.allocatedDevices).length > 0
+        ? asArray(job.allocatedDevices)
+        : asArray(lease.physicalDevices);
+      const heldGpu = gpuJobHeldGpuOf(node);
+      const allocatedCount = Math.max(
+        heldGpu,
+        numberOr(job.gpu, 0),
+        numberOr(asObject(node?.needs).gpu, 0),
+      );
+      const durationText = finiteNumber(job.durationMs) !== null
+        ? t('ws.gpuJob.durationSeconds', { seconds: String(Math.round((job.durationMs / 100)) / 10) })
+        : t('common.none');
+      const unconfirmed = gpuJobIsUnconfirmedOf(node);
+      const occupancyText = heldGpu > 0 || unconfirmed
+        ? t('ws.gpuJob.occupancyHeld', { count: Math.max(1, heldGpu || allocatedCount) })
+        : t('ws.gpuJob.occupancyReleased');
+      const stdoutTail = firstString(job.stdoutTail);
+      const stderrTail = firstString(job.stderrTail);
+      const commandText = firstString(job.command, nodePromptOf(node));
+      const brokerRaw = firstString(job.broker, lease.broker) || 'local-pool';
+      const brokerText = brokerRaw === 'cluster'
+        ? t('ws.gpuJob.brokerCluster')
+        : (brokerRaw === 'opensandbox' ? t('ws.gpuJob.brokerOpenSandbox') : t('ws.gpuJob.brokerLocal'));
+      const isolationRaw = firstString(job.isolation);
+      const isolationText = isolationRaw === 'cgroup'
+        ? t('ws.gpuJob.isolationCgroup')
+        : (isolationRaw === 'opensandbox'
+          ? t('ws.gpuJob.isolationOpenSandbox')
+          : (isolationRaw === 'env' ? t('ws.gpuJob.isolationEnv') : ''));
+
+      return h(
+        'div',
+        { className: 'rl-section rl-gpujob-inspector', 'data-testid': 'gpu-job-inspector' },
+        h('h3', { className: 'rl-section-title' }, t('ws.gpuJob.detailTitle')),
+        h('p', { className: 'rl-hint' }, t('ws.gpuJob.detailHint')),
+        unconfirmed
+          ? h('p', { className: 'rl-error-text', role: 'alert', 'data-testid': 'gpu-job-unconfirmed-banner' },
+              gpuJobUnconfirmedReasonTextOf(node, t))
+          : null,
+        parentId !== ''
+          ? h('div', { className: 'rl-form-row', style: { marginBottom: '6px' } },
+              h(LabInfoRow, {
+                label: t('ws.inspector.parent'),
+                value: parentNode ? (parentId + ' · ' + nodeTitleOf(parentNode, t)) : parentId,
+                mono: !parentNode,
+              }),
+              typeof onSelectNode === 'function'
+                ? h(LabButton, {
+                    label: t('ws.gpuJob.openParent'),
+                    variant: 'ghost',
+                    onClick: () => onSelectNode(parentId),
+                  })
+                : null)
+          : null,
+        h(LabInfoRow, { label: t('ws.gpuJob.jobId'), value: firstString(job.jobId, nodeIdOf(node)), mono: true }),
+        h(LabInfoRow, { label: t('ws.gpuJob.broker'), value: brokerText }),
+        isolationText !== '' ? h(LabInfoRow, { label: t('ws.gpuJob.isolation'), value: isolationText }) : null,
+        h(LabInfoRow, { label: t('ws.gpuJob.occupancy'), value: occupancyText }),
+        h(LabInfoRow, { label: t('ws.gpuJob.gpuCount'), value: String(allocatedCount) }),
+        h(LabInfoRow, { label: t('ws.gpuJob.allocatedDevices'), value: devices.length > 0 ? devices.join(', ') : t('common.none'), mono: true }),
+        h(LabInfoRow, { label: t('ws.gpuJob.duration'), value: durationText, mono: true }),
+        job.exitCode !== undefined && job.exitCode !== null
+          ? h(LabInfoRow, { label: t('ws.gpuJob.exitCode'), value: String(job.exitCode), mono: true })
+          : null,
+        firstString(job.cwd) !== ''
+          ? h(LabInfoRow, { label: t('ws.gpuJob.cwd'), value: firstString(job.cwd), mono: true })
+          : null,
+        status === 'running' && typeof onCancel === 'function'
+          ? h('div', { className: 'rl-form-actions', style: { marginTop: '8px' } },
+              h(LabButton, {
+                label: t('ws.gpuJob.cancel'),
+                variant: 'danger',
+                disabled: busy === true,
+                onClick: () => onCancel(nodeIdOf(node)),
+              }))
+          : null,
+        loadingDetail
+          ? h('p', { className: 'rl-hint', role: 'status' }, t('ws.gpuJob.loadingLogs'))
+          : null,
+        detailFailed
+          ? h('div', { className: 'rl-form-row' },
+              h('span', { className: 'rl-error-text', role: 'alert' }, t('ws.inspector.detailUnavailable')),
+              typeof onRetryDetail === 'function'
+                ? h(LabButton, { label: t('common.retry'), variant: 'ghost', onClick: onRetryDetail })
+                : null)
+          : null,
+        commandText !== ''
+          ? h('div', { className: 'rl-report-section' },
+              h('h4', { className: 'rl-report-section-title' }, t('ws.gpuJob.command')),
+              h('pre', { className: 'rl-execution-text' }, commandText))
+          : null,
+        stdoutTail !== ''
+          ? h('div', { className: 'rl-report-section' },
+              h('h4', { className: 'rl-report-section-title' }, t('ws.gpuJob.stdout')),
+              h('pre', { className: 'rl-execution-text' }, stdoutTail))
+          : null,
+        stderrTail !== ''
+          ? h('div', { className: 'rl-report-section' },
+              h('h4', { className: 'rl-report-section-title' }, t('ws.gpuJob.stderr')),
+              h('pre', { className: 'rl-execution-text' }, stderrTail))
+          : null,
+      );
+    }
+
+    /** Parent experiment inspector section listing its persistent `gpu_job` children + summaries. */
+    function ParentGpuJobsSection({ node, nodes, onSelectNode, t }) {
+      const parentId = nodeIdOf(node);
+      const childNodes = asArray(nodes)
+        .filter((candidate) => nodeIsGpuJobOf(candidate)
+          && (firstString(candidate?.parentId, candidate?.gpuJob?.parentNodeId) === parentId));
+      const seenJobIds = new Set();
+      const rows = [];
+      for (const child of childNodes) {
+        const job = nodeGpuJobOf(child) || {};
+        const jobKey = firstString(job.jobId, nodeIdOf(child));
+        if (jobKey) seenJobIds.add(jobKey);
+        const devs = asArray(job.allocatedDevices).length > 0
+          ? asArray(job.allocatedDevices)
+          : asArray(asObject(child?.lease).physicalDevices);
+        const heldGpu = gpuJobHeldGpuOf(child);
+        const unconfirmed = gpuJobIsUnconfirmedOf(child);
+        rows.push({
+          key: nodeIdOf(child) || jobKey,
+          nodeId: nodeIdOf(child),
+          label: firstString(job.label, child.title, nodeIdOf(child)),
+          status: firstString(child.status, job.status),
+          devices: devs,
+          heldGpu,
+          durationMs: job.durationMs,
+          exitCode: job.exitCode,
+          unconfirmed,
+        });
+      }
+      for (const summary of asArray(node?.gpuJobs).slice(-20)) {
+        const jobKey = firstString(summary?.jobId);
+        if (jobKey && seenJobIds.has(jobKey)) continue;
+        const unconfirmed = summary?.killSurvived === true || summary?.releaseUnconfirmed === true;
+        rows.push({
+          key: jobKey || String(rows.length),
+          nodeId: firstString(summary?.nodeId),
+          label: firstString(summary?.label, jobKey),
+          status: firstString(summary?.status),
+          devices: asArray(summary?.allocatedDevices),
+          heldGpu: unconfirmed ? Math.max(1, numberOr(summary?.gpu, 1)) : 0,
+          durationMs: summary?.durationMs,
+          exitCode: summary?.exitCode,
+          unconfirmed,
+        });
+      }
+      if (rows.length === 0) return null;
+      const recent = rows.slice(-12).reverse();
+      return h(
+        'div',
+        { className: 'rl-section', 'data-testid': 'parent-gpu-jobs' },
+        h('h3', { className: 'rl-section-title' }, t('ws.gpuJobs.title')),
+        recent.map((row) => {
+          const statusText = gpuJobStatusLabelOf(row.status, t);
+          const devText = row.devices.length > 0 ? row.devices.join(',') : t('common.none');
+          const occupancyTag = row.heldGpu > 0 || row.unconfirmed
+            ? t('ws.gpuJob.occupancyHeld', { count: Math.max(1, row.heldGpu || row.devices.length || 1) })
+            : t('ws.gpuJob.occupancyReleased');
+          const durText = finiteNumber(row.durationMs) !== null
+            ? t('ws.gpuJob.durationSeconds', { seconds: String(Math.round(row.durationMs / 1000)) })
+            : t('ws.gpuJob.durationRunning');
+          const exitPart = row.exitCode !== undefined && row.exitCode !== null
+            ? ' · ' + t('ws.gpuJob.exitCodeChip', { code: String(row.exitCode) })
+            : '';
+          return h(
+            'div',
+            { key: row.key, className: 'rl-field', style: { marginBottom: '6px' } },
+            h(LabInfoRow, {
+              label: row.label + ' (' + statusText + ')' + (row.unconfirmed ? ' · ' + t('ws.gpuJob.unconfirmedBadge') : ''),
+              value: t('ws.gpuJob.summaryRow', { devices: devText, occupancy: occupancyTag, duration: durText }) + exitPart,
+              mono: true,
+            }),
+            row.nodeId !== '' && typeof onSelectNode === 'function'
+              ? h(LabButton, {
+                  label: t('ws.gpuJob.inspectChild', { id: row.nodeId }),
+                  variant: 'ghost',
+                  onClick: () => onSelectNode(row.nodeId),
+                })
+              : null,
+          );
+        }),
+      );
+    }
+
+    /**
+     * Aggregate persistent `gpu_job` child nodes by parent experiment node id so
+     * parent DAG cards show live GPU job activity even when historical gpu_job
+     * cards are collapsed off the canvas.
+     */
+    function summarizeGpuJobsByParent(nodes) {
+      const byParent = new Map();
+      for (const node of asArray(nodes)) {
+        if (!nodeIsGpuJobOf(node)) continue;
+        const parentId = firstString(node?.parentId, node?.gpuJob?.parentNodeId);
+        if (parentId === '') continue;
+        let stats = byParent.get(parentId);
+        if (stats === undefined) {
+          stats = { total: 0, running: 0, unconfirmed: 0 };
+          byParent.set(parentId, stats);
+        }
+        stats.total += 1;
+        if (nodeStatusOf(node) === 'running') stats.running += 1;
+        if (gpuJobIsUnconfirmedOf(node)) stats.unconfirmed += 1;
+      }
+      return byParent;
+    }
+
+    /**
+     * Filter DAG canvas nodes/edges for `gpu_job` collapse mode: when collapsed,
+     * keep every experiment/merge node plus any `gpu_job` that is actively running,
+     * has unconfirmed cleanup, or is currently selected so live GPU holds and
+     * inspector jumps are never hidden while 40–200 completed tool runs stay tidy.
+     */
+    function filterDagCanvasGraph(nodes, edges, { showGpuJobs = false, selectedId = null } = {}) {
+      const allNodes = asArray(nodes);
+      const allEdges = asArray(edges);
+      let totalGpuJobs = 0;
+      for (const node of allNodes) {
+        if (nodeIsGpuJobOf(node)) totalGpuJobs += 1;
+      }
+      if (showGpuJobs === true || totalGpuJobs === 0) {
+        return { nodes: allNodes, edges: allEdges, totalGpuJobs, hiddenGpuJobs: 0 };
+      }
+      const keptNodes = [];
+      const keptIds = new Set();
+      let hiddenGpuJobs = 0;
+      for (const node of allNodes) {
+        const id = nodeIdOf(node);
+        if (nodeIsGpuJobOf(node)) {
+          const keep = nodeStatusOf(node) === 'running'
+            || gpuJobIsUnconfirmedOf(node)
+            || (selectedId !== null && id === selectedId);
+          if (!keep) {
+            hiddenGpuJobs += 1;
+            continue;
+          }
+        }
+        keptNodes.push(node);
+        if (id !== '') keptIds.add(id);
+      }
+      const keptEdges = allEdges.filter((edge) => keptIds.has(edge?.from) && keptIds.has(edge?.to));
+      return { nodes: keptNodes, edges: keptEdges, totalGpuJobs, hiddenGpuJobs };
+    }
+
+    /** Compact parent-card subtitle suffix describing its `gpu_job` children. */
+    function formatParentGpuJobsBadge(stats, t) {
+      if (!stats || !(stats.total > 0)) return '';
+      const base = stats.running > 0
+        ? t('ws.dag.parentGpuRunning', { running: stats.running, total: stats.total })
+        : t('ws.dag.parentGpuCount', { total: stats.total });
+      return stats.unconfirmed > 0 ? base + ' ⚠' : base;
     }
 
     /** Preset the native conversation tab without clobbering other stored keys. */
@@ -5760,12 +7482,14 @@ window.__ModuleLoader__.load({
             if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) record = parsed;
           }
         } catch (error) {
+          reportClientFault('navigation.viewRead', error);
           record = {};
         }
         record.view = preferred;
         localStorage.setItem(key, JSON.stringify(record));
         return true;
       } catch (error) {
+        reportClientFault('navigation.viewWrite', error);
         return false;
       }
     }
@@ -5801,6 +7525,7 @@ window.__ModuleLoader__.load({
           tab: normalizeLabTab(record.tab),
         };
       } catch (error) {
+        reportClientFault('navigation.read', error);
         return null;
       }
     }
@@ -5819,6 +7544,7 @@ window.__ModuleLoader__.load({
         }));
         return true;
       } catch (error) {
+        reportClientFault('navigation.persist', error);
         return false;
       }
     }
@@ -5826,6 +7552,7 @@ window.__ModuleLoader__.load({
       try {
         if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.removeItem(LAB_ROUTE_STORAGE_KEY);
       } catch (error) {
+        reportClientFault('navigation.clear', error);
         // A disabled storage backend simply means no cross-refresh fallback.
       }
     }
@@ -5836,12 +7563,14 @@ window.__ModuleLoader__.load({
       try {
         search = location !== null && typeof location.search === 'string' ? location.search : '';
       } catch (error) {
+        reportClientFault('navigation.location', error);
         search = '';
       }
       let params = null;
       try {
         params = new URLSearchParams(search);
       } catch (error) {
+        reportClientFault('navigation.query', error);
         params = null;
       }
       return {
@@ -5889,6 +7618,7 @@ window.__ModuleLoader__.load({
         if (replace === true) history.replaceState(state, '', next);
         else history.pushState(state, '', next);
       } catch (error) {
+        reportClientFault('navigation.history', error);
         // A shell without History API still gets in-memory navigation.
       }
     }
@@ -5916,6 +7646,7 @@ window.__ModuleLoader__.load({
         try {
           listener();
         } catch (error) {
+          reportClientFault('navigation.notify', error);
           // listeners are UI-only
         }
       }
@@ -6005,6 +7736,7 @@ window.__ModuleLoader__.load({
         try {
           selectPanel(PANEL_ID);
         } catch (error) {
+          reportClientFault('navigation.restore', error);
           return false;
         }
       }
@@ -6031,7 +7763,7 @@ window.__ModuleLoader__.load({
           }
           return { ok: false, error: 'ui-workspace-unavailable' };
         } catch (error) {
-          return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          return { ok: false, error: sanitizeErrorDetail(error instanceof Error ? error.message : String(error)) };
         }
       };
     }
@@ -6052,6 +7784,7 @@ window.__ModuleLoader__.load({
       try {
         return new Intl.NumberFormat('en-US').format(Math.max(0, Math.round(numeric)));
       } catch (error) {
+        reportClientFault('usage.format', error);
         return String(Math.round(numeric));
       }
     }
@@ -6071,9 +7804,9 @@ window.__ModuleLoader__.load({
     function projectPushErrorTextOf(error, t) {
       if (operatorCredentialIssueOf(error)) return describeError(error, t);
       if (error instanceof LabRequestError) {
-        if (error.code === 'nothing_to_push') return t('ws.push.nothingToPush');
-        if (error.code === 'git_push_failed') return t('ws.push.gitPushFailed');
-        return error.message || t('ws.push.error');
+        if (error.code === 'nothing_to_push') return t('ws.push.nothingToPush') + ' [NOTHING_TO_PUSH]';
+        if (error.code === 'git_push_failed') return t('ws.push.gitPushFailed') + ' [GIT_PUSH_FAILED]';
+        return describeError(error, t);
       }
       return describeError(error, t);
     }
@@ -6293,7 +8026,12 @@ window.__ModuleLoader__.load({
           name: firstString(provider.name) || firstString(provider.id),
           models: asArray(provider.models)
             .filter((model) => model !== null && typeof model === 'object')
-            .map((model) => ({ id: firstString(model.id), name: firstString(model.name) || firstString(model.id) }))
+            .map((model) => ({
+              id: firstString(model.id),
+              name: firstString(model.name) || firstString(model.id),
+              efforts: stringListOf(model.efforts),
+              defaultEffort: firstString(model.defaultEffort),
+            }))
             .filter((model) => model.id !== ''),
         }))
         .filter((provider) => provider.id !== '');
@@ -6327,6 +8065,7 @@ window.__ModuleLoader__.load({
         allowlist: stringListOf(record?.allowlist),
       };
     }
+
     function clusterOf(snapshot) {
       const cluster = asObject(asObject(snapshot).cluster);
       return cluster !== null && Object.keys(cluster).length > 0 ? cluster : null;
@@ -6452,13 +8191,6 @@ window.__ModuleLoader__.load({
     }
 
     function placementErrorTextOf(error, t) {
-      if (operatorCredentialIssueOf(error)) return describeError(error, t);
-      if (error instanceof LabRequestError) {
-        if (error.code === 'bad_request' || error.code === 'cluster_config_invalid') {
-          return t('ws.settings.placement.invalid') + ': ' + (error.message || '');
-        }
-        return error.message || t('ws.settings.placement.error');
-      }
       return describeError(error, t);
     }
 
@@ -6477,7 +8209,18 @@ window.__ModuleLoader__.load({
     }
 
     const CLUSTER_FLEET_PLACEMENTS = ['local', 'fleet', 'auto'];
-    const CLUSTER_FLEET_RUNTIMES = ['docker', 'podman', 'apptainer', 'none'];
+    const CLUSTER_FLEET_RUNTIMES = ['none', 'docker', 'podman', 'apptainer'];
+
+    // A missing runtime in a saved machine historically means Docker. Only new
+    // rows opt into direct SSH and use a key distinct from persisted row indices.
+    function newFleetMachineDraft(machines, sequence) {
+      const ids = new Set(machines.map(machine => machine.machineId));
+      let index = machines.length + 1;
+      while (ids.has('gpu-node-' + index)) index++;
+      const machine = { machineId: 'gpu-node-' + index, container: { runtime: 'none' } };
+      const draft = fleetDraftOf(fleetConfigOf({ machines: [machine] }));
+      return { ...draft.machines[0], key: 'fleet-machine-new-' + sequence };
+    }
 
     function fleetPairsOf(raw) {
       return asArray(raw)
@@ -6617,7 +8360,7 @@ window.__ModuleLoader__.load({
               .filter((line) => line !== ''),
             command: clusterConfigTrimmed(row?.sshCommand) || 'ssh',
           },
-          container: {
+          container: row?.containerRuntime === 'none' ? { runtime: 'none', env } : {
             runtime: CLUSTER_FLEET_RUNTIMES.indexOf(firstString(row?.containerRuntime)) >= 0 ? firstString(row?.containerRuntime) : 'docker',
             name: clusterConfigTrimmed(row?.containerName),
             workdir: clusterConfigTrimmed(row?.containerWorkdir),
@@ -6820,19 +8563,16 @@ window.__ModuleLoader__.load({
       else if (clusterConfigTrimmed(draft.tokenInput) !== '') patch.token = String(draft.tokenInput).trim();
       const builtFleet = fleetConfigFromDraft(draft.fleet, t);
       if (builtFleet.error !== undefined) return { patch, error: builtFleet.error };
-      if (JSON.stringify(builtFleet.fleet) !== JSON.stringify(fleetConfigOf(config.fleet))) patch.fleet = builtFleet.fleet;
+      if (JSON.stringify(fleetConfigOf(builtFleet.fleet)) !== JSON.stringify(fleetConfigOf(config.fleet))) patch.fleet = builtFleet.fleet;
       return { patch, error: '' };
     }
 
     function clusterConfigErrorTextOf(error, t) {
       if (operatorCredentialIssueOf(error)) return describeError(error, t);
       if (error instanceof LabRequestError) {
-        if (error.code === 'cluster_busy') return t('ws.clusterConfig.error.busy');
-        if (error.code === 'bad_request' || error.code === 'cluster_config_invalid') {
-          return t('ws.clusterConfig.error.invalid') + ': ' + (error.message || '');
-        }
-        if (error.code === 'unavailable') return t('ws.clusterConfig.error.unavailable');
-        return error.message || t('ws.clusterConfig.loadError');
+        if (error.code === 'cluster_busy') return t('ws.clusterConfig.error.busy') + ' [CLUSTER_BUSY]';
+        if (error.code === 'unavailable') return t('ws.clusterConfig.error.unavailable') + ' [UNAVAILABLE]';
+        return describeError(error, t);
       }
       return describeError(error, t);
     }
@@ -6860,6 +8600,7 @@ window.__ModuleLoader__.load({
           return true;
         }
       } catch (error) {
+        reportClientFault('cluster.statusUrl', error);
         return false;
       }
       return false;
@@ -6961,16 +8702,129 @@ window.__ModuleLoader__.load({
       return termination === null ? '' : firstString(termination.gcRunId);
     }
 
+    const AUTONOMY_GOAL_MAX_CHARS = 2000;
+    const AUTONOMY_MIN_RECOVERIES = 1;
+    const AUTONOMY_MAX_RECOVERIES = 30;
+    const AUTONOMY_DEFAULT_RECOVERIES = 6;
+    const AUTONOMY_MIN_EXTRA_PHASES = 0;
+    const AUTONOMY_MAX_EXTRA_PHASES = 3;
+    const AUTONOMY_DEFAULT_EXTRA_PHASES = 0;
+
     function autoStatusOf(auto) {
       const status = firstString(asObject(auto).status);
       return status === 'off' || status === 'running' || status === 'paused' || status === 'waiting' ? status : 'off';
     }
+    function autoStrategyOf(auto, project) {
+      const record = asObject(auto);
+      const nested = asObject(record.state);
+      const raw = firstString(record.strategy, nested.strategy);
+      if (raw === 'autonomous' || raw === 'standard') return raw;
+      const projectRecord = asObject(project);
+      if (projectRecord.mode === 'auto') {
+        const projectStrategy = firstString(asObject(projectRecord.autoState).strategy);
+        if (projectStrategy === 'autonomous' || projectStrategy === 'standard') return projectStrategy;
+      }
+      return 'standard';
+    }
+    function autoAutonomyOf(auto, project) {
+      const record = asObject(auto);
+      const nested = asObject(record.state);
+      const projectAuto = asObject(asObject(project).autoState);
+      const raw = (record.autonomy && typeof record.autonomy === 'object' ? record.autonomy : null)
+        ?? (nested.autonomy && typeof nested.autonomy === 'object' ? nested.autonomy : null)
+        ?? (projectAuto.autonomy && typeof projectAuto.autonomy === 'object' ? projectAuto.autonomy : null)
+        ?? {};
+      const goalRaw = typeof raw.goal === 'string' ? raw.goal : '';
+      const goal = goalRaw.length > AUTONOMY_GOAL_MAX_CHARS ? goalRaw.slice(0, AUTONOMY_GOAL_MAX_CHARS) : goalRaw;
+      const goalPolicy = raw.goalPolicy === 'optimize' ? 'optimize' : 'stop';
+      const parsedMax = finiteNumber(raw.maxRecoveries);
+      const maxRecoveries = parsedMax !== null
+        ? Math.min(AUTONOMY_MAX_RECOVERIES, Math.max(AUTONOMY_MIN_RECOVERIES, Math.trunc(parsedMax)))
+        : AUTONOMY_DEFAULT_RECOVERIES;
+      const parsedExtra = finiteNumber(raw.extraPhases);
+      const extraPhases = parsedExtra !== null
+        ? Math.min(AUTONOMY_MAX_EXTRA_PHASES, Math.max(AUTONOMY_MIN_EXTRA_PHASES, Math.trunc(parsedExtra)))
+        : AUTONOMY_DEFAULT_EXTRA_PHASES;
+      const parsedPhase = finiteNumber(raw.phase);
+      const phase = parsedPhase !== null ? Math.max(1, Math.trunc(parsedPhase)) : 1;
+      const resumeOnRestart = raw.resumeOnRestart !== false;
+      const parsedRecoveries = finiteNumber(raw.recoveries);
+      const recoveries = parsedRecoveries !== null ? Math.max(0, Math.trunc(parsedRecoveries)) : 0;
+      const lastAction = firstString(raw.lastAction).trim();
+      const goalReached = raw.goalReached === true;
+      const bestNodeId = firstString(raw.bestNodeId) || null;
+      return {
+        goal,
+        goalPolicy,
+        maxRecoveries,
+        extraPhases,
+        phase,
+        resumeOnRestart,
+        recoveries,
+        lastAction,
+        goalReached,
+        bestNodeId,
+      };
+    }
+    function buildAutonomousStartPayload(projectId, draft) {
+      const input = asObject(draft);
+      const goal = typeof input.goal === 'string' ? input.goal.trim() : '';
+      if (goal.length > AUTONOMY_GOAL_MAX_CHARS) {
+        return { ok: false, field: 'goal', errorKey: 'ws.auto.autonomous.error.goalTooLong' };
+      }
+      const goalPolicy = input.goalPolicy === 'optimize' ? 'optimize' : input.goalPolicy === 'stop' ? 'stop' : null;
+      if (goalPolicy === null) {
+        return { ok: false, field: 'goalPolicy', errorKey: 'ws.auto.autonomous.error.goalPolicy' };
+      }
+      const maxText = input.maxRecoveries === undefined || input.maxRecoveries === null ? '' : String(input.maxRecoveries).trim();
+      const rawMax = maxText === '' ? AUTONOMY_DEFAULT_RECOVERIES : Number(maxText);
+      if (!Number.isInteger(rawMax) || rawMax < AUTONOMY_MIN_RECOVERIES || rawMax > AUTONOMY_MAX_RECOVERIES) {
+        return { ok: false, field: 'maxRecoveries', errorKey: 'ws.auto.autonomous.error.maxRecoveries' };
+      }
+      const extraText = input.extraPhases === undefined || input.extraPhases === null ? '' : String(input.extraPhases).trim();
+      const rawExtra = extraText === '' ? AUTONOMY_DEFAULT_EXTRA_PHASES : Number(extraText);
+      if (!Number.isInteger(rawExtra) || rawExtra < AUTONOMY_MIN_EXTRA_PHASES || rawExtra > AUTONOMY_MAX_EXTRA_PHASES) {
+        return { ok: false, field: 'extraPhases', errorKey: 'ws.auto.autonomous.error.extraPhases' };
+      }
+      const resumeOnRestart = input.resumeOnRestart !== false;
+      return {
+        ok: true,
+        payload: {
+          type: 'auto.start',
+          projectId,
+          strategy: 'autonomous',
+          autonomy: {
+            goal,
+            goalPolicy,
+            maxRecoveries: rawMax,
+            extraPhases: rawExtra,
+            resumeOnRestart,
+          },
+        },
+      };
+    }
     function autoPauseReasonOf(auto) {
-      const reason = firstString(asObject(auto).pauseReason);
+      const reason = firstString(asObject(auto).pauseReason, asObject(asObject(auto).state).pauseReason);
       return reason;
     }
+    function autoDecisionNoteOf(auto) {
+      if (autoPauseReasonOf(auto) !== 'needUserDecision') return '';
+      const skip = firstString(auto?.lastPlanSkip);
+      return firstString(auto?.note, auto?.pauseNote, /^need user decision: /i.test(skip) ? skip.slice(20) : '').trim();
+    }
+    function autoPauseDetailOf(auto) {
+      const decision = autoDecisionNoteOf(auto);
+      if (decision) return decision;
+      const reason = autoPauseReasonOf(auto);
+      if (reason === 'goalReached' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked') {
+        const record = asObject(auto);
+        const nested = asObject(record.state);
+        return firstString(record.pauseNote, record.note, nested.pauseNote, nested.note).trim();
+      }
+      return '';
+    }
     function autoPauseLabelKeyOf(reason) {
-      const known = ['maxCycles', 'maxWallClock', 'maxNodes', 'noProgress', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued'];
+      const known = ['maxCycles', 'maxWallClock', 'maxTotalWallClock', 'maxNodes', 'maxDeferred', 'noProgress', 'needUserDecision', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued', 'quota_backoff', 'deadlock', 'goalReached', 'recoveryExhausted', 'recoveryBlocked'];
       return known.indexOf(reason) >= 0 ? 'ws.auto.pause.' + reason : 'ws.auto.pause.unknown';
     }
     /** Waiting is not always "waiting for a human": map the Host reason. */
@@ -6988,6 +8842,8 @@ window.__ModuleLoader__.load({
       return {
         maxCycles: numberOr(limits.maxCycles, numberOr(autoConfig.maxCycles, 50)),
         maxWallClockMs: numberOr(limits.maxWallClockMs, numberOr(autoConfig.maxWallClockMs, 6 * 60 * 60 * 1000)),
+        maxTotalWallClockMs: numberOr(limits.maxTotalWallClockMs, numberOr(autoConfig.maxTotalWallClockMs, 0)),
+        hardWallClockStop: limits.hardWallClockStop !== undefined ? limits.hardWallClockStop !== false : autoConfig.hardWallClockStop !== false,
         idleCycleLimit: numberOr(limits.idleCycleLimit, numberOr(autoConfig.idleCycleLimit, 3)),
         maxNodes: numberOr(limits.maxNodes, numberOr(config.maxNodes, 60)),
         maxTokens: numberOr(limits.maxTokens, numberOr(autoConfig.maxTokens, 0)),
@@ -7006,13 +8862,38 @@ window.__ModuleLoader__.load({
     function configPromptsOf(project) {
       return asObject(projectConfig(project).prompts);
     }
-    /** Localize project.delete failures; unknown errors fall back to the envelope message. */
+    /**
+     * Serialize a client `{ key: amount }` needs map to the wire-compatible
+     * `[{ key, amount }]` array accepted by BOTH older running Hosts (which
+     * required array syntax on `node.successor` / `node.merge`) and v6 Hosts.
+     * Returns `undefined` when empty so callers omit `needs` instead of sending `{}`.
+     */
+    function serializeNeedsForWire(needsMap) {
+      if (!needsMap || typeof needsMap !== 'object') return undefined;
+      if (Array.isArray(needsMap)) {
+        const cleaned = needsMap
+          .filter((entry) => entry && typeof entry === 'object' && typeof entry.key === 'string' && entry.key.trim() !== '')
+          .map((entry) => ({ key: entry.key.trim(), amount: Number(entry.amount) }))
+          .filter((entry) => Number.isSafeInteger(entry.amount) && entry.amount >= 0);
+        return cleaned.length > 0 ? cleaned : undefined;
+      }
+      const list = [];
+      for (const key of Object.keys(needsMap)) {
+        const trimmed = String(key ?? '').trim();
+        const amount = Number(needsMap[key]);
+        if (!trimmed || !Number.isSafeInteger(amount) || amount < 0) continue;
+        list.push({ key: trimmed, amount });
+      }
+      return list.length > 0 ? list : undefined;
+    }
+
+    /** Localize project.delete failures; unknown errors fall back to the catalog formatter. */
     function projectDeleteErrorTextOf(error, t) {
       if (operatorCredentialIssueOf(error)) return describeError(error, t);
       if (error instanceof LabRequestError) {
         if (error.code === 'project_busy') return t('landing.delete.error.project_busy');
         if (error.code === 'project_not_found') return t('landing.delete.error.project_not_found');
-        return error.message || t('landing.delete.error');
+        return describeError(error, t);
       }
       return describeError(error, t);
     }
@@ -7081,6 +8962,7 @@ window.__ModuleLoader__.load({
           try {
             out.push(JSON.stringify(item));
           } catch (error) {
+            reportClientFault('report.entry', error);
             /* non-serializable entry: skip */
           }
         }
@@ -7153,6 +9035,7 @@ window.__ModuleLoader__.load({
       try {
         return new Intl.DateTimeFormat(t('intl.locale'), { dateStyle: 'short', timeStyle: 'short' }).format(new Date(numeric));
       } catch (error) {
+        reportClientFault('dates.format', error);
         return t('common.none');
       }
     }
@@ -7167,6 +9050,7 @@ window.__ModuleLoader__.load({
           hour12: false,
         }).format(new Date(numeric));
       } catch (error) {
+        reportClientFault('dates.relative', error);
         return '--:--:--';
       }
     }
@@ -7202,6 +9086,8 @@ window.__ModuleLoader__.load({
         dirty: record?.dirty === true,
         // `prepared` tells the wizard the Host did some work for this path.
         prepared: firstString(record?.prepared, 'existing'),
+        needsInit: record?.needsInit === true,
+        needsMkdir: record?.needsMkdir === true,
         initialized: record?.initialized === true,
         remote: firstString(record?.remote, ''),
       };
@@ -7603,6 +9489,7 @@ window.__ModuleLoader__.load({
         setState((previous) => ({
           ...previous,
           phase: previous.projects.length > 0 ? 'ready' : 'loading',
+          refreshing: true,
           error: null,
         }));
         (async () => {
@@ -7612,6 +9499,7 @@ window.__ModuleLoader__.load({
             try {
               health = await api.health(controller.signal, t);
             } catch (error) {
+              reportClientFault('projects.health', error);
               if (isAbortError(error)) throw error;
             }
             if (!alive) return;
@@ -7636,6 +9524,43 @@ window.__ModuleLoader__.load({
           controller.abort();
         };
       }, [attempt, t]);
+
+      // One visible-list refresh, not one request per waiting row. A manual retry
+      // or local deletion invalidates the captured list and cancels this request.
+      React.useEffect(() => {
+        if (state.refreshing || !state.projects.some(project => isDeviceWait(project.deviceWait))) return undefined;
+        const doc = typeof document === 'undefined' ? null : document;
+        const controller = new AbortController();
+        const nextAt = Date.now() + 60000;
+        let timer = null;
+        let inFlight = false;
+        const refreshWaits = async () => {
+          if (controller.signal.aborted || doc?.hidden || inFlight) return;
+          inFlight = true;
+          let patch;
+          try {
+            const payload = await api.listProjects(controller.signal, t);
+            patch = { phase: 'ready', projects: normalizeProjects(payload), error: null };
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            patch = { phase: 'error', error: describeError(error, t) };
+          }
+          if (!controller.signal.aborted) {
+            setState(previous => previous === state ? { ...previous, ...patch } : previous);
+          }
+        };
+        const schedule = () => {
+          clearTimeout(timer);
+          if (!doc?.hidden && !inFlight) timer = setTimeout(refreshWaits, Math.max(0, nextAt - Date.now()));
+        };
+        schedule();
+        doc?.addEventListener('visibilitychange', schedule);
+        return () => {
+          clearTimeout(timer);
+          controller.abort();
+          doc?.removeEventListener('visibilitychange', schedule);
+        };
+      }, [state, attempt, t]);
       const retry = React.useCallback(() => {
         setAttempt((value) => value + 1);
       }, []);
@@ -7647,6 +9572,22 @@ window.__ModuleLoader__.load({
         }));
       }, []);
       return { state, retry, removeProject };
+    }
+
+    // Cross-project owner changes do not increment the waiting project's revision.
+    function withDeviceWait(snapshot, delta) {
+      if (!snapshot?.project || !delta || !Object.hasOwn(delta, 'deviceWait')) return snapshot;
+      const old = snapshot.project.deviceWait ?? null, next = delta.deviceWait ?? null;
+      if (old === next || JSON.stringify(old) === JSON.stringify(next)) return snapshot;
+      return { ...snapshot, project: { ...snapshot.project, deviceWait: next } };
+    }
+    // Optional live auto status (e.g. autonomous lastAction / recoveries / goalReached) on incremental deltas.
+    function withAutoState(snapshot, delta) {
+      if (!snapshot || !delta || !Object.hasOwn(delta, 'auto')) return snapshot;
+      const old = snapshot.auto ?? null;
+      const next = delta.auto !== null && typeof delta.auto === 'object' ? delta.auto : null;
+      if (old === next || JSON.stringify(old) === JSON.stringify(next)) return snapshot;
+      return { ...snapshot, auto: next };
     }
 
     /**
@@ -7676,8 +9617,9 @@ window.__ModuleLoader__.load({
       const [events, setEvents] = React.useState([]);
       const [offline, setOffline] = React.useState(null);
       const revisionRef = React.useRef(null);
-      const eventsNextRef = React.useRef(0);
-      /** Highest event seq already shown; Host `next` may be last-seq or last+1. */
+      // null means the first request should start at the newest page.
+      const eventsNextRef = React.useRef(null);
+      /** Highest event seq already shown; `next` is the global maximum only. */
       const lastEventSeqRef = React.useRef(0);
       const stateBackoffRef = React.useRef(0);
       const eventsBackoffRef = React.useRef(0);
@@ -7689,7 +9631,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         let alive = true;
         revisionRef.current = null;
-        eventsNextRef.current = 0;
+        eventsNextRef.current = null;
         lastEventSeqRef.current = 0;
         stateBackoffRef.current = 0;
         eventsBackoffRef.current = 0;
@@ -7749,13 +9691,14 @@ window.__ModuleLoader__.load({
           const delay = backoffDelay(counterRef);
           counterRef.current = Math.min(counterRef.current + 1, BACKOFF_MS.length - 1);
           const message = describeError(error, t);
-          setOffline({ message, delay });
+          setOffline({ message, delay, stateFailed: failing.state });
           setSnapshot((previous) => (previous.phase === 'ready' ? previous : { ...previous, phase: 'error', error: message }));
           schedule(name, delay, nextRun);
         };
         const clearFailure = (name) => {
           failing[name] = false;
           if (!failing.state && !failing.events) setOffline(null);
+          else if (name === 'state') setOffline(prev => prev?.stateFailed ? { ...prev, stateFailed: false } : prev);
         };
 
         const pollState = async () => {
@@ -7773,10 +9716,10 @@ window.__ModuleLoader__.load({
             let delta = null;
             if (revisionRef.current !== null && revisionRef.current > 0) {
               delta = await api.fetchChanges(projectId, revisionRef.current, controller.signal, t);
-              if (!alive) return;
-              flights.state = null;
+              if (!alive || controller.signal.aborted || flights.state !== controller) return;
               if (delta !== null && typeof delta === 'object' && delta.unchanged === true) {
                 revisionRef.current = finiteNumber(delta.revision) ?? revisionRef.current;
+                setSnapshot(previous => withAutoState(withDeviceWait(previous, delta), delta));
                 stateBackoffRef.current = 0;
                 clearFailure('state');
                 schedule('state', POLL_STATE_MS, pollState);
@@ -7786,7 +9729,7 @@ window.__ModuleLoader__.load({
               if (merged !== null) {
                 const revision = finiteNumber(delta.revision);
                 if (revision !== null) revisionRef.current = revision;
-                setSnapshot({ ...merged, revision: revision ?? merged.revision, error: null });
+                setSnapshot({ ...withAutoState(withDeviceWait(merged, delta), delta), revision: revision ?? merged.revision, error: null });
                 stateBackoffRef.current = 0;
                 clearFailure('state');
                 schedule('state', POLL_STATE_MS, pollState);
@@ -7794,8 +9737,7 @@ window.__ModuleLoader__.load({
               }
             }
             const data = await api.fetchStateAll(projectId, revisionRef.current, controller.signal, t);
-            if (!alive) return;
-            flights.state = null;
+            if (!alive || controller.signal.aborted || flights.state !== controller) return;
             if (data !== null && typeof data === 'object' && data?.unchanged === true) {
               const revision = finiteNumber(data?.revision);
               if (revision !== null) revisionRef.current = revision;
@@ -7823,9 +9765,10 @@ window.__ModuleLoader__.load({
             clearFailure('state');
             schedule('state', POLL_STATE_MS, pollState);
           } catch (error) {
-            if (!alive || isAbortError(error)) return;
-            flights.state = null;
+            if (!alive || controller.signal.aborted || isAbortError(error) || flights.state !== controller) return;
             recordFailure('state', stateBackoffRef, error, pollState);
+          } finally {
+            if (flights.state === controller) flights.state = null;
           }
         };
 
@@ -7839,11 +9782,9 @@ window.__ModuleLoader__.load({
           const controller = new AbortController();
           flights.events = controller;
           try {
-            // First poll only needs the recent tail (the dashboard shows 150);
-            // later polls are incremental from the cursor.
-            const data = await api.fetchEvents(projectId, eventsNextRef.current, controller.signal, t, eventsNextRef.current === 0 ? 200 : undefined);
-            if (!alive) return;
-            flights.events = null;
+            const after = eventsNextRef.current;
+            const data = await api.fetchEvents(projectId, after ?? 0, controller.signal, t, MAX_LOG_EVENTS, after === null);
+            if (!alive || controller.signal.aborted || flights.events !== controller) return;
             const payload = asObject(data);
             const incoming = asArray(payload?.events).filter((event) => event !== null && typeof event === 'object');
             const fresh = [];
@@ -7864,15 +9805,18 @@ window.__ModuleLoader__.load({
                 return merged.length > MAX_LOG_EVENTS ? merged.slice(merged.length - MAX_LOG_EVENTS) : merged;
               });
             }
-            const next = finiteNumber(payload?.next);
-            if (next !== null) eventsNextRef.current = next;
+            const page = asObject(payload.page);
+            const next = Math.max(highest, finiteNumber(page.nextSeq) ?? 0, after ?? 0);
+            eventsNextRef.current = next;
+            const catchUp = page.hasMore === true && next > (after ?? 0);
             eventsBackoffRef.current = 0;
             clearFailure('events');
-            schedule('events', POLL_EVENTS_MS, pollEvents);
+            schedule('events', catchUp ? 0 : POLL_EVENTS_MS, pollEvents);
           } catch (error) {
-            if (!alive || isAbortError(error)) return;
-            flights.events = null;
+            if (!alive || controller.signal.aborted || isAbortError(error) || flights.events !== controller) return;
             recordFailure('events', eventsBackoffRef, error, pollEvents);
+          } finally {
+            if (flights.events === controller) flights.events = null;
           }
         };
 
@@ -7950,37 +9894,57 @@ window.__ModuleLoader__.load({
        * bounded fetch. The Host keeps `nextCursor` instead of silently loading
        * the whole DAG; the workspace banner exposes this explicitly.
        */
+      const loadMoreProjectRef = React.useRef(projectId);
+      loadMoreProjectRef.current = projectId;
       const loadMore = React.useCallback(async () => {
         const current = snapshotRef.current;
         if (current === null || typeof current !== 'object' || !current.nextCursor || current.loadingMore) return;
         const cursor = current.nextCursor;
+        const targetProjectId = projectId;
         setSnapshot((previous) => ({ ...previous, loadingMore: true }));
         try {
-          const page = await api.fetchState(projectId, null, undefined, t, cursor, 1000);
+          const page = await api.fetchState(targetProjectId, null, undefined, t, cursor, 1000);
+          if (loadMoreProjectRef.current !== targetProjectId) return;
           if (page === null || typeof page !== 'object' || page.unchanged === true) {
             setSnapshot((previous) => ({ ...previous, loadingMore: false }));
             return;
           }
-          const merged = normalizeState({
-            ...page,
-            nodes: [...(Array.isArray(current.nodes) ? current.nodes : []), ...(Array.isArray(page.nodes) ? page.nodes : [])],
-            edges: [...(Array.isArray(current.edges) ? current.edges : []), ...(Array.isArray(page.edges) ? page.edges : [])],
+          setSnapshot((previous) => {
+            if (previous.nextCursor !== cursor) return { ...previous, loadingMore: false };
+            const nodeMap = new Map();
+            const extraNodes = [];
+            for (const node of [...(Array.isArray(previous.nodes) ? previous.nodes : []), ...(Array.isArray(page.nodes) ? page.nodes : [])]) {
+              const id = nodeIdOf(node);
+              if (id) nodeMap.set(id, node);
+              else if (node !== null && typeof node === 'object') extraNodes.push(node);
+            }
+            const edgeMap = new Map();
+            for (const edge of [...(Array.isArray(previous.edges) ? previous.edges : []), ...(Array.isArray(page.edges) ? page.edges : [])]) {
+              if (edge === null || typeof edge !== 'object') continue;
+              const from = firstString(edge.from, edge.parentId, edge.parent);
+              const to = firstString(edge.to, edge.childId, edge.child);
+              if (from && to) edgeMap.set(`${from}->${to}`, edge);
+            }
+            const merged = normalizeState({
+              ...page,
+              nodes: [...nodeMap.values(), ...extraNodes],
+              edges: [...edgeMap.values()],
+            });
+            const total = Number(page?._truncated?.nodes?.total) || merged.nodes.length;
+            const truncated = page?._truncated && typeof page._truncated === 'object'
+              ? { ...page._truncated, nodes: { shown: merged.nodes.length, total } }
+              : null;
+            return {
+              ...previous,
+              nodes: merged.nodes,
+              edges: merged.edges,
+              nextCursor: merged.nextCursor,
+              truncated,
+              loadingMore: false,
+            };
           });
-          const total = Number(page?._truncated?.nodes?.total) || merged.nodes.length;
-          const truncated = page?._truncated && typeof page._truncated === 'object'
-            ? { ...page._truncated, nodes: { shown: merged.nodes.length, total } }
-            : null;
-          setSnapshot((previous) => previous.nextCursor === cursor
-            ? {
-                ...previous,
-                nodes: merged.nodes,
-                edges: merged.edges,
-                nextCursor: merged.nextCursor,
-                truncated,
-                loadingMore: false,
-              }
-            : { ...previous, loadingMore: false });
         } catch (error) {
+          if (loadMoreProjectRef.current !== targetProjectId || isAbortError(error)) return;
           setSnapshot((previous) => ({ ...previous, loadingMore: false, error: describeError(error, t) }));
         }
       }, [projectId, t]);
@@ -8002,10 +9966,14 @@ window.__ModuleLoader__.load({
         if (run) run();
       }, []);
       /** Apply a command result locally, then reconcile with the Host. */
-      const applyCommandResult = React.useCallback((data) => {
+      const applyCommandResult = React.useCallback((data, options = {}) => {
         const payload = asObject(data);
         const revision = finiteNumber(payload?.revision);
-        if (revision !== null) revisionRef.current = revision;
+        const nextResources = payload?.resources !== null && typeof payload?.resources === 'object' ? payload.resources : null;
+        const forceReload = options?.forceReload === true || nextResources === null;
+        // Do not advance revisionRef when resources are absent, or refresh() would
+        // receive { unchanged: true } and leave pool free/held counts stale.
+        if (revision !== null && !forceReload) revisionRef.current = revision;
         const nextNode = payload?.node !== null && typeof payload?.node === 'object' ? payload?.node : null;
         const nextProject = payload?.project !== null && typeof payload?.project === 'object' ? payload?.project : null;
         setSnapshot((previous) => {
@@ -8029,18 +9997,20 @@ window.__ModuleLoader__.load({
             phase: 'ready',
             nodes,
             project: nextProject !== null ? nextProject : previous.project,
+            resources: nextResources !== null ? nextResources : previous.resources,
             revision: revision !== null ? revision : previous.revision,
             error: null,
           };
         });
-        refresh();
-      }, [refresh]);
+        if (forceReload) reload();
+        else refresh();
+      }, [refresh, reload]);
 
       return { snapshot, events, offline, refresh, retry, reload, loadMore, applyAutoResult, applyCommandResult };
     }
 
     /** Wall-clock ticker (1s) for running-node countdowns; only active while needed. */
-    function useNow(active) {
+    function useNow(active, intervalMs = 1000) {
       const [now, setNow] = React.useState(() => Date.now());
       React.useEffect(() => {
         if (!active) return undefined;
@@ -8049,15 +10019,15 @@ window.__ModuleLoader__.load({
         const tick = () => {
           if (!alive) return;
           setNow(Date.now());
-          timer = setTimeout(tick, 1000);
+          timer = setTimeout(tick, intervalMs);
         };
         setNow(Date.now());
-        timer = setTimeout(tick, 1000);
+        timer = setTimeout(tick, intervalMs);
         return () => {
           alive = false;
           if (timer !== null) clearTimeout(timer);
         };
-      }, [active]);
+      }, [active, intervalMs]);
       return now;
     }
 
@@ -8111,15 +10081,13 @@ window.__ModuleLoader__.load({
           flight = controller;
           try {
             const data = await api.fetchRuns(projectId, controller.signal, t);
-            if (!alive) return;
-            flight = null;
+            if (!alive || controller.signal.aborted || flight !== controller) return;
             const normalized = normalizeRuns(data);
             setState({ phase: 'ready', runs: normalized.runs, cycles: normalized.cycles, error: null, delay: 0 });
             backoffRef.current = 0;
             schedule(RUNS_POLL_MS);
           } catch (error) {
-            if (!alive || isAbortError(error)) return;
-            flight = null;
+            if (!alive || controller.signal.aborted || isAbortError(error) || flight !== controller) return;
             const delay = BACKOFF_MS[Math.min(backoffRef.current, BACKOFF_MS.length - 1)];
             backoffRef.current = Math.min(backoffRef.current + 1, BACKOFF_MS.length - 1);
             setState((previous) => ({
@@ -8129,6 +10097,8 @@ window.__ModuleLoader__.load({
               delay,
             }));
             schedule(delay);
+          } finally {
+            if (flight === controller) flight = null;
           }
         };
         const onVisibilityChange = () => {
@@ -8225,7 +10195,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Small shared button. */
-    function LabButton({ label, onClick, variant, disabled, title, ariaLabel, className }) {
+    function LabButton({ label, onClick, variant, disabled, title, ariaLabel, className, testId }) {
       let classes = 'rl-btn';
       if (variant === 'primary') classes += ' rl-btn-primary';
       else if (variant === 'ghost') classes += ' rl-btn-ghost';
@@ -8238,6 +10208,7 @@ window.__ModuleLoader__.load({
           disabled: disabled === true,
           title: typeof title === 'string' ? title : undefined,
           'aria-label': typeof ariaLabel === 'string' ? ariaLabel : undefined,
+          'data-testid': typeof testId === 'string' && testId !== '' ? testId : undefined,
           onClick: typeof onClick === 'function' ? onClick : undefined,
         },
         label,
@@ -8255,11 +10226,11 @@ window.__ModuleLoader__.load({
         let cancelled = false;
         setManaged(false);
         fetch(ROUTES.filesInfo + '?path=' + encodeURIComponent(target))
-          .then((response) => response?.json().catch(() => null))
+          .then((response) => response?.json().catch(error => { reportClientFault('document.probeDecode', error); return null; }))
           .then((payload) => {
             if (!cancelled) setManaged(Boolean(payload && payload?.ok === true && payload?.data && payload?.data.managed === true));
           })
-          .catch(() => { if (!cancelled) setManaged(false); });
+          .catch(error => { reportClientFault('document.probe', error); if (!cancelled) setManaged(false); });
         return () => { cancelled = true; };
       }, [target]);
       if (target === '' || !managed) return null;
@@ -8271,12 +10242,13 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(ROUTES.filesDownload + '?path=' + encodeURIComponent(target));
           const contentType = response?.headers.get('content-type') || '';
-          if (contentType.indexOf('application/json') >= 0) {
+          const disposition = (response?.headers.get('content-disposition') || '').toLowerCase();
+          if (contentType.indexOf('application/json') >= 0 && (!response?.ok || !disposition.startsWith('attachment'))) {
             let payload = null;
-            try { payload = await response?.json(); } catch { payload = null; }
-            throw new Error(payload?.error?.message || t('ws.files.downloadError'));
+            try { payload = await response?.json(); } catch (error) { reportClientFault('document.downloadDecode', error); payload = null; }
+            throw new LabRequestError(firstString(payload?.error?.code, 'bad_request'), firstString(payload?.error?.message, t('ws.files.downloadError')), response?.status);
           }
-          if (!response?.ok) throw new Error(t('ws.files.downloadError'));
+          if (!response?.ok) throw new LabRequestError('bad_request', t('ws.files.downloadError'), response?.status);
           const blob = await response?.blob();
           const url = URL.createObjectURL(blob);
           const anchor = document.createElement('a');
@@ -8287,7 +10259,7 @@ window.__ModuleLoader__.load({
           anchor.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         } catch (reason) {
-          setError(reason instanceof Error ? reason.message : String(reason));
+          setError(describeError(reason, t));
         } finally {
           setBusy(false);
         }
@@ -8394,7 +10366,7 @@ window.__ModuleLoader__.load({
     /** Host repo error codes the wizard renders with a fixed translation. */
     const REPO_ERROR_CODES = [
       'invalid_repo', 'not_git', 'bare', 'bad_path', 'no_commits',
-      'repo_not_found', 'repo_init_failed', 'remote_invalid', 'remote_clone_failed',
+      'repo_not_found', 'repo_not_root', 'repo_index_not_empty', 'repo_init_failed', 'remote_invalid', 'remote_clone_failed',
       'remote_cache_invalid', 'git_missing', 'git_failed',
       'git_install_unconfirmed', 'git_install_unsupported', 'git_install_failed',
     ];
@@ -9180,7 +11152,27 @@ window.__ModuleLoader__.load({
     }
     // #endregion
 
-    function LandingScreen({ t, onOpenProject }) {
+    // Owned by the page, not a project modal: the result survives navigation
+    // back to the project list, and never offers a second destructive submission.
+
+    function CleanupReport({ report, onDismiss, t }) {
+      if (!report) return null;
+      const refs = report.gitRefs;
+      const deleted = asArray(refs?.deleted);
+      const kept = asArray(refs?.kept);
+      const warnings = asArray(refs?.warnings);
+      const incomplete = !refs || kept.length > 0 || warnings.length > 0;
+      return h('div', { className: 'rl-cleanup-report', role: incomplete ? 'alert' : 'status' },
+        h('div', { className: 'rl-card-head' },
+          h('strong', null, t('landing.delete.result', { name: report.name })),
+          h(LabButton, { label: '✕', title: t('landing.delete.dismiss'), ariaLabel: t('landing.delete.dismiss'), variant: 'ghost', onClick: onDismiss })),
+        h('p', null, t('landing.delete.deletedWorktrees', { count: finiteNumber(report.worktreesRemoved) ?? '—' })),
+        !refs ? h('p', null, t('landing.delete.unknown')) : h('p', null, t('landing.delete.deletedRefs', { count: deleted.length })),
+        kept.length > 0 ? h('p', null, t('landing.delete.kept') + '\n' + kept.join('\n')) : null,
+        warnings.length > 0 ? h('p', { className: 'rl-delete-warning' }, t('landing.delete.warnings') + '\n' + warnings.join('\n')) : null);
+    }
+
+    function LandingScreen({ t, onOpenProject, onCleanup }) {
       const { state, retry, removeProject } = useProjectsData(t);
       const [clusterConfigOpen, setClusterConfigOpen] = React.useState(false);
       const [createOpen, setCreateOpen] = React.useState(false);
@@ -9194,7 +11186,7 @@ window.__ModuleLoader__.load({
         if (!createOpen && !intakeOpen) return undefined;
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
-          if (event?.key === 'Escape') {
+          if (event?.key === 'Escape' && !event.defaultPrevented) {
             setCreateOpen(false);
             setIntakeOpen(false);
           }
@@ -9220,11 +11212,12 @@ window.__ModuleLoader__.load({
         setDeleteBusy(true);
         setDeleteError('');
         try {
-          await api.command(
-            { type: 'project.delete', projectId: id, removeWorktrees: removeWorktrees === true, humanConfirmed: true },
+          const result = await api.command(
+            { type: 'project.delete', projectId: id, removeWorktrees: removeWorktrees === true, removeGitRefs: removeWorktrees === true, humanConfirmed: true },
             undefined,
             t,
           );
+          if (removeWorktrees) onCleanup?.({ name: projectNameOf(target) || id, worktreesRemoved: result?.worktreesRemoved, gitRefs: result?.gitRefs });
           removeProject(id);
           setDeleteTarget(null);
         } catch (error) {
@@ -9233,7 +11226,7 @@ window.__ModuleLoader__.load({
         } finally {
           setDeleteBusy(false);
         }
-      }, [deleteTarget, removeProject, t]);
+      }, [deleteTarget, removeProject, onCleanup, t]);
 
       return h(
         'section',
@@ -9309,8 +11302,9 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'rl-modal-body' },
-                  h(CreateProjectWizard, {
+                  state.phase === 'loading' && !state.health ? h('span', { role: 'status' }, t('common.loading')) : h(CreateProjectWizard, {
                     t,
+                    capabilities: state.health?.executionModes,
                     embedded: true,
                     onCreated: (projectId) => {
                       setCreateOpen(false);
@@ -9321,9 +11315,10 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
-        intakeOpen
+        intakeOpen && (state.phase !== 'loading' || state.health)
           ? h(IntakeModal, {
               t,
+              capabilities: state.health?.executionModes,
               onClose: () => setIntakeOpen(false),
               onCreated: (projectId) => {
                 setIntakeOpen(false);
@@ -9350,7 +11345,9 @@ window.__ModuleLoader__.load({
           : null,
         deleteTarget !== null
           ? h(DeleteProjectDialog, {
-              projectName: projectNameOf(deleteTarget) || projectIdOf(deleteTarget) || t('common.unknown'),
+              canClean: supportsExecutionModes(state.health?.executionModes),
+              checkingHost: state.phase === 'loading' && !state.health,
+              projectName: projectIdentity(projectNameOf(deleteTarget), projectIdOf(deleteTarget), t) || t('common.unknown'),
               busy: deleteBusy,
               error: deleteError,
               onConfirm: confirmDelete,
@@ -9385,6 +11382,7 @@ window.__ModuleLoader__.load({
             h(ProjectRow, {
               key: projectIdOf(project) || 'project-' + index,
               project,
+              stale: state.phase === 'error',
               onOpen,
               onDelete,
               t,
@@ -9409,6 +11407,7 @@ window.__ModuleLoader__.load({
           { className: 'rl-card-head' },
           h('h2', { className: 'rl-card-title' }, t('landing.projects.title')),
           h('span', { className: 'rl-card-meta' }, t('landing.projects.count', { count: projects.length })),
+          h(LabButton, { label: t('common.refresh'), variant: 'ghost', disabled: state.refreshing, onClick: onRetry }),
         ),
         hostChip !== null ? h('div', { className: 'rl-project-chips' }, hostChip) : null,
         state.phase === 'error' && projects.length > 0
@@ -9419,41 +11418,56 @@ window.__ModuleLoader__.load({
     }
 
     /** One clickable project summary row with a separate delete action. */
-    function ProjectRow({ project, onOpen, onDelete, t }) {
+    function ProjectRow({ project, stale, onOpen, onDelete, t }) {
       const record = asObject(project);
       const id = projectIdOf(record);
       const name = projectNameOf(record) || id || t('common.unknown');
+      const identity = projectIdentity(name, id, t);
+      const wait = deviceWaitView(record.deviceWait, t, Date.now(), stale);
       const repoPath = projectRepoPath(record);
       const branch = projectBranch(record);
       const commit = shortCommit(projectBaseCommit(record));
       const mode = record?.mode === 'auto' ? 'auto' : 'manual';
+      const isAutonomous = mode === 'auto'
+        && (record?.autoStrategy === 'autonomous'
+          || record?.strategy === 'autonomous'
+          || asObject(record?.autoState).strategy === 'autonomous');
       const count = finiteNumber(record?.nodeCount);
       return h(
         'div',
-        { className: 'rl-project-row-wrap' },
+        { className: 'rl-project-row-wrap', role: 'listitem' },
         h(
           'button',
           {
             type: 'button',
             className: 'rl-project-row',
             onClick: () => onOpen(id),
-            'aria-label': t('landing.projects.title') + ': ' + name,
+            'aria-label': t('landing.projects.open') + ': ' + identity + (wait ? ' · ' + wait.text : ''),
           },
           h(
             'span',
             { className: 'rl-project-main' },
-          h('span', { className: 'rl-project-title' }, name),
-          repoPath ? h('span', { className: 'rl-project-path', title: repoPath }, repoPath) : null,
-          h(
-            'span',
-            { className: 'rl-project-chips' },
-            branch || commit
-              ? h('span', { className: 'rl-chip rl-chip-mono' }, [branch, commit].filter((part) => part !== '').join('@'))
-              : null,
-            h('span', { className: 'rl-chip' }, mode === 'auto' ? t('landing.projects.mode.auto') : t('landing.projects.mode.manual')),
-            count !== null ? h('span', { className: 'rl-chip' }, t('landing.projects.nodes', { count })) : null,
+            h('span', { className: 'rl-project-heading' },
+              h('span', { className: 'rl-project-title', title: identity }, name),
+              id && id !== name ? h('span', { className: 'rl-project-id' }, id) : null),
+            wait ? h(DeviceWaitNotice, { view: wait }) : null,
+            repoPath ? h('span', { className: 'rl-project-path', title: repoPath }, repoPath) : null,
+            h(
+              'span',
+              { className: 'rl-project-chips' },
+              branch || commit
+                ? h('span', { className: 'rl-chip rl-chip-mono' }, [branch, commit].filter((part) => part !== '').join('@'))
+                : null,
+              h(
+                'span',
+                { className: 'rl-chip' + (isAutonomous ? ' rl-chip-autonomous' : '') },
+                isAutonomous
+                  ? t('landing.projects.mode.autonomous')
+                  : (mode === 'auto' ? t('landing.projects.mode.auto') : t('landing.projects.mode.manual')),
+              ),
+              count !== null ? h('span', { className: 'rl-chip' }, t('landing.projects.nodes', { count })) : null,
+            ),
           ),
-        ),
           h(
             'span',
             { className: 'rl-project-side' },
@@ -9467,7 +11481,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'rl-project-delete',
             title: t('landing.delete'),
-            'aria-label': t('landing.delete') + ': ' + name,
+            'aria-label': t('landing.delete') + ': ' + identity,
             onClick: (event) => {
               event?.stopPropagation();
               if (typeof onDelete === 'function') onDelete(project);
@@ -9479,6 +11493,195 @@ window.__ModuleLoader__.load({
     }
     // #endregion
 
+    /** Physical IDs are machine indices, not pool sizes or visible ordinals. */
+    function devicePolicyDraft(policy) {
+      const text = value => Array.isArray(value) ? value.join(', ') : '';
+      return {
+        allowedPhysicalDevicesInput: text(policy?.allowedPhysicalDevices),
+        physicalDevicesInput: text(policy?.physicalDevices),
+      };
+    }
+
+    function parseDeviceList(raw) {
+      const value = String(raw ?? '').trim();
+      if (!value) return [];
+      const parts = value.split(/[,，]/).map(item => item.trim());
+      if (parts.length > 64 || parts.some(part => !/^\d{1,4}$/.test(part) || Number(part) > 1023)) return null;
+      const ids = parts.map(Number);
+      return new Set(ids).size === ids.length ? ids.sort((a, b) => a - b) : null;
+    }
+
+    function deviceBackendIssue(mode, capabilities) {
+      if (!EXECUTION_MODES.includes(mode)) return 'device.legacy';
+      if (capabilities?.devicePolicy !== true) return 'device.unsupported';
+      if (mode === 'opensandbox' && capabilities.sandboxDeviceSelection !== true) return 'device.sandboxUnsupported';
+      if (mode !== 'opensandbox' && capabilities.directDeviceExecution !== true) return 'device.directUnsupported';
+      if (mode === 'cluster' && capabilities.clusterPlacementMode === 'fleet') return 'device.clusterLocal';
+      return '';
+    }
+
+    function deviceDemandIssue(policy, gpu, machines) {
+      if (!policy || !gpu) return '';
+      if (Number(machines) > 1) return 'device.clusterLocal';
+      if (policy.physicalDevices?.length && policy.physicalDevices.length !== gpu) return 'device.count';
+      if (policy.allowedPhysicalDevices?.length && gpu > policy.allowedPhysicalDevices.length) return 'device.capacity';
+      return '';
+    }
+
+    function deviceModulesOf(execution) {
+      const profile = execution?.profiles?.[execution.defaultProfile || 'dsh'];
+      return Array.isArray(profile?.requiredPythonModules) ? profile.requiredPythonModules.join(', ') : '';
+    }
+
+    /** Invalid input is never normalized to an unrestricted policy. */
+    function readDevicePolicy(values, capabilities, existing) {
+      const allowed = parseDeviceList(values.allowedPhysicalDevicesInput);
+      const exact = parseDeviceList(values.physicalDevicesInput);
+      if (!allowed || !exact) return { issue: 'device.invalid' };
+      const restricted = allowed.length || exact.length;
+      const backend = deviceBackendIssue(values.executionMode, capabilities);
+      if (restricted && backend) return { issue: backend };
+      if (allowed.length && exact.some(id => !allowed.includes(id))) return { issue: 'device.subset' };
+      if (restricted && Number(values.machines) > 1) return { issue: 'device.clusterLocal' };
+      const policy = restricted ? {
+        ...(allowed.length ? { allowedPhysicalDevices: allowed } : {}),
+        ...(exact.length ? { physicalDevices: exact } : {}),
+      } : null;
+      const issue = deviceDemandIssue(policy, values.nodeGpu, values.machines);
+      if (issue) return { issue };
+      const raw = String(values.requiredPythonModules ?? '').trim();
+      if (!raw && !deviceModulesOf(existing)) return { policy };
+      if (raw && !policy) return { issue: 'device.modulesPolicy' };
+      const name = existing?.defaultProfile || 'dsh';
+      const previous = existing?.profiles?.[name];
+      if (backend || !['local', 'cluster'].includes(values.executionMode) || capabilities?.requiredPythonModules !== true
+        || (previous?.driver && previous.driver !== 'dsh') || previous?.sandboxProfile) return { issue: 'device.modulesUnsupported' };
+      const modules = raw ? raw.split(/[,，]/).map(value => value.trim()) : [];
+      if (modules.length > 16 || new Set(modules).size !== modules.length
+        || modules.some(value => !/^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(value))) return { issue: 'device.modulesInvalid' };
+      // Patch only the default profile. Keep DSH model preferences, never copy a
+      // legacy execution target or arbitrary machine settings from a stale draft.
+      const profile = { driver: 'dsh' };
+      if (previous?.model) profile.model = previous.model;
+      if (previous?.reasoningEffort) profile.reasoningEffort = previous.reasoningEffort;
+      if (modules.length) profile.requiredPythonModules = modules;
+      return { policy, execution: { defaultProfile: name, profiles: { [name]: profile } } };
+    }
+
+    function DevicePolicyFields({ values = {}, capabilities, onChange, disabled = false, t, existing }) {
+      const issue = deviceBackendIssue(values.executionMode, capabilities);
+      const result = readDevicePolicy(values, capabilities, existing);
+      const hasInput = !!(values.allowedPhysicalDevicesInput || values.physicalDevicesInput);
+      const direct = ['local', 'cluster'].includes(values.executionMode) && capabilities?.directDeviceExecution === true;
+      const profile = existing?.profiles?.[existing.defaultProfile || 'dsh'];
+      const canCheck = direct && !issue && hasInput && capabilities?.requiredPythonModules === true
+        && (!profile?.driver || profile.driver === 'dsh') && !profile?.sandboxProfile;
+      const field = (id, key, hint) => h(LabField, { label: t(key), hint: t(hint) },
+        h(LabInput, {
+          type: 'text', value: values[id] ?? '', ariaLabel: t(key), disabled: disabled || !!issue,
+          onChange: event => onChange({ [id]: event.target.value }),
+        }));
+      return h('div', { className: 'rl-device-policy', role: 'group', 'aria-label': t('device.title') },
+        h('h4', { className: 'rl-section-title' }, t('device.title')),
+        direct ? h('p', { className: 'rl-hint' }, t('device.direct')) : null,
+        issue ? h('p', { className: 'rl-hint', role: 'status' }, t(issue)) : null,
+        !issue || hasInput ? h('div', { className: 'rl-form-grid' },
+          field('allowedPhysicalDevicesInput', 'device.allowed', 'device.allowedHelp'),
+          field('physicalDevicesInput', 'device.exact', 'device.exactHelp')) : null,
+        !issue ? h('p', { className: 'rl-hint' }, t('device.syntax')) : null,
+        values.executionMode === 'cluster' && !issue ? h('p', { className: 'rl-hint' }, t('device.clusterLocal')) : null,
+        canCheck ? field('requiredPythonModules', 'device.requiredPythonModules', 'device.modulesHint') : null,
+        canCheck && values.modulesBaseline !== undefined ? h('p', { className: 'rl-hint' }, t('device.modulesFuture')) : null,
+        result.issue && result.issue !== issue ? h('p', { role: 'alert', className: 'rl-error-text' }, t(result.issue)) : null,
+        (hasInput || values.requiredPythonModules) && EXECUTION_MODES.includes(values.executionMode) && capabilities?.devicePolicy === true
+          ? h(LabButton, { label: t(values.requiredPythonModules ? 'device.clearWithModules' : 'device.clear'), variant: 'ghost', disabled,
+            onClick: () => onChange({ ...devicePolicyDraft(null), requiredPythonModules: '' }) }) : null);
+    }
+
+    function projectIdentity(name, id, t) {
+      return name && id && name !== id ? t('device.wait.identity', { name, id }) : name || id;
+    }
+
+    function isDeviceWait(wait) {
+      return ['physical_devices_busy', 'physical_devices_unavailable'].includes(wait?.code) && wait.waitingCount !== 0;
+    }
+
+    /** The Host describes the oldest waiting node, not a project-wide halt. */
+    function deviceWaitView(wait, t, now = Date.now(), stale = false) {
+      if (!isDeviceWait(wait)) return null;
+      const ids = [...new Set(asArray(wait.physicalDevices).filter(id => Number.isSafeInteger(id) && id >= 0 && id <= 1023))];
+      const separator = t('device.wait.separator');
+      const devices = ids.join(separator);
+      const count = wait.gpuCount;
+      const choice = Number.isSafeInteger(count) && count > 0 && count < ids.length;
+      let label = !ids.length ? t('device.wait.generic')
+        : choice ? t('device.wait.choice', { count, devices })
+        : ids.length > 1 ? t('device.wait.all', { devices }) : t('device.wait.one', { devices });
+      const unavailable = wait.code === 'physical_devices_unavailable';
+      if (unavailable) label = t('device.wait.unavailable', { devices });
+      const node = firstString(wait.nodeId);
+      const multiple = Number.isSafeInteger(wait.waitingCount) && wait.waitingCount > 1;
+      if (node) label = t(multiple ? 'device.wait.oldest' : 'device.wait.node', { node, label });
+      if (stale) label = t('device.wait.stale', { label });
+
+      const minutes = Number.isFinite(wait.since) && wait.since > 0 && now >= wait.since
+        ? Math.floor((now - wait.since) / 60000) : null;
+      const elapsed = stale ? '' : minutes === null ? t('device.wait.unknownTime')
+        : minutes === 0 ? t('device.wait.recent') : t('device.wait.minutes', { minutes });
+      const details = [];
+      for (const owner of unavailable ? [] : asArray(wait.owners)) {
+        const id = firstString(owner?.projectId).trim();
+        const held = ids.filter(device => asArray(owner?.physicalDevices).includes(device));
+        if (!id || !held.length) continue;
+        const project = projectIdentity(firstString(owner.projectName).trim(), id, t);
+        const holder = ids.length === 1 ? t('device.wait.holder', { project })
+          : t('device.wait.cardHolder', { devices: held.join(separator), project });
+        const failed = owner.status === 'failed' && firstString(owner.nodeId)
+          ? t('device.wait.failedHolder', { node: owner.nodeId }) : '';
+        details.push(holder + failed);
+      }
+      if (!details.length) details.push(t(unavailable ? 'device.wait.check' : 'device.wait.unknownHolder'));
+      if (multiple) details.push(t('device.wait.count', { count: wait.waitingCount }));
+      if (Number.isSafeInteger(wait.runningCount) && wait.runningCount > 0) {
+        details.unshift(t('device.wait.running', { count: wait.runningCount }));
+      }
+      const detail = details.join(' · ');
+      return { label, elapsed, detail, text: [label, elapsed, detail].filter(Boolean).join(' · ') };
+    }
+
+    function queueDeviceWait(why, nodeId, wait, t, now = Date.now()) {
+      if (!isDeviceWait(why)) return null;
+      const owners = nodeId && nodeId === wait?.nodeId ? wait.owners : undefined;
+      return deviceWaitView({ ...why, owners }, t, now).text;
+    }
+
+    function DeviceWaitNotice({ view }) {
+      return h('span', { className: 'rl-device-wait' },
+        h('strong', null, view.label),
+        view.elapsed ? h('span', { 'aria-live': 'off' }, ' · ' + view.elapsed) : null,
+        ' · ' + view.detail);
+    }
+
+    function WorkspaceDeviceWait({ wait, paused, stale, t }) {
+      // Local minute display only; do not tick the whole DAG or poll the Host.
+      const now = useNow(!paused && !stale, 30000);
+      return h('div', { className: 'rl-workspace-device-wait', role: 'status', 'aria-atomic': false },
+        h(DeviceWaitNotice, { view: deviceWaitView(wait, t, now, paused || stale) }));
+    }
+
+    function DevicePolicySummary({ policy, execution, t }) {
+      if (!policy) return null;
+      const modules = deviceModulesOf(execution);
+      return h('div', { className: 'rl-field' },
+        modules ? h(LabInfoRow, { label: t('device.requiredPythonModules'), value: modules, mono: true }) : null,
+        policy.allowedPhysicalDevices?.length ? h(LabInfoRow, {
+          label: t('device.allowed'), value: policy.allowedPhysicalDevices.join(', '), mono: true,
+        }) : null,
+        policy.physicalDevices?.length ? h(LabInfoRow, {
+          label: t('device.exact'), value: policy.physicalDevices.join(', '), mono: true,
+        }) : null);
+    }
+
     // #region create-project wizard
     /**
      * Canonical new-project form metadata. The manual wizard and the
@@ -9486,20 +11689,118 @@ window.__ModuleLoader__.load({
      * intake flow sends this schema to the Host so the conversation adapts to
      * the same form (including fields added here later).
      */
-    function projectFormSchema(t) {
+    const EXECUTION_MODES = ['local', 'cluster', 'opensandbox'];
+    const DEFAULT_EXECUTION_MODE = 'opensandbox';
+    function executionLimits(mode, capabilities) {
+      if (mode !== 'opensandbox') return { pool: 64, perNode: 64, minutes: 1440 };
+      const limit = (raw, fallback, min) => Number.isSafeInteger(raw) && raw >= min ? raw : fallback;
+      return {
+        pool: limit(capabilities?.sandboxPool, 6, 0),
+        perNode: limit(capabilities?.sandboxMaxPerNode, 4, 0),
+        minutes: limit(capabilities?.sandboxMaxMinutes, 118, 1),
+      };
+    }
+    function newExecution(capabilities) {
+      const mode = capabilities?.defaultMode;
+      return { executionMode: EXECUTION_MODES.includes(mode) ? mode : DEFAULT_EXECUTION_MODE, gpuCapacity: 0, nodeGpu: 0, ...devicePolicyDraft(null) };
+    }
+    function executionOptions(t) {
+      return EXECUTION_MODES.map((value) => ({ value, label: t('wizard.execution.' + value) }));
+    }
+    function machineCountValid(value, gpu) {
+      return value === undefined || value === '' || (Number.isSafeInteger(value) && value >= 1 && value <= Math.min(8, gpu));
+    }
+    function supportsExecutionModes(capabilities) {
+      return !!capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities);
+    }
+    function sandboxUnavailable(capabilities) {
+      return supportsExecutionModes(capabilities) && Object.prototype.hasOwnProperty.call(capabilities, 'sandboxProfile')
+        && !firstString(capabilities.sandboxProfile).trim();
+    }
+    function executionSelectionValid(values, capabilities) {
+      if (!supportsExecutionModes(capabilities)) return false;
+      const { executionMode, gpuCapacity, nodeGpu, machines } = values;
+      if (executionMode === 'opensandbox' && sandboxUnavailable(capabilities)) return false;
+      const limits = executionLimits(executionMode, capabilities);
+      return EXECUTION_MODES.includes(executionMode)
+        && Number.isSafeInteger(gpuCapacity) && gpuCapacity >= 0 && gpuCapacity <= limits.pool
+        && Number.isSafeInteger(nodeGpu) && nodeGpu >= 0 && nodeGpu <= Math.min(gpuCapacity, limits.perNode)
+        && (executionMode !== 'cluster' || machineCountValid(machines, nodeGpu))
+        && !readDevicePolicy(values, capabilities).issue;
+    }
+    function sandboxHint(t, capabilities) {
+      const site = firstString(capabilities?.sandboxProfile);
+      return (site ? t('wizard.execution.site', { site }) + ' · ' : '')
+        + t('wizard.execution.fixed', executionLimits('opensandbox', capabilities));
+    }
+    function ExecutionChoice({ values, onChange, disabled, capabilities, t }) {
+      const mode = values.executionMode;
+      const limits = executionLimits(mode, capabilities);
+      const nodeMax = Math.min(limits.perNode, Math.max(0, Number(values.gpuCapacity) || 0));
+      const countField = (id, label, min, max, hint) => h(LabField, { label, hint },
+        h(LabInput, {
+          type: 'number', min, max, step: 1, value: values[id] ?? '', ariaLabel: label, disabled,
+          onChange: (event) => {
+            const raw = event.target.value;
+            onChange({ [id]: raw === '' ? '' : Number(raw), ...(id === 'nodeGpu' && raw !== '' && Number(raw) === 0 ? { machines: '' } : {}) });
+          },
+        }));
+      return h('div', { className: 'rl-section' },
+        h('h3', { className: 'rl-section-title' }, t('wizard.execution.title')),
+        h('div', { className: 'rl-form-grid', role: 'radiogroup', 'aria-label': t('wizard.execution.title') },
+          executionOptions(t).map((option) => h('label', {
+            key: option.value, className: 'rl-execution-choice', 'data-selected': mode === option.value,
+          },
+          h('input', { type: 'radio', name: 'metainfer-execution-mode', value: option.value,
+            disabled: disabled || (option.value === 'opensandbox' && sandboxUnavailable(capabilities)),
+            checked: mode === option.value, onChange: () => onChange({ executionMode: option.value }) }),
+          h('span', null, h('strong', { className: 'rl-label' }, option.label),
+            h('span', { className: 'rl-hint' }, option.value === 'opensandbox' && sandboxUnavailable(capabilities)
+              ? t('wizard.execution.noSite') : t('wizard.execution.' + option.value + '.hint')))))),
+        h('p', { className: 'rl-hint' }, t('wizard.execution.policy')),
+        mode === 'cluster' && (capabilities?.clusterEnabled === false || capabilities?.clusterGpuTotal === 0)
+          ? h('p', { className: 'rl-hint', role: 'status' }, t(capabilities.clusterEnabled === false
+            ? 'wizard.execution.clusterDisabled' : 'wizard.execution.clusterEmpty')) : null,
+        h('div', { className: 'rl-form-grid' },
+          countField('gpuCapacity', t('wizard.execution.capacity'), 0, limits.pool, t('wizard.execution.range', { min: 0, max: limits.pool })),
+          countField('nodeGpu', t('wizard.execution.nodeGpu'), 0, nodeMax, t('wizard.execution.cpu', { max: nodeMax })),
+          mode === 'cluster' && (values.nodeGpu > 0 || values.machines)
+            ? countField('machines', t('ws.needs.machines'), 1, Math.min(8, Number(values.nodeGpu) || 0), t('wizard.execution.machines')) : null),
+        mode === 'opensandbox' && !sandboxUnavailable(capabilities) ? h('p', { className: 'rl-hint' }, sandboxHint(t, capabilities)) : null,
+        h(DevicePolicyFields, { values, capabilities, onChange, disabled, t }),
+        !supportsExecutionModes(capabilities)
+          ? h('p', { className: 'rl-error-text', role: 'alert' }, t('wizard.execution.reloadHost'))
+          : !executionSelectionValid(values, capabilities) && !readDevicePolicy(values, capabilities).issue
+            ? h('p', { className: 'rl-error-text', role: 'alert' }, t(mode === 'opensandbox' && sandboxUnavailable(capabilities)
+              ? 'wizard.execution.noSite' : 'wizard.execution.invalid')) : null);
+    }
+
+    function projectFormSchema(t, selection = newExecution(), lockSelection = false, capabilities = null) {
+      const { executionMode, gpuCapacity, nodeGpu, machines } = selection;
+      const sandbox = executionMode === 'opensandbox';
+      const limits = executionLimits(executionMode, capabilities);
+      // Intake is a Host-side draft. Constrain its schema to the human's explicit
+      // selection so an assistant cannot replace the backend or request more cards.
+      const options = executionOptions(t).filter((item) => !lockSelection || item.value === executionMode);
       return {
         version: 1,
         fields: [
+          { id: 'executionMode', path: 'config.executionMode', type: 'select', options, label: t('wizard.execution.title'), help: t('wizard.execution.policy'), required: true, group: 'limits', default: executionMode },
+          { id: 'gpuCapacity', path: 'config.resourcePools.gpu', type: 'number', label: t('wizard.execution.capacity'), help: t('intake.help.pools'), required: true, group: 'limits', min: lockSelection ? gpuCapacity : 0, max: lockSelection ? gpuCapacity : limits.pool, default: gpuCapacity },
+          { id: 'nodeGpu', path: 'needs.gpu', type: 'number', label: t('wizard.execution.nodeGpu'), help: t('intake.help.pools'), required: true, group: 'limits', min: lockSelection ? nodeGpu : 0, max: lockSelection ? nodeGpu : Math.min(gpuCapacity, limits.perNode), default: nodeGpu },
+          ...(executionMode === 'cluster' && machines !== undefined && machines !== '' ? [{
+            id: 'machines', path: 'needs.machines', type: 'number', label: t('ws.needs.machines'), help: t('wizard.execution.machines'),
+            required: false, group: 'limits', min: lockSelection ? machines : 1, max: lockSelection ? machines : Math.min(8, nodeGpu), default: machines,
+          }] : []),
           { id: 'repoPath', path: 'repoPath', type: 'text', label: t('wizard.repoPath'), help: t('intake.help.repoPath'), required: true, group: 'repo', default: '' },
           { id: 'baseBranch', path: 'baseBranch', type: 'text', label: t('wizard.repo.baseBranch'), help: t('intake.help.baseBranch'), required: false, group: 'repo', default: '' },
           { id: 'name', path: 'name', type: 'text', label: t('wizard.name'), help: t('intake.help.name'), required: true, group: 'research', default: '' },
           { id: 'brief', path: 'brief', type: 'textarea', label: t('wizard.brief'), help: t('intake.help.brief'), required: true, group: 'research', rows: 3, default: '' },
           { id: 'initialPrompt', path: 'initialPrompt', type: 'textarea', label: t('wizard.initialPrompt'), help: t('intake.help.initialPrompt'), required: true, group: 'research', rows: 4, default: '' },
-          { id: 'resourcePools', path: 'config.resourcePools', type: 'pools', label: t('wizard.pools'), help: t('intake.help.pools'), required: true, group: 'limits', default: { gpu: 1 } },
           { id: 'maxRunningNodes', path: 'config.maxRunningNodes', type: 'number', label: t('wizard.maxRunningNodes'), help: '', required: false, group: 'limits', min: 1, max: 64, default: 4 },
           { id: 'maxNodes', path: 'config.maxNodes', type: 'number', label: t('wizard.maxNodes'), help: '', required: false, group: 'limits', min: 1, max: 20000, default: 60 },
-          { id: 'nodeTimeoutMinutes', path: 'config.nodeTimeoutMinutes', type: 'number', label: t('wizard.nodeTimeoutMinutes'), help: t('intake.help.timeout'), required: false, group: 'timeouts', min: 1, max: 1440, default: 10 },
-          { id: 'maxNodeTimeoutMinutes', path: 'config.maxNodeTimeoutMinutes', type: 'number', label: t('wizard.maxNodeTimeoutMinutes'), help: '', required: false, group: 'timeouts', min: 1, max: 1440, default: 240 },
+          { id: 'nodeTimeoutMinutes', path: 'config.nodeTimeoutMinutes', type: 'number', label: t('wizard.nodeTimeoutMinutes'), help: t('intake.help.timeout'), required: false, group: 'timeouts', min: 1, max: limits.minutes, default: 10 },
+          { id: 'maxNodeTimeoutMinutes', path: 'config.maxNodeTimeoutMinutes', type: 'number', label: t('wizard.maxNodeTimeoutMinutes'), help: '', required: false, group: 'timeouts', min: 1, max: limits.minutes, default: sandbox ? limits.minutes : 240 },
         ],
       };
     }
@@ -9537,13 +11838,13 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Two-section wizard: validate the Git repository (GET /repo) and collect the
+     * Two-section wizard: preview a local directory or prepare a remote repository and collect the
      * research setup, then POST one project and open its workspace.
      */
-    function CreateProjectWizard({ t, onCreated, embedded = false }) {
-      const formSchema = React.useMemo(() => projectFormSchema(t), [t]);
-      const formDefaults = React.useMemo(() => projectFormDefaults(formSchema), [formSchema]);
-      const [values, setValues] = React.useState(() => projectFormDefaults(formSchema));
+    function CreateProjectWizard({ t, onCreated, embedded = false, capabilities }) {
+      const [values, setValues] = React.useState(() => projectFormDefaults(projectFormSchema(t, newExecution(capabilities), false, capabilities)));
+      const formSchema = projectFormSchema(t, values, false, capabilities);
+      const formDefaults = projectFormDefaults(formSchema);
       const [repoPhase, setRepoPhase] = React.useState('idle');
       const [repoInfo, setRepoInfo] = React.useState(null);
       const [repoError, setRepoError] = React.useState('');
@@ -9552,14 +11853,31 @@ window.__ModuleLoader__.load({
       const [repoNeedsCredential, setRepoNeedsCredential] = React.useState(false);
       const [gitInstallPhase, setGitInstallPhase] = React.useState('idle');
       const [nameTouched, setNameTouched] = React.useState(false);
-      const [pools, setPools] = React.useState(() => {
-        const initial = formDefaults.resourcePools && typeof formDefaults.resourcePools === 'object'
-          ? formDefaults.resourcePools
-          : { gpu: 1 };
-        return Object.entries(initial).map(([key, value], index) => ({ id: 'pool-' + (index + 1), key, value: String(value) }));
-      });
+      const [pools, setPools] = React.useState([]); // Optional non-accelerator resources only.
       const [createPhase, setCreatePhase] = React.useState('idle');
       const [createError, setCreateError] = React.useState('');
+      const [createIfMissing, setCreateIfMissing] = React.useState(true);
+      const [allowNestedRepo, setAllowNestedRepo] = React.useState(false);
+      const [gpuMode, setGpuMode] = React.useState('on_demand');
+      const [gpuModeTouched, setGpuModeTouched] = React.useState(false);
+      const [wizardCatalog, setWizardCatalog] = React.useState(null);
+      const [modelProvider, setModelProvider] = React.useState('');
+      const [modelId, setModelId] = React.useState('');
+      const [modelEffort, setModelEffort] = React.useState('');
+      const modelLoadedRef = React.useRef(false);
+      const loadWizardModels = React.useCallback(() => {
+        if (modelLoadedRef.current) return;
+        modelLoadedRef.current = true;
+        api.fetchModels('', undefined, t).then((data) => {
+          if (data && typeof data === 'object') setWizardCatalog(data);
+        }).catch(() => { modelLoadedRef.current = false; });
+      }, [t]);
+      React.useEffect(() => {
+        if (modelEffort === '') return;
+        const info = modelEffortsOf(asArray(wizardCatalog?.providers), asArray(wizardCatalog?.options), modelProvider, modelId);
+        const supported = info.efforts.length > 0 ? info.efforts : ['low', 'medium', 'high', 'max'];
+        if (!supported.includes(modelEffort)) setModelEffort('');
+      }, [wizardCatalog, modelProvider, modelId, modelEffort]);
       const poolSeqRef = React.useRef(1);
       const repoAbortRef = React.useRef(null);
       const createAbortRef = React.useRef(null);
@@ -9591,15 +11909,15 @@ window.__ModuleLoader__.load({
         setRepoNeedsCredential(false);
         setRepoInfo(null);
         try {
-          // One click: the Host initialises a plain directory or clones a URL,
-          // so the wizard never asks the user to run git themselves.
-          const payload = await api.prepareRepo(path, controller.signal, t);
+          const payload = await api.prepareRepo(path, controller.signal, t, { createIfMissing, allowNestedRepo });
+          if (controller.signal.aborted) return;
           const info = normalizeRepoInfo(payload);
           if (!info.repoRoot && info.branches.length === 0) {
             throw new LabRequestError('invalid_repo', t('wizard.repo.error.invalid_repo'));
           }
           setRepoInfo(info);
           setRepoPhase('valid');
+          loadWizardModels();
           setValues((previous) => {
             const next = { ...previous };
             next.repoPath = info.repoRoot || path;
@@ -9657,15 +11975,15 @@ window.__ModuleLoader__.load({
       };
       /** Validate pool rows into a `{key: amount}` map. */
       const collectPools = () => {
-        const resourcePools = {};
+        const resourcePools = { gpu: values.gpuCapacity };
         for (const pool of pools) {
-          const key = String(pool.key === undefined || pool.key === null ? '' : pool.key).trim();
-          const amount = parseInteger(pool.value, 0);
-          if (!key || amount <= 0) return { error: t('wizard.pools.required') };
+          const key = String(pool.key ?? '').trim();
+          const amount = finiteNumber(pool.value);
+          if (key === 'machines') return { error: t('wizard.execution.machines') };
+          if (!/^[a-z][a-z0-9_-]{0,31}$/.test(key) || !Number.isSafeInteger(amount) || amount <= 0) return { error: t('wizard.pools.required') };
           if (Object.prototype.hasOwnProperty.call(resourcePools, key)) return { error: t('wizard.pools.duplicate') };
           resourcePools[key] = amount;
         }
-        if (Object.keys(resourcePools).length === 0) return { error: t('wizard.pools.required') };
         return { value: resourcePools };
       };
 
@@ -9687,6 +12005,23 @@ window.__ModuleLoader__.load({
           setCreateError(t('wizard.required.prompt'));
           return;
         }
+        if (!executionSelectionValid(values, capabilities)) {
+          setCreateError(t('wizard.execution.invalid'));
+          return;
+        }
+        const numericValues = {};
+        for (const field of formSchema.fields.filter((item) => item.type === 'number')) {
+          const amount = finiteNumber(values[field.id]);
+          if (!Number.isSafeInteger(amount) || amount < field.min || amount > field.max) {
+            setCreateError(field.label + ': ' + t('wizard.execution.range', { min: field.min, max: field.max }));
+            return;
+          }
+          numericValues[field.id] = amount;
+        }
+        if (numericValues.nodeTimeoutMinutes > numericValues.maxNodeTimeoutMinutes) {
+          setCreateError(t('ws.inspector.timebox.invalid', { max: numericValues.maxNodeTimeoutMinutes }));
+          return;
+        }
         const collected = collectPools();
         if (collected.error) {
           setCreateError(collected.error);
@@ -9698,10 +12033,33 @@ window.__ModuleLoader__.load({
         createAbortRef.current = controller;
         try {
           const payload = projectFormPayload(formSchema, values, {
+            ...numericValues,
             repoPath: repoInfo.repoRoot || String(values.repoPath || '').trim(),
             baseBranch: values.baseBranch || repoInfo.defaultBranch,
-            resourcePools: collected.value,
           });
+          payload.config.resourcePools = collected.value;
+          const { policy, execution } = readDevicePolicy(values, capabilities);
+          payload.config.devicePolicy = policy;
+          if (execution) payload.config.execution = execution;
+          const scope = isOnDemandScopeCompatible({
+            executionMode: values.executionMode,
+            devicePolicy: policy,
+            machines: values.machines,
+            capabilities,
+          });
+          const effectiveGpuMode = scope.eligible ? (gpuModeTouched ? gpuMode : 'on_demand') : 'node_lifetime';
+          payload.config.gpuMode = effectiveGpuMode;
+          if (createIfMissing) payload.createIfMissing = true;
+          if (allowNestedRepo) payload.allowNestedRepo = true;
+          if ((modelProvider && modelId) || modelEffort) {
+            const pairChoice = (modelProvider && modelId)
+              ? { provider: modelProvider, model: modelId, ...(modelEffort ? { reasoningEffort: modelEffort } : {}) }
+              : null;
+            payload.config.models = {
+              ...(modelEffort ? { defaultEffort: modelEffort } : {}),
+              ...(pairChoice ? { default: pairChoice, roles: { worker: pairChoice, advisor: pairChoice } } : {}),
+            };
+          }
           const response = await api.createProject(payload, controller.signal, t);
           const record = asObject(response);
           const project = record?.project !== null && typeof record?.project === 'object' ? record?.project : null;
@@ -9768,7 +12126,7 @@ window.__ModuleLoader__.load({
       const researchFields = formSchema.fields.filter((field) => field.group === 'research');
       const researchGridFields = researchFields.filter((field) => field.type !== 'textarea');
       const researchTextFields = researchFields.filter((field) => field.type === 'textarea');
-      const limitNumberFields = formSchema.fields.filter((field) => field.group === 'limits' && field.type === 'number');
+      const limitNumberFields = formSchema.fields.filter((field) => ['maxRunningNodes', 'maxNodes'].includes(field.id));
       const timeoutFields = formSchema.fields.filter((field) => field.group === 'timeouts');
 
       return h(
@@ -9782,6 +12140,20 @@ window.__ModuleLoader__.load({
               h('h2', { className: 'rl-card-title' }, t('wizard.title')),
               h('span', { className: 'rl-card-meta' }, t('wizard.section.repo')),
             ),
+        h(ExecutionChoice, {
+          values, capabilities, disabled: creating, t,
+          onChange: (patch) => {
+            setCreateError('');
+            setValues((previous) => {
+              const next = { ...previous, ...patch };
+              if (next.executionMode !== 'cluster') delete next.machines;
+              if (patch.executionMode && previous.maxNodeTimeoutMinutes === formDefaults.maxNodeTimeoutMinutes) {
+                next.maxNodeTimeoutMinutes = patch.executionMode === 'opensandbox' ? executionLimits(patch.executionMode, capabilities).minutes : 240;
+              }
+              return next;
+            });
+          },
+        }),
         h('p', { className: 'rl-hint' }, t('wizard.intro')),
 
         h(
@@ -9799,6 +12171,7 @@ window.__ModuleLoader__.load({
                 placeholder: t('wizard.repoPath.placeholder'),
                 ariaLabel: t('wizard.repoPath'),
                 onChange: (event) => {
+                  repoAbortRef.current?.abort();
                   setValue('repoPath', event?.target.value);
                   if (repoPhase !== 'idle') setRepoPhase('idle');
                   if (repoInfo !== null) setRepoInfo(null);
@@ -9813,6 +12186,16 @@ window.__ModuleLoader__.load({
                 disabled: validating,
                 onClick: validateRepo,
               }),
+            ),
+            h(
+              'div',
+              { className: 'rl-form-row', style: { marginTop: '6px', flexWrap: 'wrap', gap: '12px' } },
+              h('label', { className: 'rl-checkbox' },
+                h('input', { type: 'checkbox', checked: createIfMissing, onChange: (e) => { setCreateIfMissing(Boolean(e?.target?.checked)); if (repoPhase === 'error') { setRepoPhase('idle'); setRepoError(''); } } }),
+                h('span', null, t('wizard.repo.createIfMissing'))),
+              h('label', { className: 'rl-checkbox' },
+                h('input', { type: 'checkbox', checked: allowNestedRepo, onChange: (e) => { setAllowNestedRepo(Boolean(e?.target?.checked)); if (repoPhase === 'error') { setRepoPhase('idle'); setRepoError(''); } } }),
+                h('span', null, t('wizard.repo.allowNestedRepo'))),
             ),
           ),
           repoPhase === 'error'
@@ -9835,7 +12218,7 @@ window.__ModuleLoader__.load({
                           setRepoPhase('idle');
                           setRepoError('');
                           setRepoHint('');
-                        }).catch(() => {});
+                        }).catch(error => reportClientFault('project.retryCredential', error));
                       },
                     })
                   : null,
@@ -9856,17 +12239,19 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'rl-repo-info-head' },
-                  h('span', { className: 'rl-chip' }, t('wizard.repo.valid')),
-                  h('span', { className: 'rl-chip' }, t('wizard.repo.branches', { count: repoInfo.branches.length })),
-                  h('span', { className: 'rl-chip' }, repoInfo.dirty ? t('wizard.repo.dirty') : t('wizard.repo.clean')),
-                  repoInfo.prepared === 'local-init' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.localInit')) : null,
+                  h('span', { className: 'rl-chip' }, t(repoInfo.needsInit ? 'wizard.repo.pendingInit' : 'wizard.repo.valid')),
+                  !repoInfo.needsInit ? h('span', { className: 'rl-chip' }, t('wizard.repo.branches', { count: repoInfo.branches.length })) : null,
+                  !repoInfo.needsInit ? h('span', { className: 'rl-chip' }, repoInfo.dirty ? t('wizard.repo.dirty') : t('wizard.repo.clean')) : null,
+                  repoInfo.prepared === 'local-create' || repoInfo.needsMkdir ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.localCreate')) : null,
+                  !repoInfo.needsInit && repoInfo.prepared === 'local-init' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.localInit')) : null,
                   repoInfo.prepared === 'remote-clone' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.remoteClone')) : null,
                   repoInfo.prepared === 'remote-cache' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.remoteCache')) : null,
                   repoInfo.initialized ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.initialCommit')) : null,
                 ),
                 h(LabInfoRow, { label: t('wizard.repo.root'), value: repoInfo.repoRoot }),
                 repoInfo.gitDir ? h(LabInfoRow, { label: t('wizard.repo.gitDir'), value: repoInfo.gitDir, mono: true }) : null,
-                h(LabInfoRow, { label: t('wizard.repo.commit'), value: repoInfo.baseCommit, mono: true }),
+                repoInfo.needsInit ? h('p', { className: 'rl-hint' }, t(repoInfo.needsMkdir || repoInfo.prepared === 'local-create' ? 'wizard.repo.createHint' : 'wizard.repo.initHint'))
+                  : h(LabInfoRow, { label: t('wizard.repo.commit'), value: repoInfo.baseCommit, mono: true }),
                 branchOptions.length > 0
                   ? h(
                       'div',
@@ -9925,6 +12310,96 @@ window.__ModuleLoader__.load({
             h(LabButton, { label: t('wizard.pool.add'), variant: 'ghost', onClick: addPool }),
           ),
           h('div', { className: 'rl-form-grid' }, limitNumberFields.map(renderPlainField)),
+          (() => {
+            const catOptions = asArray(wizardCatalog?.options);
+            const catProviders = asArray(wizardCatalog?.providers);
+            const providerChoices = [{ value: '', label: t('wizard.model.inherit') }].concat(
+              providerChoicesOf(catProviders, modelProvider, t).filter((r) => r.value !== ''),
+            );
+            const modelChoices = [{ value: '', label: t('wizard.model.inherit') }].concat(
+              modelChoicesOf(catProviders, modelProvider, modelId, t).filter((r) => r.value !== ''),
+            );
+            const effortInfo = modelEffortsOf(catProviders, catOptions, modelProvider, modelId);
+            const rawEfforts = effortInfo.efforts.length > 0 ? effortInfo.efforts : ['low', 'medium', 'high', 'max'];
+            const effortChoices = [{ value: '', label: effortInfo.defaultEffort ? t('ws.model.effort.defaultNamed', { effort: effortInfo.defaultEffort }) : t('wizard.model.inherit') }]
+              .concat(rawEfforts.map((ef) => ({ value: ef, label: ef })));
+            const resetUnsupportedEffort = (nextProvider, nextModel) => {
+              if (modelEffort === '') return;
+              const nextInfo = modelEffortsOf(catProviders, catOptions, nextProvider, nextModel);
+              const nextSupported = nextInfo.efforts.length > 0 ? nextInfo.efforts : ['low', 'medium', 'high', 'max'];
+              if (!nextSupported.includes(modelEffort)) setModelEffort('');
+            };
+            return h(
+              'div',
+              { className: 'rl-field', style: { marginTop: '12px' }, onFocus: loadWizardModels },
+              h('h3', { className: 'rl-section-title' }, t('wizard.section.model')),
+              h(
+                'div',
+                { className: 'rl-form-grid' },
+                h(LabField, { label: t('wizard.model.provider') },
+                  h(LabSelect, {
+                    value: modelProvider,
+                    ariaLabel: t('wizard.model.provider'),
+                    options: providerChoices,
+                    onFocus: loadWizardModels,
+                    onChange: (event) => {
+                      const nextProvider = event?.target?.value ?? '';
+                      setModelProvider(nextProvider);
+                      setModelId('');
+                      resetUnsupportedEffort(nextProvider, '');
+                    },
+                  })),
+                h(LabField, { label: t('wizard.model.model'), hint: modelProvider && !modelId ? t('wizard.model.pickModelHint') : undefined },
+                  h(LabSelect, {
+                    value: modelId,
+                    ariaLabel: t('wizard.model.model'),
+                    options: modelChoices,
+                    onFocus: loadWizardModels,
+                    onChange: (event) => {
+                      const nextModel = event?.target?.value ?? '';
+                      setModelId(nextModel);
+                      resetUnsupportedEffort(modelProvider, nextModel);
+                    },
+                  })),
+                h(LabField, { label: t('wizard.model.effort') },
+                  h(LabSelect, {
+                    value: modelEffort,
+                    ariaLabel: t('wizard.model.effort'),
+                    options: effortChoices,
+                    onFocus: loadWizardModels,
+                    onChange: (event) => setModelEffort(event?.target?.value ?? ''),
+                  })),
+                (() => {
+                  const dp = readDevicePolicy(values, capabilities);
+                  const hasCardText = String(values.physicalDevicesInput ?? '').trim() !== '' || String(values.allowedPhysicalDevicesInput ?? '').trim() !== '';
+                  const scope = isOnDemandScopeCompatible({
+                    executionMode: values.executionMode,
+                    devicePolicy: dp?.policy,
+                    hasCardText,
+                    machines: values.machines,
+                    capabilities,
+                  });
+                  const onDemandBlocked = !scope.eligible;
+                  const displayedGpuMode = onDemandBlocked ? 'node_lifetime' : (gpuModeTouched ? gpuMode : 'on_demand');
+                  return h(LabField, { label: t('wizard.gpuMode.label') },
+                    h(LabSelect, {
+                      value: displayedGpuMode,
+                      disabled: onDemandBlocked,
+                      ariaLabel: t('wizard.gpuMode.label'),
+                      options: [
+                        { value: 'on_demand', label: t('wizard.gpuMode.onDemand') },
+                        { value: 'node_lifetime', label: t('wizard.gpuMode.nodeLifetime') },
+                      ],
+                      onChange: (event) => {
+                        setGpuModeTouched(true);
+                        setGpuMode(event?.target?.value === 'on_demand' ? 'on_demand' : 'node_lifetime');
+                      },
+                    }),
+                    h(GpuModeScopeHint, { blocked: onDemandBlocked, reasonKey: scope.reasonKey, t }));
+                })(),
+              ),
+            );
+          })(),
           h('h3', { className: 'rl-section-title' }, t('wizard.timeouts')),
           h('div', { className: 'rl-form-grid' }, timeoutFields.map(renderPlainField)),
           h(
@@ -9943,7 +12418,7 @@ window.__ModuleLoader__.load({
           h(LabButton, {
             label: creating ? t('wizard.creating') : t('wizard.create'),
             variant: 'primary',
-            disabled: creating,
+            disabled: creating || !executionSelectionValid(values, capabilities),
             onClick: create,
           }),
         ),
@@ -9956,10 +12431,33 @@ window.__ModuleLoader__.load({
      * derived from the same form metadata as the manual wizard; the human sees
      * the current values and clicks confirm to create the project.
      */
-    function IntakeModal({ t, onClose, onCreated }) {
+    function IntakeModal({ t, onClose, onCreated, capabilities }) {
+      const [selection, setSelection] = React.useState(() => newExecution(capabilities));
+      const [started, setStarted] = React.useState(false);
+      if (started) return h(IntakeConversation, { selection, capabilities, t, onClose, onCreated });
+      const choose = (patch) => setSelection((previous) => {
+        const next = { ...previous, ...patch };
+        if (next.executionMode !== 'cluster' || next.machines === '') delete next.machines;
+        return next;
+      });
+      return h('div', { className: 'rl-overlay-layer rl-overlay-layer-top' },
+        h('div', { className: 'rl-modal rl-modal-wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('intake.title') },
+          h('div', { className: 'rl-modal-head' },
+            h('h2', { className: 'rl-modal-title' }, t('intake.title')),
+            h(LabButton, { label: '✕', variant: 'ghost', title: t('intake.close'), onClick: onClose })),
+          h('div', { className: 'rl-modal-body' },
+            h(ExecutionChoice, { values: selection, capabilities, onChange: choose, t }),
+            h('p', { className: 'rl-hint' }, t('intake.execution.locked'))),
+          h('div', { className: 'rl-modal-foot' },
+            h(LabButton, { label: t('common.cancel'), variant: 'ghost', onClick: onClose }),
+            h(LabButton, { label: t('intake.execution.next'), variant: 'primary', disabled: !executionSelectionValid(selection, capabilities), onClick: () => setStarted(true) }))));
+    }
+
+    function IntakeConversation({ selection, capabilities, t, onClose, onCreated }) {
       const [phase, setPhase] = React.useState('starting');
       const [intakeId, setIntakeId] = React.useState('');
-      const [schema, setSchema] = React.useState(() => projectFormSchema(t));
+      const [initialSchema] = React.useState(() => projectFormSchema(t, selection, true, capabilities));
+      const [schema, setSchema] = React.useState(initialSchema);
       const [values, setValues] = React.useState({});
       const [missing, setMissing] = React.useState([]);
       const [messages, setMessages] = React.useState([]);
@@ -9968,44 +12466,99 @@ window.__ModuleLoader__.load({
       const [creating, setCreating] = React.useState(false);
       const [error, setError] = React.useState('');
       const [createError, setCreateError] = React.useState('');
+      const [intakeCatalog, setIntakeCatalog] = React.useState(null);
+      const [intakeProvider, setIntakeProvider] = React.useState('');
+      const [intakeModel, setIntakeModel] = React.useState('');
+      const [intakeEffort, setIntakeEffort] = React.useState('');
+      const [intakeGpuMode, setIntakeGpuMode] = React.useState('on_demand');
+      const [intakeGpuModeTouched, setIntakeGpuModeTouched] = React.useState(false);
+      const [intakeCreateDir, setIntakeCreateDir] = React.useState(true);
+      React.useEffect(() => {
+        let alive = true;
+        api.fetchModels('', undefined, t).then((data) => {
+          if (alive && data && typeof data === 'object') setIntakeCatalog(data);
+        }).catch(() => {});
+        return () => { alive = false; };
+      }, [t]);
+      const aliveRef = React.useRef(true);
       const createdRef = React.useRef(false);
+      const intakeIdRef = React.useRef('');
+      const discardedRef = React.useRef(false);
+      const [createdPending, setCreatedPending] = React.useState(null);
       const bottomRef = React.useRef(null);
+
+      const discardDraft = React.useCallback((id = intakeIdRef.current) => {
+        if (!id || createdRef.current === true || discardedRef.current === true) return;
+        discardedRef.current = true;
+        api.command({ type: 'project.intake_discard', intakeId: id }, undefined, t)
+          .catch((discardError) => reportClientFault('intake.discard', discardError));
+      }, [t]);
+
+      React.useEffect(() => {
+        aliveRef.current = true;
+        return () => {
+          aliveRef.current = false;
+          discardDraft();
+        };
+      }, [discardDraft]);
+
+      React.useEffect(() => {
+        if (intakeEffort === '') return;
+        const info = modelEffortsOf(asArray(intakeCatalog?.providers), asArray(intakeCatalog?.options), intakeProvider, intakeModel);
+        const supported = info.efforts.length > 0 ? info.efforts : ['low', 'medium', 'high', 'max'];
+        if (!supported.includes(intakeEffort)) setIntakeEffort('');
+      }, [intakeCatalog, intakeProvider, intakeModel, intakeEffort]);
 
       React.useEffect(() => {
         let alive = true;
         (async () => {
           try {
-            const data = await api.command({ type: 'project.intake_start', schema: projectFormSchema(t) }, undefined, t);
-            if (!alive) return;
+            const data = await api.command({ type: 'project.intake_start', schema: initialSchema }, undefined, t);
             const record = asObject(data);
-            setIntakeId(firstString(record?.intakeId));
+            const startedId = firstString(record?.intakeId);
+            if (!alive || !aliveRef.current) {
+              if (startedId !== '') discardDraft(startedId);
+              return;
+            }
+            intakeIdRef.current = startedId;
+            setIntakeId(startedId);
             if (record?.schema && typeof record?.schema === 'object') setSchema(record?.schema);
             setValues(asObject(record?.values));
             setMissing(asArray(record?.missing));
             setMessages(asArray(record?.messages));
             setPhase('ready');
           } catch (startError) {
-            if (!alive) return;
+            if (!alive || !aliveRef.current) return;
             setError(describeError(startError, t));
             setPhase('error');
           }
         })();
         return () => { alive = false; };
-      }, [t]);
+      }, [t, discardDraft]);
 
       React.useEffect(() => {
         const node = bottomRef.current;
         if (node !== null && node !== undefined && typeof node?.scrollIntoView === 'function') {
-          try { node?.scrollIntoView({ block: 'end' }); } catch { /* ignore */ }
+          try { node?.scrollIntoView({ block: 'end' }); } catch (error) { reportClientFault('intake.scroll', error); }
         }
       }, [messages, busy]);
 
-      const close = () => {
-        if (intakeId !== '' && createdRef.current !== true) {
-          api.command({ type: 'project.intake_discard', intakeId }, undefined, t).catch(() => {});
-        }
+      const close = React.useCallback(() => {
+        discardDraft();
         onClose();
-      };
+      }, [discardDraft, onClose]);
+
+      React.useEffect(() => {
+        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
+        const onKeyDown = (event) => {
+          if (event?.key === 'Escape') {
+            event.preventDefault?.();
+            close();
+          }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+      }, [close]);
 
       const send = async () => {
         const message = text.trim();
@@ -10016,39 +12569,106 @@ window.__ModuleLoader__.load({
         setMessages((previous) => previous.concat([{ role: 'user', text: message, at: Date.now() }]));
         try {
           const data = await api.command({ type: 'project.intake_message', intakeId, text: message }, undefined, t);
+          if (!aliveRef.current) return;
           const record = asObject(data);
           if (Array.isArray(record?.messages)) setMessages(asArray(record?.messages));
           setValues(asObject(record?.values));
           setMissing(asArray(record?.missing));
         } catch (sendError) {
+          if (!aliveRef.current) return;
           setError(describeError(sendError, t));
         } finally {
-          setBusy(false);
+          if (aliveRef.current) setBusy(false);
         }
       };
 
+      const policySelection = readDevicePolicy(selection, capabilities);
+      const selectionMatches = executionSelectionValid(values, capabilities) && !policySelection.issue
+        && ['executionMode', 'gpuCapacity', 'nodeGpu', 'machines'].every((id) => values[id] === selection[id]);
       const confirm = async () => {
-        if (intakeId === '' || creating || busy || missing.length > 0) return;
+        if (intakeId === '' || creating || busy || missing.length > 0 || !selectionMatches) return;
         setCreating(true);
         setCreateError('');
         try {
-          const data = await api.command({ type: 'project.intake_confirm', intakeId, start: true }, undefined, t);
+          const intakeModels = ((intakeProvider && intakeModel) || intakeEffort) ? (() => {
+            const pairChoice = (intakeProvider && intakeModel)
+              ? { provider: intakeProvider, model: intakeModel, ...(intakeEffort ? { reasoningEffort: intakeEffort } : {}) }
+              : null;
+            return {
+              ...(intakeEffort ? { defaultEffort: intakeEffort } : {}),
+              ...(pairChoice ? { default: pairChoice, roles: { worker: pairChoice, advisor: pairChoice } } : {}),
+            };
+          })() : undefined;
+          const intakeScope = isOnDemandScopeCompatible({
+            executionMode: selection.executionMode,
+            devicePolicy: policySelection.policy,
+            machines: selection.machines,
+            capabilities,
+          });
+          const effectiveIntakeGpuMode = intakeScope.eligible ? (intakeGpuModeTouched ? intakeGpuMode : 'on_demand') : 'node_lifetime';
+          const data = await api.command({
+            type: 'project.intake_confirm', intakeId, start: true,
+            createIfMissing: intakeCreateDir,
+            config: { executionMode: selection.executionMode, resourcePools: { gpu: selection.gpuCapacity }, devicePolicy: policySelection.policy,
+              ...(policySelection.execution ? { execution: policySelection.execution } : {}),
+              ...(intakeModels ? { models: intakeModels } : {}),
+              gpuMode: effectiveIntakeGpuMode },
+            needs: { gpu: selection.nodeGpu, ...(selection.machines ? { machines: selection.machines } : {}) },
+          }, undefined, t);
           const record = asObject(data);
           const project = asObject(record?.project);
           const createdId = projectIdOf(project) || firstString(record?.projectId);
           if (createdId === '') {
+            if (!aliveRef.current) return;
             setCreateError(t('wizard.error.noProject'));
             setCreating(false);
             return;
           }
           createdRef.current = true;
+          if (!aliveRef.current) return;
+          if (record.started === false) {
+            const wait = record.rootNode?.resourceWait ?? record.resourceWait;
+            const outcomeNotice = formatStartOutcomeNotice(record.startOutcome, 'node.start', t);
+            let reason = outcomeNotice.text;
+            let diagnostic = outcomeNotice.diagnostic;
+            if (!reason && record.startError) {
+              const errParts = formatClientErrorParts(record.startError, t);
+              reason = errParts.headline;
+              diagnostic = errParts.diagnostic;
+            }
+            if (!reason && wait) {
+              const waitNotice = formatStartOutcomeNotice({ status: 'queued', position: wait.position, code: wait.code, reason: wait.reason }, 'node.start', t);
+              reason = waitNotice.text;
+              diagnostic = waitNotice.diagnostic;
+            }
+            if (!reason) {
+              reason = t('intake.pendingFallback') + ' [START_DEFERRED]';
+            }
+            setCreatedPending({ id: createdId, name: projectNameOf(project) || createdId, reason, diagnostic });
+            return;
+          }
           onCreated(createdId);
         } catch (confirmError) {
-          setCreateError(describeError(confirmError, t));
+          if (!aliveRef.current) return;
+          setCreateError(localizedRepoError(confirmError, t));
           setCreating(false);
         }
       };
 
+      if (createdPending) {
+        return h('div', { className: 'rl-overlay-layer rl-overlay-layer-top' },
+          h('div', { className: 'rl-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('intake.title') },
+            h('div', { className: 'rl-modal-head' }, h('h2', { className: 'rl-modal-title' }, t('intake.pending', { name: createdPending.name }))),
+            h('div', { className: 'rl-modal-body' },
+              h(LabErrorAlert, {
+                headline: createdPending.reason,
+                diagnostic: createdPending.diagnostic,
+                className: 'rl-modal-note',
+                t,
+              })),
+            h('div', { className: 'rl-modal-foot' },
+              h(LabButton, { label: t('landing.projects.open'), variant: 'primary', onClick: () => onCreated(createdPending.id) }))));
+      }
       const formatValue = (field) => {
         const value = values[field.id];
         if (value === undefined || value === null || value === '') return '—';
@@ -10085,6 +12705,7 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'rl-modal-body' },
             h('p', { className: 'rl-hint' }, t('intake.intro')),
+            phase === 'ready' && !selectionMatches ? h('p', { role: 'alert', className: 'rl-error-text' }, t('intake.execution.mismatch')) : null,
             h(
               'div',
               { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(250px, 340px)', gap: '14px', alignItems: 'start' } },
@@ -10132,6 +12753,7 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'rl-section' },
                 h('h3', { className: 'rl-section-title' }, t('intake.preview')),
+                h(DevicePolicySummary, { policy: policySelection.policy, execution: policySelection.execution, t }),
                 phase === 'starting' ? h('p', { className: 'rl-hint' }, t('intake.starting')) : null,
                 missing.length > 0
                   ? h('p', { className: 'rl-hint' }, t('intake.missing') + ': ' + missing.map((item) => firstString(asObject(item).label) || firstString(asObject(item).id)).join(', '))
@@ -10147,6 +12769,74 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'rl-hint', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, formatValue(field)),
                   )),
                 )),
+                (() => {
+                  const catOptions = asArray(intakeCatalog?.options);
+                  const catProviders = asArray(intakeCatalog?.providers);
+                  const pChoices = [{ value: '', label: t('wizard.model.inherit') }].concat(providerChoicesOf(catProviders, intakeProvider, t).filter((r) => r.value !== ''));
+                  const mChoices = [{ value: '', label: t('wizard.model.inherit') }].concat(modelChoicesOf(catProviders, intakeProvider, intakeModel, t).filter((r) => r.value !== ''));
+                  const efInfo = modelEffortsOf(catProviders, catOptions, intakeProvider, intakeModel);
+                  const efList = efInfo.efforts.length > 0 ? efInfo.efforts : ['low', 'medium', 'high', 'max'];
+                  const eChoices = [{ value: '', label: efInfo.defaultEffort ? t('ws.model.effort.defaultNamed', { effort: efInfo.defaultEffort }) : t('wizard.model.inherit') }].concat(efList.map((e) => ({ value: e, label: e })));
+                  const resetIntakeEffort = (nextProvider, nextModel) => {
+                    if (intakeEffort === '') return;
+                    const nextInfo = modelEffortsOf(catProviders, catOptions, nextProvider, nextModel);
+                    const nextSupported = nextInfo.efforts.length > 0 ? nextInfo.efforts : ['low', 'medium', 'high', 'max'];
+                    if (!nextSupported.includes(intakeEffort)) setIntakeEffort('');
+                  };
+                  return h('div', { className: 'rl-field', style: { marginTop: '8px', borderTop: '1px solid var(--dsw-alias-border-subtle)', paddingTop: '8px' } },
+                    h('h4', { className: 'rl-section-title' }, t('wizard.section.model')),
+                    h(LabField, { label: t('wizard.model.provider') }, h(LabSelect, {
+                      value: intakeProvider,
+                      options: pChoices,
+                      ariaLabel: t('wizard.model.provider'),
+                      onChange: (e) => {
+                        const nextProvider = e?.target?.value ?? '';
+                        setIntakeProvider(nextProvider);
+                        setIntakeModel('');
+                        resetIntakeEffort(nextProvider, '');
+                      },
+                    })),
+                    h(LabField, { label: t('wizard.model.model'), hint: intakeProvider && !intakeModel ? t('wizard.model.pickModelHint') : undefined }, h(LabSelect, {
+                      value: intakeModel,
+                      options: mChoices,
+                      ariaLabel: t('wizard.model.model'),
+                      onChange: (e) => {
+                        const nextModel = e?.target?.value ?? '';
+                        setIntakeModel(nextModel);
+                        resetIntakeEffort(intakeProvider, nextModel);
+                      },
+                    })),
+                    h(LabField, { label: t('wizard.model.effort') }, h(LabSelect, { value: intakeEffort, options: eChoices, ariaLabel: t('wizard.model.effort'), onChange: (e) => setIntakeEffort(e?.target?.value ?? '') })),
+                    (() => {
+                      const hasCardText = String(selection.physicalDevicesInput ?? '').trim() !== '' || String(selection.allowedPhysicalDevicesInput ?? '').trim() !== '';
+                      const scope = isOnDemandScopeCompatible({
+                        executionMode: selection.executionMode,
+                        devicePolicy: policySelection?.policy,
+                        hasCardText,
+                        machines: selection.machines,
+                        capabilities,
+                      });
+                      const odBlocked = !scope.eligible;
+                      const displayedGpuMode = odBlocked ? 'node_lifetime' : (intakeGpuModeTouched ? intakeGpuMode : 'on_demand');
+                      return h(LabField, { label: t('wizard.gpuMode.label') },
+                        h(LabSelect, {
+                          value: displayedGpuMode,
+                          disabled: odBlocked,
+                          ariaLabel: t('wizard.gpuMode.label'),
+                          options: [
+                            { value: 'on_demand', label: t('wizard.gpuMode.onDemand') },
+                            { value: 'node_lifetime', label: t('wizard.gpuMode.nodeLifetime') },
+                          ],
+                          onChange: (e) => {
+                            setIntakeGpuModeTouched(true);
+                            setIntakeGpuMode(e?.target?.value === 'on_demand' ? 'on_demand' : 'node_lifetime');
+                          },
+                        }),
+                        h(GpuModeScopeHint, { blocked: odBlocked, reasonKey: scope.reasonKey, t }));
+                    })(),
+                    h('label', { className: 'rl-checkbox' }, h('input', { type: 'checkbox', checked: intakeCreateDir, onChange: (e) => setIntakeCreateDir(Boolean(e?.target?.checked)) }), h('span', null, t('wizard.repo.createIfMissing'))),
+                  );
+                })(),
                 createError !== '' ? h('p', { className: 'rl-error-text', role: 'alert' }, t('wizard.error') + ': ' + createError) : null,
                 h(
                   'div',
@@ -10154,7 +12844,7 @@ window.__ModuleLoader__.load({
                   h(LabButton, {
                     label: creating ? t('intake.creating') : t('intake.confirm'),
                     variant: 'primary',
-                    disabled: creating || busy || missing.length > 0 || intakeId === '',
+                    disabled: creating || busy || !selectionMatches || missing.length > 0 || intakeId === '',
                     onClick: confirm,
                   }),
                 ),
@@ -10345,7 +13035,7 @@ window.__ModuleLoader__.load({
       if (itemType === 'web_search') return 'web_search · ' + firstString(item?.query);
       if (itemType === 'todo_list') return 'todo_list · ' + asArray(item?.items).length + ' items';
       if (itemType === 'error') return 'error · ' + firstString(item?.message);
-      try { return type + ' · ' + JSON.stringify(data).slice(0, 1200); } catch { return type; }
+      try { return type + ' · ' + JSON.stringify(data).slice(0, 1200); } catch (error) { reportClientFault('sessions.preview', error); return type; }
     }
 
     /**
@@ -10356,8 +13046,8 @@ window.__ModuleLoader__.load({
      * is a window event so this panel stays decoupled from the tab plumbing; the
      * Workspace switches to the Profiler tab and forwards the paths.
      */
-    function NodeTraceSection({ node, t }) {
-      const projectId = firstString(node?.projectId);
+    function NodeTraceSection({ projectId: explicitProjectId, node, t }) {
+      const projectId = firstString(explicitProjectId, node?.projectId);
       const nodeId = firstString(node?.id);
       const [state, setState] = React.useState({ nodeId: '', rows: [], busy: false, error: '' });
       const [picked, setPicked] = React.useState([]);
@@ -10430,14 +13120,15 @@ window.__ModuleLoader__.load({
     }
 
     /** Live/persisted trace of one external execution run. */
-    function ExecutionTraceSection({ node, t }) {
+    function ExecutionTraceSection({ projectId: explicitProjectId, node, t }) {
+      const projectId = firstString(explicitProjectId, node?.projectId);
       const run = asObject(node?.executionRun);
       const runId = firstString(run?.runId);
       const [events, setEvents] = React.useState([]);
       const [running, setRunning] = React.useState(run?.status === 'running');
       const [error, setError] = React.useState('');
       React.useEffect(() => {
-        if (runId === '') return undefined;
+        if (runId === '' || projectId === '') return undefined;
         setEvents([]);
         setRunning(run?.status === 'running');
         setError('');
@@ -10446,7 +13137,7 @@ window.__ModuleLoader__.load({
         let timer = null;
         const tick = async () => {
           try {
-            const data = await api.fetchExecution(node?.projectId, node?.id, after, undefined, t);
+            const data = await api.fetchExecution(projectId, node?.id, after, undefined, t);
             if (cancelled) return;
             after = Number.isFinite(Number(data?.next)) ? Number(data?.next) : after;
             const incoming = asArray(data?.events);
@@ -10464,7 +13155,7 @@ window.__ModuleLoader__.load({
           cancelled = true;
           if (timer !== null) clearTimeout(timer);
         };
-      }, [runId, node?.projectId, node?.id, t]);
+      }, [runId, projectId, node?.id, t]);
       if (runId === '') return null;
       return h(
         'div',
@@ -10493,6 +13184,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Project-level dashboard: natural-language spec plus scheduled/generated metrics. */
+
     /** Minimal dependency-free SVG line chart for a dashboard widget. */
     function DashboardChart({ series, t }) {
       const list = asArray(series).filter((item) => asArray(asObject(item).points).length > 0);
@@ -10631,6 +13323,13 @@ window.__ModuleLoader__.load({
     function DashboardWidget({ widget, widgets, events, onLayout, onConfigure, t }) {
       const [dragging, setDragging] = React.useState(null);
       const [resizing, setResizing] = React.useState(null);
+      const pointerCleanupRef = React.useRef(null);
+      React.useEffect(() => () => {
+        if (typeof pointerCleanupRef.current === 'function') {
+          pointerCleanupRef.current();
+          pointerCleanupRef.current = null;
+        }
+      }, []);
       const targets = dashTargets(widgets ?? [], widget.id);
       const layout = asObject(widget.layout);
       const x = Number.isFinite(Number(layout.x)) ? Number(layout.x) : 16;
@@ -10658,15 +13357,27 @@ window.__ModuleLoader__.load({
         const move = (moveEvent) => {
           setDragging(snappedPosition(moveEvent.clientX, moveEvent.clientY));
         };
-        const up = (upEvent) => {
+        const cleanup = () => {
           document.removeEventListener('pointermove', move);
           document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', cancel);
+          if (pointerCleanupRef.current === cleanup) pointerCleanupRef.current = null;
+        };
+        const cancel = () => {
+          cleanup();
+          setDragging(null);
+        };
+        const up = (upEvent) => {
+          cleanup();
           const next = { ...snappedPosition(upEvent.clientX, upEvent.clientY), w, h: height };
           setDragging(null);
           onLayout(widget.id, next);
         };
+        if (typeof pointerCleanupRef.current === 'function') pointerCleanupRef.current();
+        pointerCleanupRef.current = cleanup;
         document.addEventListener('pointermove', move);
         document.addEventListener('pointerup', up, { once: true });
+        document.addEventListener('pointercancel', cancel, { once: true });
       };
       const onResizePointerDown = (event) => {
         if (event?.button !== undefined && event?.button !== 0) return;
@@ -10689,15 +13400,27 @@ window.__ModuleLoader__.load({
         const move = (moveEvent) => {
           setResizing(snappedSize(moveEvent.clientX, moveEvent.clientY));
         };
-        const up = (upEvent) => {
+        const cleanup = () => {
           document.removeEventListener('pointermove', move);
           document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', cancel);
+          if (pointerCleanupRef.current === cleanup) pointerCleanupRef.current = null;
+        };
+        const cancel = () => {
+          cleanup();
+          setResizing(null);
+        };
+        const up = (upEvent) => {
+          cleanup();
           const next = { x, y, ...snappedSize(upEvent.clientX, upEvent.clientY) };
           setResizing(null);
           onLayout(widget.id, next, 'resize');
         };
+        if (typeof pointerCleanupRef.current === 'function') pointerCleanupRef.current();
+        pointerCleanupRef.current = cleanup;
         document.addEventListener('pointermove', move);
         document.addEventListener('pointerup', up, { once: true });
+        document.addEventListener('pointercancel', cancel, { once: true });
       };
       const position = dragging ?? { x, y };
       const width = resizing?.w ?? w;
@@ -10817,15 +13540,25 @@ window.__ModuleLoader__.load({
       const [layoutError, setLayoutError] = React.useState('');
       const [dismissedFailureAt, setDismissedFailureAt] = React.useState(0);
       const canvasRef = React.useRef(null);
+      const chatBusyRef = React.useRef(false);
+      const layoutSavingRef = React.useRef(0);
+      const mutationVersionRef = React.useRef(0);
       const [configWidget, setConfigWidget] = React.useState(null);
-      const load = React.useCallback(async () => {
+      const load = React.useCallback(async (signal) => {
+        if (chatBusyRef.current || layoutSavingRef.current > 0) return true;
+        const versionAtStart = mutationVersionRef.current;
         try {
-          const data = await api.fetchDashboard(projectId, undefined, t);
+          const data = await api.fetchDashboard(projectId, signal, t);
+          if (signal?.aborted) return false;
+          if (chatBusyRef.current || layoutSavingRef.current > 0 || mutationVersionRef.current !== versionAtStart) {
+            return true;
+          }
           setDashboard(data);
           setWidgets(asArray(data?.widgets));
           setError('');
           return true;
         } catch (reason) {
+          if (signal?.aborted || isAbortError(reason)) return false;
           setError(describeError(reason, t));
           // This GET may mutate server state. A rejected operation must wait
           // for explicit user recovery, not an automatic polling replay.
@@ -10836,22 +13569,25 @@ window.__ModuleLoader__.load({
         if (!open) return undefined;
         let cancelled = false;
         let timer = null;
+        const controller = new AbortController();
         const tick = async () => {
-          if (cancelled) return;
-          const loaded = await load();
-          if (!cancelled && loaded) timer = setTimeout(tick, 5000);
+          if (cancelled || controller.signal.aborted) return;
+          const loaded = await load(controller.signal);
+          if (!cancelled && !controller.signal.aborted && loaded) timer = setTimeout(tick, 5000);
         };
         void tick();
-        return () => { cancelled = true; if (timer !== null) clearTimeout(timer); };
+        return () => { cancelled = true; controller.abort(); if (timer !== null) clearTimeout(timer); };
       }, [open, load]);
       const refresh = async () => {
         if (busy !== '') return;
+        mutationVersionRef.current += 1;
         setBusy('refresh');
         setError('');
         try {
           const refreshed = await api.refreshDashboard(projectId, undefined, t);
+          mutationVersionRef.current += 1;
           setDashboard(refreshed);
-          setWidgets(asArray(refreshed.widgets));
+          setWidgets(asArray(refreshed?.widgets));
         } catch (reason) {
           setError(describeError(reason, t));
         } finally {
@@ -10861,6 +13597,8 @@ window.__ModuleLoader__.load({
       const sendChat = async () => {
         const message = chatText.trim();
         if (!message || chatBusy || dashboard?.chatting === true) return;
+        chatBusyRef.current = true;
+        mutationVersionRef.current += 1;
         setChatBusy(true);
         setError('');
         const pending = { role: 'assistant', text: t('dashboard.chatThinking'), at: Date.now(), pending: true };
@@ -10870,8 +13608,9 @@ window.__ModuleLoader__.load({
         setChatText('');
         try {
           const updated = await api.chatDashboard(projectId, message, undefined, t);
+          mutationVersionRef.current += 1;
           setDashboard(updated);
-          setWidgets(asArray(updated.widgets));
+          setWidgets(asArray(updated?.widgets));
           setChatText('');
         } catch (reason) {
           const messageText = describeError(reason, t);
@@ -10885,6 +13624,8 @@ window.__ModuleLoader__.load({
               }
             : previous);
         } finally {
+          chatBusyRef.current = false;
+          mutationVersionRef.current += 1;
           setChatBusy(false);
         }
       };
@@ -10894,6 +13635,8 @@ window.__ModuleLoader__.load({
           const canvasWidth = canvasRef.current?.clientWidth ?? 1200;
           next = pushDashboardWidgets(next, id, canvasWidth);
         }
+        layoutSavingRef.current += 1;
+        mutationVersionRef.current += 1;
         setWidgets(next);
         setLayoutError('');
         try {
@@ -10903,10 +13646,14 @@ window.__ModuleLoader__.load({
             undefined,
             t,
           );
+          mutationVersionRef.current += 1;
           setDashboard(updated);
-          setWidgets(asArray(updated.widgets));
+          setWidgets(asArray(updated?.widgets));
         } catch (reason) {
           setLayoutError(describeError(reason, t));
+        } finally {
+          layoutSavingRef.current = Math.max(0, layoutSavingRef.current - 1);
+          mutationVersionRef.current += 1;
         }
       };
       if (!open) return null;
@@ -11077,7 +13824,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-wal-detail-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
       }, h(
         'div',
         { className: 'rl-wal-detail-body' },
@@ -11085,7 +13832,7 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'rl-info-grid' },
           h(LabInfoRow, { label: t('ws.wal.seq'), value: String(entry.projectSeq ?? entry.seq ?? ''), mono: true }),
-          h(LabInfoRow, { label: t('ws.wal.globalSeq'), value: String(entry.seq ?? ''), mono: true }),
+          h(LabInfoRow, { label: t('ws.wal.globalSeq'), value: String(entry.globalSeq ?? entry.seq ?? ''), mono: true }),
           h(LabInfoRow, { label: t('ws.wal.kind'), value: firstString(entry.kind), mono: true }),
           h(LabInfoRow, { label: t('ws.wal.at'), value: formatDateTime(Number(entry.at) || 0, t) }),
           firstString(entry.nodeId) === ''
@@ -11165,20 +13912,29 @@ window.__ModuleLoader__.load({
       const [nodeId, setNodeId] = React.useState('');
       const [kinds, setKinds] = React.useState([]);
       const [limit, setLimit] = React.useState(50);
-      const [state, setState] = React.useState({ phase: 'idle', rows: [], cursor: null, hasMore: false, latestSeq: 0, error: '' });
+      const [state, setState] = React.useState({ phase: 'idle', rows: [], cursor: null, hasMore: false, latestSeq: 0, order: 'asc', error: '' });
+      const orderRef = React.useRef('asc');
       const aliveRef = React.useRef(true);
-      React.useEffect(() => () => { aliveRef.current = false; }, []);
+      React.useEffect(() => {
+        aliveRef.current = true;
+        return () => { aliveRef.current = false; };
+      }, []);
 
       const load = React.useCallback(async (options = {}) => {
+        const nextOrder = options.order === 'desc'
+          ? 'desc'
+          : (options.order === 'asc' ? 'asc' : (orderRef.current === 'desc' ? 'desc' : 'asc'));
+        orderRef.current = nextOrder;
         const query = {
-          fromSeq: Number(fromSeq) || 0,
+          fromSeq: options.fromSeq === undefined ? (Number(fromSeq) || 0) : options.fromSeq,
           toSeq: options.toSeq === undefined ? (Number(toSeq) || undefined) : options.toSeq,
           nodeId,
           kinds,
           limit,
           cursor: options.cursor === undefined ? null : options.cursor,
+          order: nextOrder,
         };
-        setState((previous) => ({ ...previous, phase: 'loading', error: '' }));
+        setState((previous) => ({ ...previous, phase: 'loading', order: nextOrder, error: '' }));
         try {
           const data = await api.fetchWal(projectId, query, t);
           if (!aliveRef.current) return;
@@ -11189,12 +13945,13 @@ window.__ModuleLoader__.load({
             cursor: firstString(asObject(data).nextCursor) || null,
             hasMore: asObject(data).hasMore === true,
             latestSeq: Number(asObject(data).latestSeq) || 0,
+            order: nextOrder,
             error: '',
             loadedAt: Date.now(),
           });
         } catch (error) {
           if (!aliveRef.current) return;
-          setState({ phase: 'error', rows: [], cursor: null, hasMore: false, latestSeq: 0, error: describeError(error, t) });
+          setState({ phase: 'error', rows: [], cursor: null, hasMore: false, latestSeq: 0, order: nextOrder, error: describeError(error, t) });
         }
       }, [projectId, fromSeq, toSeq, nodeId, kinds, limit, t]);
 
@@ -11202,7 +13959,8 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         let cancelled = false;
         (async () => {
-          setState((previous) => ({ ...previous, phase: 'loading' }));
+          orderRef.current = 'asc';
+          setState((previous) => ({ ...previous, phase: 'loading', order: 'asc' }));
           try {
             const latest = await api.fetchWal(projectId, { limit: 1, order: 'desc' }, t);
             if (cancelled || !aliveRef.current) return;
@@ -11217,12 +13975,13 @@ window.__ModuleLoader__.load({
               cursor: firstString(asObject(data).nextCursor) || null,
               hasMore: asObject(data).hasMore === true,
               latestSeq: Number(asObject(data).latestSeq) || newest,
+              order: 'asc',
               error: '',
               loadedAt: Date.now(),
             });
           } catch (error) {
             if (cancelled || !aliveRef.current) return;
-            setState({ phase: 'error', rows: [], cursor: null, hasMore: false, latestSeq: 0, error: describeError(error, t) });
+            setState({ phase: 'error', rows: [], cursor: null, hasMore: false, latestSeq: 0, order: 'asc', error: describeError(error, t) });
           }
         })();
         return () => { cancelled = true; };
@@ -11238,11 +13997,11 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'rl-wal-form' },
           h(LabField, { label: t('ws.wal.fromSeq') },
-            h('input', { className: 'rl-input', value: fromSeq, onInput: (event) => setFromSeq(event.target.value), inputMode: 'numeric' })),
+            h('input', { className: 'rl-input', value: fromSeq, onChange: (event) => setFromSeq(event.target.value), onInput: (event) => setFromSeq(event.target.value), inputMode: 'numeric' })),
           h(LabField, { label: t('ws.wal.toSeq') },
-            h('input', { className: 'rl-input', value: toSeq, onInput: (event) => setToSeq(event.target.value), inputMode: 'numeric', placeholder: t('ws.wal.toSeqPlaceholder') })),
+            h('input', { className: 'rl-input', value: toSeq, onChange: (event) => setToSeq(event.target.value), onInput: (event) => setToSeq(event.target.value), inputMode: 'numeric', placeholder: t('ws.wal.toSeqPlaceholder') })),
           h(LabField, { label: t('ws.wal.nodeId') },
-            h('input', { className: 'rl-input', value: nodeId, onInput: (event) => setNodeId(event.target.value), placeholder: 'n-0001' })),
+            h('input', { className: 'rl-input', value: nodeId, onChange: (event) => setNodeId(event.target.value), onInput: (event) => setNodeId(event.target.value), placeholder: 'n-0001' })),
           h(LabField, { label: t('ws.wal.limit') },
             h(LabSelect, {
               value: String(limit),
@@ -11265,9 +14024,9 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'rl-wal-actions' },
-          h(LabButton, { label: t('ws.wal.query'), variant: 'primary', onClick: () => { void load({ cursor: null }); } }),
-          h(LabButton, { label: t('ws.wal.latest'), onClick: () => { void load({ cursor: null, toSeq: '' }); } }),
-          h(LabButton, { label: t('ws.wal.nextPage'), disabled: state.hasMore !== true, onClick: () => { void load({ cursor: state.cursor }); } }),
+          h(LabButton, { label: t('ws.wal.query'), variant: 'primary', onClick: () => { void load({ cursor: null, order: 'asc' }); } }),
+          h(LabButton, { label: t('ws.wal.latest'), onClick: () => { setFromSeq('0'); setToSeq(''); void load({ cursor: null, fromSeq: 0, toSeq: undefined, order: 'desc' }); } }),
+          h(LabButton, { label: t('ws.wal.nextPage'), disabled: state.hasMore !== true, onClick: () => { void load({ cursor: state.cursor, order: state.order }); } }),
           h('span', { className: 'rl-hint' }, t('ws.wal.statusLine', { latest: state.latestSeq, count: rows.length }))),
         state.phase === 'error' ? h('p', { className: 'rl-error-text', role: 'alert' }, state.error) : null,
         state.phase === 'loading' ? h(LabLoading, { label: t('common.loading') }) : null,
@@ -11287,11 +14046,11 @@ window.__ModuleLoader__.load({
           ),
           rows.map((entry) => h(
             'div',
-            { key: 'wal-' + entry.seq, className: 'rl-wal-row', role: 'row' },
+            { key: 'wal-' + String(entry.globalSeq ?? entry.seq), className: 'rl-wal-row', role: 'row' },
             h('span', {
               className: 'rl-wal-seq',
               role: 'cell',
-              title: t('ws.wal.globalSeq') + ' ' + String(entry.seq),
+              title: t('ws.wal.globalSeq') + ' ' + String(entry.globalSeq ?? entry.seq),
             }, String(entry.projectSeq ?? entry.seq)),
             h('span', { role: 'cell' }, formatDateTime(Number(entry.at) || 0, t)),
             h('span', { role: 'cell' }, h('span', { className: 'rl-chip rl-chip-mono' }, firstString(entry.kind))),
@@ -11346,7 +14105,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-history-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 1000000 }); },
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
       }, active === 'wal' ? walPanel : replayPanel);
     }
 
@@ -11399,10 +14158,12 @@ window.__ModuleLoader__.load({
 
     /** Timeline bar for dragging through DAG growth history. */
     function ReplayBar({ data, at, playing, loading, error, onChange, onTogglePlay, onClose, t }) {
-      const startAt = Number(asObject(data).startAt) || at;
-      const endAt = Number(asObject(data).endAt) || at;
+      const safeAt = finiteNumber(at) ?? 0;
+      const startAt = finiteNumber(asObject(data).startAt) ?? safeAt;
+      const endAt = Math.max(startAt, finiteNumber(asObject(data).endAt) ?? Math.max(startAt, safeAt));
       const duration = Math.max(1, endAt - startAt);
-      const value = Math.max(startAt, Math.min(endAt, at));
+      const value = Math.max(startAt, Math.min(endAt, safeAt));
+      const formatBound = (ts) => (ts > 0 ? new Date(ts).toLocaleString() : '—');
       return h(
         'div',
         { className: 'rl-replay-bar', role: 'region', 'aria-label': t('replay.title') },
@@ -11414,7 +14175,7 @@ window.__ModuleLoader__.load({
           disabled: loading || error !== '',
           onClick: onTogglePlay,
         }, playing ? '❚❚' : '▶'),
-        h('span', { className: 'rl-replay-bound' }, new Date(startAt).toLocaleString()),
+        h('span', { className: 'rl-replay-bound' }, formatBound(startAt)),
         h('input', {
           className: 'rl-replay-range',
           type: 'range',
@@ -11423,10 +14184,10 @@ window.__ModuleLoader__.load({
           step: 1000,
           value: value - startAt,
           disabled: loading || error !== '',
-          onChange: (event) => onChange(startAt + Number(event?.target.value)),
+          onChange: (event) => onChange(startAt + (finiteNumber(event?.target?.value) ?? 0)),
         }),
-        h('span', { className: 'rl-replay-bound' }, new Date(endAt).toLocaleString()),
-        h('span', { className: 'rl-replay-now' }, new Date(value).toLocaleString()),
+        h('span', { className: 'rl-replay-bound' }, formatBound(endAt)),
+        h('span', { className: 'rl-replay-now' }, formatBound(value)),
         loading ? h('span', { className: 'rl-replay-hint' }, t('replay.loading')) : null,
         error !== '' ? h('span', { className: 'rl-replay-error' }, error) : null,
         h(LabButton, { label: t('replay.close'), variant: 'ghost', onClick: onClose }),
@@ -11541,13 +14302,14 @@ window.__ModuleLoader__.load({
         return () => controller.abort();
       }, [load]);
 
+      const sessionNodes = asArray(nodes).filter((node) => !nodeIsGpuJobOf(node));
       const nodeOptions = [{ value: '', label: t('ws.sessions.allNodes') }].concat(
-        asArray(nodes).map((node) => ({ value: nodeIdOf(node), label: nodeIdOf(node) + ' · ' + (firstString(node?.title) || t('ws.sessions.untitled')) })),
+        sessionNodes.map((node) => ({ value: nodeIdOf(node), label: nodeIdOf(node) + ' · ' + (firstString(node?.title) || t('ws.sessions.untitled')) })),
       );
       const matchingNode = (node) => nodeFilter === '' || nodeIdOf(node) === nodeFilter;
-      const selectedNode = nodeFilter === '' ? null : asArray(nodes).find((node) => nodeIdOf(node) === nodeFilter) ?? null;
+      const selectedNode = nodeFilter === '' ? null : sessionNodes.find((node) => nodeIdOf(node) === nodeFilter) ?? null;
       const nodeRows = [];
-      for (const node of asArray(nodes)) {
+      for (const node of sessionNodes) {
         if (!matchingNode(node)) continue;
         const id = nodeIdOf(node);
         const attempts = asArray(node?.attempts);
@@ -11563,7 +14325,7 @@ window.__ModuleLoader__.load({
               runId: firstString(attempt?.runId),
               startedAt: attempt?.startedAt ?? null,
               endedAt: attempt?.endedAt ?? null,
-              error: firstString(asObject(attempt?.error).message),
+              error: firstString(attempt?.error, asObject(attempt?.error).message),
             });
           });
           continue;
@@ -11580,7 +14342,7 @@ window.__ModuleLoader__.load({
           runId: firstString(execution?.runId, node?.runId),
           startedAt: node?.timestamps?.startedAt ?? null,
           endedAt: node?.timestamps?.completedAt ?? null,
-          error: firstString(asObject(node?.error).message),
+          error: firstString(node?.error, asObject(node?.error).message),
         });
       }
       const visibleRuns = asArray(snapshot.runs).filter((run) => nodeFilter === '' || firstString(run?.nodeId, run?.inputSnapshot?.nodeId) === nodeFilter);
@@ -11719,7 +14481,7 @@ window.__ModuleLoader__.load({
       const load = React.useCallback(async (signal) => {
         setSnapshot((previous) => ({ ...previous, loading: true, error: '' }));
         try {
-          const data = await api.fetchEvents(projectId, 0, signal, t, 2000);
+          const data = await api.fetchEvents(projectId, 0, signal, t, 1000, true);
           if (signal?.aborted) return;
           setSnapshot({ loading: false, events: asArray(asObject(data).events), error: '' });
         } catch (reason) {
@@ -11732,7 +14494,7 @@ window.__ModuleLoader__.load({
         return () => controller.abort();
       }, [load]);
 
-      const events = asArray(snapshot.events).slice(-2000);
+      const events = asArray(snapshot.events).slice(-1000);
       const ledger = ledgerEntriesOf(events);
       const resolved = events
         .filter((event) => event?.type === 'node/high_review_resolved')
@@ -11745,7 +14507,7 @@ window.__ModuleLoader__.load({
           resolvedBy: firstString(asObject(event.data?.resolvedBy).id, event.data?.resolvedBy, asObject(event.data?.resolvedByActor).id, event.data?.resolvedByRef),
           rationale: firstString(event.data?.rationale),
           reasonCode: firstString(event.data?.reasonCode),
-          rule: firstString(event.data?.rule),
+          rule: firstString(asObject(event.data?.rule).name, event.data?.rule),
         }));
       const pending = asArray(nodes)
         .filter((node) => node?.pendingHighReview)
@@ -11761,7 +14523,7 @@ window.__ModuleLoader__.load({
         h('header', { className: 'rl-experts-head' },
           h('div', null,
             h('h2', { className: 'rl-page-title' }, t('ws.audit.title')),
-            h('p', { className: 'rl-page-subtitle' }, t('ws.audit.hint'))),
+            h('p', { className: 'rl-page-subtitle' }, t('ws.audit.hint') + ' ' + t('ws.audit.tail'))),
           h('div', { className: 'rl-experts-stats' },
             h('span', { className: 'rl-chip' }, t('ws.audit.ledger.counts', { open: ledger.open.length, confirmed: ledger.confirmed.length, ruledOut: ledger.ruledOut.length })),
             h(LabButton, { label: snapshot.loading ? t('common.loading') : t('ws.audit.refresh'), variant: 'ghost', disabled: snapshot.loading, onClick: () => void load(undefined) }))),
@@ -11813,6 +14575,7 @@ window.__ModuleLoader__.load({
      * several can stay open so two nodes can be compared. The header drags, the
      * corner resizes, the first button minimises to just the title bar.
      */
+
     /**
      * Shared floating-window shell.
      *
@@ -11840,7 +14603,7 @@ window.__ModuleLoader__.load({
         if (target && typeof target.closest === 'function' && target.closest('button') !== null) return;
         dragRef.current = { x: event.clientX ?? 0, y: event.clientY ?? 0, gx: box.x, gy: box.y };
         setBusy(true);
-        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch (error) { reportClientFault('window.dragCapture', error); }
       };
       const drag = (event) => {
         const start = dragRef.current;
@@ -11856,14 +14619,14 @@ window.__ModuleLoader__.load({
         setBusy(false);
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        } catch { /* ignore */ }
+        } catch (error) { reportClientFault('window.dragRelease', error); }
       };
       const beginResize = (event) => {
         if (event?.button !== 0) return;
         event?.stopPropagation?.();
         resizeRef.current = { x: event.clientX ?? 0, y: event.clientY ?? 0, w: box.w, h: box.h };
         setBusy(true);
-        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch (error) { reportClientFault('window.resizeCapture', error); }
       };
       const resize = (event) => {
         const start = resizeRef.current;
@@ -11879,7 +14642,7 @@ window.__ModuleLoader__.load({
         setBusy(false);
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        } catch { /* ignore */ }
+        } catch (error) { reportClientFault('window.resizeRelease', error); }
       };
 
       const tabList = Array.isArray(tabs) ? tabs : [];
@@ -11977,7 +14740,7 @@ window.__ModuleLoader__.load({
       }, typeof inspector === 'function' ? inspector(tab) : null);
     }
 
-    function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeChange, onBack, openNativeSession, openNativeFiles, retainCopilotSession, SessionProvider, renderFactorySlot, t }) {
+    function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeChange, onBack, onCleanup, openNativeSession, openNativeFiles, retainCopilotSession, SessionProvider, renderFactorySlot, t }) {
       // Copilot 打开时它几乎盖满工作区：暂停被遮挡区域的轮询，避免两套界面互相刷新。
       const copilotPauseRef = React.useRef(false);
       const { snapshot, events, offline, refresh, retry, reload, loadMore, applyAutoResult, applyCommandResult } = useProjectWorkspace(projectId, t, { pausedRef: copilotPauseRef });
@@ -11985,6 +14748,8 @@ window.__ModuleLoader__.load({
       const [continueNodeId, setContinueNodeId] = React.useState(null);
       const [busyKey, setBusyKey] = React.useState('');
       const [actionError, setActionError] = React.useState('');
+      const [actionErrorDiag, setActionErrorDiag] = React.useState('');
+      const [actionNotice, setActionNotice] = React.useState('');
       const [successorOpen, setSuccessorOpen] = React.useState(false);
       const [successorNodeId, setSuccessorNodeId] = React.useState(null);
       const [runsOpen, setRunsOpen] = React.useState(false);
@@ -11998,22 +14763,22 @@ window.__ModuleLoader__.load({
       // The node list is an optional overlay, closed by default so it never pushes
       // the canvas.
       const [railOpen, setRailOpen] = React.useState(false);
+      const [showGpuJobsOnCanvas, setShowGpuJobsOnCanvas] = React.useState(false);
+      const [deliverBusy, setDeliverBusy] = React.useState(false);
       const [historyOpen, setHistoryOpen] = React.useState(false);
       const [historyTab, setHistoryTab] = React.useState('wal');
       const [walDetail, setWalDetail] = React.useState(null);
       // One z counter for every floating surface: raising any window (detail, list,
       // history, WAL record) wins over the others, whatever its type.
       const floatZRef = React.useRef(40);
-      const nextFloatZ = () => { floatZRef.current += 1; return floatZRef.current; };
+      const nextFloatZ = React.useCallback(() => { floatZRef.current += 1; return floatZRef.current; }, []);
       const [historyBox, setHistoryBox] = React.useState({ x: 180, y: 96, w: 820, h: 560, min: false, z: 26 });
       const [walDetailBox, setWalDetailBox] = React.useState({ x: 240, y: 120, w: 640, h: 500, min: false, z: 28 });
       const [railBox, setRailBox] = React.useState({ x: 12, y: 64, w: 320, h: 460, min: false, z: 24 });
-      const windowZRef = React.useRef(20);
       const openNodeWindow = React.useCallback((nodeId) => {
         const id = firstString(nodeId);
         if (id === '') return;
-        windowZRef.current += 1;
-        const z = windowZRef.current;
+        const z = nextFloatZ();
         setNodeWindows((previous) => {
           if (previous.some((entry) => entry.nodeId === id)) {
             return previous.map((entry) => (entry.nodeId === id ? { ...entry, min: false, z } : entry));
@@ -12021,7 +14786,7 @@ window.__ModuleLoader__.load({
           const offset = 40 + (previous.length % 6) * 28;
           return [...previous, { nodeId: id, x: 96 + offset, y: 72 + offset, w: 560, h: 520, min: false, z }];
         });
-      }, []);
+      }, [nextFloatZ]);
       const updateNodeWindow = React.useCallback((nodeId, patch) => {
         setNodeWindows((previous) => previous.map((entry) => (entry.nodeId === nodeId ? { ...entry, ...patch } : entry)));
       }, []);
@@ -12029,12 +14794,11 @@ window.__ModuleLoader__.load({
         setNodeWindows((previous) => previous.filter((entry) => entry.nodeId !== nodeId));
       }, []);
       const raiseNodeWindow = React.useCallback((nodeId) => {
-        windowZRef.current += 1;
-        const z = windowZRef.current;
+        const z = nextFloatZ();
         // Raising must not expand a collapsed window: a single click would then undo
         // the collapse the operator just made. Only z changes here.
         setNodeWindows((previous) => previous.map((entry) => (entry.nodeId === nodeId ? { ...entry, z } : entry)));
-      }, []);
+      }, [nextFloatZ]);
       const [mountedTabs, setMountedTabs] = React.useState(() => new Set([activeTab]));
       const selectTab = typeof onSelectTab === 'function' ? onSelectTab : () => {};
       const noteNode = typeof onNodeChange === 'function' ? onNodeChange : () => {};
@@ -12073,9 +14837,17 @@ window.__ModuleLoader__.load({
       const [replayPlaying, setReplayPlaying] = React.useState(false);
       const [replayLoading, setReplayLoading] = React.useState(false);
       const [replayError, setReplayError] = React.useState('');
+      const replayAbortRef = React.useRef(null);
+      React.useEffect(() => () => {
+        if (replayAbortRef.current !== null) {
+          replayAbortRef.current.abort();
+          replayAbortRef.current = null;
+        }
+      }, [projectId]);
       const [runsInitialRunId, setRunsInitialRunId] = React.useState(null);
       const [autoBusy, setAutoBusy] = React.useState(false);
       const [autoConfirmOpen, setAutoConfirmOpen] = React.useState(false);
+      const [autonomousConfirmOpen, setAutonomousConfirmOpen] = React.useState(false);
       const [confirmRequest, setConfirmRequest] = React.useState(null);
       // Cancelling a running node is irreversible: confirm first, then send the
       // human confirmation the claim gate requires (a single click must not kill
@@ -12095,22 +14867,66 @@ window.__ModuleLoader__.load({
         try {
           return typeof localStorage !== 'undefined' && localStorage !== null && localStorage.getItem('dsh.metainfer.copilot.' + projectId) === '1';
         } catch (error) {
+          reportClientFault('copilot.preferenceRead', error);
           return false;
         }
       });
-      // 打开 Copilot 时暂停工作区轮询与倒计时；关闭后立即恢复（游标与缓存由 hook 自己保留）。
+      const closeCopilot = React.useCallback(() => {
+        setCopilotOpen(false);
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage !== null) {
+            localStorage.setItem('dsh.metainfer.copilot.' + projectId, '0');
+          }
+        } catch (error) {
+          reportClientFault('copilot.preferenceWrite', error);
+        }
+      }, [projectId]);
+      // 打开 Copilot 时暂停工作区轮询与倒计时；仅在从打开切换到关闭时立即恢复刷新（避免首次挂载多刷一次）。
+      const prevCopilotOpenRef = React.useRef(copilotOpen);
       React.useEffect(() => {
+        const wasOpen = prevCopilotOpenRef.current;
+        prevCopilotOpenRef.current = copilotOpen;
         copilotPauseRef.current = copilotOpen;
-        if (!copilotOpen && typeof refresh === 'function') refresh();
+        if (wasOpen && !copilotOpen && typeof refresh === 'function') refresh();
       }, [copilotOpen, refresh]);
       const busyRef = React.useRef('');
       const autoBusyRef = React.useRef(false);
       const nodes = snapshot?.nodes;
       const edges = snapshot?.edges;
       const project = snapshot?.project;
-      const layout = React.useMemo(() => computeLayout(nodes, edges), [nodes, edges]);
+      const mode = projectConfig(project).executionMode;
+      const [executionModes, setExecutionModes] = React.useState(undefined);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        api.health(controller.signal, t)
+          .then((health) => { if (!controller.signal.aborted) setExecutionModes(health?.executionModes ?? null); })
+          .catch(error => { reportClientFault('workspace.executionModes', error); if (!controller.signal.aborted) setExecutionModes(null); });
+        return () => controller.abort();
+      }, [projectId, t]);
+      // View metadata only. Never merge site capability hints into project.config.
+      const editorProject = React.useMemo(() => {
+        if (!project) return project;
+        const pinned = projectConfig(project).executionSandboxProfile;
+        const hints = mode === 'opensandbox' && pinned && pinned !== executionModes?.sandboxProfile
+          ? { ...executionModes, sandboxProfile: pinned, sandboxPool: undefined, sandboxDeviceSelection: false }
+          : executionModes;
+        return { ...project, executionModes: hints };
+      }, [project, mode, executionModes]);
+      const gpuJobStatsByParent = React.useMemo(() => summarizeGpuJobsByParent(nodes), [nodes]);
+      const canvasGraph = React.useMemo(
+        () => filterDagCanvasGraph(nodes, edges, { showGpuJobs: showGpuJobsOnCanvas, selectedId }),
+        [nodes, edges, showGpuJobsOnCanvas, selectedId],
+      );
+      const layout = React.useMemo(
+        () => computeLayout(canvasGraph.nodes, canvasGraph.edges),
+        [canvasGraph.nodes, canvasGraph.edges],
+      );
+      const experimentNodes = React.useMemo(
+        () => nodes.filter((node) => !nodeIsGpuJobOf(node)),
+        [nodes],
+      );
       const runningNodes = React.useMemo(
-        () => nodes
+        () => experimentNodes
           .filter((node) => nodeStatusOf(node) === 'running')
           .sort((left, right) => {
             const num = (node) => {
@@ -12119,17 +14935,23 @@ window.__ModuleLoader__.load({
             };
             return num(left) - num(right) || String(left?.id ?? '').localeCompare(String(right?.id ?? ''));
           }),
-        [nodes],
+        [experimentNodes],
       );
       const runningCount = runningNodes.length;
-      const pendingProposalsCount = React.useMemo(
-        () => nodes.filter((node) => nodeStatusOf(node) === 'proposed').length,
+      const anyNodeRunning = React.useMemo(
+        () => nodes.some((node) => nodeStatusOf(node) === 'running'),
         [nodes],
+      );
+      const pendingProposalsCount = React.useMemo(
+        () => experimentNodes.filter((node) => nodeStatusOf(node) === 'proposed').length,
+        [experimentNodes],
       );
       const autoState = snapshot?.auto;
       const autoStatus = autoStatusOf(autoState);
+      // Keep ref synchronized on render so useNow immediately reflects copilotOpen.
+      copilotPauseRef.current = copilotOpen;
       // Copilot 打开时暂停倒计时刷新，关闭后自动恢复。
-      const now = useNow(!copilotPauseRef.current && (runningCount > 0 || autoStatus === 'running'));
+      const now = useNow(!copilotPauseRef.current && (anyNodeRunning || autoStatus === 'running'));
       const modelCatalog = useModelCatalog(projectId, t);
       const runsFeed = useRuns(projectId, t);
       const modelOptions = modelCatalog.state.catalog === null ? [] : asArray(modelCatalog.state.catalog.options);
@@ -12138,6 +14960,64 @@ window.__ModuleLoader__.load({
       const promptPlaceholders = modelCatalog.state.catalog === null ? [] : stringListOf(modelCatalog.state.catalog.promptPlaceholders);
 
       React.useEffect(() => { rememberLabProject(projectId); }, [projectId]);
+
+      const prevAutoAlertRef = React.useRef({ projectId: '', sig: '' });
+      const origDocTitleRef = React.useRef(null);
+      React.useEffect(() => {
+        if (typeof document === 'undefined' || typeof window === 'undefined') return undefined;
+        const restoreTitle = () => {
+          if (origDocTitleRef.current !== null && !document.hidden) {
+            document.title = origDocTitleRef.current;
+            origDocTitleRef.current = null;
+          }
+        };
+        const onVis = () => { if (!document.hidden) restoreTitle(); };
+        document.addEventListener('visibilitychange', onVis);
+        window.addEventListener('focus', restoreTitle);
+        return () => {
+          document.removeEventListener('visibilitychange', onVis);
+          window.removeEventListener('focus', restoreTitle);
+          if (origDocTitleRef.current !== null) {
+            document.title = origDocTitleRef.current;
+            origDocTitleRef.current = null;
+          }
+        };
+      }, []);
+      React.useEffect(() => {
+        if (snapshot?.phase !== 'ready') {
+          if (prevAutoAlertRef.current.projectId !== projectId) {
+            prevAutoAlertRef.current = { projectId: '', sig: '' };
+          }
+          return;
+        }
+        const reason = autoPauseReasonOf(autoState);
+        const sig = autoStatus + ':' + reason;
+        const prev = prevAutoAlertRef.current;
+        if (prev.projectId !== projectId || !prev.sig) {
+          prevAutoAlertRef.current = { projectId, sig };
+          return;
+        }
+        if (prev.sig === sig) return;
+        prevAutoAlertRef.current = { projectId, sig };
+        const isPausedAlert = autoStatus === 'paused' && reason !== '' && reason !== 'hostRestarted';
+        const isWaitingConfirm = autoStatus === 'waiting' && reason === 'awaitingConfirmation';
+        if (isPausedAlert || isWaitingConfirm) {
+          const pName = projectNameOf(project) || projectId;
+          const title = t('ws.notify.browserTitle', { name: pName });
+          const body = isWaitingConfirm
+            ? t('ws.notify.waitingBody')
+            : t('ws.notify.pausedBody', { reason: t(autoPauseLabelKeyOf(reason)) });
+          try {
+            if (typeof document !== 'undefined' && document.hidden) {
+              if (origDocTitleRef.current === null) origDocTitleRef.current = document.title;
+              document.title = '[!] ' + title;
+            }
+            if (typeof window !== 'undefined' && typeof window.Notification === 'function' && window.Notification.permission === 'granted') {
+              new window.Notification(title, { body });
+            }
+          } catch { /* best-effort browser notification */ }
+        }
+      }, [snapshot?.phase, autoStatus, autoState, project, projectId, t]);
 
       // Deep link / Back-Forward: apply the navigation intent once, then let the
       // operator's own selection win. Re-asserting the prop on every selection
@@ -12179,66 +15059,97 @@ window.__ModuleLoader__.load({
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
           if (event?.key !== 'Escape') return;
+          if (cancelRequest !== null) {
+            event.preventDefault?.();
+            setCancelRequest(null);
+            return;
+          }
           if (confirmRequest !== null) {
+            event.preventDefault?.();
             setConfirmRequest(null);
             return;
           }
           if (mergeCreateOpen) {
+            event.preventDefault?.();
             setMergeCreateOpen(false);
             setMergeCreateSeed(null);
             return;
           }
           if (finishMergeNodeId !== null) {
+            event.preventDefault?.();
             setFinishMergeNodeId(null);
             return;
           }
           if (pushOpen) {
+            event.preventDefault?.();
             setPushOpen(false);
             return;
           }
           if (clusterOpen) {
+            event.preventDefault?.();
             setClusterOpen(false);
             return;
           }
           if (clusterConfigOpen) {
+            event.preventDefault?.();
             setClusterConfigOpen(false);
             return;
           }
           if (deleteOpen) {
+            event.preventDefault?.();
             setDeleteOpen(false);
             setDeleteError('');
             return;
           }
           if (replayOpen) {
+            event.preventDefault?.();
+            if (replayAbortRef.current !== null) {
+              replayAbortRef.current.abort();
+              replayAbortRef.current = null;
+            }
             setReplayOpen(false);
             setReplayPlaying(false);
+            setReplayLoading(false);
             return;
           }
           if (projectMenuOpen) {
+            event.preventDefault?.();
             setProjectMenuOpen(false);
             return;
           }
+          if (autonomousConfirmOpen) {
+            event.preventDefault?.();
+            setAutonomousConfirmOpen(false);
+            return;
+          }
           if (autoConfirmOpen) {
+            event.preventDefault?.();
             setAutoConfirmOpen(false);
             return;
           }
           if (successorOpen) {
+            event.preventDefault?.();
             setSuccessorOpen(false);
             setSuccessorNodeId(null);
             return;
           }
           if (runsOpen) {
+            event.preventDefault?.();
             setRunsOpen(false);
             setRunsInitialRunId(null);
             return;
           }
-          if (continueNodeId !== null) setContinueNodeId(null);
-          else if (copilotOpen) setCopilotOpen(false);
-          else setSelectedId(null);
+          if (continueNodeId !== null) {
+            event.preventDefault?.();
+            setContinueNodeId(null);
+          } else if (copilotOpen) {
+            event.preventDefault?.();
+            closeCopilot();
+          } else setSelectedId(null);
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
-      }, [continueNodeId, successorOpen, runsOpen, confirmRequest, autoConfirmOpen, deleteOpen, projectMenuOpen, mergeCreateOpen, finishMergeNodeId, pushOpen, clusterOpen, clusterConfigOpen, replayOpen, copilotOpen]);
+      }, [continueNodeId, successorOpen, runsOpen, cancelRequest, confirmRequest, autoConfirmOpen, autonomousConfirmOpen, deleteOpen, projectMenuOpen, mergeCreateOpen, finishMergeNodeId, pushOpen, clusterOpen, clusterConfigOpen, replayOpen, copilotOpen, closeCopilot]);
 
       React.useEffect(() => {
         if (confirmRequest === null) return;
@@ -12259,26 +15170,6 @@ window.__ModuleLoader__.load({
         return null;
       }, [nodes, selectedId]);
 
-      // The state list is an index: it keeps prompts/reports capped. The
-      // inspector needs the full record, so load it once per selection.
-      const [fullNode, setFullNode] = React.useState(null);
-      React.useEffect(() => {
-        let cancelled = false;
-        setFullNode(null);
-        if (selectedId === null) return undefined;
-        const summary = selectedNode;
-        if (summary === null) return undefined;
-        const needsFull = summary.lean === true || summary.promptComplete === false || summary.reportAvailable === true;
-        if (!needsFull) {
-          setFullNode(summary);
-          return undefined;
-        }
-        api.fetchNode(projectId, selectedId, undefined, t)
-          .then((data) => { if (!cancelled) setFullNode(data?.node ?? data ?? summary); })
-          .catch(() => { if (!cancelled) setFullNode(summary); });
-        return () => { cancelled = true; };
-      }, [projectId, selectedId, selectedNode === null ? null : nodeIdOf(selectedNode)]); // eslint-disable-line react-hooks/exhaustive-deps
-
       const continueNode = React.useMemo(() => {
         if (continueNodeId === null) return null;
         for (const node of nodes) if (nodeIdOf(node) === continueNodeId) return node;
@@ -12291,43 +15182,60 @@ window.__ModuleLoader__.load({
         return null;
       }, [nodes, successorNodeId]);
 
-      const saveNode = React.useCallback(async (patch) => {
-        if (selectedNode === null) return { ok: false, error: t('ws.inspector.error') };
+      const saveNode = React.useCallback(async (targetNodeId, patch) => {
+        const resolvedId = typeof targetNodeId === 'string' && targetNodeId !== ''
+          ? targetNodeId
+          : (selectedNode !== null ? nodeIdOf(selectedNode) : '');
+        const resolvedPatch = typeof targetNodeId === 'string' ? patch : targetNodeId;
+        if (resolvedId === '') return { ok: false, error: t('ws.inspector.error') };
         try {
           const data = await api.command(
-            { type: 'node.edit', projectId, nodeId: nodeIdOf(selectedNode), ...patch },
+            { type: 'node.edit', projectId, nodeId: resolvedId, ...resolvedPatch },
             undefined,
             t,
           );
           applyCommandResult(data);
-          if (data !== null && typeof data === 'object' && data?.node !== null && typeof data?.node === 'object') setFullNode(data?.node);
           return { ok: true };
         } catch (error) {
           if (isAbortError(error)) return { ok: false, error: t('error.unknown') };
           return { ok: false, error: describeError(error, t) };
         }
-      }, [applyCommandResult, projectId, selectedNode, t]);
+      }, [applyCommandResult, projectId, selectedId, selectedNode, t]);
 
-      /** Run one node command once at a time; errors surface in a dismissible banner. */
+      /** Run one node command once at a time; errors & held/queued outcomes surface clearly. */
       const runNodeCommand = React.useCallback(async (type, nodeId, extra) => {
         if (busyRef.current !== '') return { ok: false, error: t('ws.action.failed') };
         const key = type + ':' + nodeId;
         busyRef.current = key;
         setBusyKey(key);
         setActionError('');
+        setActionErrorDiag('');
+        setActionNotice('');
         try {
           const data = await api.command(
             { type, projectId, nodeId, ...(extra === undefined ? {} : extra) },
             undefined,
             t,
           );
-          applyCommandResult(data);
+          const mutatesResources = type === 'node.start' || type === 'node.cancel' || type === 'node.retry';
+          applyCommandResult(data, { forceReload: mutatesResources });
+          const outcome = formatStartOutcomeNotice(data?.startOutcome, type, t);
+          if (outcome.blocked) {
+            setActionError(outcome.text);
+            setActionErrorDiag(outcome.diagnostic);
+            return { ok: false, error: outcome.text, startOutcome: data?.startOutcome };
+          }
+          if (outcome.severity === 'info' && outcome.text !== '') {
+            setActionNotice(outcome.text);
+            return { ok: true, queued: true, notice: outcome.text, startOutcome: data?.startOutcome };
+          }
           return { ok: true };
         } catch (error) {
           if (isAbortError(error)) return { ok: false, error: t('error.unknown') };
-          const message = describeError(error, t);
-          setActionError(message);
-          return { ok: false, error: message };
+          const parts = formatClientErrorParts(error, t);
+          setActionError(parts.headline);
+          setActionErrorDiag(parts.diagnostic);
+          return { ok: false, error: parts.headline };
         } finally {
           busyRef.current = '';
           setBusyKey('');
@@ -12345,7 +15253,7 @@ window.__ModuleLoader__.load({
           const status = target !== null ? nodeStatusOf(target) : null;
           if (status !== null && status !== 'completed' && status !== 'failed' && status !== 'cancelled') {
             setSelectedId(nodeId);
-            setCancelRequest({ nodeId });
+            setCancelRequest({ nodeId, queued: status === 'planned' && (target?.queued === true || nodeResourceWaitOf(target) !== null) });
             return;
           }
         }
@@ -12366,17 +15274,27 @@ window.__ModuleLoader__.load({
           setActionError(t('ws.native.openFailed'));
         }
       }, [openNativeSession, projectId, t]);
-      const openNodeNative = React.useCallback((nodeId, view) => {
+      const openNodeNative = React.useCallback(async (nodeId, view) => {
         setSelectedId(nodeId);
         let target = null;
         for (const node of nodes) if (nodeIdOf(node) === nodeId) target = node;
-        const sessionId = target === null ? '' : nodeSessionIdOf(target);
+        let sessionId = target === null ? '' : nodeSessionIdOf(target);
+        if (sessionId === '' && target?.lean === true) {
+          try {
+            const detail = await api.fetchNode(projectId, nodeId, undefined, t);
+            const fullNode = detail?.node ?? detail;
+            sessionId = nodeSessionIdOf(fullNode);
+          } catch (error) {
+            if (!isAbortError(error)) setActionError(describeError(error, t));
+            return;
+          }
+        }
         if (sessionId === '') {
           setActionError(t('ws.native.noSession'));
           return;
         }
         openSessionNative(sessionId, view, nodeId);
-      }, [nodes, openSessionNative, t]);
+      }, [nodes, openSessionNative, projectId, t]);
       const openNodeFiles = React.useCallback(async (nodeId) => {
         if (busyRef.current !== '') return;
         const key = 'node.files:' + nodeId;
@@ -12416,20 +15334,10 @@ window.__ModuleLoader__.load({
               localStorage.setItem('dsh.metainfer.copilot.' + projectId, next ? '1' : '0');
             }
           } catch (error) {
-            // persistence is best-effort
+            reportClientFault('copilot.preferenceWrite', error);
           }
           return next;
         });
-      }, [projectId]);
-      const closeCopilot = React.useCallback(() => {
-        setCopilotOpen(false);
-        try {
-          if (typeof localStorage !== 'undefined' && localStorage !== null) {
-            localStorage.setItem('dsh.metainfer.copilot.' + projectId, '0');
-          }
-        } catch (error) {
-          // persistence is best-effort
-        }
       }, [projectId]);
       const sendContinue = React.useCallback(async (text) => {
         if (continueNodeId === null) return { ok: false, error: t('error.unknown') };
@@ -12455,6 +15363,7 @@ window.__ModuleLoader__.load({
       }, []);
       const submitSuccessor = React.useCallback(async (payload) => {
         try {
+          const wireNeeds = serializeNeedsForWire(payload?.needs);
           const data = await api.command(
             {
               type: 'node.successor',
@@ -12462,9 +15371,10 @@ window.__ModuleLoader__.load({
               nodeId: payload?.nodeId,
               title: payload?.title,
               prompt: payload?.prompt,
-              needs: payload?.needs,
+              ...(wireNeeds !== undefined ? { needs: wireNeeds } : {}),
               successCriteria: payload?.successCriteria,
               timeboxMinutes: payload?.timeboxMinutes,
+              ...(payload?.model !== undefined ? { model: payload.model } : {}),
             },
             undefined,
             t,
@@ -12490,21 +15400,38 @@ window.__ModuleLoader__.load({
       }, []);
 
       /** One auto-mode command at a time; response carries the new auto status. */
-      const runAutoCommand = React.useCallback(async (type) => {
+      const runAutoCommand = React.useCallback(async (type, extra = undefined) => {
         if (autoBusyRef.current) return { ok: false, error: t('ws.auto.busy') };
         autoBusyRef.current = true;
         setAutoBusy(true);
         setActionError('');
+        setActionErrorDiag('');
+        setActionNotice('');
         try {
-          const data = await api.command({ type, projectId }, undefined, t);
+          const body = extra && typeof extra === 'object' ? { ...extra, type, projectId } : { type, projectId };
+          const data = await api.command(body, undefined, t);
           applyAutoResult(data);
           reload();
+          if (type === 'auto.stop' && Array.isArray(data?.failed) && data.failed.length > 0) {
+            const items = data.failed
+              .map((item) => {
+                const nid = firstString(item?.nodeId);
+                const code = stableCodeTagOf(firstString(item?.code));
+                return nid ? (code ? nid + ' [' + code + ']' : nid) : '';
+              })
+              .filter(Boolean);
+            setActionError(t('ws.auto.stopUnconfirmed', {
+              count: String(data.failed.length),
+              nodes: items.join(', '),
+            }) + ' [HOST_STOP_UNCONFIRMED]');
+          }
           return { ok: true };
         } catch (error) {
           if (isAbortError(error)) return { ok: false, error: t('error.unknown') };
-          const message = describeError(error, t);
-          setActionError(t('ws.auto.error') + ': ' + message);
-          return { ok: false, error: message };
+          const parts = formatClientErrorParts(error, t);
+          setActionError(parts.headline);
+          setActionErrorDiag(parts.diagnostic);
+          return { ok: false, error: parts.headline };
         } finally {
           autoBusyRef.current = false;
           setAutoBusy(false);
@@ -12516,6 +15443,14 @@ window.__ModuleLoader__.load({
         void runAutoCommand('auto.start');
       }, [runAutoCommand]);
       const cancelAutoStart = React.useCallback(() => setAutoConfirmOpen(false), []);
+      const confirmAutonomousStart = React.useCallback((payload) => {
+        setAutonomousConfirmOpen(false);
+        const extra = payload && typeof payload === 'object'
+          ? { strategy: payload.strategy ?? 'autonomous', ...(payload.autonomy ? { autonomy: payload.autonomy } : {}) }
+          : { strategy: 'autonomous' };
+        void runAutoCommand('auto.start', extra);
+      }, [runAutoCommand]);
+      const cancelAutonomousStart = React.useCallback(() => setAutonomousConfirmOpen(false), []);
       const switchToManual = React.useCallback(() => {
         if (autoStatusOf(snapshot?.auto) === 'off') return;
         void runAutoCommand('auto.stop');
@@ -12526,6 +15461,37 @@ window.__ModuleLoader__.load({
       const resumeAuto = React.useCallback(() => {
         void runAutoCommand('auto.resume');
       }, [runAutoCommand]);
+      const deliverBestNode = React.useCallback(async (nodeId) => {
+        const id = firstString(nodeId);
+        if (id === '' || deliverBusy) return;
+        setDeliverBusy(true);
+        setActionError('');
+        setActionErrorDiag('');
+        setActionNotice('');
+        try {
+          const res = await api.command({ type: 'project.deliver', projectId, nodeId: id, applyToWorkdir: true }, undefined, t);
+          if (res?.skipped === true || (res?.appliedToMain !== true && res?.branchUpdated === false)) {
+            setActionError(res?.warning || t('ws.deliver.failed', { error: t('ws.deliver.skipped') }));
+          } else {
+            setActionNotice(
+              t('ws.deliver.done', {
+                node: res?.nodeId || id,
+                branch: res?.deliveryBranch || 'metainfer/deliver',
+                applied: res?.appliedToMain ? t('common.yes') : t('common.no'),
+              }) + (res?.warning ? ' — ' + res.warning : ''),
+            );
+          }
+          reload();
+        } catch (error) {
+          if (!isAbortError(error)) {
+            const parts = formatClientErrorParts(error, t);
+            setActionError(parts.headline || describeError(error, t));
+            setActionErrorDiag(parts.diagnostic || '');
+          }
+        } finally {
+          setDeliverBusy(false);
+        }
+      }, [deliverBusy, projectId, reload, t]);
       const viewPendingProposals = React.useCallback(() => {
         for (const node of nodes) {
           if (nodeStatusOf(node) !== 'proposed') continue;
@@ -12603,11 +15569,12 @@ window.__ModuleLoader__.load({
         setDeleteBusy(true);
         setDeleteError('');
         try {
-          await api.command(
-            { type: 'project.delete', projectId, removeWorktrees: removeWorktrees === true, humanConfirmed: true },
+          const result = await api.command(
+            { type: 'project.delete', projectId, removeWorktrees: removeWorktrees === true, removeGitRefs: removeWorktrees === true, humanConfirmed: true },
             undefined,
             t,
           );
+          if (removeWorktrees) onCleanup?.({ name: projectNameOf(project) || projectId, worktreesRemoved: result?.worktreesRemoved, gitRefs: result?.gitRefs });
           setDeleteOpen(false);
           onBack();
         } catch (error) {
@@ -12616,7 +15583,7 @@ window.__ModuleLoader__.load({
         } finally {
           setDeleteBusy(false);
         }
-      }, [deleteBusy, onBack, projectId, t]);
+      }, [deleteBusy, onBack, onCleanup, project, projectId, t]);
 
       /** Save the project settings draft through `project.update {config}`. */
       const saveProjectConfig = React.useCallback(async (config) => {
@@ -12642,6 +15609,7 @@ window.__ModuleLoader__.load({
       }, []);
       const submitMerge = React.useCallback(async (payload) => {
         try {
+          const wireNeeds = serializeNeedsForWire(payload?.needs);
           const data = await api.command(
             {
               type: 'node.merge',
@@ -12649,7 +15617,9 @@ window.__ModuleLoader__.load({
               parentIds: idListOf(payload?.parentIds),
               title: payload?.title,
               prompt: payload?.prompt,
-              timeboxMinutes: payload?.timeboxMinutes,
+              ...(payload?.timeboxMinutes !== undefined ? { timeboxMinutes: payload.timeboxMinutes } : {}),
+              ...(wireNeeds !== undefined ? { needs: wireNeeds } : {}),
+              ...(payload?.model !== undefined ? { model: payload.model } : {}),
             },
             undefined,
             t,
@@ -12683,9 +15653,6 @@ window.__ModuleLoader__.load({
           return { ok: true };
         } catch (error) {
           if (isAbortError(error)) return { ok: false, error: t('error.unknown') };
-          if (error instanceof LabRequestError && error.code === 'merge_conflicts') {
-            return { ok: false, error: t('ws.merge.conflictsError', { message: error.message }) };
-          }
           return { ok: false, error: describeError(error, t) };
         }
       }, [applyCommandResult, finishMergeNodeId, projectId, reload, t]);
@@ -12735,69 +15702,101 @@ window.__ModuleLoader__.load({
         }
       }, [projectId, t]);
 
+      const closeReplay = React.useCallback(() => {
+        if (replayAbortRef.current !== null) {
+          replayAbortRef.current.abort();
+          replayAbortRef.current = null;
+        }
+        setReplayOpen(false);
+        setReplayPlaying(false);
+        setReplayLoading(false);
+      }, []);
       const openReplay = React.useCallback(async () => {
         if (replayOpen) {
-          setReplayOpen(false);
-          setReplayPlaying(false);
+          closeReplay();
           return;
         }
+        if (replayAbortRef.current !== null) replayAbortRef.current.abort();
+        const controller = new AbortController();
+        replayAbortRef.current = controller;
         setReplayOpen(true);
         setReplayLoading(true);
         setReplayError('');
         try {
-          const data = await api.fetchReplayAll(projectId, undefined, t);
+          const data = await api.fetchReplayAll(projectId, controller.signal, t);
+          if (controller.signal.aborted || replayAbortRef.current !== controller) return;
           setReplayData(data);
           setReplayAt(Number(data?.endAt) || Date.now());
         } catch (error) {
+          if (controller.signal.aborted || isAbortError(error) || replayAbortRef.current !== controller) return;
           setReplayError(describeError(error, t));
         } finally {
-          setReplayLoading(false);
+          if (replayAbortRef.current === controller) {
+            replayAbortRef.current = null;
+            setReplayLoading(false);
+          }
         }
-      }, [projectId, replayOpen, t]);
-      const closeReplay = React.useCallback(() => {
-        setReplayOpen(false);
-        setReplayPlaying(false);
-      }, []);
+      }, [projectId, replayOpen, closeReplay, t]);
       React.useEffect(() => {
         if (!replayPlaying || replayData === null) return undefined;
         const startAt = Number(replayData.startAt) || 0;
         const endAt = Number(replayData.endAt) || startAt;
         const step = Math.max(1000, Math.ceil(Math.max(1, endAt - startAt) / 120));
         const timer = setInterval(() => {
-          setReplayAt((value) => {
-            const next = Math.min(endAt, value + step);
-            if (next >= endAt) setReplayPlaying(false);
-            return next;
-          });
+          setReplayAt((value) => Math.min(endAt, value + step));
         }, 200);
         return () => clearInterval(timer);
       }, [replayPlaying, replayData]);
+      React.useEffect(() => {
+        if (!replayPlaying || replayData === null) return;
+        const startAt = Number(replayData.startAt) || 0;
+        const endAt = Number(replayData.endAt) || startAt;
+        if (replayAt >= endAt) setReplayPlaying(false);
+      }, [replayPlaying, replayData, replayAt]);
       const replayView = React.useMemo(
         () => (replayOpen && replayData !== null ? replaySnapshot(replayData, replayAt) : null),
         [replayOpen, replayData, replayAt],
       );
+      const replayGraph = React.useMemo(
+        () => (replayView !== null ? filterDagCanvasGraph(replayView.nodes, replayView.edges, { showGpuJobs: showGpuJobsOnCanvas, selectedId }) : null),
+        [replayView, showGpuJobsOnCanvas, selectedId],
+      );
+      const displayLayout = React.useMemo(
+        () => (replayGraph !== null ? computeLayout(replayGraph.nodes, replayGraph.edges) : layout),
+        [replayGraph, layout],
+      );
+      const displayGpuJobStats = React.useMemo(
+        () => (replayView !== null ? summarizeGpuJobsByParent(replayView.nodes) : gpuJobStatsByParent),
+        [replayView, gpuJobStatsByParent],
+      );
 
       let body;
       if (snapshot?.phase === 'ready') {
-        const displayNodes = replayView !== null ? replayView.nodes : nodes;
-        const displayEdges = replayView !== null ? replayView.edges : edges;
+        const displayNodes = replayGraph !== null ? replayGraph.nodes : canvasGraph.nodes;
+        const displayEdges = replayGraph !== null ? replayGraph.edges : canvasGraph.edges;
+        const displayGpuJobCount = replayGraph !== null ? replayGraph.totalGpuJobs : canvasGraph.totalGpuJobs;
         const displayNow = replayView !== null ? replayAt : now;
         body = h(
           'div',
           { className: 'rl-workspace-grid' },
           h(DagCanvas, {
+            active: activeTab === 'dag',
             railOpen,
             onToggleRail: () => {
               setRailOpen((value) => value !== true);
               setRailBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
             },
+            gpuJobCount: displayGpuJobCount,
+            showGpuJobs: showGpuJobsOnCanvas,
+            onToggleGpuJobs: () => setShowGpuJobsOnCanvas((value) => value !== true),
+            gpuJobStatsByParent: displayGpuJobStats,
             onOpenHistory: () => {
             setHistoryOpen(true);
             setHistoryBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
           },
             nodes: displayNodes,
             edges: displayEdges,
-            layout,
+            layout: displayLayout,
             selectedId,
             now: displayNow,
             busyKey,
@@ -12834,12 +15833,17 @@ window.__ModuleLoader__.load({
         body = h('div', { className: 'rl-workspace-center' }, h(LabLoading, { label: t('ws.loading') }));
       }
 
+      const openNode = (nodeId) => {
+        setSelectedId(nodeId);
+        noteNode(nodeId);
+        selectTab('dag');
+      };
       const tabPanels = [
         h(ProjectTabPanel, { key: 'dag', tab: 'dag', active: activeTab === 'dag' },
           mountedTabs.has('dag') ? body : null),
         h(ProjectTabPanel, { key: 'observability', tab: 'observability', active: activeTab === 'observability' },
           mountedTabs.has('observability')
-            ? h(ObservabilityDrawer, { projectId, embedded: true, t })
+            ? h(ObservabilityDrawer, { projectId, embedded: true, active: activeTab === 'observability' && !copilotOpen, t })
             : null),
         h(ProjectTabPanel, { key: 'experts', tab: 'experts', active: activeTab === 'experts' },
           mountedTabs.has('experts')
@@ -12850,7 +15854,7 @@ window.__ModuleLoader__.load({
             ? h(DashboardPanel, {
                 projectId,
                 events,
-                onSelectNode: setSelectedId,
+                onSelectNode: openNode,
                 onOpenRun: openRuns,
                 open: activeTab === 'dashboard',
                 t,
@@ -12859,7 +15863,7 @@ window.__ModuleLoader__.load({
         h(ProjectTabPanel, { key: 'settings', tab: 'settings', active: activeTab === 'settings' },
           mountedTabs.has('settings')
             ? h(SettingsTab, {
-                project,
+                project: editorProject,
                 projectId,
                 cluster: snapshot?.cluster,
                 catalogProviders: modelProviders,
@@ -12875,7 +15879,7 @@ window.__ModuleLoader__.load({
         h(ProjectTabPanel, { key: 'sessions', tab: 'sessions', active: activeTab === 'sessions' },
           mountedTabs.has('sessions') ? h(SessionsTab, { projectId, nodes, onOpenSession: openSessionNative, t }) : null),
         h(ProjectTabPanel, { key: 'audit', tab: 'audit', active: activeTab === 'audit' },
-          mountedTabs.has('audit') ? h(AuditTab, { projectId, nodes, onOpenNode: (nodeId) => { setSelectedId(nodeId); noteNode(nodeId); selectTab('dag'); }, t }) : null),
+          mountedTabs.has('audit') ? h(AuditTab, { projectId, nodes, onOpenNode: openNode, t }) : null),
         h(ProjectTabPanel, { key: 'trace', tab: 'trace', active: activeTab === 'trace' },
           mountedTabs.has('trace') ? h(ProfilerTab, { projectId, nodes, request: traceRequest, t, active: activeTab === 'trace' }) : null),
       ];
@@ -12890,14 +15894,13 @@ window.__ModuleLoader__.load({
           onSelect: setSelectedId,
           open: railOpen,
           geometry: railBox,
-          onGeometry: (patch) => setRailBox((previous) => ({ ...previous, ...patch })),
+          onGeometry: (patch) => setRailBox((previous) => ({ ...previous, ...patch, z: patch?.z ?? nextFloatZ() })),
           onClose: () => setRailOpen(false),
           t,
         }),
         nodeWindows.map((entry) => {
-          const target = nodes.find((row) => nodeIdOf(row) === entry.nodeId) ?? null;
-          if (target === null) return null;
-          const detailNode = fullNode !== null && nodeIdOf(fullNode) === entry.nodeId ? fullNode : target;
+          const detailNode = nodes.find((row) => nodeIdOf(row) === entry.nodeId) ?? null;
+          if (detailNode === null) return null;
           return h(NodeDetailWindow, {
             key: 'window-' + entry.nodeId,
             geometry: {
@@ -12915,14 +15918,19 @@ window.__ModuleLoader__.load({
             onClose: () => closeNodeWindow(entry.nodeId),
             onFocus: () => raiseNodeWindow(entry.nodeId),
             inspector: (tab) => h(NodeInspector, {
-              project,
+              project: editorProject,
               nodes,
               edges: Array.isArray(edges) ? edges : [],
               node: detailNode,
               now,
               busyKey,
-              onSave: saveNode,
+              onSave: (patch) => saveNode(entry.nodeId, patch),
               onAction: handleNodeAction,
+              onSelectNode: (targetId) => {
+                if (!targetId) return;
+                setSelectedId(targetId);
+                openNodeWindow(targetId);
+              },
               onOpenSession: openSessionNative,
               onOpenFiles: openNodeFiles,
               onContinue: requestContinue,
@@ -13000,7 +16008,7 @@ window.__ModuleLoader__.load({
           project,
           resources: snapshot?.resources,
           revision: snapshot?.revision,
-          nodeCount: nodes.length,
+          nodeCount: experimentNodes.length,
           runningCount,
           runningNodes,
           onLocateNode: (nodeId) => { if (nodeId) { setSelectedId(nodeId); noteNode(nodeId); selectTab('dag'); } },
@@ -13015,6 +16023,7 @@ window.__ModuleLoader__.load({
           onOpenHistory: () => setHistoryOpen(true),
           historyOpen,
           onAutoStart: () => setAutoConfirmOpen(true),
+          onAutonomousStart: () => setAutonomousConfirmOpen(true),
           onAutoStop: stopAuto,
           onAutoResume: resumeAuto,
           onManualMode: switchToManual,
@@ -13032,7 +16041,23 @@ window.__ModuleLoader__.load({
           onBack,
           t,
         }),
+        h(AutonomousStatusBar, {
+          auto: autoState,
+          project,
+          pendingProposals: Math.max(pendingProposalsCount, Math.round(numberOr(snapshot?.pendingProposals, 0))),
+          busy: autoBusy,
+          deliverBusy,
+          onResume: resumeAuto,
+          onStop: stopAuto,
+          onViewPending: viewPendingProposals,
+          onLocateNode: (nodeId) => { if (nodeId) { setSelectedId(nodeId); noteNode(nodeId); selectTab('dag'); } },
+          onDeliverBest: deliverBestNode,
+          t,
+        }),
         offline !== null ? h(PollBanner, { offline, onRetry: retry, t }) : null,
+        isDeviceWait(project?.deviceWait)
+          ? h(WorkspaceDeviceWait, { wait: project.deviceWait, paused: copilotOpen, stale: offline?.stateFailed === true, t })
+          : null,
         snapshot?.nextCursor
           ? h(
               'div',
@@ -13049,12 +16074,26 @@ window.__ModuleLoader__.load({
               }),
             )
           : null,
+        actionNotice !== ''
+          ? h(
+              'div',
+              { className: 'rl-banner', role: 'status', 'data-testid': 'action-notice' },
+              h('span', { className: 'rl-banner-dot', 'aria-hidden': true }),
+              h('span', { className: 'rl-banner-text' }, actionNotice),
+              h(LabButton, { label: t('ws.action.dismiss'), variant: 'ghost', onClick: () => setActionNotice('') }),
+            )
+          : null,
         actionError !== ''
           ? h(
               'div',
               { className: 'rl-action-error', role: 'alert' },
-              h('span', { className: 'rl-action-error-text' }, t('ws.action.failed') + ': ' + actionError),
-              h(LabButton, { label: t('ws.action.dismiss'), variant: 'ghost', onClick: () => setActionError('') }),
+              h(LabErrorAlert, {
+                headline: actionError,
+                diagnostic: actionErrorDiag,
+                className: 'rl-action-error-text',
+                t,
+              }),
+              h(LabButton, { label: t('ws.action.dismiss'), variant: 'ghost', onClick: () => { setActionError(''); setActionErrorDiag(''); } }),
             )
           : null,
         h('div', { className: 'rl-workspace-shell' },
@@ -13095,7 +16134,7 @@ window.__ModuleLoader__.load({
           : null,
         successorOpen && successorParent !== null
           ? h(SuccessorModal, {
-              project,
+              project: editorProject,
               parent: successorParent,
               onClose: closeSuccessor,
               onSubmit: submitSuccessor,
@@ -13112,9 +16151,19 @@ window.__ModuleLoader__.load({
               t,
             })
           : null,
+        autonomousConfirmOpen
+          ? h(AutonomousConfirmModal, {
+              project,
+              auto: autoState,
+              busy: autoBusy,
+              onConfirm: confirmAutonomousStart,
+              onClose: cancelAutonomousStart,
+              t,
+            })
+          : null,
         mergeCreateOpen
           ? h(MergeCreateModal, {
-              project,
+              project: editorProject,
               nodes,
               initialNodeId: mergeCreateSeed,
               onClose: closeMergeCreate,
@@ -13149,6 +16198,7 @@ window.__ModuleLoader__.load({
           : null,
         deleteOpen
           ? h(DeleteProjectDialog, {
+              canClean: supportsExecutionModes(executionModes), checkingHost: executionModes === undefined,
               projectName: projectNameOf(project) || t('ws.project.unknown'),
               busy: deleteBusy,
               error: deleteError,
@@ -13186,9 +16236,9 @@ window.__ModuleLoader__.load({
           : null,
         cancelRequest !== null
           ? h(ConfirmDialog, {
-              title: t('ws.cancel.confirmTitle'),
-              body: t('ws.cancel.confirmBody'),
-              confirmLabel: t('ws.cancel.confirmLabel'),
+              title: t(cancelRequest.queued ? 'ws.cancel.queue' : 'ws.cancel.confirmTitle'),
+              body: t(cancelRequest.queued ? 'ws.cancel.queueBody' : 'ws.cancel.confirmBody'),
+              confirmLabel: t(cancelRequest.queued ? 'ws.cancel.queue' : 'ws.cancel.confirmLabel'),
               danger: true,
               onConfirm: confirmCancelRunning,
               onCancel: dismissCancelRunning,
@@ -13240,7 +16290,9 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
-          if (event?.key === 'Escape') onClose();
+          if (event?.key !== 'Escape' || event.defaultPrevented) return;
+          if (document.querySelector?.('.rl-modal, [role="dialog"]:not(.rl-copilot-native)') !== null) return;
+          onClose();
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
@@ -13271,6 +16323,7 @@ window.__ModuleLoader__.load({
               .map((entry) => ({
                 id: firstString(entry?.id),
                 title: firstString(entry?.title) || firstString(entry?.id),
+                model: entry?.model !== null && typeof entry?.model === 'object' ? entry.model : null,
                 // Legacy root sessions stay listed and are opened natively; new
                 // private children are the ones embedded in the drawer.
                 legacy: entry?.private === false,
@@ -13320,6 +16373,7 @@ window.__ModuleLoader__.load({
             try {
               current.release();
             } catch (error) {
+              reportClientFault('copilot.release', error);
               // release is best-effort
             }
           }
@@ -13389,7 +16443,7 @@ window.__ModuleLoader__.load({
         const current = firstString(nextModelKey);
         if (current !== '' && !seen.has(current) && current !== creation) choices.push({ value: current, label: current });
         return choices;
-      }, [modelCatalogProviders, creationModel, nextModelKey, t]);
+      }, [modelCatalogProviders, controllerModel, creationModel, nextModelKey, t]);
       const saveCopilotModel = async () => {
         const key = firstString(nextModelKey);
         if (key === '' || modelSaving) return;
@@ -13408,7 +16462,7 @@ window.__ModuleLoader__.load({
             config: { models: { roles }, migration: config.migration },
           }, undefined, t);
           // Apply the new controller model to every live Copilot session now.
-          await api.command({ type: 'project.command', projectId, action: 'copilot_retune' }, undefined, t).catch(() => null);
+          await api.command({ type: 'project.copilot_retune', projectId }, undefined, t).catch(error => { reportClientFault('copilot.retune', error); return null; });
           setControllerModel({ provider, model });
           setNextModelKey('');
           setAttempt((value) => value + 1);
@@ -13492,9 +16546,10 @@ window.__ModuleLoader__.load({
           ].join('\n');
           setProbe(text);
           if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            navigator.clipboard.writeText(text).catch(() => {});
+            navigator.clipboard.writeText(text).catch(error => reportClientFault('copilot.clipboard', error));
           }
         } catch (error) {
+          reportClientFault('copilot.clipboard', error);
           setProbe('probe failed: ' + describeError(error, t));
         }
       };
@@ -13631,23 +16686,64 @@ window.__ModuleLoader__.load({
     /** One compact, clickable status cluster for auto state, node budget and running count. */
     function CompactStatusCluster({ auto, project, nodeCount, runningCount, runningNodes = [], pendingProposals, onOpen, onLocateNode, t }) {
       const status = autoStatusOf(auto);
+      const strategy = autoStrategyOf(auto, project);
+      const isAutonomous = status !== 'off' && strategy === 'autonomous';
+      const autonomy = isAutonomous ? autoAutonomyOf(auto, project) : null;
       const maxNodes = Math.round(projectMaxNodes(project));
       const reason = status === 'paused' ? t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))) : '';
+      const note = status === 'paused' ? autoPauseDetailOf(auto) : '';
+      const cycles = status !== 'off' && Number.isSafeInteger(auto?.cycles)
+        ? t('ws.auto.cycles', { count: auto.cycles, max: autoLimitsOf(auto, project).maxCycles }) : '';
+      const total = cycles && Number.isSafeInteger(auto.cyclesTotal) ? t('ws.auto.totalCycles', { count: auto.cyclesTotal }) : '';
       const waitingText = t(autoWaitingLabelKeyOf(autoWaitingReasonOf(auto)));
       const statusText = status === 'off' ? t('ws.mode.manual')
-        : status === 'running' ? t('ws.auto.running')
-          : status === 'paused' ? t('ws.auto.paused') : status === 'waiting' ? waitingText : t('ws.auto.waiting.generic');
+        : status === 'running' ? t(isAutonomous ? 'ws.auto.autonomous.running' : 'ws.auto.running')
+          : status === 'paused' ? t(isAutonomous ? 'ws.auto.autonomous.paused' : 'ws.auto.paused')
+            : status === 'waiting' ? (isAutonomous ? t('ws.mode.autonomous') + ' · ' + waitingText : waitingText)
+              : t('ws.auto.waiting.generic');
+      const autonomyTitle = isAutonomous
+        ? [
+            t('ws.auto.autonomous.recoveries', { used: autonomy.recoveries, max: autonomy.maxRecoveries }),
+            (autonomy.extraPhases > 0 || autonomy.phase > 1)
+              ? t('ws.auto.autonomous.phase', { phase: autonomy.phase, total: 1 + autonomy.extraPhases })
+              : '',
+            autonomy.goalReached ? t('ws.auto.autonomous.goalReached') : '',
+            autonomy.bestNodeId ? t('ws.auto.autonomous.bestNode', { nodeId: autonomy.bestNodeId }) : '',
+            autonomy.lastAction,
+          ].filter(Boolean).join(' · ')
+        : '';
       const [runningMenuOpen, setRunningMenuOpen] = React.useState(false);
+      const wrapRef = React.useRef(null);
+      React.useEffect(() => {
+        if (runningCount === 0 && runningMenuOpen) setRunningMenuOpen(false);
+      }, [runningCount, runningMenuOpen]);
+      React.useEffect(() => {
+        if (!runningMenuOpen) return undefined;
+        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
+        const onPointerDown = (event) => {
+          if (wrapRef.current && event?.target && wrapRef.current.contains(event.target)) return;
+          setRunningMenuOpen(false);
+        };
+        const onKeyDown = (event) => {
+          if (event?.key === 'Escape') setRunningMenuOpen(false);
+        };
+        document.addEventListener('pointerdown', onPointerDown);
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown);
+          document.removeEventListener('keydown', onKeyDown);
+        };
+      }, [runningMenuOpen]);
       const runningLabel = t('ws.runningCount', { count: runningCount });
       return h(
         'div',
-        { className: 'rl-compact-status-wrap rl-menu-wrap' },
+        { ref: wrapRef, className: 'rl-compact-status-wrap rl-menu-wrap' },
         h(
           'button',
           {
             type: 'button',
             className: 'rl-compact-status rl-compact-status-' + status,
-            title: statusText + (reason === '' ? '' : ' · ' + reason),
+            title: [statusText, reason, cycles, total, autonomyTitle, note].filter(Boolean).join(' · '),
             'aria-label': statusText + (reason === '' ? '' : ' · ' + reason),
             onClick: onOpen,
           },
@@ -13715,8 +16811,9 @@ window.__ModuleLoader__.load({
       onSelectTab,
       replayOpen,
       onOpenHistory,
-  historyOpen,
+      historyOpen,
       onAutoStart,
+      onAutonomousStart,
       onAutoStop,
       onAutoResume,
       onManualMode,
@@ -13735,19 +16832,24 @@ window.__ModuleLoader__.load({
       t,
     }) {
       const autoStatus = autoStatusOf(auto);
-      const name = projectNameOf(project) || t('ws.project.unknown');
+      const autoStrategy = autoStrategyOf(auto, project);
+      const isStandardAuto = autoStatus !== 'off' && autoStrategy !== 'autonomous';
+      const isAutonomousAuto = autoStatus !== 'off' && autoStrategy === 'autonomous';
+      const id = projectIdOf(project);
+      const name = projectNameOf(project) || id || t('ws.project.unknown');
       const branch = projectBranch(project);
       const commit = shortCommit(projectBaseCommit(project));
       const repoPath = projectRepoPath(project);
       const dirty = projectGitDirty(project);
       const chips = resourceChips(resources, projectConfig(project));
       const resourceText = chips.map((chip) => t('ws.resourceChip', { key: chip.key, free: chip.free, total: chip.total })).join(' · ');
-      const projectTitle = [name, repoPath, branch ? branch + '@' + commit : '', dirty ? t('ws.dirty') : '', resourceText, t('ws.revision', { revision })]
+      const projectTitle = [projectIdentity(name, id, t), repoPath, branch ? branch + '@' + commit : '', dirty ? t('ws.dirty') : '', resourceText, t('ws.revision', { revision })]
         .filter((part) => part !== '' && part !== null && part !== undefined)
         .join(' · ');
       const autoActions = [];
       if (autoStatus === 'paused') {
-        autoActions.push(h(LabButton, { key: 'resume', label: '▶', variant: 'primary', title: t('ws.auto.resume'), ariaLabel: t('ws.auto.resume'), disabled: autoBusy === true, onClick: onAutoResume }));
+        const resumeLabel = t(isAutonomousAuto ? 'ws.auto.autonomous.resume' : 'ws.auto.resume');
+        autoActions.push(h(LabButton, { key: 'resume', label: '▶', variant: 'primary', title: resumeLabel, ariaLabel: resumeLabel, disabled: autoBusy === true, onClick: onAutoResume }));
         autoActions.push(h(LabButton, { key: 'stop', label: '■', title: t('ws.auto.stop'), ariaLabel: t('ws.auto.stop'), disabled: autoBusy === true, onClick: onAutoStop }));
       } else if (autoStatus === 'running') {
         autoActions.push(h(LabButton, { key: 'stop', label: '■', title: t('ws.auto.stop'), ariaLabel: t('ws.auto.stop'), disabled: autoBusy === true, onClick: onAutoStop }));
@@ -13765,7 +16867,9 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'rl-topbar-project' },
-            h('h1', { className: 'rl-topbar-title', title: projectTitle }, name),
+            h('h1', { className: 'rl-topbar-title', title: projectTitle },
+              h('span', { className: 'rl-topbar-name' }, name),
+              id && id !== name ? h('span', { className: 'rl-project-id' }, id) : null),
             branch || commit
               ? h('span', { className: 'rl-chip rl-chip-mono rl-topbar-branch', title: projectTitle },
                   [branch, commit].filter((part) => part !== '').join('@') + (dirty ? ' *' : ''))
@@ -13776,6 +16880,7 @@ window.__ModuleLoader__.load({
             { className: 'rl-segment rl-topbar-mode', 'data-testid': 'topbar-action-mode' },
             h('button', {
               type: 'button',
+              'data-testid': 'mode-btn-manual',
               className: 'rl-segment-item' + (autoStatus === 'off' ? ' rl-segment-active' : ''),
               'aria-pressed': autoStatus === 'off',
               disabled: autoBusy === true,
@@ -13783,11 +16888,22 @@ window.__ModuleLoader__.load({
             }, t('ws.mode.manual')),
             h('button', {
               type: 'button',
-              className: 'rl-segment-item' + (autoStatus !== 'off' ? ' rl-segment-active' : ''),
-              'aria-pressed': autoStatus !== 'off',
+              'data-testid': 'mode-btn-auto',
+              className: 'rl-segment-item' + (isStandardAuto ? ' rl-segment-active' : ''),
+              'aria-pressed': isStandardAuto,
               disabled: autoBusy === true || autoStatus !== 'off',
+              title: isAutonomousAuto ? t('ws.auto.switchRequiresStop') : undefined,
               onClick: autoStatus === 'off' ? onAutoStart : undefined,
             }, t('ws.mode.auto')),
+            h('button', {
+              type: 'button',
+              'data-testid': 'mode-btn-autonomous',
+              className: 'rl-segment-item rl-segment-item-autonomous' + (isAutonomousAuto ? ' rl-segment-active rl-segment-active-autonomous' : ''),
+              'aria-pressed': isAutonomousAuto,
+              disabled: autoBusy === true || autoStatus !== 'off',
+              title: isStandardAuto ? t('ws.auto.switchRequiresStop') : t('ws.mode.autonomousHint'),
+              onClick: autoStatus === 'off' ? onAutonomousStart : undefined,
+            }, t('ws.mode.autonomous')),
           ),
           h('div', { className: 'rl-topbar-spacer' }),
           h(CompactStatusCluster, {
@@ -13961,7 +17077,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-rail-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({ z: Date.now() % 100000 }); },
+        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
       }, h(
         'div',
         { className: 'rl-rail-window-body' },
@@ -14023,15 +17139,22 @@ window.__ModuleLoader__.load({
      * not have) — the caller then falls back to a full `state` fetch rather
      * than inventing nodes. Kept pure and source-extracted for the UI test.
      */
+
     // #region apply-change-delta
     function nodeIdOfLocal(node) {
       return node !== null && typeof node === 'object' && typeof node?.id === 'string' ? node?.id : '';
     }
     function applyChangeDelta(snapshot, delta) {
       if (snapshot === null || typeof snapshot !== 'object') return null;
-      if (delta === null || typeof delta !== 'object' || delta.full === true) return null;
+      if (delta === null || typeof delta !== 'object' || delta.full === true || delta.partial === true) return null;
+      // Server changesSince deltas carry fromRevision; refuse to acknowledge a new
+      // revision unless the server explicitly proved the delta covers all changes.
+      if (delta.fromRevision !== undefined && delta.partial !== false) return null;
       const removed = Array.isArray(delta.removed) ? delta.removed : [];
       const changed = Array.isArray(delta.changed) ? delta.changed : [];
+      // A revision bump with no node rows came from a project-level mutation
+      // (config, auto state, resources, proposals); fetch full state instead.
+      if (removed.length === 0 && changed.length === 0) return null;
       const nodes = Array.isArray(snapshot?.nodes) ? snapshot?.nodes : [];
       const index = new Map();
       for (const node of nodes) index.set(nodeIdOfLocal(node), node);
@@ -14040,8 +17163,38 @@ window.__ModuleLoader__.load({
         if (row === null || typeof row !== 'object') return null;
         const id = row?.id;
         if (typeof id !== 'string' || id === '') return null;
-        if (!index.has(id) && row?.kind !== 'created') return null;
+        const existing = index.get(id);
+        if (!existing && row?.kind !== 'created') return null;
+        // Any status transition (e.g. planned -> running, proposed -> planned, or
+        // terminal transitions) can update resources, pendingProposals, sessionId,
+        // deadlineAt, resourceWait, lease, reports, errors, or git state that the
+        // lightweight index delta omits; fall back to full state fetch.
+        if (existing && typeof row.status === 'string' && existing.status !== row.status) {
+          return null;
+        }
+        // If rev changed while every summary field (status, title, priority) stayed
+        // identical, a non-summary field (prompt, needs, gpuJobs, pendingHighReview,
+        // etc.) changed; trigger a full /state refresh instead of dropping it.
+        if (existing && Number.isFinite(row.rev) && existing.rev !== row.rev) {
+          const sameTitle = typeof row.title !== 'string' || row.title === existing.title;
+          const existingPriority = typeof existing.priority === 'string'
+            ? existing.priority
+            : (existing.priority !== null && typeof existing.priority === 'object' && typeof existing.priority.class === 'string' ? existing.priority.class : null);
+          const rowPriority = typeof row.priority === 'string'
+            ? row.priority
+            : (row.priority !== null && typeof row.priority === 'object' && typeof row.priority.class === 'string' ? row.priority.class : null);
+          const samePriority = row.priority === undefined || rowPriority === existingPriority;
+          if (sameTitle && samePriority) return null;
+        }
       }
+      const normalizeDeltaPriority = (prior, patchPriority) => {
+        if (patchPriority === undefined) return prior;
+        if (typeof patchPriority === 'string') {
+          const base = prior !== null && typeof prior === 'object' && !Array.isArray(prior) ? prior : {};
+          return { ...base, class: patchPriority };
+        }
+        return patchPriority;
+      };
       const removedSet = new Set(removed);
       const changedMap = new Map(changed.filter((row) => row && typeof row?.id === 'string').map((row) => [row?.id, row]));
       const nextNodes = [];
@@ -14056,7 +17209,7 @@ window.__ModuleLoader__.load({
           status: typeof patch.status === 'string' ? patch.status : node?.status,
           rev: Number.isFinite(patch.rev) ? patch.rev : node?.rev,
           title: typeof patch.title === 'string' ? patch.title : node?.title,
-          priority: patch.priority !== undefined ? patch.priority : node?.priority,
+          priority: normalizeDeltaPriority(node?.priority, patch.priority),
           timestamps: { ...(node?.timestamps ?? {}), ...(Number.isFinite(patch.updatedAt) ? { updatedAt: patch.updatedAt } : {}) },
           _delta: true,
         });
@@ -14065,9 +17218,20 @@ window.__ModuleLoader__.load({
       // append only when the row carries enough to render (title/status).
       for (const row of changedMap.values()) {
         if (row?.kind !== 'created' || typeof row?.title !== 'string' || typeof row?.status !== 'string') return null;
-        nextNodes.push({ id: row?.id, title: row?.title, status: row?.status, rev: row?.rev, priority: row?.priority, timestamps: { updatedAt: row?.updatedAt }, _delta: true });
+        nextNodes.push({
+          id: row?.id,
+          title: row?.title,
+          status: row?.status,
+          rev: row?.rev,
+          priority: normalizeDeltaPriority(undefined, row?.priority),
+          timestamps: { updatedAt: row?.updatedAt },
+          _delta: true,
+        });
       }
-      return { ...snapshot, nodes: nextNodes };
+      const nextEdges = removedSet.size > 0 && Array.isArray(snapshot.edges)
+        ? snapshot.edges.filter((edge) => !removedSet.has(edge?.from) && !removedSet.has(edge?.to))
+        : snapshot.edges;
+      return { ...snapshot, nodes: nextNodes, ...(nextEdges !== undefined ? { edges: nextEdges } : {}) };
     }
     // #endregion apply-change-delta
 
@@ -14201,7 +17365,7 @@ window.__ModuleLoader__.load({
      * endpoints, x-sorted arrays for culling, and adjacency for the selection dim.
      * Built once per (nodes, edges, layout).
      */
-    function buildDagScene({ nodes, edges, layout, t }) {
+    function buildDagScene({ nodes, edges, layout, gpuJobStatsByParent = null, t }) {
       const items = [];
       const byId = new Map();
       for (const node of nodes) {
@@ -14209,6 +17373,11 @@ window.__ModuleLoader__.load({
         if (!id) continue;
         const position = layout.positions.get(id);
         if (!position) continue;
+        const isGpuJob = nodeIsGpuJobOf(node);
+        const gpuSummary = isGpuJob ? nodeEffectiveGpuSummaryOf(node, null, t) : null;
+        const unconfirmed = isGpuJob ? gpuJobIsUnconfirmedOf(node) : false;
+        const parentGpuStats = !isGpuJob && gpuJobStatsByParent instanceof Map ? gpuJobStatsByParent.get(id) : null;
+        const parentGpuBadge = parentGpuStats ? formatParentGpuJobsBadge(parentGpuStats, t) : '';
         const item = {
           id,
           node,
@@ -14216,12 +17385,16 @@ window.__ModuleLoader__.load({
           y: position.y,
           w: NODE_W,
           h: NODE_H,
+          isGpuJob,
+          unconfirmed,
           status: nodeStatusOf(node),
           // Painted label: the raw status key leaked onto the canvas in non-English UIs.
-          statusLabel: nodeStatusLabelOf(node, t),
+          statusLabel: isGpuJob ? gpuJobStatusLabelOf(nodeStatusOf(node), t) : nodeStatusLabelOf(node, t),
           title: nodeTitleOf(node, t),
-          subtitle: '',
-          color: DAG_STATUS_COLOR[nodeDisplayStatusOf(node) === 'completed_unmet' ? 'failed' : nodeStatusOf(node)] ?? '#8a93a6',
+          subtitle: isGpuJob && gpuSummary ? gpuSummary.label : parentGpuBadge,
+          color: isGpuJob
+            ? (unconfirmed ? '#f59e0b' : (DAG_STATUS_COLOR[nodeStatusOf(node)] ?? '#14b8a6'))
+            : (DAG_STATUS_COLOR[nodeDisplayStatusOf(node) === 'completed_unmet' ? 'failed' : nodeStatusOf(node)] ?? '#8a93a6'),
         };
         items.push(item);
         byId.set(id, item);
@@ -14237,7 +17410,7 @@ window.__ModuleLoader__.load({
         const x2 = to.x;
         const y2 = to.y + to.h / 2;
         const bend = Math.max(24, (x2 - x1) / 2);
-        segments.push({ from: edge.from, to: edge.to, x1, y1, x2, y2, bend, minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minY: Math.min(y1, y2), maxY: Math.max(y1, y2) });
+        segments.push({ from: edge.from, to: edge.to, isGpuJobEdge: to.isGpuJob === true, x1, y1, x2, y2, bend, minX: Math.min(x1, x2), maxX: Math.max(x1, x2), minY: Math.min(y1, y2), maxY: Math.max(y1, y2) });
         if (!neighbours.has(edge.from)) neighbours.set(edge.from, new Set());
         if (!neighbours.has(edge.to)) neighbours.set(edge.to, new Set());
         neighbours.get(edge.from).add(edge.to);
@@ -14245,7 +17418,9 @@ window.__ModuleLoader__.load({
       }
       const childCount = new Map();
       for (const edge of edges) {
-        if (!byId.has(edge.from) || !byId.has(edge.to)) continue;
+        const from = byId.get(edge.from);
+        const to = byId.get(edge.to);
+        if (!from || !to || to.isGpuJob === true) continue;
         childCount.set(edge.from, (childCount.get(edge.from) ?? 0) + 1);
       }
       const sortedByX = items.slice().sort((a, b) => (a.x - b.x) || (a.y - b.y));
@@ -14424,7 +17599,10 @@ window.__ModuleLoader__.load({
           ctx.fillText(truncateForWidth(ctx, item.title, item.w - 24), item.x + 12, item.y + 26);
           ctx.font = '10px system-ui, -apple-system, "Segoe UI", sans-serif';
           ctx.fillStyle = theme.muted;
-          ctx.fillText(truncateForWidth(ctx, (item.statusLabel ?? item.status) + ' · ' + item.id, item.w - 24), item.x + 12, item.y + 52);
+          const metaLine = item.isGpuJob && item.subtitle
+            ? (item.statusLabel ?? item.status) + ' · ' + item.subtitle + (item.unconfirmed ? ' ⚠' : '')
+            : (item.statusLabel ?? item.status) + ' · ' + item.id + (item.subtitle ? ' · ' + item.subtitle : '');
+          ctx.fillText(truncateForWidth(ctx, metaLine, item.w - 24), item.x + 12, item.y + 52);
         }
       }
       ctx.globalAlpha = 1;
@@ -14465,7 +17643,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, gpuJobCount = 0, showGpuJobs = false, onToggleGpuJobs, gpuJobStatsByParent = null, active = true, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -14480,8 +17658,12 @@ window.__ModuleLoader__.load({
       const zoomTimerRef = React.useRef(null);
       React.useEffect(() => () => {
         if (zoomTimerRef.current !== null) { clearTimeout(zoomTimerRef.current); zoomTimerRef.current = null; }
+        if (frameRef.current !== 0) {
+          const cancel = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
+          cancel(frameRef.current);
+          frameRef.current = 0;
+        }
       }, []);
-      const [hoverId, setHoverId] = React.useState(null);
       // Node search: '#' jumps here, Enter selects + centers, the painter draws a
       // dashed ring around the hit so a large DAG is navigable without scrolling.
       const searchRef = React.useRef(null);
@@ -14500,7 +17682,10 @@ window.__ModuleLoader__.load({
       const safeNodes = Array.isArray(nodes) ? nodes : [];
       const safeEdges = Array.isArray(edges) ? edges : [];
 
-      const scene = React.useMemo(() => buildDagScene({ nodes: safeNodes, edges: safeEdges, layout: safeLayout, t }), [safeNodes, safeEdges, safeLayout, t]);
+      const scene = React.useMemo(
+        () => buildDagScene({ nodes: safeNodes, edges: safeEdges, layout: safeLayout, gpuJobStatsByParent, t }),
+        [safeNodes, safeEdges, safeLayout, gpuJobStatsByParent, t],
+      );
       sceneRef.current = scene;
 
       // The lineage "line": EVERY ancestor of the selected node plus its direct
@@ -14640,7 +17825,7 @@ window.__ModuleLoader__.load({
 
       const matchSearch = (query) => matchDagNodes(sceneRef.current?.items ?? [], query);
 
-      const focusMatch = (matches, index) => {
+      const focusMatch = React.useCallback((matches, index) => {
         const id = matches[index] ?? null;
         setSearchHitId(id);
         setSearchIndex(index);
@@ -14651,9 +17836,11 @@ window.__ModuleLoader__.load({
           onSelect(id);
           centerOnNode(id);
         }
-      };
+      }, [centerOnNode, onSelect, t]);
 
+      const lastSearchedQueryRef = React.useRef('');
       const runSearch = React.useCallback(() => {
+        lastSearchedQueryRef.current = searchQuery;
         const matches = matchSearch(searchQuery);
         setSearchMatches(matches);
         if (matches.length === 0) {
@@ -14663,44 +17850,50 @@ window.__ModuleLoader__.load({
           return;
         }
         focusMatch(matches, 0);
-      }, [searchQuery, centerOnNode, onSelect, t]);
+      }, [searchQuery, focusMatch, t]);
 
       const nextSearchMatch = React.useCallback((delta = 1) => {
         if (searchMatches.length === 0) { runSearch(); return; }
         const next = (searchIndex + delta + searchMatches.length) % searchMatches.length;
         focusMatch(searchMatches, next);
-      }, [searchMatches, searchIndex, runSearch, t]);
+      }, [searchMatches, searchIndex, runSearch, focusMatch]);
 
       React.useEffect(() => {
-        if (typeof window === 'undefined') return undefined;
+        if (active === false || typeof window === 'undefined') return undefined;
         const onKey = (event) => {
+          if (active === false) return;
           const target = event?.target;
           const typing = target && typeof target.closest === 'function'
             && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
+          if (event.key === 'Escape' && searchRef.current !== null && document.activeElement === searchRef.current) {
+            lastSearchedQueryRef.current = '';
+            setSearchQuery('');
+            setSearchHitId(null);
+            setSearchMatches([]);
+            setSearchNote('');
+            searchRef.current.blur();
+            return;
+          }
+          if (typing) return;
+          const modalOpen = typeof document !== 'undefined' && document.querySelector?.('.rl-modal, [role="dialog"]') !== null;
+          if (modalOpen) return;
           if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'f') {
-            if (searchRef.current === null) return;
+            if (!searchRef.current || searchRef.current.offsetParent === null) return;
             event.preventDefault();
             searchRef.current.focus();
             searchRef.current.select?.();
             return;
           }
-          if (typing) return;
           if (event.key === '/' || event.key === '#') {
-            if (searchRef.current === null) return;
+            if (!searchRef.current || searchRef.current.offsetParent === null) return;
             event.preventDefault();
             searchRef.current.focus();
             return;
           }
-          if (event.key === 'Escape' && searchRef.current !== null && document.activeElement === searchRef.current) {
-            setSearchQuery('');
-            setSearchHitId(null);
-            setSearchNote('');
-            searchRef.current.blur();
-          }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-      }, []);
+      }, [active]);
 
       React.useEffect(() => {
         if (fittedRef.current) return;
@@ -14709,7 +17902,7 @@ window.__ModuleLoader__.load({
         fit();
       }, [fit, safeLayout.width, safeLayout.height]);
 
-      React.useEffect(() => { schedule(); }, [scene, selectedId, now, busyKey, schedule]);
+      React.useEffect(() => { schedule(); }, [scene, selectedId, schedule]);
 
       // Repaint when the shell switches theme: the palette is read from tokens at
       // paint time, so an unobserved class change would leave stale colours.
@@ -14790,7 +17983,7 @@ window.__ModuleLoader__.load({
         if (event?.button !== 0) return;
         dragRef.current = { startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
         movedRef.current = 0;
-        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch (error) { reportClientFault('canvas.dragCapture', error); }
       };
       const onPointerMove = (event) => {
         const drag = dragRef.current;
@@ -14806,7 +17999,6 @@ window.__ModuleLoader__.load({
         const id = hit === null ? null : hit.id;
         if (id !== viewRef.current.hoverId) {
           viewRef.current.hoverId = id;
-          setHoverId(id);
           schedule();
         }
       };
@@ -14815,7 +18007,7 @@ window.__ModuleLoader__.load({
         dragRef.current = null;
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        } catch { /* ignore */ }
+        } catch (error) { reportClientFault('canvas.dragRelease', error); }
       };
       const onClick = (event) => {
         if (movedRef.current > 4) { movedRef.current = 0; return; }
@@ -14831,17 +18023,21 @@ window.__ModuleLoader__.load({
       const closeMenu = React.useCallback(() => { setMenu(null); setOpenSubmenuKey(null); }, []);
       React.useEffect(() => {
       if (menu === null) return undefined;
-      const onDocPointer = () => setMenu(null);
-      const onDocKey = (event) => { if (event.key === 'Escape') setMenu(null); };
+      const onDocPointer = () => closeMenu();
+      const onDocKey = (event) => { if (event.key === 'Escape') closeMenu(); };
       document.addEventListener('pointerdown', onDocPointer);
       document.addEventListener('keydown', onDocKey);
       return () => {
         document.removeEventListener('pointerdown', onDocPointer);
         document.removeEventListener('keydown', onDocKey);
       };
-      }, [menu]);
+      }, [menu, closeMenu]);
 
         const onContextMenu = (event) => {
+        const targetEl = event?.target && typeof event.target.closest === 'function'
+          ? event.target
+          : event?.target?.parentElement;
+        if (targetEl?.closest?.('input, textarea, .rl-dag-search, .rl-dag-hud, .rl-menu, .rl-canvas-toolbar, .rl-canvas-search')) return;
         if (typeof event?.preventDefault === 'function') event.preventDefault();
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
         const id = hit === null ? null : hit.id;
@@ -14868,8 +18064,10 @@ window.__ModuleLoader__.load({
         const childCount = sceneRef.current?.childCount?.get(nodeId) ?? 0;
         const sealed = node === null ? false : nodeSealedFlagOf(node);
         const isMerge = node === null ? false : nodeIsMergeOf(node);
+        const isGpuJob = node === null ? false : nodeIsGpuJobOf(node);
         const currentPriority = node === null ? '' : nodePriorityClassOf(node);
-        const actions = nodeActionsOf({ status, childCount, sealed, isMerge });
+        const queued = status === 'planned' && (node?.queued === true || nodeResourceWaitOf(node) !== null);
+        const actions = nodeActionsOf({ status, childCount, sealed, isMerge, queued, isGpuJob });
 
         const builders = {
           child: () => ({ label: t('ws.menu.createChild'), run: () => onSuccessor(nodeId) }),
@@ -14878,7 +18076,7 @@ window.__ModuleLoader__.load({
           trace: () => ({ label: t('ws.menu.trace'), run: () => onOpenTrace(nodeId) }),
           native: () => ({ label: t('ws.menu.native'), run: () => onOpenNative(nodeId, 'trajectory') }),
           start: () => ({ label: t('ws.menu.start'), run: () => onNodeAction('node.start', nodeId) }),
-          cancel: () => ({ label: t('ws.menu.cancel'), run: () => onNodeAction('node.cancel', nodeId) }),
+          cancel: () => ({ label: t(queued ? 'ws.cancel.queue' : 'ws.menu.cancel'), run: () => onNodeAction('node.cancel', nodeId) }),
           continue: () => ({ label: t('ws.menu.continue'), run: () => onContinue(nodeId) }),
           merge: () => ({ label: t('ws.menu.createMerge'), run: () => { if (typeof onOpenMergeCreate === 'function') onOpenMergeCreate(nodeId); } }),
           approve: () => ({ label: t('ws.menu.approve'), run: () => onProposalAction('approve', nodeId) }),
@@ -14930,8 +18128,8 @@ window.__ModuleLoader__.load({
           onContextMenu: (event) => { event?.preventDefault?.(); event?.stopPropagation?.(); },
         },
         headLabel === '' ? null : h('div', { className: 'rl-dag-menu-head' }, headLabel),
-        items.map((item) => {
-          if (item?.kind === 'separator') return h('div', { key: 'sep-' + depth + '-' + Math.random().toString(36).slice(2, 7), className: 'rl-dag-menu-sep' });
+        items.map((item, itemIndex) => {
+          if (item?.kind === 'separator') return h('div', { key: 'sep-' + depth + '-' + String(item.key ?? itemIndex), className: 'rl-dag-menu-sep' });
           const children = Array.isArray(item.children) ? item.children : [];
           const open = children.length > 0 && openSubmenuKey === item.key;
           return h('div', { key: 'wrap-' + item.key, className: 'rl-dag-menu-wrap' },
@@ -14975,7 +18173,11 @@ window.__ModuleLoader__.load({
         else if (event.key === '+' || event.key === '=') zoomBy(1.2);
         else if (event.key === '-') zoomBy(1 / 1.2);
         else if (event.key === '0') fit();
-        else if (event.key === 'Enter' && selectedId !== null && typeof onOpenNative === 'function') onOpenNative(selectedId, 'trajectory');
+        else if (event.key === 'Enter' && selectedId !== null) {
+          const selectedItem = sceneRef.current?.byId?.get(selectedId);
+          if (selectedItem?.isGpuJob === true && typeof onOpenDetail === 'function') onOpenDetail(selectedId);
+          else if (typeof onOpenNative === 'function') onOpenNative(selectedId, 'trajectory');
+        }
         else return;
         event.preventDefault?.();
         schedule();
@@ -15018,11 +18220,44 @@ window.__ModuleLoader__.load({
             placeholder: t('ws.canvas.searchPlaceholder'),
             'aria-label': t('ws.canvas.searchPlaceholder'),
             title: t('ws.canvas.searchHint'),
-            onInput: (event) => setSearchQuery(event?.target?.value ?? ''),
-            onChange: (event) => setSearchQuery(event?.target?.value ?? ''),
+            onInput: (event) => {
+              const val = event?.target?.value ?? '';
+              setSearchQuery(val);
+              if (val.trim() === '') {
+                lastSearchedQueryRef.current = '';
+                setSearchHitId(null);
+                setSearchMatches([]);
+                setSearchIndex(0);
+                setSearchNote('');
+              } else if (val !== lastSearchedQueryRef.current) {
+                setSearchMatches([]);
+                setSearchHitId(null);
+                setSearchNote('');
+              }
+            },
+            onChange: (event) => {
+              const val = event?.target?.value ?? '';
+              setSearchQuery(val);
+              if (val.trim() === '') {
+                lastSearchedQueryRef.current = '';
+                setSearchHitId(null);
+                setSearchMatches([]);
+                setSearchIndex(0);
+                setSearchNote('');
+              } else if (val !== lastSearchedQueryRef.current) {
+                setSearchMatches([]);
+                setSearchHitId(null);
+                setSearchNote('');
+              }
+            },
             onKeyDown: (event) => {
-              if (event.key === 'Enter') { event.preventDefault(); if (event.shiftKey) nextSearchMatch(-1); else if (searchMatches.length > 0) nextSearchMatch(1); else runSearch(); }
-              if (event.key === 'Escape') { setSearchQuery(''); setSearchHitId(null); setSearchMatches([]); setSearchNote(''); }
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                if (searchQuery !== lastSearchedQueryRef.current || searchMatches.length === 0) runSearch();
+                else if (event.shiftKey) nextSearchMatch(-1);
+                else nextSearchMatch(1);
+              }
+              if (event.key === 'Escape') { lastSearchedQueryRef.current = ''; setSearchQuery(''); setSearchHitId(null); setSearchMatches([]); setSearchNote(''); }
             },
           }),
           h(LabButton, { label: t('ws.canvas.searchGo'), variant: 'ghost', onClick: runSearch, title: t('ws.canvas.searchHint') }),
@@ -15033,6 +18268,13 @@ window.__ModuleLoader__.load({
             variant: railOpen === true ? 'primary' : 'ghost',
             onClick: onToggleRail,
             title: t('ws.rail.toggleHint'),
+          }) : null,
+          gpuJobCount > 0 && typeof onToggleGpuJobs === 'function' ? h(LabButton, {
+            label: t(showGpuJobs === true ? 'ws.canvas.hideGpuJobs' : 'ws.canvas.showGpuJobs', { count: gpuJobCount }),
+            variant: showGpuJobs === true ? 'primary' : 'ghost',
+            testId: 'canvas-toggle-gpu-jobs',
+            onClick: onToggleGpuJobs,
+            title: t('ws.canvas.gpuJobsToggleHint'),
           }) : null,
           h(LabButton, { label: t('ws.canvas.fit'), variant: 'ghost', onClick: fit, title: t('ws.canvas.fit') }),
           h(LabButton, { label: '＋', variant: 'ghost', onClick: () => zoomBy(1.2), title: t('ws.canvas.zoomIn') }),
@@ -15094,6 +18336,8 @@ window.__ModuleLoader__.load({
       const countdown = countdownOf(nodeDeadlineOf(node), now);
       const busy = typeof busyKey === 'string' && busyKey.endsWith(':' + id);
       const isMergeNode = nodeIsMergeOf(node);
+      const isGpuJobNode = nodeIsGpuJobOf(node);
+      const gpuSummary = nodeEffectiveGpuSummaryOf(node, null, t);
       const usage = nodeUsageOf(node);
       const isFleet = nodeIsFleetOf(node);
       const modelLabel = nodeModelLabelOf(node);
@@ -15101,7 +18345,13 @@ window.__ModuleLoader__.load({
       const wait = nodeResourceWaitOf(node);
       const blocked = busy || wait !== null;
       const actions = [];
-      if (status === 'planned') {
+      if (isGpuJobNode) {
+        if (status === 'running') {
+          actions.push({ key: 'cancel', label: t('ws.action.cancel'), run: () => onNodeAction('node.cancel', id) });
+        }
+      } else if (status === 'planned' && wait !== null) {
+        actions.push({ key: 'cancel', label: t('ws.cancel.queue'), run: () => onNodeAction('node.cancel', id) });
+      } else if (status === 'planned') {
         actions.push({ key: 'start', label: t('ws.action.start'), run: () => onNodeAction('node.start', id) });
       } else if (status === 'running') {
         actions.push({ key: 'cancel', label: t('ws.action.cancel'), run: () => onNodeAction('node.cancel', id) });
@@ -15121,10 +18371,9 @@ window.__ModuleLoader__.load({
       } else if (status === 'cancelled') {
         actions.push({ key: 'retry', label: t('ws.retry.cancelled'), run: () => onRetryRequest(id) });
       }
-      // Priority is a human intervention that works on any node: raising a
-      // planned node reorders the next dispatch tick, lowering a blocked branch
-      // freezes it without cancelling work in flight.
-      if (status !== 'proposed') {
+      // Priority is a pre-run scheduling hint accepted by the Host only while a
+      // node is planned or proposed (running and terminal nodes return priority_frozen).
+      if (!isGpuJobNode && (status === 'planned' || status === 'proposed')) {
         const currentClass = nodePriorityClassOf(node);
         if (currentClass !== 'p0') {
           actions.push({
@@ -15145,6 +18394,7 @@ window.__ModuleLoader__.load({
       }
       let className = 'rl-node rl-node-' + status;
       if (isMergeNode) className += ' rl-node-merge';
+      if (isGpuJobNode) className += ' rl-node-gpujob';
       if (isFleet) className += ' rl-node-fleet';
       if (wait !== null) className += ' rl-node-waiting';
       if (selected) className += ' rl-node-selected';
@@ -15164,7 +18414,7 @@ window.__ModuleLoader__.load({
           },
           onDoubleClick: (event) => {
             event?.stopPropagation();
-            onOpenNative(id, 'trajectory');
+            if (!isGpuJobNode) onOpenNative(id, 'trajectory');
           },
           onKeyDown: (event) => {
             if (event?.key !== 'Enter' && event?.key !== ' ') return;
@@ -15191,8 +18441,8 @@ window.__ModuleLoader__.load({
                     key: action.key,
                     type: 'button',
                     className: 'rl-node-action',
-                    disabled: blocked,
-                    title: blocked && wait !== null ? t('ws.cluster.waitHint') : action.label,
+                    disabled: action.key === 'cancel' ? busy : blocked,
+                    title: action.key !== 'cancel' && wait !== null ? t('ws.cluster.waitHint') : action.label,
                     onClick: (event) => {
                       event?.stopPropagation();
                       action.run();
@@ -15211,10 +18461,13 @@ window.__ModuleLoader__.load({
           'span',
           { className: 'rl-node-chips' },
           status === 'proposed' ? h('span', { className: 'rl-chip rl-chip-warn' }, t('ws.proposed.badge')) : null,
+          isGpuJobNode ? h('span', { className: 'rl-chip rl-chip-merge' }, t('ws.gpuJob.badge')) : null,
+          isGpuJobNode && gpuSummary.unconfirmed ? h('span', { className: 'rl-chip rl-chip-warn' }, t('ws.gpuJob.unconfirmedBadge')) : null,
+          gpuSummary.label !== '' ? h('span', { className: 'rl-chip rl-chip-mono' }, gpuSummary.label) : null,
           isMergeNode ? h('span', { className: 'rl-chip rl-chip-merge' }, t('ws.merge.badge')) : null,
           isMergeNode ? h('span', { className: 'rl-chip' }, t('ws.merge.parentCount', { count: nodeParentIdsOf(node).length })) : null,
           isFleet ? h('span', { className: 'rl-chip rl-chip-merge' }, nodeFleetBadgeTextOf(node, t)) : null,
-          needs.map((entry) => h('span', { key: entry?.key, className: 'rl-chip' }, entry?.key + '×' + entry?.amount)),
+          !isGpuJobNode ? needs.map((entry) => h('span', { key: entry?.key, className: 'rl-chip' }, entry?.key + '×' + entry?.amount)) : null,
           status === 'running' && countdown !== null
             ? h(
                 'span',
@@ -15248,22 +18501,32 @@ window.__ModuleLoader__.load({
     function ExplainPanel({ projectId, nodeId, t }) {
       const [open, setOpen] = React.useState(false);
       const [state, setState] = React.useState({ status: 'idle', data: null, error: '' });
+      const abortRef = React.useRef(null);
       const load = React.useCallback(async () => {
+        if (abortRef.current) abortRef.current.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
         setState({ status: 'loading', data: null, error: '' });
         try {
-          const result = await api.fetchExplain(projectId, nodeId);
+          const result = await api.fetchExplain(projectId, nodeId, controller.signal, t);
+          if (controller.signal.aborted) return;
           if (result === null || typeof result !== 'object' || result?.ok === false) {
             throw new Error(result !== null && typeof result === 'object' && typeof result?.message === 'string' ? result?.message : t('ws.explain.error'));
           }
           setState({ status: 'ready', data: result, error: '' });
         } catch (error) {
-          setState({ status: 'error', data: null, error: error instanceof Error ? error.message : String(error) });
+          if (controller.signal.aborted || isAbortError(error)) return;
+          setState({ status: 'error', data: null, error: describeError(error, t) });
         }
       }, [projectId, nodeId, t]);
       React.useEffect(() => {
+        if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
         setOpen(false);
         setState({ status: 'idle', data: null, error: '' });
-      }, [nodeId]);
+        return () => {
+          if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
+        };
+      }, [projectId, nodeId]);
       const chain = state.data !== null && Array.isArray(state.data.causeChain) ? state.data.causeChain : [];
       const events = state.data !== null && Array.isArray(state.data.events) ? state.data.events : [];
       return h(
@@ -15365,8 +18628,57 @@ window.__ModuleLoader__.load({
       return out;
     }
 
-    function NodeInspector({ project, nodes, edges = [], node, now, busyKey, onSave, onAction, onOpenSession, onOpenFiles, onContinue, onSuccessor, onProposalAction, onOpenRun, onRetryRequest, onOpenMergeCreate, onFinishMerge, onEscalate, modelOptions, modelProviders, clusterEnabled, section = null, t }) {
-      const nodeKey = node === null ? '' : nodeIdOf(node);
+    function hasPromptBody(node) {
+      return node?.lean !== true && node?.promptComplete !== false && typeof node?.prompt === 'string'
+        && (finiteNumber(node.promptChars) ?? 0) <= node.prompt.length;
+    }
+
+    function NodeInspector({ project, nodes, edges = [], node: summary, now, busyKey, onSave, onAction, onSelectNode = null, onOpenSession, onOpenFiles, onContinue, onSuccessor, onProposalAction, onOpenRun, onRetryRequest, onOpenMergeCreate, onFinishMerge, onEscalate, modelOptions, modelProviders, clusterEnabled, section = null, t }) {
+      // A separate fetch per open window avoids replacing another node's full
+      // prompt with its 400-character index row when selection changes.
+      const projectId = projectIdOf(project);
+      const nodeKey = nodeIdOf(summary);
+      const isSummaryGpuJob = nodeIsGpuJobOf(summary);
+      const needsFull = !!summary && (
+        !hasPromptBody(summary)
+        || summary.reportAvailable === true
+        || (isSummaryGpuJob && (summary.lean === true || summary.gpuJob?.logsAvailable === true))
+      );
+      const [detail, setDetail] = React.useState(null);
+      const [retryDetail, setRetryDetail] = React.useState(0);
+      const detailKey = `${projectId}:${nodeKey}:${summary?.rev ?? summary?.timestamps?.updatedAt ?? ''}:${summary?.status}:${retryDetail}`;
+      React.useEffect(() => {
+        if (!needsFull || !nodeKey || !projectId) return undefined;
+        const controller = new AbortController();
+        api.fetchNode(projectId, nodeKey, controller.signal, t)
+          .then((data) => {
+            if (controller.signal.aborted) return;
+            const baseNode = data?.node ?? data;
+            const full = baseNode && typeof baseNode === 'object'
+              ? {
+                  ...baseNode,
+                  ...(typeof data?.sealed === 'boolean' ? { sealed: data.sealed } : {}),
+                  ...(typeof data?.isLeaf === 'boolean' ? { isLeaf: data.isLeaf } : {}),
+                }
+              : baseNode;
+            if (nodeIdOf(full) !== nodeKey || (full?.projectId && full.projectId !== projectId) || (!isSummaryGpuJob && !hasPromptBody(full))
+              || (summary.rev != null && full.rev != null && full.rev < summary.rev)) {
+              setDetail({ key: detailKey, failed: true });
+              return;
+            }
+            setDetail({ key: detailKey, node: full });
+          })
+          .catch(error => { reportClientFault('inspector.detail', error); if (!controller.signal.aborted) setDetail({ key: detailKey, failed: true }); });
+        return () => controller.abort();
+      }, [projectId, nodeKey, detailKey, needsFull, isSummaryGpuJob, t]);
+      const currentDetail = needsFull && detail?.key === detailKey ? detail : null;
+      const node = currentDetail?.node ?? summary;
+      const completePrompt = hasPromptBody(node) && (!needsFull || !!currentDetail?.node);
+      const aliveRef = React.useRef(true);
+      React.useEffect(() => {
+        aliveRef.current = true;
+        return () => { aliveRef.current = false; };
+      }, []);
       const [lineageBusy, setLineageBusy] = React.useState(false);
       const [lineageError, setLineageError] = React.useState('');
       const [lineagePreview, setLineagePreview] = React.useState(null);
@@ -15389,11 +18701,11 @@ window.__ModuleLoader__.load({
           anchor.remove();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         } catch (reason) {
-          setLineageError(reason instanceof Error ? reason.message : String(reason));
+          if (aliveRef.current) setLineageError(describeError(reason, t));
         } finally {
-          setLineageBusy(false);
+          if (aliveRef.current) setLineageBusy(false);
         }
-      }, [node, nodes, project, lineageBusy, t]);
+      }, [node, nodes, edges, project, lineageBusy, t]);
       const openLineagePreview = React.useCallback(() => {
         if (node === null) return;
         try {
@@ -15403,7 +18715,7 @@ window.__ModuleLoader__.load({
           setLineageError('');
           setLineagePreview(report);
         } catch (reason) {
-          setLineageError(reason instanceof Error ? reason.message : String(reason));
+          setLineageError(describeError(reason, t));
         }
       }, [node, nodes, edges, project, t]);
       const [promptDraft, setPromptDraft] = React.useState('');
@@ -15412,9 +18724,16 @@ window.__ModuleLoader__.load({
       const [savingField, setSavingField] = React.useState('');
       const [saved, setSaved] = React.useState(false);
       const [saveError, setSaveError] = React.useState('');
+      const [deliverBusy, setDeliverBusy] = React.useState(false);
+      const [deliverNote, setDeliverNote] = React.useState('');
       const [modelDraft, setModelDraft] = React.useState(null);
 
+      const nodeHydrationKey = node === null ? '' : `${nodeKey}:${completePrompt ? 'full' : 'partial'}:${node.rev ?? node.timestamps?.updatedAt ?? ''}`;
+      const [hydratedKey, setHydratedKey] = React.useState('');
+      const syncedBaselineRef = React.useRef({ key: '', prompt: '', criteria: '', timebox: '' });
+
       React.useEffect(() => {
+        setHydratedKey(completePrompt ? nodeHydrationKey : '');
         if (node === null) {
           setPromptDraft('');
           setCriteriaDraft('');
@@ -15422,15 +18741,34 @@ window.__ModuleLoader__.load({
           setModelDraft(null);
           setSaved(false);
           setSaveError('');
+          setDeliverBusy(false);
+          setDeliverNote('');
+          syncedBaselineRef.current = { key: '', prompt: '', criteria: '', timebox: '' };
           return;
         }
-        setModelDraft(nodeModelOf(node));
-        setPromptDraft(nodePromptOf(node));
-        setCriteriaDraft(nodeSuccessCriteriaOf(node));
-        setTimeboxDraft(String(nodeTimeboxMinutesOf(node, project)));
-        setSaved(false);
-        setSaveError('');
-      }, [nodeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+        const baseline = syncedBaselineRef.current;
+        const switchedNode = baseline.key !== nodeKey;
+        const nextPrompt = completePrompt ? nodePromptOf(node) : (switchedNode ? '' : baseline.prompt);
+        const nextCriteria = completePrompt ? nodeSuccessCriteriaOf(node) : (switchedNode ? '' : baseline.criteria);
+        const nextTimebox = String(nodeTimeboxMinutesOf(node, project));
+        if (switchedNode) {
+          setModelDraft(nodeModelOf(node));
+          setPromptDraft(nextPrompt);
+          setCriteriaDraft(nextCriteria);
+          setTimeboxDraft(nextTimebox);
+          setSaved(false);
+          setSaveError('');
+          setDeliverBusy(false);
+          setDeliverNote('');
+        } else {
+          // Capture the previous baseline before the batched updates run.
+          if (completePrompt && !baseline.complete) setModelDraft(nodeModelOf(node));
+          setPromptDraft((prev) => (prev === baseline.prompt ? nextPrompt : prev));
+          setCriteriaDraft((prev) => (prev === baseline.criteria ? nextCriteria : prev));
+          setTimeboxDraft((prev) => (prev === baseline.timebox ? nextTimebox : prev));
+        }
+        syncedBaselineRef.current = { key: nodeKey, complete: completePrompt, prompt: nextPrompt, criteria: nextCriteria, timebox: nextTimebox };
+      }, [nodeKey, nodeHydrationKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
       if (node === null) {
         return h(
@@ -15442,8 +18780,11 @@ window.__ModuleLoader__.load({
       }
 
       const status = nodeStatusOf(node);
-      const editable = status === 'planned' || status === 'proposed';
-      const maxMinutes = Math.round(projectMaxTimeoutMinutes(project));
+      const isGpuJobNode = nodeIsGpuJobOf(node);
+      const gpuSummary = nodeEffectiveGpuSummaryOf(node, project, t);
+      const editable = !isGpuJobNode && (status === 'planned' || status === 'proposed');
+      const maxMinutes = Math.min(Math.round(projectMaxTimeoutMinutes(project)),
+        executionLimits(projectConfig(project).executionMode, project?.executionModes).minutes);
       const timestamps = nodeTimestampsOf(node);
       const createdBy = nodeCreatedByOf(node);
       const createdByLabel = createdBy === ''
@@ -15482,17 +18823,24 @@ window.__ModuleLoader__.load({
       const waiting = wait !== null;
       const blocked = busy || waiting;
 
+      const promptEditable = editable && completePrompt && hydratedKey === nodeHydrationKey;
+      const promptChanged = promptDraft.trim() !== nodePromptOf(node).trim();
+      const criteriaChanged = criteriaDraft.trim() !== nodeSuccessCriteriaOf(node).trim();
       const savePrompt = async () => {
-        if (!editable || savingField !== '') return;
+        if (!promptEditable || savingField !== '' || (!promptChanged && !criteriaChanged)) return;
         const prompt = promptDraft.trim();
-        if (!prompt) {
+        if (promptChanged && !prompt) {
           setSaveError(t('ws.inspector.promptRequired'));
           setSaved(false);
           return;
         }
         setSavingField('prompt');
         setSaveError('');
-        const result = await onSave({ prompt, successCriteria: criteriaDraft.trim() });
+        const result = await onSave({
+          ...(promptChanged ? { prompt } : {}),
+          ...(criteriaChanged ? { successCriteria: criteriaDraft.trim() } : {}),
+        });
+        if (!aliveRef.current) return;
         setSavingField('');
         if (result?.ok) {
           setSaved(true);
@@ -15502,7 +18850,7 @@ window.__ModuleLoader__.load({
         }
       };
       const saveModel = async () => {
-        if (!editable || savingField !== '') return;
+        if (!promptEditable || savingField !== '') return;
         setSavingField('model');
         setSaveError('');
         const payload = modelPayloadOf(modelDraft);
@@ -15513,6 +18861,7 @@ window.__ModuleLoader__.load({
           return;
         }
         const result = await onSave({ model: payload });
+        if (!aliveRef.current) return;
         setSavingField('');
         if (result?.ok) setSaved(true);
         else {
@@ -15521,7 +18870,7 @@ window.__ModuleLoader__.load({
         }
       };
       const saveTimebox = async () => {
-        if (!editable || savingField !== '') return;
+        if (!promptEditable || savingField !== '') return;
         const minutes = parseInteger(timeboxDraft, 0);
         if (minutes < 1 || minutes > maxMinutes) {
           setSaveError(t('ws.inspector.timebox.invalid', { max: maxMinutes }));
@@ -15531,6 +18880,7 @@ window.__ModuleLoader__.load({
         setSavingField('timebox');
         setSaveError('');
         const result = await onSave({ timeboxMinutes: minutes });
+        if (!aliveRef.current) return;
         setSavingField('');
         if (result?.ok) {
           setSaved(true);
@@ -15540,9 +18890,82 @@ window.__ModuleLoader__.load({
         }
       };
 
+      if (isGpuJobNode) {
+        const gpuSections = [
+          h(GpuJobInspectorSection, {
+            node,
+            nodes,
+            busy,
+            loadingDetail: needsFull && currentDetail === null,
+            detailFailed: currentDetail?.failed === true,
+            onRetryDetail: () => setRetryDetail((value) => value + 1),
+            onCancel: (id) => onAction('node.cancel', id),
+            onSelectNode,
+            t,
+          }),
+          termination !== null
+            ? h(
+                'div',
+                { className: 'rl-section' },
+                h('h3', { className: 'rl-section-title' }, t('ws.termination.title')),
+                h(TerminationPanel, { termination, onOpenRun, t }),
+              )
+            : null,
+          h(
+            'div',
+            { className: 'rl-section' },
+            h('h3', { className: 'rl-section-title' }, t('ws.inspector.timestamps')),
+            h(LabInfoRow, { label: t('ws.inspector.createdAt'), value: formatDateTime(timestamps.createdAt, t) }),
+            finiteNumber(timestamps.startedAt) !== null
+              ? h(LabInfoRow, { label: t('ws.inspector.startedAt'), value: formatDateTime(timestamps.startedAt, t) })
+              : null,
+            finiteNumber(timestamps.completedAt) !== null
+              ? h(LabInfoRow, { label: t('ws.inspector.completedAt'), value: formatDateTime(timestamps.completedAt, t) })
+              : null,
+          ),
+          errorMessage || firstString(nodeErrorOf(node).code) !== ''
+            ? h(
+                'div',
+                { className: 'rl-section' },
+                h('h3', { className: 'rl-section-title' }, t('ws.inspector.errorLabel')),
+                h(LabErrorAlert, {
+                  ...formatClientErrorParts(nodeErrorOf(node), t),
+                  t,
+                }),
+              )
+            : null,
+        ].filter(Boolean);
+        return h(
+          'aside',
+          { className: 'rl-inspector' + (section ? ' rl-inspector-sectioned' : ''), 'aria-label': t('ws.inspector.title') },
+          h(
+            'div',
+            { className: 'rl-inspector-head' },
+            h('h2', { className: 'rl-inspector-title' }, nodeTitleOf(node, t)),
+            h('span', { className: 'rl-chip rl-chip-merge' }, t('ws.gpuJob.badge')),
+            h(
+              'span',
+              { className: 'rl-status-pill' + (status === 'failed' ? ' rl-status-failed' : '') },
+              h(StatusDot, { status }),
+              gpuJobStatusLabelOf(status, t),
+            ),
+            h('span', { className: 'rl-inspector-id' }, nodeIdOf(node)),
+          ),
+          ...gpuSections,
+        );
+      }
+
       // The inspector body is a flat list of sections; a floating window shows one
       // slice per tab so the operator does not scroll one endless column.
       const inspectorBody = [
+        gpuSummary.label !== ''
+          ? h(
+              'div',
+              { className: 'rl-section' },
+              h('h3', { className: 'rl-section-title' }, t('ws.gpu.accountingTitle')),
+              h('p', { className: 'rl-hint' }, gpuSummary.label),
+            )
+          : null,
         proposal !== null
           ? h(ProposalPanel, { proposal, t })
           : null,
@@ -15556,7 +18979,7 @@ window.__ModuleLoader__.load({
                 ? h(LabInfoRow, { label: t('ws.model.source'), value: t(modelSourceLabelKeyOf(resolvedModelSource)) })
                 : null,
               editable
-                ? h(ModelPicker, { model: modelDraft, onChange: setModelDraft, modelOptions, modelProviders, disabled: savingField !== '', t })
+                ? h(ModelPicker, { model: modelDraft, onChange: setModelDraft, modelOptions, modelProviders, disabled: !promptEditable || savingField !== '', t })
                 : null,
               editable
                 ? h(
@@ -15564,7 +18987,7 @@ window.__ModuleLoader__.load({
                     { className: 'rl-form-actions' },
                     h(LabButton, {
                       label: savingField === 'model' ? t('ws.settings.saving') : t('ws.inspector.saveModel'),
-                      disabled: savingField !== '',
+                      disabled: !promptEditable || savingField !== '',
                       onClick: saveModel,
                     }),
                   )
@@ -15585,6 +19008,10 @@ window.__ModuleLoader__.load({
               firstString(wait.machineId) ? h(LabInfoRow, { label: t('ws.cluster.machine'), value: firstString(wait.machineId), mono: true }) : null,
               h('p', { className: 'rl-hint' }, t('ws.cluster.waitHint')),
               clusterEnabled === true ? h('p', { className: 'rl-hint' }, t('ws.cluster.waitSchedulerHint')) : null,
+              status === 'planned' ? h(LabButton, {
+                label: t('ws.cancel.queue'), variant: 'ghost', disabled: busy,
+                onClick: () => onAction('node.cancel', nodeKeyId),
+              }) : null,
             )
           : null,
         lease !== null
@@ -15648,7 +19075,7 @@ window.__ModuleLoader__.load({
         (() => {
           const execution = asObject(node?.execution);
           const profile = firstString(execution.profile);
-          const executionConfig = asObject(asObject(project.config).execution);
+          const executionConfig = asObject(projectConfig(project).execution);
           const profiles = Object.keys(asObject(executionConfig.profiles));
           if (profile === '') return null;
           return h(
@@ -15673,6 +19100,7 @@ window.__ModuleLoader__.load({
                       setSavingField('execution');
                       setSaveError('');
                       Promise.resolve(onSave({ executionProfile: next })).then((result) => {
+                        if (!aliveRef.current) return;
                         setSavingField('');
                         if (result && result?.ok) setSaved(true);
                         else setSaveError(result?.error || t('ws.inspector.error'));
@@ -15684,7 +19112,7 @@ window.__ModuleLoader__.load({
             h('p', { className: 'rl-hint' }, t('ws.execution.profileHint')),
           );
         })(),
-        h(ExecutionTraceSection, { node, t }),
+        h(ExecutionTraceSection, { projectId, node, t }),
         h(NativeSessionPanel, { node, onOpenSession: (sessionId, view) => onOpenSession(sessionId, view, nodeKeyId), onOpenFiles: () => onOpenFiles(nodeKeyId), t }),
         isMergeNode
           ? h(MergeSection, { node, nodes, busy, onFinish: () => onFinishMerge(nodeKeyId), t })
@@ -15741,12 +19169,17 @@ window.__ModuleLoader__.load({
           'div',
           { className: 'rl-section' },
           h('h3', { className: 'rl-section-title' }, t('ws.inspector.prompt')),
+          !completePrompt ? h('div', { className: 'rl-form-row' },
+            currentDetail?.failed
+              ? h('span', { role: 'alert', className: 'rl-error-text' }, t('ws.inspector.detailUnavailable'))
+              : h('span', { role: 'status', className: 'rl-hint' }, t('common.loading')),
+            currentDetail?.failed ? h(LabButton, { variant: 'ghost', label: t('common.retry'), onClick: () => setRetryDetail((value) => value + 1) }) : null) : null,
           h(LabTextarea, {
             value: promptDraft,
             placeholder: t('ws.inspector.prompt.placeholder'),
             ariaLabel: t('ws.inspector.prompt'),
             rows: 5,
-            disabled: !editable,
+            disabled: !promptEditable,
             onChange: (event) => {
               setPromptDraft(event?.target.value);
               setSaved(false);
@@ -15760,7 +19193,7 @@ window.__ModuleLoader__.load({
             placeholder: t('ws.inspector.successCriteria.placeholder'),
             ariaLabel: t('ws.inspector.successCriteria'),
             rows: 3,
-            disabled: !editable,
+            disabled: !promptEditable,
             onChange: (event) => {
               setCriteriaDraft(event?.target.value);
               setSaved(false);
@@ -15773,7 +19206,7 @@ window.__ModuleLoader__.load({
             h(LabButton, {
               label: savingField === 'prompt' ? t('ws.inspector.saving') : t('ws.inspector.savePrompt'),
               variant: 'primary',
-              disabled: !editable || savingField !== '',
+              disabled: !promptEditable || savingField !== '' || (!promptChanged && !criteriaChanged),
               onClick: savePrompt,
             }),
           ),
@@ -15799,7 +19232,7 @@ window.__ModuleLoader__.load({
             }),
             h(LabButton, {
               label: savingField === 'timebox' ? t('ws.inspector.saving') : t('ws.inspector.saveTimebox'),
-              disabled: !editable || savingField !== '',
+              disabled: !promptEditable || savingField !== '',
               onClick: saveTimebox,
             }),
           ),
@@ -15810,14 +19243,14 @@ window.__ModuleLoader__.load({
           ? h(
               'div',
               { className: 'rl-section' },
-              h(NeedsEditor, {
-                key: 'needs-' + nodeKeyId,
+              promptEditable && node.lean !== true ? h(NeedsEditor, {
+                key: 'needs-' + nodeHydrationKey,
                 node,
                 project,
                 busy,
                 onSave: (needs) => onSave({ needs }),
                 t,
-              }),
+              }) : h('p', { className: 'rl-hint' }, t(currentDetail?.failed ? 'ws.inspector.detailUnavailable' : 'common.loading')),
             )
           : null,
 
@@ -15879,7 +19312,36 @@ window.__ModuleLoader__.load({
           projectWorktreeRoot(project)
             ? h(LabInfoRow, { label: t('ws.inspector.worktreeRoot'), value: projectWorktreeRoot(project), mono: true })
             : null,
+          nodeHeadCommitOf(node)
+            ? h('div', { className: 'rl-form-actions', style: { marginTop: '8px' } },
+                h(LabButton, {
+                  label: deliverBusy ? t('ws.deliver.running') : t('ws.deliver.button'),
+                  variant: 'ghost',
+                  disabled: deliverBusy,
+                  onClick: async () => {
+                    setDeliverBusy(true);
+                    setDeliverNote('');
+                    try {
+                      const res = await api.command({ type: 'project.deliver', projectId: projectIdOf(project), nodeId: nodeKeyId, applyToWorkdir: true }, undefined, t);
+                      if (!aliveRef.current) return;
+                      if (res?.skipped === true || (res?.appliedToMain !== true && res?.branchUpdated === false)) {
+                        setDeliverNote(res?.warning || t('ws.deliver.failed', { error: t('ws.deliver.skipped') }));
+                      } else {
+                        setDeliverNote(t('ws.deliver.done', { node: res?.nodeId || nodeKeyId, branch: res?.deliveryBranch || 'metainfer/deliver', applied: res?.appliedToMain ? t('common.yes') : t('common.no') }) + (res?.warning ? ' — ' + res.warning : ''));
+                      }
+                    } catch (err) {
+                      if (!aliveRef.current) return;
+                      setDeliverNote(t('ws.deliver.failed', { error: describeError(err, t) }));
+                    } finally {
+                      if (aliveRef.current) setDeliverBusy(false);
+                    }
+                  },
+                }),
+              )
+            : null,
+          deliverNote !== '' ? h('p', { className: 'rl-hint' }, deliverNote) : null,
         ),
+        h(ParentGpuJobsSection, { node, nodes, onSelectNode, t }),
 
         h(
           'div',
@@ -15899,12 +19361,15 @@ window.__ModuleLoader__.load({
             : null,
         ),
 
-        errorMessage
+        errorMessage || firstString(nodeErrorOf(node).code) !== ''
           ? h(
               'div',
               { className: 'rl-section' },
               h('h3', { className: 'rl-section-title' }, t('ws.inspector.errorLabel')),
-              h('p', { className: 'rl-error-text' }, errorMessage),
+              h(LabErrorAlert, {
+                ...formatClientErrorParts(nodeErrorOf(node), t),
+                t,
+              }),
             )
           : null,
 
@@ -15975,11 +19440,12 @@ window.__ModuleLoader__.load({
 
     /** In-app preview of the lineage report (no download needed). */
     function LineageModal({ open, report, geometry, onGeometry, onClose, onDownload, busy, t }) {
+      const reportText = open === true && report !== null ? report.text : '';
+      const content = React.useMemo(() => (reportText ? renderMarkdownBlocks(reportText) : null), [reportText]);
       if (open !== true || report === null) return null;
       const box = geometry !== null && typeof geometry === 'object'
         ? geometry
         : { x: 220, y: 96, w: 720, h: 560 };
-      const content = React.useMemo(() => renderMarkdownBlocks(report.text), [report.text]);
       return h(FloatWindow, {
         geometry: box,
         zIndex: box.z ?? 34,
@@ -16169,6 +19635,7 @@ window.__ModuleLoader__.load({
           record?.error,
         ]);
       } catch (error) {
+        reportClientFault('report.serialize', error);
         return String(record?.seq) + ':' + String(record?.kind);
       }
     }
@@ -16192,11 +19659,12 @@ window.__ModuleLoader__.load({
       try {
         return JSON.stringify(value, null, 2);
       } catch (error) {
+        reportClientFault('report.format', error);
         return String(value);
       }
     }
 
-    /** Remote GPU fleet editor (SSH + containers + NFS path maps). */
+    /** Remote GPU fleet editor (direct SSH, legacy containers and NFS path maps). */
     function FleetEditor({ fleet, open, onToggle, onField, onMachine, onAddMachine, onRemoveMachine, onDevice, onAddDevice, onRemoveDevice, onPath, onAddPath, onRemovePath, onLabel, onAddLabel, onRemoveLabel, t }) {
       const pathRows = (listField, machineKey, rows, keyPrefix) =>
         h(
@@ -16330,32 +19798,24 @@ window.__ModuleLoader__.load({
                         })),
                       h(LabField, { label: t('ws.clusterConfig.fleet.container.runtime') },
                         h(LabSelect, {
-                          value: machine.containerRuntime,
+                          value: machine.containerRuntime || 'docker',
                           ariaLabel: t('ws.clusterConfig.fleet.container.runtime') + ' ' + machine.key,
-                          options: CLUSTER_FLEET_RUNTIMES.map((runtime) => ({ value: runtime, label: runtime })),
+                          options: CLUSTER_FLEET_RUNTIMES.map((runtime) => ({
+                            value: runtime, label: runtime === 'none' ? t('ws.clusterConfig.fleet.direct') : runtime,
+                          })),
                           onChange: (event) => onMachine(machine.key, 'containerRuntime', event?.target.value),
                         })),
                       machine.containerRuntime === 'none'
                         ? h('p', { className: 'rl-hint' }, t('ws.clusterConfig.fleet.baremetal.hint'))
-                        : null,
-                      h(LabField, { label: t('ws.clusterConfig.fleet.container.name') },
-                        h(LabInput, {
-                          value: machine.containerName,
-                          ariaLabel: t('ws.clusterConfig.fleet.container.name') + ' ' + machine.key,
-                          onChange: (event) => onMachine(machine.key, 'containerName', event?.target.value),
-                        })),
-                      h(LabField, { label: t('ws.clusterConfig.fleet.container.workdir') },
-                        h(LabInput, {
-                          value: machine.containerWorkdir,
-                          ariaLabel: t('ws.clusterConfig.fleet.container.workdir') + ' ' + machine.key,
-                          onChange: (event) => onMachine(machine.key, 'containerWorkdir', event?.target.value),
-                        })),
-                      h(LabField, { label: t('ws.clusterConfig.fleet.container.user') },
-                        h(LabInput, {
-                          value: machine.containerUser,
-                          ariaLabel: t('ws.clusterConfig.fleet.container.user') + ' ' + machine.key,
-                          onChange: (event) => onMachine(machine.key, 'containerUser', event?.target.value),
-                        })),
+                        : h(React.Fragment, null,
+                            h('p', { className: 'rl-hint', role: 'status' }, t('ws.clusterConfig.fleet.legacyHint')),
+                            ...[['containerName', 'name'], ['containerWorkdir', 'workdir'], ['containerUser', 'user']].map(([field, key]) => {
+                              const label = t('ws.clusterConfig.fleet.container.' + key);
+                              return h(LabField, { key: field, label }, h(LabInput, {
+                                value: machine[field], ariaLabel: label + ' ' + machine.key,
+                                onChange: event => onMachine(machine.key, field, event.target.value),
+                              }));
+                            })),
                     ),
                     h(LabField, { label: t('ws.clusterConfig.fleet.container.env') },
                       h(LabTextarea, {
@@ -16614,34 +20074,14 @@ window.__ModuleLoader__.load({
         setError('');
       };
       const addFleetMachine = () => {
-        fleetSeqRef.current += 1;
-        setState((previous) => ({
-          ...previous,
-          draft: Object.assign({}, previous.draft, {
-            fleet: Object.assign({}, previous.draft.fleet, {
-              machines: asArray(previous.draft.fleet.machines).concat([{
-                key: 'fleet-machine-' + fleetSeqRef.current,
-                machineId: 'gpu-node-' + String(asArray(previous.draft.fleet.machines).length + 1),
-                masterAddr: '',
-                sshHost: '',
-                sshUser: 'root',
-                sshPort: '22',
-                sshKeyPath: '',
-                sshOptions: '',
-                sshCommand: 'ssh',
-                containerRuntime: 'docker',
-                containerName: '',
-                containerWorkdir: '',
-                containerUser: '',
-                containerEnv: '',
-                devicesMode: 'auto',
-                devices: [],
-                pathMap: [],
-                advancedOpen: false,
-              }]),
-            }),
-          }),
-        }));
+        const sequence = ++fleetSeqRef.current;
+        setState((previous) => {
+          const fleet = previous.draft.fleet;
+          const machines = asArray(fleet.machines);
+          return { ...previous, draft: { ...previous.draft, fleet: {
+            ...fleet, machines: [...machines, newFleetMachineDraft(machines, sequence)],
+          } } };
+        });
         setError('');
         setSuccess('');
       };
@@ -16869,12 +20309,12 @@ window.__ModuleLoader__.load({
         else setSuccess('');
       };
       const openDashboard = () => {
-        if (dashboardUrl === '' || (payload !== null && payload?.config.dashboard === false)) {
+        if (dashboardUrl === '' || (payload !== null && payload?.config.dashboard === false) || !/^https?:\/\//i.test(dashboardUrl)) {
           setError(t('ws.clusterConfig.dashboardUnavailable'));
           return;
         }
         try {
-          if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(dashboardUrl, '_blank');
+          if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(dashboardUrl, '_blank', 'noopener,noreferrer');
           else setError(t('ws.clusterConfig.dashboardUnavailable'));
         } catch (openError) {
           setError(t('ws.clusterConfig.dashboardUnavailable'));
@@ -16920,7 +20360,11 @@ window.__ModuleLoader__.load({
                   mono: true,
                 })
               : null,
-            firstString(status.error) ? h(LabInfoRow, { label: t('ws.clusterConfig.status.error'), value: firstString(status.error) }) : null,
+            firstString(status.error)
+              ? h('div', { className: 'rl-field' },
+                  h('span', { className: 'rl-label' }, t('ws.clusterConfig.status.error')),
+                  h(LabErrorAlert, { ...formatClientErrorParts(status.error, t), t }))
+              : null,
             firstString(status.clusterId) || payload?.config.clusterId
               ? h(LabInfoRow, { label: t('ws.clusterConfig.status.clusterId'), value: firstString(status.clusterId) || payload?.config.clusterId, mono: true })
               : null,
@@ -17355,7 +20799,9 @@ window.__ModuleLoader__.load({
                   : null,
               )
             : h('p', { className: 'rl-hint' }, t('ws.cluster.disabled')),
-          firstString(cluster.error) ? h('p', { className: 'rl-error-text', role: 'alert' }, firstString(cluster.error)) : null,
+          firstString(cluster.error)
+            ? h(LabErrorAlert, { ...formatClientErrorParts(cluster.error, t), t })
+            : null,
           poolKeys.length > 0
             ? h(
                 'div',
@@ -17441,7 +20887,7 @@ window.__ModuleLoader__.load({
                         'div',
                         { key: firstString(machine.machineId) || 'fleet-' + index, className: 'rl-cluster-card' },
                         h('p', { className: 'rl-cluster-line rl-cluster-mono' }, t('ws.cluster.fleet.machine') + ': ' + (firstString(machine.machineId) || '—')),
-                        h('p', { className: 'rl-cluster-line' }, t('ws.cluster.fleet.ssh') + ': ' + (firstString(machine.sshHost) || '—') + (firstString(machine.sshUser) ? '@' + firstString(machine.sshUser) : '')),
+                        h('p', { className: 'rl-cluster-line' }, t('ws.cluster.fleet.ssh') + ': ' + (firstString(machine.sshHost) ? ((firstString(machine.sshUser) ? firstString(machine.sshUser) + '@' : '') + firstString(machine.sshHost)) : '—')),
                         h('p', { className: 'rl-cluster-line' }, t('ws.cluster.fleet.container') + ': ' + firstString(container.runtime) + (firstString(container.name) ? ' / ' + firstString(container.name) : '')),
                         h('p', { className: 'rl-cluster-line' }, t('ws.cluster.fleet.devices')),
                         deviceList(devices),
@@ -17457,8 +20903,11 @@ window.__ModuleLoader__.load({
                                 labelChip.text,
                               )),
                         ),
-                        h('p', { className: 'rl-cluster-line ' + (errorText === '' ? 'rl-hint' : 'rl-cluster-mono') },
-                          t('ws.cluster.fleet.status') + ': ' + (errorText === '' ? t('ws.cluster.fleet.online') : t('ws.cluster.fleet.offline') + ' — ' + errorText)),
+                        errorText === ''
+                          ? h('p', { className: 'rl-cluster-line rl-hint' }, t('ws.cluster.fleet.status') + ': ' + t('ws.cluster.fleet.online'))
+                          : h('div', { className: 'rl-cluster-line' },
+                              h('span', { className: 'rl-hint' }, t('ws.cluster.fleet.status') + ': ' + t('ws.cluster.fleet.offline')),
+                              h(LabErrorAlert, { ...formatClientErrorParts(machine.error, t), t })),
                       );
                     }),
               )
@@ -17511,7 +20960,13 @@ window.__ModuleLoader__.load({
                 const modelLabel = modelLabelOf(attempt.model);
                 const status = firstString(attempt.status);
                 const stopReason = firstString(attempt.stopReason);
-                const errorText = firstString(attempt.error);
+                const rawAttemptError = attempt.error;
+                const hasAttemptError = Boolean(
+                  rawAttemptError && (typeof rawAttemptError === 'string'
+                    ? rawAttemptError.trim() !== ''
+                    : (typeof rawAttemptError === 'object' && (firstString(rawAttemptError.code, rawAttemptError.message) !== ''))),
+                );
+                const attemptErrorParts = hasAttemptError ? formatClientErrorParts(rawAttemptError, t) : null;
                 return h(
                   'div',
                   { key: String(numberOr(attempt.index, index + 1)), className: 'rl-attempt' },
@@ -17529,7 +20984,14 @@ window.__ModuleLoader__.load({
                     { className: 'rl-attempt-meta' },
                     h('span', null, t('ws.attempts.tokens') + ': ' + formatTokenCount(usageTotalOf(usage))),
                     stopReason ? h('span', null, t('ws.attempts.stopReason', { reason: stopReason })) : null,
-                    errorText ? h('span', { className: 'rl-attempt-error' }, t('ws.attempts.error', { message: errorText })) : null,
+                    attemptErrorParts !== null
+                      ? h(LabErrorAlert, {
+                          headline: attemptErrorParts.headline,
+                          diagnostic: attemptErrorParts.diagnostic,
+                          className: 'rl-attempt-error',
+                          t,
+                        })
+                      : null,
                   ),
                 );
               }),
@@ -17551,14 +21013,14 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-report-section' },
         title ? h('h4', { className: 'rl-report-section-title' }, title) : null,
-        h(LabInfoRow, { label: t('ws.usage.total'), value: formatTokenCount(usageTotalOf(record)) }),
-        h(LabInfoRow, { label: t('ws.usage.input'), value: formatTokenCount(record?.inputTokens) }),
-        h(LabInfoRow, { label: t('ws.usage.output'), value: formatTokenCount(record?.outputTokens) }),
+        h(LabInfoRow, { label: t('ws.usage.label.total'), value: formatTokenCount(usageTotalOf(record)) }),
+        h(LabInfoRow, { label: t('ws.usage.label.input'), value: formatTokenCount(record?.inputTokens) }),
+        h(LabInfoRow, { label: t('ws.usage.label.output'), value: formatTokenCount(record?.outputTokens) }),
         finiteNumber(record?.cacheReadTokens) !== null
-          ? h(LabInfoRow, { label: t('ws.usage.cacheRead'), value: formatTokenCount(record?.cacheReadTokens) })
+          ? h(LabInfoRow, { label: t('ws.usage.label.cacheRead'), value: formatTokenCount(record?.cacheReadTokens) })
           : null,
         finiteNumber(record?.cacheWriteTokens) !== null
-          ? h(LabInfoRow, { label: t('ws.usage.cacheWrite'), value: formatTokenCount(record?.cacheWriteTokens) })
+          ? h(LabInfoRow, { label: t('ws.usage.label.cacheWrite'), value: formatTokenCount(record?.cacheWriteTokens) })
           : null,
       );
     }
@@ -17636,17 +21098,24 @@ window.__ModuleLoader__.load({
 
     /** Create a merge node from 2..4 completed parents. */
     function MergeCreateModal({ project, nodes, initialNodeId, onClose, onSubmit, modelOptions, modelProviders, t }) {
-      const completed = asArray(nodes).filter((node) => nodeStatusOf(node) === 'completed' && !nodeIsMergeOf(node));
+      const completed = asArray(nodes).filter((node) => nodeStatusOf(node) === 'completed' && !nodeIsMergeOf(node) && !nodeIsGpuJobOf(node));
       const [selected, setSelected] = React.useState(
         typeof initialNodeId === 'string' && initialNodeId.length > 0 ? [initialNodeId] : [],
       );
       const [title, setTitle] = React.useState('');
       const [prompt, setPrompt] = React.useState('');
-      const [timebox, setTimebox] = React.useState(String(Math.round(projectDefaultTimeoutMinutes(project))));
+      const maxMinutes = Math.min(Math.round(projectMaxTimeoutMinutes(project)),
+        executionLimits(projectConfig(project).executionMode, project?.executionModes).minutes);
+      const configuredMergeMinutes = finiteNumber(asObject(projectConfig(project).scheduling).mergeTimeboxMinutes);
+      const defaultMergeMinutes = Math.min(
+        maxMinutes,
+        Math.max(1, Math.round(configuredMergeMinutes !== null && configuredMergeMinutes > 0 ? configuredMergeMinutes : 10)),
+      );
+      const [timebox, setTimebox] = React.useState(String(defaultMergeMinutes));
+      const [timeboxTouched, setTimeboxTouched] = React.useState(false);
       const [submitting, setSubmitting] = React.useState(false);
       const [error, setError] = React.useState('');
       const [model, setModel] = React.useState(null);
-      const maxMinutes = Math.round(projectMaxTimeoutMinutes(project));
       const toggle = (id) => {
         setError('');
         setSelected((previous) => {
@@ -17674,7 +21143,7 @@ window.__ModuleLoader__.load({
           parentIds: selected,
           title: title.trim(),
           prompt: prompt.trim(),
-          timeboxMinutes: minutes,
+          ...(timeboxTouched ? { timeboxMinutes: minutes } : {}),
           ...(modelPayload === undefined ? {} : { model: modelPayload }),
         });
         setSubmitting(false);
@@ -17746,7 +21215,10 @@ window.__ModuleLoader__.load({
                   type: 'number',
                   value: timebox,
                   ariaLabel: t('ws.merge.field.timebox'),
-                  onChange: (event) => setTimebox(event?.target.value),
+                  onChange: (event) => {
+                    setTimebox(event?.target.value);
+                    setTimeboxTouched(true);
+                  },
                 })),
             ),
             h(LabField, { label: t('ws.merge.field.prompt') },
@@ -17898,8 +21370,9 @@ window.__ModuleLoader__.load({
     }
 
     /** Delete-project confirmation with the optional worktree removal checkbox. */
-    function DeleteProjectDialog({ projectName, busy, error, onConfirm, onCancel, t }) {
+    function DeleteProjectDialog({ projectName, busy, error, onConfirm, onCancel, canClean = false, checkingHost = false, t }) {
       const [removeWorktrees, setRemoveWorktrees] = React.useState(false);
+      const submitBlocked = busy === true || (removeWorktrees && !canClean);
       React.useEffect(() => {
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
@@ -17930,12 +21403,14 @@ window.__ModuleLoader__.load({
               h('input', {
                 type: 'checkbox',
                 checked: removeWorktrees,
-                disabled: busy === true,
-                onChange: (event) => setRemoveWorktrees(event?.target.checked === true),
+                disabled: busy === true || (!canClean && !removeWorktrees),
+                onChange: (event) => setRemoveWorktrees(canClean && event?.target.checked === true),
               }),
               h('span', null, t('landing.delete.worktrees')),
             ),
-            h('p', { className: 'rl-delete-warning' }, t('landing.delete.warning')),
+            !canClean ? h('p', { className: 'rl-hint', role: 'status' }, t(checkingHost ? 'common.loading' : 'wizard.execution.reloadHost')) : null,
+            h('p', { className: 'rl-hint' }, t('landing.delete.scope')),
+            h('p', { className: 'rl-delete-warning', 'aria-live': 'polite' }, t(removeWorktrees ? 'landing.delete.warningRefs' : 'landing.delete.warning')),
             error ? h('p', { className: 'rl-error-text', role: 'alert' }, t('landing.delete.error') + ': ' + error) : null,
           ),
           h(
@@ -17943,10 +21418,10 @@ window.__ModuleLoader__.load({
             { className: 'rl-modal-foot' },
             h(LabButton, { label: t('landing.delete.cancel'), variant: 'ghost', disabled: busy === true, onClick: onCancel }),
             h(LabButton, {
-              label: busy === true ? t('landing.delete.deleting') : t('landing.delete.confirm'),
+              label: busy === true ? t('landing.delete.deleting') : t(removeWorktrees ? 'landing.delete.confirmRefs' : 'landing.delete.confirm'),
               variant: 'ghost',
-              disabled: busy === true,
-              onClick: () => onConfirm(removeWorktrees),
+              disabled: submitBlocked,
+              onClick: () => { if (!submitBlocked) onConfirm(removeWorktrees); },
             }),
           ),
         ),
@@ -18017,10 +21492,380 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** Full-permission autonomous mode confirmation and configuration dialog. */
+    function AutonomousConfirmModal({ project, auto, busy, onConfirm, onClose, t }) {
+      const limits = autoLimitsOf(auto, project);
+      const initial = React.useMemo(() => autoAutonomyOf(auto, project), [auto, project]);
+      const [goal, setGoal] = React.useState(() => initial.goal);
+      const [goalPolicy, setGoalPolicy] = React.useState(() => initial.goalPolicy);
+      const [maxRecoveries, setMaxRecoveries] = React.useState(() => String(initial.maxRecoveries));
+      const [extraPhases, setExtraPhases] = React.useState(() => String(initial.extraPhases));
+      const [resumeOnRestart, setResumeOnRestart] = React.useState(() => initial.resumeOnRestart);
+      const [submitError, setSubmitError] = React.useState('');
+
+      React.useEffect(() => {
+        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
+        const onKeyDown = (event) => {
+          if (event?.key === 'Escape' && busy !== true && typeof onClose === 'function') onClose();
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+      }, [busy, onClose]);
+
+      const validation = buildAutonomousStartPayload(projectIdOf(project), {
+        goal,
+        goalPolicy,
+        maxRecoveries,
+        extraPhases,
+        resumeOnRestart,
+      });
+      const briefPreview = firstString(asObject(project).brief).trim();
+      const trimmedGoalLen = typeof goal === 'string' ? goal.trim().length : 0;
+      const validationMessage = !validation.ok
+        ? t(validation.errorKey, {
+            max: AUTONOMY_GOAL_MAX_CHARS,
+            min: validation.field === 'extraPhases' ? AUTONOMY_MIN_EXTRA_PHASES : AUTONOMY_MIN_RECOVERIES,
+            limit: validation.field === 'extraPhases' ? AUTONOMY_MAX_EXTRA_PHASES : AUTONOMY_MAX_RECOVERIES,
+          })
+        : '';
+      const errorText = submitError || validationMessage;
+
+      const handleConfirm = () => {
+        if (busy === true) return;
+        if (!validation.ok) {
+          setSubmitError(validationMessage);
+          return;
+        }
+        setSubmitError('');
+        if (typeof onConfirm === 'function') onConfirm(validation.payload);
+      };
+
+      return h(
+        'div',
+        { className: 'rl-overlay-layer rl-overlay-layer-confirm' },
+        h(
+          'div',
+          {
+            className: 'rl-modal rl-modal-autonomy',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': t('ws.auto.autonomous.confirmTitle'),
+            'data-testid': 'autonomous-confirm-modal',
+          },
+          h(
+            'div',
+            { className: 'rl-modal-head' },
+            h('h2', { className: 'rl-modal-title' }, t('ws.auto.autonomous.confirmTitle')),
+            h(LabButton, { label: '✕', variant: 'ghost', title: t('ws.auto.cancel'), disabled: busy === true, onClick: onClose }),
+          ),
+          h(
+            'div',
+            { className: 'rl-modal-body' },
+            h('p', { className: 'rl-modal-note' }, t('ws.auto.autonomous.confirmIntro')),
+            h(
+              'div',
+              { className: 'rl-autonomy-notice' },
+              h('p', { className: 'rl-autonomy-notice-title' }, t('ws.auto.autonomous.scopeTitle')),
+              h(
+                'ul',
+                { className: 'rl-budget-list' },
+                h('li', null, t('ws.auto.autonomous.scope.approve')),
+                h('li', null, t('ws.auto.autonomous.scope.recover')),
+                h('li', null, t('ws.auto.autonomous.scope.goal')),
+                h('li', null, t('ws.auto.autonomous.scope.bounds')),
+              ),
+            ),
+            h(
+              'ul',
+              { className: 'rl-budget-list' },
+              h('li', null, t('ws.auto.budget.cycles', { count: limits.maxCycles })),
+              h('li', null, t('ws.auto.budget.wallClock', { hours: formatHoursFromMs(limits.maxWallClockMs) })),
+              h('li', null, t('ws.auto.budget.nodes', { count: limits.maxNodes })),
+              h('li', null, t('ws.auto.budget.idle', { count: limits.idleCycleLimit })),
+              limits.maxTokens > 0
+                ? h('li', null, t('ws.auto.tokens', { used: formatTokenCount(numberOr(asObject(auto).tokensUsed, 0)), max: formatTokenCount(limits.maxTokens) }))
+                : null,
+              limits.maxCostUsd > 0
+                ? h('li', null, t('ws.auto.cost', { used: formatUsdAmount(numberOr(asObject(auto).costUsed, 0)), max: formatUsdAmount(limits.maxCostUsd) }))
+                : null,
+            ),
+            h(
+              LabField,
+              {
+                label: t('ws.auto.autonomous.goalLabel'),
+                hint: t('ws.auto.autonomous.goalHint', {
+                  count: trimmedGoalLen,
+                  max: AUTONOMY_GOAL_MAX_CHARS,
+                }) + (briefPreview ? ' · ' + t('ws.auto.autonomous.briefFallback', { brief: briefPreview.length > 80 ? briefPreview.slice(0, 80) + '…' : briefPreview }) : ''),
+              },
+              h('textarea', {
+                className: 'rl-textarea',
+                'data-testid': 'autonomous-goal-input',
+                value: goal,
+                rows: 3,
+                maxLength: AUTONOMY_GOAL_MAX_CHARS,
+                placeholder: t('ws.auto.autonomous.goalPlaceholder'),
+                'aria-label': t('ws.auto.autonomous.goalLabel'),
+                disabled: busy === true,
+                spellCheck: false,
+                onChange: (event) => {
+                  setSubmitError('');
+                  setGoal(String(event?.target?.value ?? ''));
+                },
+              }),
+            ),
+            h(
+              LabField,
+              {
+                label: t('ws.auto.autonomous.goalPolicyLabel'),
+                hint: t('ws.auto.autonomous.goalPolicyHint.' + (goalPolicy === 'optimize' ? 'optimize' : 'stop')),
+              },
+              h(
+                'select',
+                {
+                  className: 'rl-select',
+                  'data-testid': 'autonomous-goal-policy',
+                  value: goalPolicy,
+                  'aria-label': t('ws.auto.autonomous.goalPolicyLabel'),
+                  disabled: busy === true,
+                  onChange: (event) => {
+                    setSubmitError('');
+                    setGoalPolicy(event?.target?.value === 'optimize' ? 'optimize' : 'stop');
+                  },
+                },
+                h('option', { value: 'stop' }, t('ws.auto.autonomous.goalPolicy.stop')),
+                h('option', { value: 'optimize' }, t('ws.auto.autonomous.goalPolicy.optimize')),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'rl-autonomy-form-grid' },
+              h(
+                LabField,
+                {
+                  label: t('ws.auto.autonomous.maxRecoveriesLabel'),
+                  hint: t('ws.auto.autonomous.maxRecoveriesHint', { min: AUTONOMY_MIN_RECOVERIES, max: AUTONOMY_MAX_RECOVERIES }),
+                },
+                h('input', {
+                  className: 'rl-input',
+                  type: 'number',
+                  'data-testid': 'autonomous-max-recoveries',
+                  value: maxRecoveries,
+                  min: String(AUTONOMY_MIN_RECOVERIES),
+                  max: String(AUTONOMY_MAX_RECOVERIES),
+                  step: '1',
+                  'aria-label': t('ws.auto.autonomous.maxRecoveriesLabel'),
+                  disabled: busy === true,
+                  onChange: (event) => {
+                    setSubmitError('');
+                    setMaxRecoveries(String(event?.target?.value ?? ''));
+                  },
+                }),
+              ),
+              h(
+                LabField,
+                {
+                  label: t('ws.auto.autonomous.extraPhasesLabel'),
+                  hint: t('ws.auto.autonomous.extraPhasesHint', { min: AUTONOMY_MIN_EXTRA_PHASES, max: AUTONOMY_MAX_EXTRA_PHASES }),
+                },
+                h('input', {
+                  className: 'rl-input',
+                  type: 'number',
+                  'data-testid': 'autonomous-extra-phases',
+                  value: extraPhases,
+                  min: String(AUTONOMY_MIN_EXTRA_PHASES),
+                  max: String(AUTONOMY_MAX_EXTRA_PHASES),
+                  step: '1',
+                  'aria-label': t('ws.auto.autonomous.extraPhasesLabel'),
+                  disabled: busy === true,
+                  onChange: (event) => {
+                    setSubmitError('');
+                    setExtraPhases(String(event?.target?.value ?? ''));
+                  },
+                }),
+              ),
+            ),
+            h(
+              'label',
+              { className: 'rl-delete-option' },
+              h('input', {
+                type: 'checkbox',
+                'data-testid': 'autonomous-resume-restart',
+                checked: resumeOnRestart === true,
+                disabled: busy === true,
+                onChange: (event) => setResumeOnRestart(event?.target?.checked === true),
+              }),
+              h('span', null, t('ws.auto.autonomous.resumeOnRestart')),
+            ),
+            errorText ? h('p', { className: 'rl-error-text', role: 'alert', 'data-testid': 'autonomous-confirm-error' }, errorText) : null,
+          ),
+          h(
+            'div',
+            { className: 'rl-modal-foot' },
+            h(LabButton, { label: t('ws.auto.cancel'), variant: 'ghost', disabled: busy === true, onClick: onClose }),
+            h(LabButton, {
+              label: busy === true ? t('ws.auto.busy') : t('ws.auto.autonomous.start'),
+              variant: 'primary',
+              disabled: busy === true || !validation.ok,
+              className: 'rl-autonomy-confirm-btn',
+              onClick: handleConfirm,
+            }),
+          ),
+        ),
+      );
+    }
+
+    /** Slim live banner shown while full-permission autonomous mode is active or paused. */
+    function AutonomousStatusBar({ auto, project, pendingProposals, busy, deliverBusy = false, onResume, onStop, onViewPending, onLocateNode, onDeliverBest, t }) {
+      const status = autoStatusOf(auto);
+      const strategy = autoStrategyOf(auto, project);
+      if (status === 'off' || strategy !== 'autonomous') return null;
+      const autonomy = autoAutonomyOf(auto, project);
+      const limits = autoLimitsOf(auto, project);
+      const cycles = numberOr(asObject(auto).cycles, 0);
+      const pauseReason = status === 'paused' ? autoPauseReasonOf(auto) : '';
+      const waitingReason = status === 'waiting' ? autoWaitingReasonOf(auto) : '';
+      const pauseDetail = status === 'paused' ? autoPauseDetailOf(auto) : '';
+      const statusLabel = status === 'running'
+        ? t('ws.auto.autonomous.running')
+        : status === 'paused'
+          ? t('ws.auto.autonomous.paused') + (pauseReason ? ' · ' + t(autoPauseLabelKeyOf(pauseReason)) : '')
+          : t(autoWaitingLabelKeyOf(waitingReason));
+      const goalLabel = autonomy.goalReached
+        ? (autonomy.goalPolicy === 'optimize' && status === 'running'
+            ? t('ws.auto.autonomous.goalReachedOptimizing')
+            : t('ws.auto.autonomous.goalReached'))
+        : t('ws.auto.autonomous.goalInProgress');
+      const goalTitle = autonomy.goal || firstString(asObject(project).brief) || '';
+      const recoveryWarn = autonomy.recoveries >= autonomy.maxRecoveries
+        || pauseReason === 'recoveryExhausted'
+        || pauseReason === 'recoveryBlocked';
+      const actionParts = [];
+      if (autonomy.lastAction) actionParts.push(autonomy.lastAction);
+      if (pauseDetail && pauseDetail !== autonomy.lastAction) actionParts.push(pauseDetail);
+      if (status === 'paused' && pauseReason === 'maxNodes') {
+        actionParts.push(t('ws.auto.pause.maxNodesHint', { max: limits.maxNodes }));
+      }
+      const actionText = actionParts.join(' · ');
+
+      return h(
+        'div',
+        {
+          className: 'rl-autonomy-bar rl-autonomy-bar-' + status,
+          role: 'status',
+          'data-testid': 'autonomous-status-bar',
+        },
+        h(
+          'div',
+          { className: 'rl-autonomy-bar-main' },
+          h('span', { className: 'rl-autonomy-badge', 'data-testid': 'autonomous-tier-badge' }, t('ws.mode.autonomous')),
+          h('span', { className: 'rl-autonomy-status', 'data-testid': 'autonomous-status-label' }, statusLabel),
+          h('span', { className: 'rl-autonomy-pill', 'data-testid': 'autonomous-policy-pill' }, t('ws.auto.autonomous.policyShort.' + autonomy.goalPolicy)),
+          h(
+            'span',
+            {
+              className: 'rl-autonomy-pill' + (autonomy.goalReached ? ' rl-autonomy-pill-goal' : ''),
+              'data-testid': 'autonomous-goal-status',
+              title: goalTitle || undefined,
+            },
+            goalLabel,
+          ),
+          h(
+            'span',
+            {
+              className: 'rl-autonomy-pill rl-mono' + (recoveryWarn ? ' rl-autonomy-pill-warn' : ''),
+              'data-testid': 'autonomous-recovery-progress',
+            },
+            t('ws.auto.autonomous.recoveries', { used: autonomy.recoveries, max: autonomy.maxRecoveries }),
+          ),
+          (autonomy.extraPhases > 0 || autonomy.phase > 1)
+            ? h(
+                'span',
+                {
+                  className: 'rl-autonomy-pill rl-mono',
+                  'data-testid': 'autonomous-phase-progress',
+                },
+                t('ws.auto.autonomous.phase', { phase: autonomy.phase, total: 1 + autonomy.extraPhases }),
+              )
+            : null,
+          h('span', { className: 'rl-autonomy-meta rl-mono' }, t('ws.auto.cycles', { count: cycles, max: limits.maxCycles })),
+          autonomy.bestNodeId
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'rl-autonomy-node-btn rl-mono',
+                  'data-testid': 'autonomous-best-node',
+                  title: t('ws.auto.autonomous.locateBestNode', { nodeId: autonomy.bestNodeId }),
+                  onClick: () => { if (typeof onLocateNode === 'function') onLocateNode(autonomy.bestNodeId); },
+                },
+                t('ws.auto.autonomous.bestNode', { nodeId: autonomy.bestNodeId }),
+              )
+            : null,
+          actionText
+            ? h(
+                'span',
+                {
+                  className: 'rl-autonomy-action',
+                  'data-testid': 'autonomous-last-action',
+                  title: actionText,
+                },
+                t('ws.auto.autonomous.lastAction', { text: actionText }),
+              )
+            : null,
+        ),
+        h(
+          'div',
+          { className: 'rl-autonomy-bar-actions' },
+          status === 'paused' && pauseReason === 'goalReached' && autonomy.bestNodeId && typeof onDeliverBest === 'function'
+            ? h(LabButton, {
+                label: deliverBusy === true
+                  ? t('ws.deliver.running')
+                  : t('ws.auto.autonomous.deliverBest', { nodeId: autonomy.bestNodeId }),
+                variant: 'primary',
+                disabled: busy === true || deliverBusy === true,
+                testId: 'autonomous-deliver-best',
+                className: 'rl-autonomy-deliver-btn',
+                onClick: () => onDeliverBest(autonomy.bestNodeId),
+              })
+            : null,
+          status === 'paused'
+            ? h(LabButton, {
+                label: pauseReason === 'goalReached' && autonomy.goalPolicy === 'stop'
+                  ? t('ws.auto.autonomous.continueOptimize')
+                  : t('ws.auto.autonomous.resume'),
+                variant: pauseReason === 'goalReached' && autonomy.bestNodeId && typeof onDeliverBest === 'function' ? 'ghost' : 'primary',
+                disabled: busy === true || deliverBusy === true,
+                className: 'rl-autonomy-resume-btn',
+                onClick: onResume,
+              })
+            : null,
+          status === 'waiting' && (pendingProposals > 0 || waitingReason === 'awaitingConfirmation')
+            ? h(LabButton, {
+                label: t('ws.auto.viewPending'),
+                variant: 'ghost',
+                disabled: busy === true,
+                onClick: onViewPending,
+              })
+            : null,
+          h(LabButton, {
+            label: t('ws.auto.stop'),
+            variant: 'ghost',
+            disabled: busy === true,
+            className: 'rl-autonomy-stop-btn',
+            onClick: onStop,
+          }),
+        ),
+      );
+    }
+
     /** Auto-mode chip with status, runtime/limits and resume/stop controls. */
     function AutoStatusChip({ auto, project, pendingProposals, busy, onResume, onStop, onViewPending, t }) {
       const status = autoStatusOf(auto);
       if (status === 'off') return null;
+      const strategy = autoStrategyOf(auto, project);
+      const isAutonomous = strategy === 'autonomous';
+      const autonomy = isAutonomous ? autoAutonomyOf(auto, project) : null;
       const limits = autoLimitsOf(auto, project);
       const cycles = numberOr(asObject(auto).cycles, 0);
       const startedAt = finiteNumber(asObject(auto).startedAt);
@@ -18033,22 +21878,32 @@ window.__ModuleLoader__.load({
       const costText = limits.maxCostUsd > 0
         ? ' · ' + t('ws.auto.cost', { used: formatUsdAmount(costUsed), max: formatUsdAmount(limits.maxCostUsd) })
         : '';
+      const autonomyMeta = isAutonomous
+        ? [
+            t('ws.auto.autonomous.recoveries', { used: autonomy.recoveries, max: autonomy.maxRecoveries }),
+            (autonomy.extraPhases > 0 || autonomy.phase > 1)
+              ? t('ws.auto.autonomous.phase', { phase: autonomy.phase, total: 1 + autonomy.extraPhases })
+              : '',
+            autonomy.goalReached ? t('ws.auto.autonomous.goalReached') : '',
+            autonomy.lastAction,
+          ].filter(Boolean).join(' · ')
+        : '';
       let label;
       let meta;
       if (status === 'running') {
-        label = t('ws.auto.running');
+        label = t(isAutonomous ? 'ws.auto.autonomous.running' : 'ws.auto.running');
         meta = t('ws.auto.cycles', { count: cycles, max: limits.maxCycles }) + (elapsed ? ' · ' + t('ws.auto.elapsed', { time: elapsed }) : '');
       } else if (status === 'paused') {
-        label = t('ws.auto.paused');
-        meta = t(autoPauseLabelKeyOf(autoPauseReasonOf(auto)));
+        label = t(isAutonomous ? 'ws.auto.autonomous.paused' : 'ws.auto.paused');
+        meta = [t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))), autoPauseDetailOf(auto)].filter(Boolean).join(' · ');
       } else {
         label = t(autoWaitingLabelKeyOf(autoWaitingReasonOf(auto)));
         meta = t('ws.auto.viewPending') + ' ' + String(pendingProposals);
       }
-      meta = (meta ? meta : '') + tokensText + costText;
+      meta = [meta, autonomyMeta].filter(Boolean).join(' · ') + tokensText + costText;
       const actions = [];
       if (status === 'paused') {
-        actions.push(h(LabButton, { key: 'resume', label: t('ws.auto.resume'), variant: 'primary', disabled: busy, onClick: onResume }));
+        actions.push(h(LabButton, { key: 'resume', label: t(isAutonomous ? 'ws.auto.autonomous.resume' : 'ws.auto.resume'), variant: 'primary', disabled: busy, onClick: onResume }));
         actions.push(h(LabButton, { key: 'stop', label: t('ws.auto.stop'), disabled: busy, onClick: onStop }));
       } else if (status === 'running') {
         actions.push(h(LabButton, { key: 'stop', label: t('ws.auto.stop'), disabled: busy, onClick: onStop }));
@@ -18058,7 +21913,7 @@ window.__ModuleLoader__.load({
       }
       return h(
         'span',
-        { className: 'rl-auto-chip rl-auto-chip-' + status },
+        { className: 'rl-auto-chip rl-auto-chip-' + status + (isAutonomous ? ' rl-auto-chip-autonomous' : '') },
         h('span', null, label),
         meta ? h('span', { className: 'rl-auto-meta' }, meta) : null,
         busy ? h('span', { className: 'rl-spinner', 'aria-hidden': true }) : null,
@@ -18121,17 +21976,64 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function nodePoolKeys(project) {
+      const config = projectConfig(project);
+      const keys = Object.keys(asObject(config.resourcePools)).filter((key) => key !== 'machines');
+      // Older projects have no explicit mode. Preserve their fleet controls.
+      if ((!config.executionMode || config.executionMode === 'cluster') && Number(config.resourcePools?.gpu) > 0) keys.push('machines');
+      return keys;
+    }
+    function gpuLimitOf(project) {
+      const config = projectConfig(project);
+      const limits = executionLimits(config.executionMode, project?.executionModes);
+      return Math.min(limits.pool, limits.perNode, Math.max(0, Number(config.resourcePools?.gpu) || 0));
+    }
+    function nodeResourceMax(key, project, rows) {
+      if (key === 'gpu') return gpuLimitOf(project);
+      if (key === 'machines') return Math.min(8, Number(rows.find((row) => row.key === 'gpu')?.value) || 0);
+      return projectConfig(project).resourcePools?.[key];
+    }
+    function collectNodeNeeds(rows, project, t) {
+      const needs = {};
+      for (const row of rows) {
+        const key = String(row?.key ?? '').trim();
+        if (key === 'machines' && row.value === '') continue;
+        const amount = finiteNumber(row?.value);
+        if (!key || !Number.isSafeInteger(amount) || amount < 0) return { error: t('ws.inspector.needsInvalid') };
+        if (key === 'gpu' && amount > gpuLimitOf(project)) return { error: t('wizard.execution.range', { min: 0, max: gpuLimitOf(project) }) };
+        if (Object.prototype.hasOwnProperty.call(needs, key)) return { error: t('wizard.pools.duplicate') };
+        needs[key] = amount;
+      }
+      if (needs.machines !== undefined && (!nodePoolKeys(project).includes('machines') || !machineCountValid(needs.machines, needs.gpu ?? 0))) {
+        return { error: t('wizard.execution.machines') };
+      }
+      const issue = deviceDemandIssue(projectConfig(project).devicePolicy, needs.gpu, needs.machines);
+      if (issue) return { error: t(issue) };
+      return { needs };
+    }
+
     /** Key-value editor for node?.needs (planned/proposed nodes). */
     function NeedsEditor({ node, project, busy, onSave, t }) {
-      const [rows, setRows] = React.useState(() =>
-        nodeNeedsEntries(node).map((entry, index) => ({ id: 'needs-' + index, key: entry?.key, value: String(entry?.amount) })));
+      const cfg = projectConfig(project);
+      const isCpuOnly = nodeCpuOnlyOf(node);
+      const gpuSummary = nodeEffectiveGpuSummaryOf(node, project, t);
+      const initialRows = () => {
+        const entries = nodeNeedsEntries(node).map((entry) => ({ ...entry }));
+        const reqGpu = nodeRequestedGpuOf(node);
+        if (!isCpuOnly && reqGpu > 0) {
+          const existingGpu = entries.find((entry) => entry?.key === 'gpu');
+          if (existingGpu) existingGpu.amount = Math.max(numberOr(existingGpu.amount, 0), reqGpu);
+          else entries.unshift({ key: 'gpu', amount: reqGpu });
+        }
+        return entries.map((entry, index) => ({ id: 'needs-' + index, key: entry?.key, value: String(entry?.amount) }));
+      };
+      const [rows, setRows] = React.useState(initialRows);
       const [saving, setSaving] = React.useState(false);
       const [error, setError] = React.useState('');
       const seqRef = React.useRef(rows.length);
-      const poolKeys = Object.keys(projectConfig(project).resourcePools);
-      const baseKeyChoices = poolKeys.concat(['machines']);
+      const poolKeys = nodePoolKeys(project);
       const keyChoicesFor = (currentKey) => {
-        const values = baseKeyChoices.slice();
+        const values = poolKeys.slice();
         const current = String(currentKey === undefined || currentKey === null ? '' : currentKey).trim();
         if (current !== '' && values.indexOf(current) < 0) values.push(current);
         return values.map((key) => ({ value: key, label: key === 'machines' ? t('ws.needs.machines') : key }));
@@ -18142,28 +22044,20 @@ window.__ModuleLoader__.load({
       };
       const add = () => {
         seqRef.current += 1;
-        setRows((previous) => previous.concat([{ id: 'needs-' + seqRef.current, key: '', value: '1' }]));
+        setRows((previous) => {
+          const used = new Set(previous.map((row) => String(row?.key ?? '').trim()).filter(Boolean));
+          const defaultKey = poolKeys.find((k) => !used.has(k)) ?? poolKeys[0];
+          if (!defaultKey) return previous;
+          return previous.concat([{ id: 'needs-' + seqRef.current, key: defaultKey, value: defaultKey === 'gpu' ? '0' : defaultKey === 'machines' ? '' : '1' }]);
+        });
       };
       const remove = (id) => {
         setRows((previous) => previous.filter((row) => row?.id !== id));
       };
       const save = async () => {
         if (saving || busy) return;
-        const needs = {};
-        for (const row of rows) {
-          const key = String(row?.key === undefined || row?.key === null ? '' : row?.key).trim();
-          if (!key) continue;
-          const amount = parseInteger(row?.value, 0);
-          if (amount <= 0) {
-            setError(t('ws.inspector.needsInvalid'));
-            return;
-          }
-          if (Object.prototype.hasOwnProperty.call(needs, key)) {
-            setError(t('wizard.pools.duplicate'));
-            return;
-          }
-          needs[key] = amount;
-        }
+        const { needs, error: invalid } = collectNodeNeeds(rows, project, t);
+        if (invalid) { setError(invalid); return; }
         setSaving(true);
         setError('');
         const result = await onSave(needs);
@@ -18176,6 +22070,13 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-field' },
         h('span', { className: 'rl-label' }, t('ws.inspector.needs')),
+        h(DevicePolicySummary, { policy: cfg.devicePolicy, t }),
+        gpuSummary.label !== ''
+          ? h('p', { className: 'rl-hint' }, t('ws.needs.gpuAccounting', { summary: gpuSummary.label }))
+          : null,
+        isCpuOnly
+          ? h('p', { className: 'rl-hint' }, t('ws.needs.cpuOnlyHint'))
+          : null,
         rows.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.inspector.noNeeds')) : null,
         rows.map((row) =>
           h(
@@ -18190,6 +22091,7 @@ window.__ModuleLoader__.load({
             h(LabInput, {
               type: 'number',
               value: row?.value,
+              min: row.key === 'machines' ? 1 : 0, step: 1, max: nodeResourceMax(row.key, project, rows),
               ariaLabel: t('wizard.pool.value'),
               onChange: (event) => update(row?.id, 'value', event?.target.value),
             }),
@@ -18208,9 +22110,23 @@ window.__ModuleLoader__.load({
             disabled: saving || busy === true,
             onClick: save,
           })),
-        h('p', { className: 'rl-hint' }, t('ws.fleet.needsHint')),
+        h('p', { className: 'rl-hint' }, t('wizard.execution.policy')),
         error ? h('p', { className: 'rl-error-text', role: 'alert' }, error) : null,
       );
+    }
+
+    function autoDraftOf(project) {
+      const auto = configAutoOf(project);
+      return {
+        maxCycles: String(numberOr(auto.maxCycles, 50)),
+        maxWallClockMinutes: String(Math.round(numberOr(auto.maxWallClockMs, 6 * 3600000) / 60000)),
+        maxTotalWallClockMinutes: String(Math.round(numberOr(auto.maxTotalWallClockMs, 0) / 60000)),
+        hardWallClockStop: auto.hardWallClockStop !== false,
+        autoDeliverBest: auto.autoDeliverBest === true,
+        idleCycleLimit: String(numberOr(auto.idleCycleLimit, 3)),
+        autoMaxTokens: String(numberOr(auto.maxTokens, 0)),
+        autoMaxCostUsd: String(projectAutoMaxCostUsd(project)),
+      };
     }
 
     /** Draft for the project settings form (string fields keep inputs controlled). */
@@ -18223,26 +22139,59 @@ window.__ModuleLoader__.load({
       const prompts = configPromptsOf(project);
       const defaults = asObject(promptDefaults);
       const promptValueOf = (key) => firstString(prompts[key]) || firstString(defaults[key]);
-      const modelOf = (role) => ({ provider: firstString(asObject(models[role]).provider), model: firstString(asObject(models[role]).model) });
+      const modelOf = (role) => {
+        const roleCfg = asObject(asObject(models.roles)[role] ?? models[role]);
+        return {
+          provider: firstString(roleCfg.provider),
+          model: firstString(roleCfg.model),
+          reasoningEffort: firstString(roleCfg.reasoningEffort),
+        };
+      };
       const worker = modelOf('worker');
       const advisorModel = modelOf('advisor');
       const schedulerModel = modelOf('scheduler');
       const poolKeys = Object.keys(pools);
       const routing = projectRoutingOf(project);
+      const autoDraft = autoDraftOf(project);
       return {
+        requiredPythonModules: deviceModulesOf(config.execution),
+        modulesBaseline: deviceModulesOf(config.execution),
+        profileBaseline: config.execution?.defaultProfile || 'dsh',
+        ...devicePolicyDraft(config.devicePolicy),
+        devicePolicyBaseline: devicePolicyDraft(config.devicePolicy),
+        poolsBaseline: { ...pools },
+        attemptsBaseline: String(routing.maxAttempts),
         acceptMode: advisor.acceptMode === 'confirm' ? 'confirm' : 'auto',
         maxProposalsPerPass: String(numberOr(advisor.maxProposalsPerPass, 3)),
         maxPendingProposals: String(numberOr(advisor.maxPendingProposals, 20)),
         advisorTimeoutSeconds: String(numberOr(advisor.timeoutSeconds, 240)),
-        maxCycles: String(numberOr(auto.maxCycles, 50)),
-        maxWallClockMinutes: String(Math.round(numberOr(auto.maxWallClockMs, 6 * 3600000) / 60000)),
-        idleCycleLimit: String(numberOr(auto.idleCycleLimit, 3)),
+        ...autoDraft,
+        autoBaseline: { ...autoDraft },
+        nodeStallMinutes: String(Math.round(numberOr(config.nodeStallMinutes, 15))),
+        gpuMode: config.gpuMode === 'on_demand' ? 'on_demand' : 'node_lifetime',
+        gpuModeBaseline: config.gpuMode === 'on_demand' ? 'on_demand' : 'node_lifetime',
+        ...(() => {
+          const nCfg = asObject(config.notifications);
+          const hooks = asArray(nCfg.webhooks);
+          const first = asObject(hooks[0]);
+          const url = firstString(first.url);
+          const kind = firstString(first.kind) || 'auto';
+          return {
+            webhookUrl: url,
+            webhookKind: kind,
+            notificationsBaseline: {
+              url,
+              kind,
+              enabled: nCfg.enabled === undefined ? null : Boolean(nCfg.enabled),
+              count: hooks.length,
+              secret: firstString(first.secret),
+            },
+          };
+        })(),
         nodeTimeoutMinutes: String(Math.round(projectDefaultTimeoutMinutes(project))),
         maxNodeTimeoutMinutes: String(Math.round(projectMaxTimeoutMinutes(project))),
         maxRunningNodes: String(Math.round(projectMaxRunningNodes(project))),
         maxNodes: String(Math.round(projectMaxNodes(project))),
-        autoMaxTokens: String(numberOr(auto.maxTokens, 0)),
-        autoMaxCostUsd: String(projectAutoMaxCostUsd(project)),
         clusterPriority: String(Math.round(numberOr(projectConfig(project).clusterPriority, 0))),
         advisorMaySelectModels: routing.advisorMaySelectModels,
         autoUpgrade: routing.autoUpgrade,
@@ -18264,9 +22213,7 @@ window.__ModuleLoader__.load({
           model: firstString(reviewer.model),
           reasoningEffort: firstString(reviewer.reasoningEffort),
         })),
-        pools: poolKeys.length > 0
-          ? poolKeys.map((key, index) => ({ id: 'settings-pool-' + index, key, value: String(numberOr(pools[key], 0)) }))
-          : [{ id: 'settings-pool-default', key: 'gpu', value: '1' }],
+        pools: poolKeys.map((key, index) => ({ id: 'settings-pool-' + index, key, value: String(numberOr(pools[key], 0)) })),
         workerProvider: worker.provider,
         workerModel: worker.model,
         workerEffort: firstString(worker.reasoningEffort),
@@ -18280,26 +22227,58 @@ window.__ModuleLoader__.load({
         workerPrefix: promptValueOf('workerPrefix'),
         advisorPrompt: promptValueOf('advisor'),
         schedulerPrompt: promptValueOf('scheduler'),
+        promptsBaseline: {
+          workerPrefix: promptValueOf('workerPrefix'),
+          advisor: promptValueOf('advisor'),
+          scheduler: promptValueOf('scheduler'),
+        },
       };
     }
 
     /** Build the partial project config sent by `project.update`. */
-    function settingsConfigFromDraft(draft, project, promptDefaults) {
+    function settingsConfigFromDraft(draft, project, promptDefaults, t) {
       const config = projectConfig(project);
       const advisor = Object.assign({}, asObject(config.advisor));
-      const auto = Object.assign({}, asObject(config.auto));
       const models = Object.assign({}, asObject(config.models));
-      const prompts = Object.assign({}, asObject(config.prompts));
       advisor.acceptMode = draft.acceptMode === 'confirm' ? 'confirm' : 'auto';
       advisor.maxProposalsPerPass = parseInteger(draft.maxProposalsPerPass, 3);
       advisor.maxPendingProposals = parseInteger(draft.maxPendingProposals, 20);
       advisor.timeoutSeconds = Math.max(30, Math.min(1800, parseInteger(draft.advisorTimeoutSeconds, 240)));
-      auto.maxCycles = parseInteger(draft.maxCycles, 50);
-      auto.maxWallClockMs = Math.max(1, parseInteger(draft.maxWallClockMinutes, 360)) * 60000;
-      auto.idleCycleLimit = parseInteger(draft.idleCycleLimit, 3);
-      auto.maxTokens = Math.max(0, parseInteger(draft.autoMaxTokens, 0));
-      const maxCostRaw = Number(draft.autoMaxCostUsd);
-      auto.maxCostUsd = Number.isFinite(maxCostRaw) && maxCostRaw > 0 ? maxCostRaw : 0;
+      // Only submit auto budget/limit fields that were actively edited relative to
+      // the opened draft baseline so stale tabs never clear concurrent spend caps
+      // and untouched sub-minute durations are never rounded on save.
+      const autoBase = draft.autoBaseline && typeof draft.autoBaseline === 'object'
+        ? draft.autoBaseline
+        : autoDraftOf(project);
+      const autoTextChanged = (field) => String(draft[field] === undefined || draft[field] === null ? '' : draft[field]).trim()
+        !== String(autoBase[field] === undefined || autoBase[field] === null ? '' : autoBase[field]).trim();
+      const autoPatch = {};
+      if (autoTextChanged('maxCycles')) {
+        autoPatch.maxCycles = parseInteger(draft.maxCycles, 50);
+      }
+      if (autoTextChanged('maxWallClockMinutes')) {
+        autoPatch.maxWallClockMs = Math.max(1, parseInteger(draft.maxWallClockMinutes, 360)) * 60000;
+      }
+      if (autoTextChanged('maxTotalWallClockMinutes')) {
+        autoPatch.maxTotalWallClockMs = Math.max(0, parseInteger(draft.maxTotalWallClockMinutes, 0)) * 60000;
+      }
+      if ((draft.hardWallClockStop !== false) !== (autoBase.hardWallClockStop !== false)) {
+        autoPatch.hardWallClockStop = draft.hardWallClockStop !== false;
+      }
+      if ((draft.autoDeliverBest === true) !== (autoBase.autoDeliverBest === true)) {
+        autoPatch.autoDeliverBest = draft.autoDeliverBest === true;
+      }
+      if (autoTextChanged('idleCycleLimit')) {
+        autoPatch.idleCycleLimit = parseInteger(draft.idleCycleLimit, 3);
+      }
+      if (autoTextChanged('autoMaxTokens')) {
+        autoPatch.maxTokens = Math.max(0, parseInteger(draft.autoMaxTokens, 0));
+      }
+      if (autoTextChanged('autoMaxCostUsd')) {
+        const maxCostRaw = Number(draft.autoMaxCostUsd);
+        autoPatch.maxCostUsd = Number.isFinite(maxCostRaw) && maxCostRaw > 0 ? maxCostRaw : 0;
+      }
+      const autoChanged = Object.keys(autoPatch).length > 0;
       const clusterPriorityRaw = Number(draft.clusterPriority);
       const clusterPriority = Number.isFinite(clusterPriorityRaw)
         ? Math.max(0, Math.min(100, Math.round(clusterPriorityRaw)))
@@ -18307,8 +22286,12 @@ window.__ModuleLoader__.load({
       const routing = {
         advisorMaySelectModels: draft.advisorMaySelectModels === true,
         autoUpgrade: draft.autoUpgrade === true,
-        maxAttempts: Math.max(1, Math.min(3, parseInteger(draft.routingMaxAttempts, 2))),
       };
+      if (draft.attemptsBaseline !== draft.routingMaxAttempts) {
+        const attempts = Number(draft.routingMaxAttempts);
+        if (!Number.isSafeInteger(attempts) || attempts < 1 || attempts > 10) throw new Error(t('ws.settings.invalid'));
+        routing.maxAttempts = attempts;
+      }
       const modelOptions = [];
       for (const row of asArray(draft.modelOptions)) {
         const provider = String(row?.provider === undefined || row?.provider === null ? '' : row?.provider).trim();
@@ -18321,7 +22304,7 @@ window.__ModuleLoader__.load({
         const priceIn = Number(row?.priceIn);
         const priceOut = Number(row?.priceOut);
         if (!Number.isFinite(priceIn) || priceIn < 0 || !Number.isFinite(priceOut) || priceOut < 0) {
-          throw new Error(t('ws.settings.invalid'));
+          throw new Error(typeof t === 'function' ? t('ws.settings.invalid') : 'Invalid settings');
         }
         modelOptions.push(Object.assign(
           { provider, model },
@@ -18351,15 +22334,23 @@ window.__ModuleLoader__.load({
       const pools = {};
       for (const row of draft.pools) {
         const key = String(row?.key === undefined || row?.key === null ? '' : row?.key).trim();
-        const amount = parseInteger(row?.value, 0);
-        if (!key || amount <= 0) continue;
+        const amount = finiteNumber(row?.value);
+        if (!key || !Number.isSafeInteger(amount) || amount < 0) throw new Error(t('ws.settings.invalid'));
+        if (Object.prototype.hasOwnProperty.call(pools, key)) throw new Error(t('wizard.pools.duplicate'));
+        if (config.resourcePools?.[key] !== amount) {
+          if (key === 'machines') throw new Error(t('wizard.execution.machines'));
+          const max = executionLimits(config.executionMode, project?.executionModes).pool;
+          if (key === 'gpu' && amount > max) throw new Error(t('wizard.execution.range', { min: 0, max }));
+        }
         pools[key] = amount;
       }
       // A10: a stale settings tab must not erase a pool added elsewhere (the
       // report saw a custom d1pair pool disappear on the next save). Only send
       // resourcePools when the edited rows actually differ from the project.
       const poolsFingerprint = (value) => JSON.stringify(Object.keys(value ?? {}).sort().map((key) => [key, Number(value[key] ?? 0)]));
-      const poolsChanged = poolsFingerprint(pools) !== poolsFingerprint(projectConfig(project).resourcePools);
+      const originalPools = poolsFingerprint(draft.poolsBaseline ?? config.resourcePools);
+      const poolsChanged = poolsFingerprint(pools) !== originalPools;
+      if (poolsChanged && originalPools !== poolsFingerprint(config.resourcePools)) throw new Error(t('device.poolsChanged'));
       // The Host reads config.models.roles[role]; the legacy flat
       // config.models[role] is only a pre-refactor alias. Writing only the flat
       // key was silently dropped by the Host role projection, which is why a
@@ -18379,27 +22370,115 @@ window.__ModuleLoader__.load({
       setModel('advisor', draft.advisorProvider, draft.advisorModel, draft.advisorEffort);
       setModel('scheduler', draft.schedulerProvider, draft.schedulerModel, draft.schedulerEffort);
       models.roles = roles;
-      models.defaultEffort = String(draft.modelDefaultEffort ?? '').trim() || 'max';
+      models.defaultEffort = String(draft.modelDefaultEffort ?? '').trim();
       const defaults = asObject(promptDefaults);
+      const prevPrompts = asObject(config.prompts);
+      const promptsBaseline = draft.promptsBaseline && typeof draft.promptsBaseline === 'object' ? draft.promptsBaseline : null;
+      const promptsPatch = {};
       const setPrompt = (key, value) => {
         const text = String(value === undefined || value === null ? '' : value).trim();
         const fallback = firstString(defaults[key]).trim();
-        if (text !== '' && text !== fallback) prompts[key] = text;
-        else delete prompts[key];
+        const baseVal = promptsBaseline
+          ? String(promptsBaseline[key] === undefined || promptsBaseline[key] === null ? '' : promptsBaseline[key]).trim()
+          : (firstString(prevPrompts[key]).trim() || fallback);
+        if (text === baseVal) return;
+        if (text === '' || text === fallback) promptsPatch[key] = '';
+        else promptsPatch[key] = text;
       };
       setPrompt('workerPrefix', draft.workerPrefix);
       setPrompt('advisor', draft.advisorPrompt);
       setPrompt('scheduler', draft.schedulerPrompt);
+      const promptsChanged = Object.keys(promptsPatch).length > 0;
+      // Compare against what was originally displayed, not against a newly
+      // polled project. An unrelated settings save must not undo another edit.
+      const initial = draft.devicePolicyBaseline;
+      const policyChanged = initial && Object.keys(initial).some(key => draft[key] !== initial[key]);
+      const modulesChanged = draft.modulesBaseline !== undefined && draft.requiredPythonModules !== draft.modulesBaseline;
+      let devicePolicy, execution;
+      if (policyChanged || modulesChanged) {
+        if (draft.modulesBaseline !== undefined && (draft.profileBaseline !== (config.execution?.defaultProfile || 'dsh')
+          || deviceModulesOf(config.execution) !== draft.modulesBaseline)) throw new Error(t('device.changed'));
+        const current = devicePolicyDraft(config.devicePolicy);
+        if (Object.keys(initial).some(key => initial[key] !== current[key])) throw new Error(t('device.changed'));
+        if (!EXECUTION_MODES.includes(config.executionMode)) throw new Error(t('device.legacy'));
+        if (project?.executionModes?.devicePolicy !== true) throw new Error(t('device.unsupported'));
+        const parsed = readDevicePolicy({ ...draft, executionMode: config.executionMode }, project.executionModes, config.execution);
+        if (parsed.issue) throw new Error(t(parsed.issue));
+        if (modulesChanged) execution = parsed.execution;
+        devicePolicy = parsed.policy;
+      }
+      const effectiveDevicePolicy = policyChanged ? devicePolicy : config.devicePolicy;
+      const gpuScope = isOnDemandScopeCompatible({
+        executionMode: config.executionMode,
+        devicePolicy: effectiveDevicePolicy,
+        workerSandboxMode: config.workerSandboxMode,
+        capabilities: project?.executionModes,
+      });
+      const desiredGpuMode = gpuScope.eligible && draft.gpuMode === 'on_demand' ? 'on_demand' : 'node_lifetime';
+      const gpuModeBase = draft.gpuModeBaseline ?? (config.gpuMode === 'on_demand' ? 'on_demand' : 'node_lifetime');
+      const gpuModeChanged = draft.gpuModeBaseline !== undefined
+        ? (desiredGpuMode !== gpuModeBase || (!gpuScope.eligible && config.gpuMode === 'on_demand'))
+        : (desiredGpuMode !== (config.gpuMode === 'on_demand' ? 'on_demand' : 'node_lifetime'));
       return {
+        ...(policyChanged ? { devicePolicy } : {}),
+        ...(execution ? { execution } : {}),
         ...(poolsChanged ? { resourcePools: pools } : {}),
         maxRunningNodes: Math.max(1, parseInteger(draft.maxRunningNodes, 4)),
         maxNodes: Math.max(1, parseInteger(draft.maxNodes, 60)),
         nodeTimeoutMinutes: Math.max(1, parseInteger(draft.nodeTimeoutMinutes, 10)),
         maxNodeTimeoutMinutes: Math.max(1, parseInteger(draft.maxNodeTimeoutMinutes, 240)),
+        nodeStallMinutes: Math.max(0, parseInteger(draft.nodeStallMinutes, 15)),
+        ...(gpuModeChanged ? { gpuMode: desiredGpuMode } : {}),
+        ...(() => {
+          const prevN = asObject(config.notifications);
+          const prevHooks = asArray(prevN.webhooks);
+          const firstPrev = asObject(prevHooks[0]);
+          const currUrl = firstString(firstPrev.url);
+          const currKind = firstString(firstPrev.kind) || 'auto';
+          const currEnabled = prevN.enabled === undefined ? null : Boolean(prevN.enabled);
+          const currSecret = firstString(firstPrev.secret);
+          const nextUrl = String(draft.webhookUrl ?? '').trim();
+          const nextKind = firstString(draft.webhookKind) || 'auto';
+          const nBase = draft.notificationsBaseline && typeof draft.notificationsBaseline === 'object' ? draft.notificationsBaseline : null;
+          const notificationsChanged = nBase
+            ? (nextUrl !== nBase.url || (nextUrl !== '' && nextKind !== nBase.kind))
+            : (nextUrl !== currUrl || (nextUrl !== '' && nextKind !== currKind));
+          if (!notificationsChanged) return {};
+          if (nBase && (
+            currUrl !== nBase.url
+            || currKind !== nBase.kind
+            || prevHooks.length !== nBase.count
+            || currEnabled !== nBase.enabled
+            || currSecret !== (nBase.secret ?? '')
+          )) {
+            throw new Error(typeof t === 'function' ? t('ws.settings.notifications.changed') : 'Notifications changed elsewhere. Reset the form before saving.');
+          }
+          const baseMeta = {
+            ...(Array.isArray(prevN.events) && prevN.events.length > 0 ? { events: prevN.events } : {}),
+            ...(Number.isFinite(Number(prevN.cooldownMs)) ? { cooldownMs: Number(prevN.cooldownMs) } : {}),
+            ...(prevN.allowPrivateNetwork === true ? { allowPrivateNetwork: true } : {}),
+          };
+          if (nextUrl !== '') {
+            const keepSecret = Boolean(firstPrev.secret) && firstPrev.url === nextUrl;
+            const primaryHook = {
+              url: nextUrl,
+              kind: nextKind,
+              ...(keepSecret ? { secret: firstPrev.secret } : {}),
+            };
+            const nextEnabled = prevN.enabled === false && prevHooks.length > 0 ? false : true;
+            return { notifications: { ...baseMeta, enabled: nextEnabled, webhooks: [primaryHook, ...prevHooks.slice(1)] } };
+          }
+          if (prevHooks.length > 0) {
+            const restHooks = prevHooks.slice(1);
+            const nextEnabled = restHooks.length === 0 ? false : (prevN.enabled === false ? false : true);
+            return { notifications: { ...baseMeta, enabled: nextEnabled, webhooks: restHooks } };
+          }
+          return {};
+        })(),
         advisor,
-        auto,
+        ...(autoChanged ? { auto: autoPatch } : {}),
         models,
-        prompts,
+        ...(promptsChanged ? { prompts: promptsPatch } : {}),
         routing,
         modelOptions,
         clusterPriority,
@@ -18407,17 +22486,28 @@ window.__ModuleLoader__.load({
     }
 
     /** The settings entry point only links to pages; configuration lives in tabs. */
+
     /** Project settings page body (advisor/auto budgets/limits/pools/models/prompts). */
     function SettingsModal({ project, projectId, cluster, catalogProviders, catalogOptions = [], promptDefaults, promptPlaceholders, onSave, onSavePlacementPolicy, t }) {
       const [draft, setDraft] = React.useState(() => settingsDraftOf(project, promptDefaults));
       const [saving, setSaving] = React.useState(false);
       const [error, setError] = React.useState('');
-      const poolSeqRef = React.useRef(1);
+      const [notifyTestBusy, setNotifyTestBusy] = React.useState(false);
+      const [notifyTestMsg, setNotifyTestMsg] = React.useState('');
+      const [browserNotifyPerm, setBrowserNotifyPerm] = React.useState(() => (
+        typeof window !== 'undefined' && typeof window.Notification === 'function' ? window.Notification.permission : 'unsupported'
+      ));
+      const poolSeqRef = React.useRef(draft.pools.length);
       const reviewerSeqRef = React.useRef(asArray(draft.reviewers).length);
       const initialPlacement = placementPolicyOf(project);
       const [placementText, setPlacementText] = React.useState(initialPlacement.text);
       const [savedPlacement, setSavedPlacement] = React.useState(initialPlacement);
       const [compileState, setCompileState] = React.useState({ busy: false, result: null, error: '' });
+      const aliveRef = React.useRef(true);
+      React.useEffect(() => {
+        aliveRef.current = true;
+        return () => { aliveRef.current = false; };
+      }, []);
       const [placementAction, setPlacementAction] = React.useState('');
       const [placementMessage, setPlacementMessage] = React.useState('');
       const [placementError, setPlacementError] = React.useState('');
@@ -18432,8 +22522,10 @@ window.__ModuleLoader__.load({
             undefined,
             t,
           );
+          if (!aliveRef.current) return;
           setCompileState({ busy: false, result: placementCompileResultOf(data), error: '' });
         } catch (compileError) {
+          if (!aliveRef.current) return;
           if (isAbortError(compileError)) {
             setCompileState((previous) => ({ ...previous, busy: false }));
             return;
@@ -18452,6 +22544,7 @@ window.__ModuleLoader__.load({
         setPlacementError('');
         setPlacementMessage('');
         const outcome = await onSavePlacementPolicy(result?.policy);
+        if (!aliveRef.current) return;
         setPlacementAction('');
         if (outcome !== null && outcome !== undefined && outcome.ok === true) {
           setSavedPlacement(result?.policy);
@@ -18474,6 +22567,7 @@ window.__ModuleLoader__.load({
           compiler: null,
           summary: '',
         });
+        if (!aliveRef.current) return;
         setPlacementAction('');
         if (outcome !== null && outcome !== undefined && outcome.ok === true) {
           setSavedPlacement(PLACEMENT_EMPTY_POLICY);
@@ -18485,7 +22579,34 @@ window.__ModuleLoader__.load({
         }
       };
       const modelOptionSeqRef = React.useRef(asArray(draft.modelOptions).length);
+      const touchedPromptsRef = React.useRef({ workerPrefix: false, advisorPrompt: false, schedulerPrompt: false });
+      React.useEffect(() => {
+        const defaults = asObject(promptDefaults);
+        const overrides = configPromptsOf(project);
+        const pairs = [
+          ['workerPrefix', 'workerPrefix'],
+          ['advisorPrompt', 'advisor'],
+          ['schedulerPrompt', 'scheduler'],
+        ];
+        setDraft((previous) => {
+          let next = previous;
+          for (const [field, key] of pairs) {
+            if (touchedPromptsRef.current[field]) continue;
+            if (firstString(overrides[key]) !== '') continue;
+            const fallback = firstString(defaults[key]);
+            if (fallback === '') continue;
+            if (firstString(previous[field]) !== '') continue;
+            if (next === previous) next = { ...previous, promptsBaseline: { ...asObject(previous.promptsBaseline) } };
+            next[field] = fallback;
+            next.promptsBaseline[key] = fallback;
+          }
+          return next;
+        });
+      }, [promptDefaults, project]);
       const setField = (field, value) => {
+        if (field === 'workerPrefix' || field === 'advisorPrompt' || field === 'schedulerPrompt') {
+          touchedPromptsRef.current[field] = true;
+        }
         setDraft((previous) => ({ ...previous, [field]: value }));
         setError('');
       };
@@ -18570,16 +22691,30 @@ window.__ModuleLoader__.load({
         }));
       };
       const reset = () => {
-        setDraft(settingsDraftOf(project, promptDefaults));
+        const next = settingsDraftOf(project, promptDefaults);
+        poolSeqRef.current = next.pools.length;
+        touchedPromptsRef.current = {};
+        setDraft(next);
         setError('');
       };
       const save = async () => {
         if (saving) return;
-        const config = settingsConfigFromDraft(draft, project, promptDefaults);
+        let config;
+        try {
+          config = settingsConfigFromDraft(draft, project, promptDefaults, t);
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : t('ws.settings.invalid'));
+          return;
+        }
         // resourcePools is omitted when the pool rows were not edited, so an
         // unchanged save must not demand them here (the Host keeps the old value).
         if (config.resourcePools !== undefined && Object.keys(config.resourcePools).length === 0) {
           setError(t('wizard.pools.required'));
+          return;
+        }
+        if (projectConfig(project).executionMode === 'opensandbox' && config.maxNodeTimeoutMinutes > executionLimits('opensandbox', project?.executionModes).minutes
+          && (config.maxNodeTimeoutMinutes !== projectMaxTimeoutMinutes(project) || config.nodeTimeoutMinutes !== projectDefaultTimeoutMinutes(project))) {
+          setError(sandboxHint(t, project?.executionModes));
           return;
         }
         if (config.nodeTimeoutMinutes > config.maxNodeTimeoutMinutes) {
@@ -18595,9 +22730,91 @@ window.__ModuleLoader__.load({
         setSaving(true);
         setError('');
         const result = await onSave(config);
+        if (!aliveRef.current) return;
         setSaving(false);
         if (result !== null && result !== undefined && result?.ok === true) {
-          // Settings is a page, not a modal: a successful save stays in place.
+          // Reset the dirty baseline only after a confirmed write, preserving
+          // any fields the user did not submit.
+          if (config.resourcePools) setDraft(previous => ({ ...previous, poolsBaseline: { ...config.resourcePools } }));
+          if (config.routing?.maxAttempts) setDraft(previous => ({ ...previous, attemptsBaseline: String(config.routing.maxAttempts) }));
+          if (config.execution) {
+            const saved = deviceModulesOf(config.execution);
+            setDraft(previous => ({ ...previous, requiredPythonModules: saved, modulesBaseline: saved, profileBaseline: config.execution.defaultProfile }));
+          }
+          if (Object.prototype.hasOwnProperty.call(config, 'devicePolicy')) {
+            const saved = devicePolicyDraft(config.devicePolicy);
+            setDraft(previous => ({ ...previous, ...saved, devicePolicyBaseline: saved }));
+          }
+          if (config.notifications) {
+            const savedHooks = asArray(config.notifications.webhooks);
+            const savedFirst = asObject(savedHooks[0]);
+            const savedUrl = firstString(savedFirst.url);
+            const savedKind = firstString(savedFirst.kind) || 'auto';
+            const savedEnabled = config.notifications.enabled === undefined ? null : Boolean(config.notifications.enabled);
+            setDraft(previous => ({
+              ...previous,
+              webhookUrl: savedUrl,
+              webhookKind: savedKind,
+              notificationsBaseline: {
+                url: savedUrl,
+                kind: savedKind,
+                enabled: savedEnabled,
+                count: savedHooks.length,
+                secret: firstString(savedFirst.secret),
+              },
+            }));
+          }
+          if (config.auto) {
+            setDraft(previous => {
+              const nextBase = { ...asObject(previous.autoBaseline) };
+              const nextFields = {};
+              if (Object.prototype.hasOwnProperty.call(config.auto, 'maxCycles')) {
+                nextBase.maxCycles = String(config.auto.maxCycles);
+                nextFields.maxCycles = nextBase.maxCycles;
+              }
+              if (Object.prototype.hasOwnProperty.call(config.auto, 'maxWallClockMs')) {
+                nextBase.maxWallClockMinutes = String(Math.round(config.auto.maxWallClockMs / 60000));
+                nextFields.maxWallClockMinutes = nextBase.maxWallClockMinutes;
+              }
+              if (Object.prototype.hasOwnProperty.call(config.auto, 'maxTotalWallClockMs')) {
+                nextBase.maxTotalWallClockMinutes = String(Math.round(config.auto.maxTotalWallClockMs / 60000));
+                nextFields.maxTotalWallClockMinutes = nextBase.maxTotalWallClockMinutes;
+              }
+              if (Object.prototype.hasOwnProperty.call(config.auto, 'hardWallClockStop')) {
+                nextBase.hardWallClockStop = config.auto.hardWallClockStop !== false;
+                nextFields.hardWallClockStop = nextBase.hardWallClockStop;
+              }
+              if (Object.prototype.hasOwnProperty.call(config.auto, 'autoDeliverBest')) {
+                nextBase.autoDeliverBest = config.auto.autoDeliverBest === true;
+                nextFields.autoDeliverBest = nextBase.autoDeliverBest;
+              }
+              if (Object.prototype.hasOwnProperty.call(config.auto, 'idleCycleLimit')) {
+                nextBase.idleCycleLimit = String(config.auto.idleCycleLimit);
+                nextFields.idleCycleLimit = nextBase.idleCycleLimit;
+              }
+              if (Object.prototype.hasOwnProperty.call(config.auto, 'maxTokens')) {
+                nextBase.autoMaxTokens = String(config.auto.maxTokens);
+                nextFields.autoMaxTokens = nextBase.autoMaxTokens;
+              }
+              if (Object.prototype.hasOwnProperty.call(config.auto, 'maxCostUsd')) {
+                nextBase.autoMaxCostUsd = String(config.auto.maxCostUsd);
+                nextFields.autoMaxCostUsd = nextBase.autoMaxCostUsd;
+              }
+              return { ...previous, ...nextFields, autoBaseline: nextBase };
+            });
+          }
+          if (config.prompts) {
+            const defaults = asObject(promptDefaults);
+            setDraft(previous => {
+              const nextBase = { ...asObject(previous.promptsBaseline) };
+              for (const [, key] of [['workerPrefix', 'workerPrefix'], ['advisorPrompt', 'advisor'], ['schedulerPrompt', 'scheduler']]) {
+                if (Object.prototype.hasOwnProperty.call(config.prompts, key)) {
+                  nextBase[key] = config.prompts[key] === '' ? firstString(defaults[key]) : config.prompts[key];
+                }
+              }
+              return { ...previous, promptsBaseline: nextBase };
+            });
+          }
         } else {
           setError((result && result?.error) || t('ws.settings.error'));
         }
@@ -18632,8 +22849,12 @@ window.__ModuleLoader__.load({
             ariaLabel: t('ws.settings.model.' + role) + ' ' + t('ws.settings.model.provider'),
             options: providerChoicesOf(catalogProviders, provider, t),
             onChange: (event) => {
-              setField(providerKey, event?.target.value);
-              setField(modelKey, '');
+              const nextProvider = String(event?.target?.value ?? '');
+              setField(providerKey, nextProvider);
+              const nextChoices = nextProvider !== ''
+                ? modelChoicesOf(catalogProviders, nextProvider, '', t).filter((c) => c && c.value !== '')
+                : [];
+              setField(modelKey, nextChoices.length > 0 ? nextChoices[0].value : '');
               if (effortKey) setField(effortKey, '');
             },
           }),
@@ -18891,7 +23112,7 @@ window.__ModuleLoader__.load({
               h(LabField, { label: t('ws.settings.maxAttempts') },
                 h(LabInput, {
                   type: 'number',
-                  value: draft.routingMaxAttempts,
+                  value: draft.routingMaxAttempts, min: 1, max: 10, step: 1,
                   ariaLabel: t('ws.settings.maxAttempts'),
                   onChange: (event) => setField('routingMaxAttempts', event?.target.value),
                 })),
@@ -19002,12 +23223,156 @@ window.__ModuleLoader__.load({
                     ariaLabel: t('ws.settings.maxNodes'),
                     onChange: (event) => setField('maxNodes', event?.target.value),
                   })),
+                h(LabField, { label: t('ws.settings.nodeStallMinutes') },
+                  h(LabInput, {
+                    type: 'number',
+                    value: draft.nodeStallMinutes,
+                    ariaLabel: t('ws.settings.nodeStallMinutes'),
+                    onChange: (event) => setField('nodeStallMinutes', event?.target.value),
+                  })),
+                h(LabField, { label: t('ws.settings.maxTotalWallClockMinutes') },
+                  h(LabInput, {
+                    type: 'number',
+                    value: draft.maxTotalWallClockMinutes,
+                    ariaLabel: t('ws.settings.maxTotalWallClockMinutes'),
+                    onChange: (event) => setField('maxTotalWallClockMinutes', event?.target.value),
+                  })),
+                (() => {
+                  const cfg = projectConfig(project);
+                  const hasCardText = String(draft.physicalDevicesInput ?? '').trim() !== '' || String(draft.allowedPhysicalDevicesInput ?? '').trim() !== '';
+                  const scope = isOnDemandScopeCompatible({
+                    executionMode: cfg.executionMode,
+                    devicePolicy: cfg.devicePolicy,
+                    hasCardText,
+                    workerSandboxMode: cfg.workerSandboxMode,
+                    capabilities: project?.executionModes,
+                    cluster,
+                  });
+                  const odBlocked = !scope.eligible;
+                  return h(LabField, { label: t('ws.settings.gpuMode') },
+                    h(LabSelect, {
+                      value: odBlocked ? 'node_lifetime' : draft.gpuMode,
+                      disabled: odBlocked,
+                      ariaLabel: t('ws.settings.gpuMode'),
+                      options: [
+                        { value: 'on_demand', label: t('wizard.gpuMode.onDemand') },
+                        { value: 'node_lifetime', label: t('wizard.gpuMode.nodeLifetime') },
+                      ],
+                      onChange: (event) => setField('gpuMode', event?.target?.value === 'on_demand' ? 'on_demand' : 'node_lifetime'),
+                    }),
+                    h(GpuModeScopeHint, { blocked: odBlocked, reasonKey: scope.reasonKey, t }));
+                })(),
+              ),
+              h('div', { className: 'rl-form-row', style: { marginTop: '8px', flexWrap: 'wrap', gap: '12px' } },
+                h('label', { className: 'rl-checkbox' },
+                  h('input', { type: 'checkbox', checked: draft.hardWallClockStop !== false, onChange: (e) => setField('hardWallClockStop', Boolean(e?.target?.checked)) }),
+                  h('span', null, t('ws.settings.hardWallClockStop'))),
+                h('label', { className: 'rl-checkbox' },
+                  h('input', { type: 'checkbox', checked: draft.autoDeliverBest === true, onChange: (e) => setField('autoDeliverBest', Boolean(e?.target?.checked)) }),
+                  h('span', null, t('ws.settings.autoDeliverBest'))),
               ),
             ),
             h(
               'div',
               { className: 'rl-settings-section' },
+              h('h3', { className: 'rl-settings-section-title' }, t('ws.settings.notifications.title')),
+              h('p', { className: 'rl-hint' }, t('ws.settings.notifications.hint')),
+              h(
+                'div',
+                { className: 'rl-form-grid' },
+                h(LabField, { label: t('ws.settings.notifications.webhookUrl') },
+                  h(LabInput, {
+                    value: draft.webhookUrl,
+                    placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...',
+                    ariaLabel: t('ws.settings.notifications.webhookUrl'),
+                    onChange: (event) => setField('webhookUrl', event?.target?.value ?? ''),
+                  })),
+                h(LabField, { label: t('ws.settings.notifications.webhookKind') },
+                  h(LabSelect, {
+                    value: draft.webhookKind,
+                    ariaLabel: t('ws.settings.notifications.webhookKind'),
+                    options: [
+                      { value: 'auto', label: 'Auto' },
+                      { value: 'feishu', label: 'Feishu / Lark' },
+                      { value: 'dingtalk', label: 'DingTalk' },
+                      { value: 'wecom', label: 'WeCom' },
+                      { value: 'slack', label: 'Slack' },
+                      { value: 'generic', label: 'Generic JSON' },
+                    ],
+                    onChange: (event) => setField('webhookKind', event?.target?.value || 'auto'),
+                  })),
+              ),
+              h('div', { className: 'rl-form-actions', style: { marginTop: '6px', gap: '8px', flexWrap: 'wrap' } },
+                browserNotifyPerm !== 'unsupported'
+                  ? h(LabButton, {
+                      label: t('ws.settings.notifications.browserEnable') + ' (' + browserNotifyPerm + ')',
+                      variant: 'ghost',
+                      disabled: browserNotifyPerm === 'granted',
+                      onClick: async () => {
+                        try {
+                          if (typeof window !== 'undefined' && typeof window.Notification?.requestPermission === 'function') {
+                            const res = await window.Notification.requestPermission();
+                            if (!aliveRef.current) return;
+                            setBrowserNotifyPerm(res || window.Notification.permission || 'default');
+                          }
+                        } catch { /* ignore */ }
+                      },
+                    })
+                  : null,
+                h(LabButton, {
+                  label: notifyTestBusy ? t('ws.settings.notifications.testing') : t('ws.settings.notifications.test'),
+                  variant: 'ghost',
+                  disabled: notifyTestBusy,
+                  onClick: async () => {
+                    const url = String(draft.webhookUrl ?? '').trim();
+                    if (url === '') {
+                      setNotifyTestMsg(t('ws.settings.notifications.testFail', { error: t('ws.settings.notifications.urlRequired') }));
+                      return;
+                    }
+                    setNotifyTestBusy(true);
+                    setNotifyTestMsg('');
+                    try {
+                      const kind = draft.webhookKind || 'auto';
+                      const savedHook = asObject(asArray(asObject(projectConfig(project).notifications).webhooks)[0]);
+                      const unchangedSaved = savedHook.url === url && (savedHook.kind || 'auto') === kind;
+                      const notifications = unchangedSaved
+                        ? undefined
+                        : { enabled: true, webhooks: [{ url, kind, ...(savedHook.url === url && savedHook.secret ? { secret: savedHook.secret } : {}) }] };
+                      const res = await api.command({ type: 'notifications.test', projectId: projectIdOf(project), ...(notifications ? { notifications } : {}) }, undefined, t);
+                      if (!aliveRef.current) return;
+                      const results = asArray(res?.results);
+                      const sent = Number(res?.sent ?? 0);
+                      const total = Number(res?.total ?? results.length);
+                      const failedEntry = results.find((r) => r && !r.ok);
+                      if (res?.skipped || sent === 0) {
+                        const reason = firstString(failedEntry?.error, res?.skipped)
+                          || (failedEntry?.status ? `HTTP ${failedEntry.status}` : `${sent}/${total}`);
+                        setNotifyTestMsg(t('ws.settings.notifications.testFail', { error: reason }));
+                      } else {
+                        const failSuffix = failedEntry
+                          ? ` (${sanitizeErrorDetail(firstString(failedEntry?.error)) || (failedEntry?.status ? `HTTP ${failedEntry.status}` : t('ws.settings.notifications.partial'))})`
+                          : '';
+                        setNotifyTestMsg(t('ws.settings.notifications.testOk', { sent: String(sent), total: String(total) }) + failSuffix);
+                      }
+                    } catch (err) {
+                      if (!aliveRef.current) return;
+                      setNotifyTestMsg(t('ws.settings.notifications.testFail', { error: describeError(err, t) }));
+                    } finally {
+                      if (aliveRef.current) setNotifyTestBusy(false);
+                    }
+                  },
+                }),
+              ),
+              notifyTestMsg !== '' ? h('p', { className: 'rl-hint' }, notifyTestMsg) : null,
+            ),
+            h(
+              'div',
+              { className: 'rl-settings-section' },
               h('h3', { className: 'rl-settings-section-title' }, t('ws.settings.section.pools')),
+              EXECUTION_MODES.includes(projectConfig(project).executionMode)
+                ? h(LabInfoRow, { label: t('wizard.execution.title'), value: t('wizard.execution.' + projectConfig(project).executionMode) }) : null,
+              h('p', { className: 'rl-hint' }, t('wizard.execution.policy')),
+              projectConfig(project).executionMode === 'opensandbox' ? h('p', { className: 'rl-hint' }, sandboxHint(t, project?.executionModes)) : null,
               h(
                 'div',
                 { className: 'rl-successor-needs' },
@@ -19024,12 +23389,18 @@ window.__ModuleLoader__.load({
                     h(LabInput, {
                       type: 'number',
                       value: row?.value,
+                      min: 0, step: 1, max: row.key === 'gpu' ? executionLimits(projectConfig(project).executionMode, project?.executionModes).pool : undefined,
                       ariaLabel: t('wizard.pool.value'),
                       onChange: (event) => setPool(row?.id, 'value', event?.target.value),
                     }),
                     h(LabButton, { label: '✕', variant: 'ghost', title: t('wizard.pool.remove'), onClick: () => removePool(row?.id) }),
                   )),
               ),
+              h(DevicePolicyFields, {
+                values: { ...draft, executionMode: projectConfig(project).executionMode },
+                capabilities: project?.executionModes, existing: projectConfig(project).execution, disabled: saving, t,
+                onChange: patch => { setDraft(previous => ({ ...previous, ...patch })); setError(''); },
+              }),
               h('p', { className: 'rl-hint' }, t('ws.settings.pools.hint')),
               h('div', { className: 'rl-form-actions' }, h(LabButton, { label: t('wizard.pool.add'), variant: 'ghost', onClick: addPool })),
             ),
@@ -19239,14 +23610,13 @@ window.__ModuleLoader__.load({
       );
     }
 
-
     /** Migration phase 2/3 controls: explicit S14 parity acknowledgement. */
     function MigrationPanel({ project, projectId, reload, t }) {
       const phase = Math.max(1, Math.min(3, Math.trunc(numberOr(asObject(asObject(project).config).migration?.phase, 1))));
       const config = asObject(asObject(project).config);
       const [target, setTarget] = React.useState(Math.min(3, phase + 1));
       const [expertsMode, setExpertsMode] = React.useState(config.expertsMode === 'resident' ? 'resident' : 'hierarchy');
-      const [dispatchStrategy, setDispatchStrategy] = React.useState(['legacy-llm', 'shadow-deterministic', 'deterministic'].includes(config.dispatch?.strategy) ? config.dispatch.strategy : 'shadow-deterministic');
+      const [dispatchStrategy, setDispatchStrategy] = React.useState('deterministic');
       const [contestMode, setContestMode] = React.useState(config.contest?.mode === 'consensus' ? 'consensus' : 'shadow');
       const [parity, setParity] = React.useState(config.migration?.parity?.ok === true);
       const [busy, setBusy] = React.useState(false);
@@ -19269,7 +23639,11 @@ window.__ModuleLoader__.load({
             ...(target >= 2 ? { expertsMode } : {}),
             ...(target >= 3 ? { contestMode } : {}),
           };
-          await api.command(payload, undefined, t);
+          const res = await api.command(payload, undefined, t);
+          if (res !== null && typeof res === 'object' && res.ok === false) {
+            setError(firstString(asObject(res.error).message, res.message) || t('ws.settings.migration.error'));
+            return;
+          }
           setMessage(t('ws.settings.migration.advanced', { phase: target }));
           reload();
         } catch (reason) {
@@ -19306,7 +23680,7 @@ window.__ModuleLoader__.load({
             h(LabSelect, {
               value: dispatchStrategy,
               ariaLabel: t('ws.settings.migration.dispatch'),
-              options: ['legacy-llm', 'shadow-deterministic', 'deterministic'].map((value) => ({ value, label: t('ws.settings.migration.dispatch.' + value) })),
+              options: ['deterministic'].map((value) => ({ value, label: t('ws.settings.migration.dispatch.' + value) })),
               onChange: (event) => setDispatchStrategy(event?.target.value),
             })),
           target >= 3 ? h(LabField, { label: t('ws.settings.migration.contest') },
@@ -19676,6 +24050,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Successor dialog: creates one planned child from the parent HEAD and seals it. */
+
     /** Catalog-backed model selector: provider/model selects (no free text) + effort. */
     function ModelPicker({ model, onChange, modelOptions, modelProviders, disabled, t }) {
       const record = asObject(model);
@@ -19702,11 +24077,13 @@ window.__ModuleLoader__.load({
       const selectedModelAvailable = matchedOption !== null ? matchedOption.available : null;
       const selectedModelReason = matchedOption !== null ? matchedOption.reason : '';
       const emit = (nextProvider, nextModel, nextEffort) => {
-        if (nextProvider === '' || nextModel === '') {
+        const providerId = firstString(nextProvider);
+        if (providerId === '') {
           onChange(null);
           return;
         }
-        const next = { provider: nextProvider, model: nextModel };
+        const modelName = typeof nextModel === 'string' ? nextModel : '';
+        const next = { provider: providerId, model: modelName };
         const effort = nextEffort === undefined ? effortValue : nextEffort;
         if (effort !== '') next.reasoningEffort = effort;
         onChange(next);
@@ -19720,7 +24097,7 @@ window.__ModuleLoader__.load({
         emit(value, models.length > 0 ? models[0].value : '');
       };
       const changeEffort = (value) => {
-        if (provider === '' || currentModel === '') {
+        if (provider === '') {
           onChange(value === '' ? null : { reasoningEffort: value });
           return;
         }
@@ -19792,28 +24169,58 @@ window.__ModuleLoader__.load({
     function SuccessorModal({ project, parent, onClose, onSubmit, modelOptions, modelProviders, t }) {
       const parentId = nodeIdOf(parent);
       const parentTitle = nodeTitleOf(parent, t);
-      const parentNeeds = nodeNeedsEntries(parent);
+      const cfg = projectConfig(project);
+      const parentGpuSummary = nodeEffectiveGpuSummaryOf(parent, project, t);
+      const initialParentNeeds = (() => {
+        const entries = nodeNeedsEntries(parent).slice();
+        const hasGpuEntry = entries.some((entry) => entry?.key === 'gpu');
+        const inheritedGpu = nodeCpuOnlyOf(parent)
+          ? 0
+          : Math.max(numberOr(asObject(parent?.needs).gpu, 0), nodeRequestedGpuOf(parent));
+        const maxGpu = gpuLimitOf(project);
+        const clampedGpu = maxGpu > 0 ? Math.min(inheritedGpu, maxGpu) : 0;
+        const filtered = entries
+          .filter((entry) => {
+            if (!entry?.key) return false;
+            if (entry.key === 'machines') {
+              return nodePoolKeys(project).includes('machines') && entry.amount > 1;
+            }
+            return true;
+          })
+          .map((entry) => (entry.key === 'gpu' ? { key: 'gpu', amount: clampedGpu } : entry));
+        if (!hasGpuEntry && clampedGpu > 0) {
+          filtered.unshift({ key: 'gpu', amount: clampedGpu });
+        }
+        return filtered;
+      })();
       const [title, setTitle] = React.useState('');
       const [prompt, setPrompt] = React.useState('');
       const [criteria, setCriteria] = React.useState('');
       const [timebox, setTimebox] = React.useState(String(nodeTimeboxMinutesOf(parent, project)));
       const [needs, setNeeds] = React.useState(
-        parentNeeds.length > 0
-          ? parentNeeds.map((entry, index) => ({ id: 'need-' + index, key: entry?.key, value: String(entry?.amount) }))
+        initialParentNeeds.length > 0
+          ? initialParentNeeds.map((entry, index) => ({ id: 'need-' + index, key: entry?.key, value: String(entry?.amount) }))
           : [],
       );
       const [submitting, setSubmitting] = React.useState(false);
       const [error, setError] = React.useState('');
       const [model, setModel] = React.useState(null);
       const needSeqRef = React.useRef(needs.length);
-      const maxMinutes = Math.round(projectMaxTimeoutMinutes(project));
+      const maxMinutes = Math.min(Math.round(projectMaxTimeoutMinutes(project)),
+        executionLimits(projectConfig(project).executionMode, project?.executionModes).minutes);
 
       const updateNeed = (id, field, value) => {
         setNeeds((previous) => previous.map((need) => (need.id === id ? { ...need, [field]: value } : need)));
       };
+      const poolKeys = nodePoolKeys(project);
       const addNeed = () => {
         needSeqRef.current += 1;
-        setNeeds((previous) => previous.concat([{ id: 'need-' + needSeqRef.current, key: '', value: '1' }]));
+        setNeeds((previous) => {
+          const used = new Set(previous.map((need) => String(need?.key ?? '').trim()).filter(Boolean));
+          const defaultKey = poolKeys.find((k) => !used.has(k)) ?? poolKeys[0];
+          if (!defaultKey) return previous;
+          return previous.concat([{ id: 'need-' + needSeqRef.current, key: defaultKey, value: defaultKey === 'gpu' ? '0' : defaultKey === 'machines' ? '' : '1' }]);
+        });
       };
       const removeNeed = (id) => {
         setNeeds((previous) => previous.filter((need) => need.id !== id));
@@ -19838,18 +24245,9 @@ window.__ModuleLoader__.load({
           setError(t('ws.inspector.timebox.invalid', { max: maxMinutes }));
           return;
         }
-        const needsMap = {};
-        for (const need of needs) {
-          const key = String(need.key === undefined || need.key === null ? '' : need.key).trim();
-          if (!key) continue;
-          const amount = parseInteger(need.value, 0);
-          if (amount <= 0) continue;
-          if (Object.prototype.hasOwnProperty.call(needsMap, key)) {
-            setError(t('wizard.pools.duplicate'));
-            return;
-          }
-          needsMap[key] = amount;
-        }
+        const { needs: needsMap, error: invalid } = collectNodeNeeds(needs, project, t);
+        if (invalid) { setError(invalid); return; }
+        const wireNeeds = serializeNeedsForWire(needsMap);
         const modelPayload = modelPayloadOf(model);
         setSubmitting(true);
         setError('');
@@ -19860,7 +24258,7 @@ window.__ModuleLoader__.load({
           prompt: prompt.trim(),
           successCriteria: criteria.trim(),
           timeboxMinutes: minutes,
-          needs: needsMap,
+          ...(wireNeeds !== undefined ? { needs: wireNeeds } : {}),
           ...(modelPayload === undefined ? {} : { model: modelPayload }),
         });
         setSubmitting(false);
@@ -19887,6 +24285,9 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'rl-modal-body' },
             h('p', { className: 'rl-modal-note' }, t('ws.successor.intro')),
+            cfg.gpuMode === 'on_demand' && parentGpuSummary.label !== ''
+              ? h('p', { className: 'rl-hint' }, t('ws.successor.onDemandHint', { summary: parentGpuSummary.label }))
+              : null,
             h(LabField, { label: t('ws.successor.field.title') },
               h(LabInput, {
                 value: title,
@@ -19942,8 +24343,7 @@ window.__ModuleLoader__.load({
                     'div',
                     { key: need.id, className: 'rl-need-row' },
                     (() => {
-                      const poolKeys = Object.keys(projectConfig(project).resourcePools);
-                      const values = poolKeys.concat(['machines']);
+                      const values = poolKeys.slice();
                       const current = String(need.key === undefined || need.key === null ? '' : need.key).trim();
                       if (current !== '' && values.indexOf(current) < 0) values.push(current);
                       return h(LabSelect, {
@@ -19956,19 +24356,20 @@ window.__ModuleLoader__.load({
                     h(LabInput, {
                       type: 'number',
                       value: need.value,
+                      min: need.key === 'machines' ? 1 : 0, step: 1, max: nodeResourceMax(need.key, project, needs),
                       ariaLabel: t('ws.successor.needValue'),
                       onChange: (event) => updateNeed(need.id, 'value', event?.target.value),
                     }),
                     h(LabButton, { label: '✕', variant: 'ghost', title: t('ws.successor.removeNeed'), onClick: () => removeNeed(need.id) }),
                   )),
               ),
-              Object.keys(projectConfig(project).resourcePools).length === 0
+              poolKeys.length === 0
                 ? h('p', { className: 'rl-hint' }, t('ws.needs.noPools'))
                 : null,
               h('div', { className: 'rl-form-actions' }, h(LabButton, {
                 label: t('ws.successor.addNeed'),
                 variant: 'ghost',
-                disabled: Object.keys(projectConfig(project).resourcePools).length === 0,
+                disabled: poolKeys.length === 0,
                 onClick: addNeed,
               })),
             ),
@@ -20111,7 +24512,7 @@ window.__ModuleLoader__.load({
         if (busy) return;
         setBusy(true);
         try { await acquireOperatorCredential(t); }
-        catch { /* the localised banner remains; reads stay available */ }
+        catch (error) { reportClientFault('operator.refresh', error); }
         finally { setBusy(false); }
       };
       if (ready) return null;
@@ -20292,12 +24693,16 @@ window.__ModuleLoader__.load({
       const frameRef = React.useRef(null);
       const pingRef = React.useRef(null);
       const timerRef = React.useRef(null);
+      const chatTimerRef = React.useRef(null);
+      const kernelsSeqRef = React.useRef(0);
+      const selectKernelSeqRef = React.useRef(0);
 
       React.useEffect(() => {
         aliveRef.current = true;
         return () => {
           aliveRef.current = false;
           if (timerRef.current !== null) clearTimeout(timerRef.current);
+          if (chatTimerRef.current !== null) clearTimeout(chatTimerRef.current);
           if (pingRef.current !== null) clearInterval(pingRef.current);
         };
       }, []);
@@ -20307,17 +24712,26 @@ window.__ModuleLoader__.load({
         return frame === null || frame === undefined ? null : frame.contentWindow;
       }, []);
 
+      const expectedPerfettoOrigin = React.useCallback((originKind) => {
+        if (originKind === 'local') {
+          const locOrigin = typeof window !== 'undefined' ? window.location?.origin : '';
+          return typeof locOrigin === 'string' && locOrigin !== '' && locOrigin !== 'null' ? locOrigin : '*';
+        }
+        return TRACE_PERFETTO_ORIGIN;
+      }, []);
+
       const postPerfetto = React.useCallback((payload, transfer) => {
         const target = perfettoWindow();
         if (target === null) return false;
+        const targetOrigin = expectedPerfettoOrigin(perfetto.origin);
         try {
-          if (Array.isArray(transfer) && transfer.length > 0) target.postMessage(payload, '*', transfer);
-          else target.postMessage(payload, '*');
+          if (Array.isArray(transfer) && transfer.length > 0) target.postMessage(payload, targetOrigin, transfer);
+          else target.postMessage(payload, targetOrigin);
           return true;
         } catch (reason) {
           return false;
         }
-      }, [perfettoWindow]);
+      }, [perfettoWindow, expectedPerfettoOrigin, perfetto.origin]);
 
       // PING/PONG: the Perfetto message channel is not buffered, so the trace
       // can only be posted after the UI answers PONG.
@@ -20328,9 +24742,11 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (active === false || typeof window === 'undefined') return undefined;
         const origin = perfetto.origin;
+        const allowedOrigin = expectedPerfettoOrigin(origin);
         const onMessage = (event) => {
           const target = perfettoWindow();
           if (target === null || event.source !== target) return;
+          if (allowedOrigin !== '*' && typeof event.origin === 'string' && event.origin !== '' && event.origin !== allowedOrigin) return;
           if (event.data === 'PONG') {
             if (pingRef.current !== null) clearInterval(pingRef.current);
             pingRef.current = null;
@@ -20404,13 +24820,15 @@ window.__ModuleLoader__.load({
         return () => controller.abort();
       }, [active, loadTraces]);
 
+      const refreshTraceSeqRef = React.useRef(0);
       const refreshTrace = React.useCallback(async (id) => {
         if (typeof id !== 'string' || id === '') return;
+        const seq = (refreshTraceSeqRef.current += 1);
         setPhase('loading');
         setError('');
         try {
           const data = await api.fetchTrace(id, 'summary', {}, tr);
-          if (!aliveRef.current) return;
+          if (!aliveRef.current || refreshTraceSeqRef.current !== seq) return;
           setSummary(asObject(data));
           setTraceId(id);
           setSelected(null);
@@ -20420,7 +24838,7 @@ window.__ModuleLoader__.load({
           setPerfetto((previous) => ({ ...previous, loaded: false }));
           setPhase('ready');
         } catch (reason) {
-          if (!aliveRef.current) return;
+          if (!aliveRef.current || refreshTraceSeqRef.current !== seq) return;
           setPhase('error');
           setError(describeError(reason, tr));
         }
@@ -20447,30 +24865,31 @@ window.__ModuleLoader__.load({
       }, [traceId, perfetto.state, summary, postPerfetto, tr]);
 
       const loadKernels = React.useCallback(async (id, sortKey, query) => {
+        const seq = kernelsSeqRef.current + 1;
+        kernelsSeqRef.current = seq;
         try {
           const data = await api.fetchTrace(id, 'kernels', { sort: sortKey, q: query, limit: 200 }, tr);
-          if (!aliveRef.current) return;
+          if (!aliveRef.current || kernelsSeqRef.current !== seq) return;
           setKernels({
             rows: asArray(asObject(data).rows),
             matched: numberOr(asObject(data).matched, 0),
             total: numberOr(asObject(data).total, 0),
           });
         } catch (reason) {
-          if (!isAbortError(reason)) setActionError(describeError(reason, tr));
+          if (kernelsSeqRef.current === seq && !isAbortError(reason)) setActionError(describeError(reason, tr));
         }
       }, [tr]);
 
       React.useEffect(() => {
         if (phase !== 'ready' || traceId === '') return undefined;
-        void loadKernels(traceId, sort, '');
-        return undefined;
-      }, [phase, traceId, loadKernels]);
-
-      React.useEffect(() => {
-        if (traceId === '') return undefined;
-        const handle = setTimeout(() => { void loadKernels(traceId, sort, search); }, 150);
+        const delay = search === '' ? 0 : 150;
+        if (delay === 0) {
+          void loadKernels(traceId, sort, '');
+          return undefined;
+        }
+        const handle = setTimeout(() => { void loadKernels(traceId, sort, search); }, delay);
         return () => clearTimeout(handle);
-      }, [search, sort, traceId, loadKernels]);
+      }, [phase, search, sort, traceId, loadKernels]);
 
       const openTrace = async (payload) => {
         setPhase('loading');
@@ -20502,8 +24921,19 @@ window.__ModuleLoader__.load({
           return;
         }
         try {
-          const text = await file.text();
-          await openTrace({ content: text, name: firstString(file.name) || 'uploaded-trace.json' });
+          const displayName = firstString(file.name) || 'uploaded-trace.json';
+          if (displayName.toLowerCase().endsWith('.gz')) {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            let binary = '';
+            const chunk = 0x8000;
+            for (let offset = 0; offset < bytes.length; offset += chunk) {
+              binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+            }
+            await openTrace({ encoding: 'gzip-base64', contentBase64: btoa(binary), name: displayName });
+          } else {
+            const text = await file.text();
+            await openTrace({ content: text, name: displayName });
+          }
         } catch (reason) {
           setActionError(describeError(reason, tr));
         } finally {
@@ -20530,19 +24960,21 @@ window.__ModuleLoader__.load({
 
       const selectKernel = async (kernelIndex, openDetail) => {
         if (!Number.isInteger(kernelIndex) || traceId === '') return;
+        const seq = selectKernelSeqRef.current + 1;
+        selectKernelSeqRef.current = seq;
         setBusy('kernel');
         setActionError('');
         try {
           const data = await api.fetchTrace(traceId, 'kernel', { kernel: kernelIndex }, tr);
-          if (!aliveRef.current) return;
+          if (!aliveRef.current || selectKernelSeqRef.current !== seq) return;
           const payload = asObject(data);
           setSelected({ index: kernelIndex, detail: asObject(payload.detail), actions: asArray(payload.actions) });
           setShowDetail(openDetail === true);
           revealInPerfetto(payload.detail);
         } catch (reason) {
-          setActionError(describeError(reason, tr));
+          if (aliveRef.current && selectKernelSeqRef.current === seq) setActionError(describeError(reason, tr));
         } finally {
-          setBusy('');
+          if (aliveRef.current && selectKernelSeqRef.current === seq) setBusy('');
         }
       };
 
@@ -20551,10 +24983,14 @@ window.__ModuleLoader__.load({
       const pollChat = async (before) => {
         for (let attempt = 0; attempt < TRACE_CHAT_TRIES; attempt += 1) {
           if (!aliveRef.current) return;
-          await new Promise((resolve) => { timerRef.current = setTimeout(resolve, TRACE_CHAT_POLL_MS); });
+          await new Promise((resolve) => {
+            if (chatTimerRef.current !== null) clearTimeout(chatTimerRef.current);
+            chatTimerRef.current = setTimeout(() => { chatTimerRef.current = null; resolve(); }, TRACE_CHAT_POLL_MS);
+          });
           if (!aliveRef.current) return;
           try {
             const data = await api.fetchChat(projectId, undefined, tr);
+            if (!aliveRef.current) return;
             const messages = asArray(asObject(data).messages);
             setChat(messages);
             const answered = messages.length > before && messages.some((message, index) => index >= before && asObject(message).role !== 'user');
@@ -20563,13 +24999,14 @@ window.__ModuleLoader__.load({
               return;
             }
           } catch (reason) {
+            if (!aliveRef.current) return;
             if (!isAbortError(reason)) {
               setActionError(describeError(reason, tr));
               return;
             }
           }
         }
-        setNotice('');
+        if (aliveRef.current) setNotice('');
       };
 
       const dispatchAction = async (actionId) => {
@@ -20583,18 +25020,31 @@ window.__ModuleLoader__.load({
             kernel: selected.index,
             question,
           }, tr);
-          const before = asArray(chat).length;
+          if (!aliveRef.current) return;
           const command = await api.command({ type: 'project.chat', projectId, text: asObject(promptData).prompt }, undefined, tr);
           if (!aliveRef.current) return;
           const messages = asArray(asObject(command).messages);
           if (messages.length > 0) setChat(messages);
           setQuestion('');
-          await pollChat(before);
+          let lastUserIdx = -1;
+          for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
+            if (asObject(messages[idx]).role === 'user') { lastUserIdx = idx; break; }
+          }
+          const alreadyAnswered = lastUserIdx >= 0
+            && messages.slice(lastUserIdx + 1).some((entry) => asObject(entry).role !== 'user');
+          if (alreadyAnswered) {
+            setNotice('');
+          } else {
+            const before = messages.length > 0 ? messages.length : asArray(chat).length;
+            await pollChat(before);
+          }
         } catch (reason) {
-          setNotice('');
-          setActionError(describeError(reason, tr));
+          if (aliveRef.current) {
+            setNotice('');
+            setActionError(describeError(reason, tr));
+          }
         } finally {
-          setBusy('');
+          if (aliveRef.current) setBusy('');
         }
       };
 
@@ -20615,23 +25065,26 @@ window.__ModuleLoader__.load({
             action: actionId,
             timeboxMinutes: timebox,
           }, undefined, tr);
+          if (!aliveRef.current) return;
           const node = asObject(asObject(data).node);
           setNodeDialog(null);
           setNotice(tr('ws.trace.nodeCreated', { id: firstString(node.id) }));
         } catch (reason) {
-          setActionError(describeError(reason, tr));
+          if (aliveRef.current) setActionError(describeError(reason, tr));
         } finally {
-          setBusy('');
+          if (aliveRef.current) setBusy('');
         }
       };
 
       const closeTrace = async () => {
         if (traceId === '') return;
+        refreshTraceSeqRef.current += 1;
         try {
           await api.command({ type: 'trace.close', traceId }, undefined, tr);
         } catch (reason) {
-          setActionError(describeError(reason, tr));
+          if (aliveRef.current) setActionError(describeError(reason, tr));
         }
+        if (!aliveRef.current) return;
         setSummary(null);
         setSelected(null);
         setShowDetail(false);
@@ -20653,37 +25106,42 @@ window.__ModuleLoader__.load({
       };
 
       // --- DAG node -> trace hop, and multi-trace comparison -----------------
-      const loadCandidates = React.useCallback(async (nodeId) => {
+      const candidatesSeqRef = React.useRef(0);
+      const loadCandidates = React.useCallback(async (nodeId, signal) => {
         const wanted = firstString(nodeId);
         if (wanted === '') return;
+        const seq = (candidatesSeqRef.current += 1);
         setCandidates({ nodeId: wanted, rows: [], error: '', busy: true });
         try {
-          const data = await api.fetchTraceCandidates(projectId, wanted, tr);
-          if (!aliveRef.current) return;
+          const data = await api.fetchTraceCandidates(projectId, wanted, tr, signal);
+          if (signal?.aborted === true || !aliveRef.current || candidatesSeqRef.current !== seq) return;
           setCandidates({ nodeId: wanted, rows: asArray(asObject(data).candidates), error: '', busy: false });
         } catch (reason) {
-          if (!aliveRef.current) return;
+          if (signal?.aborted === true || !aliveRef.current || candidatesSeqRef.current !== seq || isAbortError(reason)) return;
           setCandidates({ nodeId: wanted, rows: [], error: describeError(reason, tr), busy: false });
         }
       }, [projectId, tr]);
 
+      const compareSeqRef = React.useRef(0);
       const loadCompare = React.useCallback(async (ids) => {
         const list = asArray(ids).map((value) => firstString(value)).filter((value) => value !== '');
+        const seq = (compareSeqRef.current += 1);
         if (list.length < 2) {
           setCompare(null);
+          setCompareBusy(false);
           return;
         }
         setCompareBusy(true);
         try {
           const data = await api.fetchTraceCompare(list, tr);
-          if (!aliveRef.current) return;
+          if (!aliveRef.current || compareSeqRef.current !== seq) return;
           setCompare(asObject(data));
         } catch (reason) {
-          if (!aliveRef.current) return;
+          if (!aliveRef.current || compareSeqRef.current !== seq) return;
           setCompare(null);
           setActionError(describeError(reason, tr));
         } finally {
-          if (aliveRef.current) setCompareBusy(false);
+          if (aliveRef.current && compareSeqRef.current === seq) setCompareBusy(false);
         }
       }, [tr]);
 
@@ -20720,7 +25178,6 @@ window.__ModuleLoader__.load({
         const nodeId = firstString(request.nodeId);
         if (nodeId === '') return;
         setCandidateNode(nodeId);
-        void loadCandidates(nodeId);
         if (asArray(request.relPaths).length > 0) void openNodeTraces(nodeId, request.relPaths);
         // request.at makes a repeated selection of the same node files re-open.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -20732,16 +25189,17 @@ window.__ModuleLoader__.load({
       const loadTraceNodes = React.useCallback(async (refresh, signal) => {
         setTraceNodes((previous) => ({ ...previous, busy: true, error: '' }));
         try {
-          const data = await api.fetchTraceNodes(projectId, tr, refresh === true);
+          const data = await api.fetchTraceNodes(projectId, tr, refresh === true, signal);
           if (signal?.aborted === true || !aliveRef.current) return;
           setTraceNodes({ rows: asArray(asObject(data).nodes), busy: false, error: '' });
         } catch (reason) {
-          if (signal?.aborted === true || !aliveRef.current) return;
+          if (signal?.aborted === true || !aliveRef.current || isAbortError(reason)) return;
           setTraceNodes({ rows: [], busy: false, error: describeError(reason, tr) });
         }
       }, [projectId, tr]);
 
       React.useEffect(() => {
+        if (active === false) return undefined;
         const controller = new AbortController();
         void loadTraceNodes(false, controller.signal);
         return () => controller.abort();
@@ -20749,10 +25207,12 @@ window.__ModuleLoader__.load({
       }, [projectId, active]);
 
       React.useEffect(() => {
-        if (candidateNode === '') return;
-        void loadCandidates(candidateNode);
+        if (candidateNode === '') return undefined;
+        const controller = new AbortController();
+        void loadCandidates(candidateNode, controller.signal);
+        return () => controller.abort();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [candidateNode]);
+      }, [candidateNode, request?.at]);
 
       const toggleCandidate = (relPath) => {
         setPickedCandidates((previous) => (previous.indexOf(relPath) >= 0
@@ -20827,15 +25287,16 @@ window.__ModuleLoader__.load({
           h('div', { className: 'rl-trace-compare-totals' },
             h('span', { className: 'rl-hint' }, tr('ws.trace.compareTotal')),
             totals.map((total, index) => h('span', { key: 'total-' + index, className: 'rl-trace-chip' },
-              firstString(total.name) + (index === 0 ? ' (基准)' : '') + ' · ' + formatTraceMicros(numberOr(total.totalKernelUs, 0))
-              + (index === 0 ? '' : ' · ' + formatDeltaPct(numberOr(total.deltaPct, 0)))))),
+              firstString(total.name) + (index === 0 ? ` (${tr('ws.trace.compareBaseline')})` : '') + ' · ' + formatTraceMicros(numberOr(total.totalKernelUs, 0))
+              + (index === 0 ? '' : ' · ' + (total.deltaPct === null || total.deltaPct === undefined ? '—' : formatDeltaPct(numberOr(total.deltaPct, 0))))))),
           h('div', { className: 'rl-trace-compare-table-wrap' },
             h('table', { className: 'rl-trace-compare-table' },
               h('thead', null,
                 h('tr', null,
                   h('th', null, tr('ws.trace.compareKernel')),
                   columns.map((column, index) => h('th', { key: 'col-' + index }, firstString(column.name) || firstString(column.traceId))),
-                  h('th', null, tr('ws.trace.compareDelta')))),
+                  columns.slice(1).map((column, index) => h('th', { key: 'delta-head-' + index },
+                    columns.length === 2 ? tr('ws.trace.compareDelta') : `${tr('ws.trace.compareDelta')} ${firstString(column.name) || firstString(column.traceId)}`)))),
               h('tbody', null,
                 rows.map((row, rowIndex) => {
                   const cells = asArray(row.perTrace);
@@ -20846,7 +25307,11 @@ window.__ModuleLoader__.load({
                       key: 'cell-' + index,
                       className: index === numberOr(row.fastest, -1) ? 'rl-trace-compare-fast' : '',
                     }, formatTraceMicros(numberOr(asObject(cell).sumUs, 0)))),
-                    h('td', null, cells.length > 1 ? formatDeltaPct(numberOr(deltas[1], 0)) : '—'));
+                    columns.slice(1).map((_, deltaIndex) => {
+                      const rawDelta = deltas[deltaIndex + 1];
+                      return h('td', { key: 'delta-' + deltaIndex },
+                        rawDelta === null || rawDelta === undefined ? '—' : formatDeltaPct(numberOr(rawDelta, 0)));
+                    }));
                 })))), 
           compare.truncated === true ? h('p', { className: 'rl-hint' }, tr('ws.trace.compareTruncated', { count: numberOr(compare.rowCount, 0) })) : null);
       })();
@@ -20878,7 +25343,7 @@ window.__ModuleLoader__.load({
       const uniqueTraces = [];
       const seenTraceKeys = new Set();
       for (const row of traces) {
-        const key = firstString(asObject(row).sourcePath) || firstString(asObject(row).name) || firstString(asObject(row).traceId);
+        const key = firstString(asObject(row).sourcePath) || firstString(asObject(row).traceId);
         if (seenTraceKeys.has(key)) continue;
         seenTraceKeys.add(key);
         uniqueTraces.push(row);
@@ -20991,10 +25456,10 @@ window.__ModuleLoader__.load({
               h('div', { className: 'rl-section' },
                 h('span', { className: 'rl-section-title', title: firstString(kernelRow.name) }, firstString(kernelRow.shortName)),
                 h(LabInfoRow, { label: tr('ws.trace.device'), value: tr('ws.trace.deviceStream', { device: numberOr(kernelRow.device, 0), stream: numberOr(kernelRow.stream, 0) }) }),
-                h(LabInfoRow, { label: tr('ws.trace.sort.max'), value: formatTraceMicros(kernelRow.dur) }),
+                h(LabInfoRow, { label: tr('ws.trace.launchDur'), value: formatTraceMicros(kernelRow.dur) }),
                 h(LabInfoRow, { label: tr('ws.trace.aggregate'), value: tr('ws.trace.sort.count') + ' ' + String(numberOr(aggregate.count, 0)) + ' · ' + tr('ws.trace.sort.sum') + ' ' + formatTraceMicros(aggregate.sumUs) + ' · p99 ' + formatTraceMicros(aggregate.p99Us) }),
                 h(LabInfoRow, { label: tr('ws.trace.layout'), value: (Array.isArray(kernelRow.grid) ? 'grid [' + kernelRow.grid.join('x') + '] ' : '') + (Array.isArray(kernelRow.block) ? 'block [' + kernelRow.block.join('x') + ']' : '') || '—' }),
-                h(LabInfoRow, { label: tr('ws.trace.launch'), value: firstString(asObject(kernelRow.launchOp).name, '—') }),
+                h(LabInfoRow, { label: tr('ws.trace.launch'), value: firstString(asObject(selected.detail).launchOp?.name || asObject(kernelRow.launchOp).name, '—') }),
                 h(LabInfoRow, { label: tr('ws.trace.inputs'), value: formatTraceShape(asObject(selected.detail).inputs?.dims) }),
                 h(LabInfoRow, { label: tr('ws.trace.dtypes'), value: asArray(asObject(selected.detail).dtypes).length > 0 ? asArray(asObject(selected.detail).dtypes).join(', ') : '—' })),
               asArray(asObject(selected.detail).stack).length > 0
@@ -21025,7 +25490,15 @@ window.__ModuleLoader__.load({
                       type: 'button',
                       className: 'rl-btn' + (isNode ? ' rl-btn-primary' : ''),
                       disabled: busy !== '',
-                      onClick: () => { if (isNode) setNodeDialog({ action: id }); else void dispatchAction(id); },
+                      onClick: () => {
+                        if (isNode) { setNodeDialog({ action: id }); return; }
+                        if (id === 'ask' && question.trim() === '') {
+                          const input = typeof document !== 'undefined' ? document.querySelector('.rl-trace-ask input') : null;
+                          if (input && typeof input.focus === 'function') input.focus();
+                          return;
+                        }
+                        void dispatchAction(id);
+                      },
                     }, tr('ws.trace.action.' + id));
                   })),
                 h('div', { className: 'rl-trace-ask' },
@@ -21125,20 +25598,20 @@ window.__ModuleLoader__.load({
         return { error };
       }
 
-      componentDidCatch(error, info) {
-        console.error('[metainfer-research-lab] panel crashed:', error, info);
+      componentDidCatch(error) {
+        reportClientFault('panel.render', error);
       }
 
       render() {
         if (this.state.error === null) return this.props.children;
         const t = typeof this.props.t === 'function' ? this.props.t : (key) => key;
-        const message = this.state.error instanceof Error ? this.state.error.message : String(this.state.error);
+        const parts = formatClientErrorParts(this.state.error, t);
         return h(
           'section',
           { role: 'alert', style: CRASH_STYLE },
           h('p', { style: CRASH_TITLE_STYLE }, t('crash.title')),
           h('p', { style: CRASH_LINE_STYLE }, t('crash.hint')),
-          h('p', { style: CRASH_LINE_STYLE }, message),
+          h(LabErrorAlert, { headline: parts.headline, diagnostic: parts.diagnostic, className: 'rl-hint', t }),
         );
       }
     }
@@ -21153,7 +25626,8 @@ window.__ModuleLoader__.load({
       try {
         const text = JSON.stringify(value, null, 2);
         return text.length > max ? text.slice(0, max) + '\n…' : text;
-      } catch {
+      } catch (error) {
+        reportClientFault('observer.preview', error);
         return String(value);
       }
     }
@@ -21176,14 +25650,21 @@ window.__ModuleLoader__.load({
       return firstString(asObject(asObject(node).priority).class) || 'p2';
     }
 
-    function DispatchQueuePanel({ projectId, t }) {
-      const [snapshot, setSnapshot] = React.useState({ loading: true, state: null, facts: null, metrics: null, budgets: null, error: '', failed: {} });
+    function DispatchQueuePanel({ projectId, active = true, t }) {
+      const [snapshot, setSnapshot] = React.useState({ projectId, loading: true, state: null, facts: null, metrics: null, budgets: null, error: '', errorDiag: '', failed: {} });
       // Q5: pruned/deferred nodes stay in the DAG for restoration, but are not
       // part of the executable queue. Default to hiding them, with an explicit
       // toggle so a human can audit what was pruned.
       const [showDeferred, setShowDeferred] = React.useState(false);
+      const retryControllerRef = React.useRef(null);
+      React.useEffect(() => () => {
+        if (retryControllerRef.current !== null) {
+          retryControllerRef.current.abort();
+          retryControllerRef.current = null;
+        }
+      }, [projectId]);
       const load = React.useCallback(async (signal) => {
-        setSnapshot((previous) => ({ ...previous, loading: previous.state === null && previous.facts === null, error: '' }));
+        setSnapshot((previous) => ({ ...previous, loading: (previous.projectId !== projectId) || (previous.state === null && previous.facts === null), error: '' }));
         const results = await Promise.allSettled([
           api.fetchStateAll(projectId, undefined, signal, t),
           api.fetchFacts(projectId, signal, t),
@@ -21191,37 +25672,98 @@ window.__ModuleLoader__.load({
           api.fetchBudgets(projectId, signal, t),
         ]);
         if (signal?.aborted) return;
-        const state = results[0].status === 'fulfilled' ? results[0].value : null;
-        const facts = results[1].status === 'fulfilled' ? results[1].value : null;
-        const metrics = results[2].status === 'fulfilled' ? results[2].value : null;
-        const budgets = results[3].status === 'fulfilled' ? results[3].value : null;
-        const failed = {
-          state: results[0].status === 'rejected',
-          facts: results[1].status === 'rejected',
-          metrics: results[2].status === 'rejected',
-          budgets: results[3].status === 'rejected',
-        };
         const rejected = results.filter((row) => row.status === 'rejected');
-        const error = rejected.length > 0 ? describeError(rejected[0].reason, t) : '';
-        setSnapshot({ loading: false, state, facts, metrics, budgets, failed, error });
+        const errorParts = rejected.length > 0 ? formatClientErrorParts(rejected[0].reason, t) : null;
+        const error = errorParts ? errorParts.headline : '';
+        const errorDiag = errorParts ? errorParts.diagnostic : '';
+        setSnapshot((previous) => {
+          const same = previous.projectId === projectId;
+          const state = results[0].status === 'fulfilled' ? results[0].value : (same ? previous.state : null);
+          const facts = results[1].status === 'fulfilled' ? results[1].value : (same ? previous.facts : null);
+          const metrics = results[2].status === 'fulfilled' ? results[2].value : (same ? previous.metrics : null);
+          const budgets = results[3].status === 'fulfilled' ? results[3].value : (same ? previous.budgets : null);
+          return {
+            projectId,
+            loading: false,
+            state,
+            facts,
+            metrics,
+            budgets,
+            failed: {
+              state: results[0].status === 'rejected' && state === null,
+              facts: results[1].status === 'rejected' && facts === null,
+              metrics: results[2].status === 'rejected' && metrics === null,
+              budgets: results[3].status === 'rejected' && budgets === null,
+            },
+            error,
+            errorDiag,
+          };
+        });
       }, [projectId, t]);
       React.useEffect(() => {
+        if (active === false) return undefined;
         const controller = new AbortController();
         let timer = null;
-        const tick = async () => {
-          if (controller.signal.aborted) return;
-          await load(controller.signal);
-          if (!controller.signal.aborted) timer = setTimeout(tick, 4000);
+        let inFlight = false;
+        let pending = false;
+        const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        const clearTimer = () => {
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
         };
+        const tick = async () => {
+          clearTimer();
+          if (controller.signal.aborted) return;
+          if (inFlight) {
+            pending = true;
+            return;
+          }
+          inFlight = true;
+          try {
+            if (!isHidden()) await load(controller.signal);
+          } finally {
+            inFlight = false;
+          }
+          if (controller.signal.aborted) return;
+          if (pending) {
+            pending = false;
+            void tick();
+            return;
+          }
+          clearTimer();
+          timer = setTimeout(tick, 4000);
+        };
+        const onVis = () => {
+          if (!isHidden() && !controller.signal.aborted) {
+            clearTimer();
+            if (inFlight) {
+              pending = true;
+              return;
+            }
+            void tick();
+          }
+        };
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', onVis);
+        }
         void tick();
-        return () => { controller.abort(); if (timer !== null) clearTimeout(timer); };
-      }, [load]);
+        return () => {
+          controller.abort();
+          clearTimer();
+          if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+            document.removeEventListener('visibilitychange', onVis);
+          }
+        };
+      }, [active, load]);
       const nodes = asArray(asObject(snapshot.state).nodes);
       const running = nodes.filter((node) => node?.status === 'running');
       const queued = nodes.filter((node) => node?.status === 'planned' || node?.status === 'proposed' || node?.status === 'deferred');
       const blocked = queued.filter((node) => node?.resourceWait || node?.claim || node?.deferUntil);
       const deferredNodes = queued.filter((node) => asObject(node?.priority).class === 'deferred');
       const metrics = asObject(snapshot.metrics);
+      const queueMetrics = asObject(metrics.queue);
       const facts = asObject(snapshot.facts);
       const summary = asObject(facts.summary);
       const failed = asObject(snapshot.failed);
@@ -21264,7 +25806,7 @@ window.__ModuleLoader__.load({
         h('span', { className: 'rl-card-meta' }, failed.state
           ? 'running — · queued — · blocked —'
           : `${running.length} running · ${queued.length} queued · ${blocked.length} blocked`),
-        h(LabButton, { label: 'Retry', variant: 'ghost', disabled: snapshot.loading, onClick: () => { const controller = new AbortController(); void load(controller.signal); } }),
+        h(LabButton, { label: 'Retry', variant: 'ghost', disabled: snapshot.loading, onClick: () => { if (retryControllerRef.current !== null) retryControllerRef.current.abort(); const controller = new AbortController(); retryControllerRef.current = controller; void load(controller.signal); } }),
         h('label', { className: 'rl-hint', style: { display: 'inline-flex', gap: '6px', alignItems: 'center', marginLeft: '8px' } },
           h('input', { type: 'checkbox', checked: showDeferred, onChange: (event) => setShowDeferred(event.target.checked), 'data-testid': 'show-deferred' }),
           `show pruned (${deferredNodes.length})`));
@@ -21273,12 +25815,12 @@ window.__ModuleLoader__.load({
         'section',
         { className: 'rl-card', 'data-testid': 'obs-dispatch-queue' },
         head,
-        snapshot.error !== '' ? h('p', { className: 'rl-hint', role: 'alert' }, snapshot.error) : null,
+        snapshot.error !== '' ? h(LabErrorAlert, { headline: snapshot.error, diagnostic: snapshot.errorDiag, className: 'rl-hint', t }) : null,
         queueTruncationText !== '' && !failed.state
           ? h('p', { className: 'rl-hint', 'data-testid': 'queue-truncation' }, queueTruncationText + ' (cap 100; remaining rows are not shown)')
           : null,
         h('div', { className: 'rl-hint' },
-          `revision ${numberOr(asObject(snapshot.state).revision, 0)} · runnable ${numberOr(summary.runnable, queued.length)} · claimed ${numberOr(summary.claimed, 0)} · held ${numberOr(summary.held, 0)}`),
+          `revision ${numberOr(asObject(snapshot.state).revision, 0)} · runnable ${numberOr(queueMetrics.runnable, numberOr(summary.runnable, queued.length))} · claimed ${numberOr(queueMetrics.claimed, numberOr(summary.claimed, 0))} · held ${numberOr(queueMetrics.held, numberOr(summary.held, 0))}`),
         h('h4', { className: 'rl-card-title' }, 'Running'),
         failed.state
           ? h('p', { className: 'rl-hint' }, 'Running nodes are unavailable until /state succeeds.')
@@ -21307,7 +25849,8 @@ window.__ModuleLoader__.load({
               const nextRow = nextToStart.find((row) => (row?.nodeId ?? row?.id) === node?.id);
               const nextWhy = asObject(nextRow?.why);
               const rowWhy = firstString(why.message) || firstString(why.code) ? why : nextWhy;
-              const whyText = firstString(rowWhy.message) || firstString(rowWhy.code);
+              const waitText = queueDeviceWait(rowWhy, node?.id, snapshot.state?.project?.deviceWait, t);
+              const whyText = waitText || firstString(rowWhy.message) || firstString(rowWhy.code);
               const reason = whyText
                 || firstString(asObject(node?.resourceWait).reason)
                 || firstString(asObject(node?.claim).status)
@@ -21316,7 +25859,8 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'rl-mono' }, '#' + String(position)),
                 h('span', { className: 'rl-mono' }, observerNodeClass(node)),
                 h('span', { className: 'rl-mono' }, firstString(node?.id)),
-                h('span', null, firstString(node?.title) + (reason ? ' · ' + reason : '') + (node?.resourceWait ? ' · resource wait' : '')));
+                h('span', waitText ? { className: 'rl-queue-device-wait' } : null,
+                  firstString(node?.title) + (reason ? ' · ' + reason : '') + (node?.resourceWait && !waitText ? ' · resource wait' : '')));
             }),
         showDeferred && deferredNodes.length > 0
           ? h('div', { 'data-testid': 'deferred-list' },
@@ -21327,11 +25871,11 @@ window.__ModuleLoader__.load({
                 h('span', null, firstString(node?.title) + (node?.priority?.reason ? ' · ' + node.priority.reason : '')))))
           : null,
         h('h4', { className: 'rl-card-title' }, 'Dispatch metrics'),
-        failed.metrics || snapshot.error !== ''
+        failed.metrics
           ? h('p', { className: 'rl-hint' }, 'Metrics are unavailable until /metrics succeeds.')
           : h('div', { className: 'rl-hint' }, observerMetricRows(metrics).map((row) => `${row.key}=${String(row.value)}`).join(' · ') || 'No metrics payload.'),
         h('h4', { className: 'rl-card-title' }, 'Per-class budgets'),
-        failed.budgets || snapshot.error !== ''
+        failed.budgets
           ? h('p', { className: 'rl-hint' }, 'Class budgets are unavailable until /budgets succeeds.')
           : asArray(asObject(snapshot.budgets).classes).length === 0
           ? h('p', { className: 'rl-hint' }, 'No class-budget report payload.')
@@ -21344,28 +25888,39 @@ window.__ModuleLoader__.load({
 
     function EventTimelinePanel({ projectId, t }) {
       const [events, setEvents] = React.useState([]);
-      const [error, setError] = React.useState('');
+      const [error, setError] = React.useState(null);
       const [loading, setLoading] = React.useState(true);
       const [selected, setSelected] = React.useState(null);
       const [explanation, setExplanation] = React.useState(null);
       const [explainError, setExplainError] = React.useState('');
       const loadEvents = React.useCallback(async (signal) => {
         setLoading(true);
-        setError('');
+        setError(null);
         try {
-          const data = await api.fetchEvents(projectId, 0, signal, t);
-          if (!signal?.aborted) { setEvents(asArray(asObject(data).events)); setError(''); }
+          const data = await api.fetchEvents(projectId, 0, signal, t, 150, true);
+          if (!signal?.aborted) { setEvents(asArray(asObject(data).events)); setError(null); }
         } catch (reason) {
-          if (!signal?.aborted && !isAbortError(reason)) setError(describeError(reason, t));
+          if (!signal?.aborted && !isAbortError(reason)) setError(formatClientErrorParts(reason, t));
         } finally {
           if (!signal?.aborted) setLoading(false);
         }
       }, [projectId, t]);
-      React.useEffect(() => {
+      const flightRef = React.useRef(null);
+      const startLoadEvents = React.useCallback(() => {
+        if (flightRef.current !== null) flightRef.current.abort();
         const controller = new AbortController();
+        flightRef.current = controller;
         void loadEvents(controller.signal);
-        return () => controller.abort();
       }, [loadEvents]);
+      React.useEffect(() => {
+        startLoadEvents();
+        return () => {
+          if (flightRef.current !== null) {
+            flightRef.current.abort();
+            flightRef.current = null;
+          }
+        };
+      }, [startLoadEvents]);
       React.useEffect(() => {
         if (!selected) { setExplanation(null); setExplainError(''); return undefined; }
         const controller = new AbortController();
@@ -21383,32 +25938,36 @@ window.__ModuleLoader__.load({
         h('div', { className: 'rl-card-head' },
           h('h3', { className: 'rl-card-title' }, 'Event timeline'),
           h('span', { className: 'rl-card-meta' }, loading ? 'loading' : `${events.length} events`),
-          h(LabButton, { label: 'Retry', variant: 'ghost', disabled: loading, onClick: () => { const controller = new AbortController(); void loadEvents(controller.signal); } })),
-        error !== '' ? h('p', { className: 'rl-hint', role: 'alert' }, error) : null,
+          h(LabButton, { label: 'Retry', variant: 'ghost', disabled: loading, onClick: startLoadEvents })),
+        error !== null ? h(LabErrorAlert, { headline: error.headline, diagnostic: error.diagnostic, className: 'rl-hint', t }) : null,
         loading
           ? h('p', { className: 'rl-hint' }, t('common.loading'))
-          : error !== ''
+          : error !== null
           ? null
           : sorted.length === 0
           ? h('p', { className: 'rl-hint' }, 'No events yet.')
-          : sorted.map((event) => h('button', {
-              key: String(event?.seq ?? event?.id ?? event?.type ?? 'event'),
-              type: 'button',
-              className: 'rl-log-row-btn',
-              onClick: () => setSelected(event?.nodeId ?? null),
-            },
-              h('span', { className: 'rl-mono' }, '#' + String(event?.seq ?? '—')),
-              h('span', { className: 'rl-mono' }, firstString(event?.type) || 'event'),
-              h('span', null,
-                firstString(event?.nodeId) ? 'node ' + event.nodeId : 'project',
-                event?.causeId ? ' · cause ' + event.causeId : '',
-                firstString(asObject(event?.error).stage) ? ' · stage ' + firstString(event.error.stage) : '',
-                firstString(asObject(event?.data?.error).stage) ? ' · stage ' + firstString(event.data.error.stage) : '',
-                firstString(asObject(event?.error).role) ? ' · role ' + firstString(event.error.role) : '',
-                firstString(asObject(event?.data?.error).role) ? ' · role ' + firstString(event.data.error.role) : '',
-                Number.isFinite(Number(asObject(event?.error).timeoutMs)) ? ' · timeout ' + String(event.error.timeoutMs) + 'ms' : '',
-                Number.isFinite(Number(asObject(event?.data?.error).timeoutMs)) ? ' · timeout ' + String(event.data.error.timeoutMs) + 'ms' : '',
-                event?.at ? ' · ' + formatDateTime(event.at, t) : ''))),
+          : sorted.map((event, index) => {
+              const errTimeout = finiteNumber(asObject(event?.error).timeoutMs);
+              const dataErrTimeout = finiteNumber(asObject(event?.data?.error).timeoutMs);
+              return h('button', {
+                key: `${String(event?.seq ?? event?.id ?? event?.type ?? 'event')}:${index}`,
+                type: 'button',
+                className: 'rl-log-row-btn',
+                onClick: () => setSelected(event?.nodeId ?? null),
+              },
+                h('span', { className: 'rl-mono' }, '#' + String(event?.seq ?? '—')),
+                h('span', { className: 'rl-mono' }, firstString(event?.type) || 'event'),
+                h('span', null,
+                  firstString(event?.nodeId) ? 'node ' + event.nodeId : 'project',
+                  event?.causeId ? ' · cause ' + event.causeId : '',
+                  firstString(asObject(event?.error).stage) ? ' · stage ' + firstString(event.error.stage) : '',
+                  firstString(asObject(event?.data?.error).stage) ? ' · stage ' + firstString(event.data.error.stage) : '',
+                  firstString(asObject(event?.error).role) ? ' · role ' + firstString(event.error.role) : '',
+                  firstString(asObject(event?.data?.error).role) ? ' · role ' + firstString(event.data.error.role) : '',
+                  errTimeout !== null ? ' · timeout ' + String(errTimeout) + 'ms' : '',
+                  dataErrTimeout !== null ? ' · timeout ' + String(dataErrTimeout) + 'ms' : '',
+                  event?.at ? ' · ' + formatDateTime(event.at, t) : ''));
+            }),
         selected
           ? h('div', null,
               h('h4', { className: 'rl-card-title' }, 'Cause chain · ' + selected),
@@ -21427,48 +25986,78 @@ window.__ModuleLoader__.load({
     }
 
     function ClaimEvidencePanel({ projectId, t }) {
-      const [snapshot, setSnapshot] = React.useState({ loading: true, state: null, intents: [], error: '', failed: {} });
+      const [snapshot, setSnapshot] = React.useState({ projectId, loading: true, state: null, intents: [], hasIntents: false, error: '', errorDiag: '', failed: {} });
       const [selected, setSelected] = React.useState(null);
       const loadEvidence = React.useCallback(async (signal) => {
-        setSnapshot((previous) => ({ ...previous, loading: previous.state === null, error: '' }));
+        setSnapshot((previous) => ({ ...previous, loading: (previous.projectId !== projectId) || previous.state === null, error: '', errorDiag: '' }));
         const results = await Promise.allSettled([
           api.fetchStateAll(projectId, undefined, signal, t),
           api.fetchIntents(projectId, signal, t, 200),
         ]);
         if (signal?.aborted) return;
-        const state = results[0].status === 'fulfilled' ? results[0].value : null;
-        const intents = results[1].status === 'fulfilled' ? asArray(asObject(results[1].value).intents) : [];
-        const failed = { state: results[0].status === 'rejected', intents: results[1].status === 'rejected' };
         const rejected = results.filter((row) => row.status === 'rejected');
-        setSnapshot({
-          loading: false, state, intents,
-          error: rejected.length > 0 ? describeError(rejected[0].reason, t) : '',
-          failed,
+        const errorParts = rejected.length > 0 ? formatClientErrorParts(rejected[0].reason, t) : null;
+        const error = errorParts ? errorParts.headline : '';
+        const errorDiag = errorParts ? errorParts.diagnostic : '';
+        setSnapshot((previous) => {
+          const same = previous.projectId === projectId;
+          const state = results[0].status === 'fulfilled' ? results[0].value : (same ? previous.state : null);
+          const intentsOk = results[1].status === 'fulfilled';
+          const hasIntents = intentsOk || (same && previous.hasIntents === true);
+          const intents = intentsOk ? asArray(asObject(results[1].value).intents) : (same ? previous.intents : []);
+          return {
+            projectId,
+            loading: false,
+            state,
+            intents,
+            hasIntents,
+            error,
+            errorDiag,
+            failed: {
+              state: results[0].status === 'rejected' && state === null,
+              intents: results[1].status === 'rejected' && !hasIntents,
+            },
+          };
         });
       }, [projectId, t]);
-      React.useEffect(() => {
+      const flightRef = React.useRef(null);
+      const startLoadEvidence = React.useCallback(() => {
+        if (flightRef.current !== null) flightRef.current.abort();
         const controller = new AbortController();
+        flightRef.current = controller;
         void loadEvidence(controller.signal);
-        return () => controller.abort();
       }, [loadEvidence]);
+      React.useEffect(() => {
+        startLoadEvidence();
+        return () => {
+          if (flightRef.current !== null) {
+            flightRef.current.abort();
+            flightRef.current = null;
+          }
+        };
+      }, [startLoadEvidence]);
       const nodes = asArray(asObject(snapshot.state).nodes);
       const claimed = nodes.filter((node) => node?.claim || node?.preemption || asObject(node?.priority).class === 'p0');
       const actions = snapshot.intents.filter((intent) => intent?.claim || intent?.actor || intent?.resolvedBy);
       const failed = asObject(snapshot.failed);
       const head = h('div', { className: 'rl-card-head' },
         h('h3', { className: 'rl-card-title' }, 'Claims & evidence'),
-        h('span', { className: 'rl-card-meta' }, failed.state || snapshot.error !== ''
+        h('span', { className: 'rl-card-meta' }, failed.state && failed.intents
           ? 'claim counts unavailable'
+          : failed.state
+          ? `node claims unavailable · ${actions.length} intents`
+          : failed.intents
+          ? `${claimed.length} node claims · intents unavailable`
           : `${claimed.length} node claims · ${actions.length} intents`),
-        h(LabButton, { label: 'Retry', variant: 'ghost', disabled: snapshot.loading, onClick: () => { const controller = new AbortController(); void loadEvidence(controller.signal); } }));
+        h(LabButton, { label: 'Retry', variant: 'ghost', disabled: snapshot.loading, onClick: startLoadEvidence }));
       if (snapshot.loading) return h('section', { className: 'rl-card', 'data-testid': 'obs-claim-evidence' }, head, h('p', { className: 'rl-hint' }, t('common.loading')));
       return h(
         'section',
         { className: 'rl-card', 'data-testid': 'obs-claim-evidence' },
         head,
-        snapshot.error !== '' ? h('p', { className: 'rl-hint', role: 'alert' }, snapshot.error) : null,
+        snapshot.error !== '' ? h(LabErrorAlert, { headline: snapshot.error, diagnostic: snapshot.errorDiag, className: 'rl-hint', t }) : null,
         h('h4', { className: 'rl-card-title' }, 'Node claims'),
-        failed.state || snapshot.error !== ''
+        failed.state
           ? h('p', { className: 'rl-hint' }, 'Node claims are unavailable until /state succeeds.')
           : claimed.length === 0
           ? h('p', { className: 'rl-hint' }, 'No dispatch claim, preemption, or p0 priority is recorded.')
@@ -21483,10 +26072,10 @@ window.__ModuleLoader__.load({
                 + (node?.preemption ? 'preempted for ' + firstString(node.preemption.forNodeId) + ' · appeal ' + firstString(asObject(node.preemption.appeal).status) : '')
                 + (node?.priority?.class === 'p0' ? ' p0 priority' : '')))),
         h('h4', { className: 'rl-card-title' }, 'Intent claims / evidence'),
-        failed.intents || snapshot.error !== ''
+        failed.intents
           ? h('p', { className: 'rl-hint' }, 'Intent claims are unavailable until /intents succeeds.')
           : actions.length === 0
-          ? h('p', { className: 'rl-hint' }, 'No judgement intents have been recorded.')
+          ? h('p', { className: 'rl-hint' }, failed.state ? '0 intents loaded (node state unavailable).' : 'No judgement intents have been recorded.')
           : actions.slice().reverse().slice(0, 100).map((intent) => h('button', {
               key: intent?.id, type: 'button', className: 'rl-log-row-btn',
               onClick: () => setSelected({ kind: 'intent', value: intent }),
@@ -21509,6 +26098,7 @@ window.__ModuleLoader__.load({
     // ---- top-level expert management ----------------------------------------
     // The server owns the enumerable catalogs (GET /experts); these helpers only
     // choose how to render them. No tool/trigger/level list is duplicated here.
+
     const EXPERT_EDIT_LEVELS = Object.freeze(['branch', 'lead', 'chief']);
     const EXPERT_LIFECYCLE_STATES = Object.freeze(['catalog', 'active', 'draining', 'retired']);
 
@@ -21665,6 +26255,7 @@ window.__ModuleLoader__.load({
       };
       add('persona', t('ws.experts.field.persona'), firstString(before.persona), firstString(after.persona));
       add('model', t('ws.experts.field.model'), before.provider + '/' + before.model, after.provider + '/' + after.model);
+      add('reasoningEffort', t('ws.model.effort'), firstString(before.reasoningEffort), firstString(after.reasoningEffort));
       add('tools', t('ws.experts.field.tools'), stringListOf(before.tools).join(', '), stringListOf(after.tools).join(', '));
       add('queriesPerRun', t('ws.experts.field.queries'), String(before.queriesPerRun), String(after.queriesPerRun));
       add('tokensPerHour', t('ws.experts.field.tokens'), String(before.tokensPerHour), String(after.tokensPerHour));
@@ -21704,7 +26295,8 @@ window.__ModuleLoader__.load({
         if (signal?.aborted) return;
         if (expertsResult.status === 'rejected') {
           if (!isAbortError(expertsResult.reason)) {
-            setSnapshot((previous) => ({ ...previous, loading: false, error: describeError(expertsResult.reason, t) }));
+            const parts = formatClientErrorParts(expertsResult.reason, t);
+            setSnapshot((previous) => ({ ...previous, loading: false, error: parts.headline, errorDiag: parts.diagnostic }));
           }
           return;
         }
@@ -21720,6 +26312,7 @@ window.__ModuleLoader__.load({
           custom: asArray(data.custom).length > 0 ? asArray(data.custom) : experts.filter((expert) => expert?.custom === true),
           curator: data.curator ?? null,
           error: '',
+          errorDiag: '',
           toolCatalog: asArray(data.toolCatalog),
           triggerCatalog: asArray(data.triggerCatalog),
           templates: asArray(data.templates),
@@ -21897,7 +26490,7 @@ window.__ModuleLoader__.load({
             },
           }, undefined, t);
           await load(undefined);
-          setNotice(t('ws.experts.created', { id: firstString(createDraft.id) }));
+          setNotice(t('ws.experts.create.created', { id: firstString(createDraft.id) }));
           closeCreate();
         } catch (reasonValue) {
           if (!isAbortError(reasonValue)) setError(describeError(reasonValue, t) || t('ws.experts.create.error.save'));
@@ -22180,7 +26773,7 @@ window.__ModuleLoader__.load({
             : h('div', { className: 'rl-expert-decisions' },
                 h('h4', { className: 'rl-expert-decisions-title' }, t('ws.experts.decisions')),
                 decisions.map((decision) => h('div', {
-                  key: firstString(decision?.seq) + ':' + firstString(decision?.type),
+                  key: String(decision?.seq ?? '') + ':' + firstString(decision?.type),
                   className: 'rl-expert-decision',
                 },
                   h('span', { className: 'rl-mono' }, '#' + numberOr(decision?.seq, 0)),
@@ -22209,7 +26802,7 @@ window.__ModuleLoader__.load({
               h(LabInput, { type: 'number', min: 1, max: 168, value: inviteTtl, ariaLabel: t('ws.experts.inviteTtl'), onChange: (event) => setInviteTtl(event?.target.value ?? '') })),
             h(LabButton, { label: t('ws.experts.create.open'), variant: 'primary', disabled: snapshot.loading || creating, onClick: openCreate }),
             h(LabButton, { label: snapshot.loading ? t('common.loading') : t('ws.experts.refresh'), variant: 'ghost', disabled: snapshot.loading, onClick: () => void load(undefined) }))),
-        snapshot.error !== '' ? h('p', { className: 'rl-error-text', role: 'alert' }, snapshot.error) : null,
+        snapshot.error !== '' ? h(LabErrorAlert, { headline: snapshot.error, diagnostic: snapshot.errorDiag, t }) : null,
         snapshot.modelError !== '' ? h('p', { className: 'rl-hint', role: 'status' }, snapshot.modelError) : null,
         error !== '' ? h('p', { className: 'rl-error-text', role: 'alert' }, error) : null,
         notice !== '' ? h('p', { className: 'rl-hint', role: 'status' }, notice) : null,
@@ -22225,9 +26818,9 @@ window.__ModuleLoader__.load({
 
     function DisputeTablePanel({ projectId, t }) {
       const operatorReady = useOperatorCredential(t);
-      const [snapshot, setSnapshot] = React.useState({ loading: true, rows: [], classes: {}, error: '', credentialError: false, busy: '', failed: {} });
+      const [snapshot, setSnapshot] = React.useState({ loading: true, rows: [], classes: {}, error: '', errorDiag: '', credentialError: false, busy: '', failed: {} });
       const load = React.useCallback(async (signal) => {
-        setSnapshot((previous) => ({ ...previous, loading: previous.rows.length === 0, error: '', credentialError: false }));
+        setSnapshot((previous) => ({ ...previous, loading: previous.rows.length === 0, error: '', errorDiag: '', credentialError: false }));
         const [rowsResult, classesResult] = await Promise.allSettled([
           api.fetchDisputes(projectId, signal, t),
           api.fetchDisputeClasses(projectId, signal, t),
@@ -22235,22 +26828,35 @@ window.__ModuleLoader__.load({
         if (signal?.aborted) return;
         const failed = { rows: rowsResult.status === 'rejected', classes: classesResult.status === 'rejected' };
         const rejected = [rowsResult, classesResult].filter((row) => row.status === 'rejected');
+        const errorParts = rejected.length > 0 ? formatClientErrorParts(rejected[0].reason, t) : null;
         setSnapshot((previous) => ({
           ...previous,
           loading: false,
           rows: rowsResult.status === 'fulfilled' ? asArray(asObject(rowsResult.value).disputes) : previous.rows,
           classes: classesResult.status === 'fulfilled' ? asObject(asObject(classesResult.value).classes) : previous.classes,
-          error: rejected.length > 0 ? describeError(rejected[0].reason, t) : '',
+          error: errorParts ? errorParts.headline : '',
+          errorDiag: errorParts ? errorParts.diagnostic : '',
           credentialError: false,
           busy: '',
           failed,
         }));
       }, [projectId, t]);
-      React.useEffect(() => {
+      const flightRef = React.useRef(null);
+      const startLoad = React.useCallback(() => {
+        if (flightRef.current !== null) flightRef.current.abort();
         const controller = new AbortController();
+        flightRef.current = controller;
         void load(controller.signal);
-        return () => controller.abort();
       }, [load]);
+      React.useEffect(() => {
+        startLoad();
+        return () => {
+          if (flightRef.current !== null) {
+            flightRef.current.abort();
+            flightRef.current = null;
+          }
+        };
+      }, [startLoad]);
       React.useEffect(() => {
         if (operatorReady && snapshot.credentialError) {
           setSnapshot((previous) => previous.credentialError
@@ -22270,7 +26876,8 @@ window.__ModuleLoader__.load({
           await load(undefined);
           setSnapshot((previous) => ({ ...previous, busy: '' }));
         } catch (reason) {
-          setSnapshot((previous) => ({ ...previous, busy: '', error: describeError(reason, t), credentialError: operatorCredentialIssueOf(reason) }));
+          const parts = formatClientErrorParts(reason, t);
+          setSnapshot((previous) => ({ ...previous, busy: '', error: parts.headline, errorDiag: parts.diagnostic, credentialError: operatorCredentialIssueOf(reason) }));
         }
       };
       const resolved = snapshot.rows.filter((row) => row?.status === 'resolved');
@@ -22281,13 +26888,13 @@ window.__ModuleLoader__.load({
         h('span', { className: 'rl-card-meta' }, failed.rows
           ? 'dispute counts unavailable'
           : `${snapshot.rows.length} disputes · ${pending.length} pending · ${resolved.length} resolved`),
-        h(LabButton, { label: 'Retry', variant: 'ghost', disabled: snapshot.loading, onClick: () => { const controller = new AbortController(); void load(controller.signal); } }));
+        h(LabButton, { label: 'Retry', variant: 'ghost', disabled: snapshot.loading, onClick: startLoad }));
       if (snapshot.loading) return h('section', { className: 'rl-card', 'data-testid': 'obs-dispute-table' }, head, h('p', { className: 'rl-hint' }, t('common.loading')));
       return h(
         'section',
         { className: 'rl-card', 'data-testid': 'obs-dispute-table' },
         head,
-        snapshot.error !== '' ? h('p', { className: 'rl-hint', role: 'alert' }, snapshot.error) : null,
+        snapshot.error !== '' ? h(LabErrorAlert, { headline: snapshot.error, diagnostic: snapshot.errorDiag, className: 'rl-hint', t }) : null,
         !operatorReady
           ? h('p', { className: 'rl-hint', 'data-testid': 'dispute-operator-unavailable' }, t('ws.operator.missing'))
           : null,
@@ -22352,7 +26959,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'rl-card-head' },
           h('h3', { className: 'rl-card-title' }, 'Retrospective'),
           h(LabButton, { label: snapshot.busy ? 'Generating…' : 'Generate retrospective', variant: 'primary', disabled: snapshot.busy, onClick: generate })),
-        snapshot.error !== '' ? h('p', { className: 'rl-hint', role: 'alert' }, snapshot.error) : null,
+        snapshot.error !== '' ? h(LabErrorAlert, { headline: snapshot.error, diagnostic: snapshot.errorDiag, className: 'rl-hint', t }) : null,
         snapshot.rows.length === 0
           ? h('p', { className: 'rl-hint' }, 'No retrospective has been generated for this project.')
           : h('div', null,
@@ -22414,7 +27021,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'rl-card-head' },
           h('h3', { className: 'rl-card-title' }, 'Review & curation'),
           h('span', { className: 'rl-card-meta' }, `${snapshot.claims.length} review claims`)),
-        snapshot.error !== '' ? h('p', { className: 'rl-hint', role: 'alert' }, snapshot.error) : null,
+        snapshot.error !== '' ? h(LabErrorAlert, { headline: snapshot.error, diagnostic: snapshot.errorDiag, className: 'rl-hint', t }) : null,
         h('p', { className: 'rl-hint' }, 'Curator: ' + (firstString(curator.status) || (curator.open === true ? 'open' : 'unknown'))),
         snapshot.claims.length === 0
           ? h('p', { className: 'rl-hint' }, 'No active review claim.')
@@ -22425,49 +27032,115 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ObserverPanel({ projectId, t }) {
+    function deriveObserverEscalation(obs, fallbackEscalation = null) {
+      const record = asObject(obs);
+      if (record.escalation && typeof record.escalation === 'object') return record.escalation;
+      const stalled = asArray(record.stalled);
+      const starving = asArray(record.starving);
+      const pauseReason = firstString(record.pauseReason);
+      if (stalled.length > 0) {
+        return { code: 'observer_stalled', nodes: stalled, stalled, starving, pauseReason: pauseReason || null };
+      }
+      if (pauseReason !== '') {
+        return { code: 'observer_paused', nodes: [], stalled, starving, pauseReason };
+      }
+      if (starving.length > 0) {
+        return { code: 'observer_starving', nodes: starving, stalled, starving, pauseReason: pauseReason || null };
+      }
+      const fired = asArray(record.triggers).filter((row) => row !== null && typeof row === 'object' && row.fired !== false);
+      if (fired.length > 0) {
+        const first = fired[0];
+        const detail = asObject(first?.detail);
+        const triggerNodes = Array.isArray(first?.nodes) && first.nodes.length > 0
+          ? first.nodes
+          : Array.isArray(detail.nodeIds) && detail.nodeIds.length > 0
+            ? detail.nodeIds
+            : (firstString(detail.nodeId) !== '' ? [firstString(detail.nodeId)] : []);
+        return {
+          code: firstString(first?.code) || 'observer_trigger',
+          nodes: triggerNodes,
+          stalled,
+          starving,
+          pauseReason: pauseReason || null,
+        };
+      }
+      return fallbackEscalation;
+    }
+
+    function sleepAbortable(ms, signal) {
+      return new Promise((resolve) => {
+        if (signal?.aborted) { resolve(); return; }
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          signal?.removeEventListener?.('abort', finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        signal?.addEventListener?.('abort', finish, { once: true });
+      });
+    }
+
+    function ObserverPanel({ projectId, active = true, t }) {
       const [snapshot, setSnapshot] = React.useState({ loading: true, observer: {}, events: [], error: '', live: false });
-      const loadObserver = React.useCallback(async (signal) => {
-        const data = await api.fetchObserver(projectId, signal, t);
-        if (!signal?.aborted) setSnapshot((previous) => ({ ...previous, loading: false, observer: asObject(data), error: '' }));
+      const loadObserver = React.useCallback(async (signal, escalationOverride) => {
+        const data = asObject(await api.fetchObserver(projectId, signal, t));
+        if (signal?.aborted) return;
+        setSnapshot((previous) => {
+          const fallback = escalationOverride !== undefined ? escalationOverride : (previous.observer?.escalation ?? null);
+          const escalation = deriveObserverEscalation(data, fallback);
+          const nextObserver = escalation ? { ...data, escalation } : data;
+          return { ...previous, loading: false, observer: nextObserver, error: '' };
+        });
       }, [projectId, t]);
       React.useEffect(() => {
         const controller = new AbortController();
-        void loadObserver(controller.signal).catch((reason) => {
+        void loadObserver(controller.signal, null).catch((reason) => {
           if (!controller.signal.aborted && !isAbortError(reason)) setSnapshot({ loading: false, observer: {}, events: [], error: describeError(reason, t), live: false });
         });
         return () => controller.abort();
       }, [loadObserver, t]);
       React.useEffect(() => {
-        if (snapshot.live !== true) return undefined;
+        if (active === false || snapshot.live !== true) return undefined;
         const controller = new AbortController();
         let cancelled = false;
         const loop = async () => {
           let cursor = Number(asObject(snapshot.observer).cursor) || 0;
           while (!cancelled) {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+              await sleepAbortable(2000, controller.signal);
+              continue;
+            }
             try {
               const page = asObject(await api.waitForEvents(projectId, controller.signal, t, cursor, 60_000));
-              if (cancelled) return;
+              if (cancelled || controller.signal.aborted) return;
+              const pageEvents = asArray(page.events);
               cursor = Number(page.cursor ?? page.next ?? cursor) || cursor;
+              const escalation = page.escalation && typeof page.escalation === 'object' ? page.escalation : null;
               setSnapshot((previous) => ({
                 ...previous,
-                events: [...previous.events, ...asArray(page.events)].slice(-100),
-                observer: page.escalation
-                  ? { ...previous.observer, escalation: page.escalation }
+                events: [...previous.events, ...pageEvents].slice(-100),
+                observer: escalation
+                  ? { ...previous.observer, cursor, escalation }
                   : { ...previous.observer, cursor },
               }));
-              await loadObserver(controller.signal);
-            } catch (reason) {
-              if (!cancelled && !isAbortError(reason)) {
-                setSnapshot((previous) => ({ ...previous, live: false, error: describeError(reason, t) }));
-                return;
+              await loadObserver(controller.signal, escalation);
+              if (cancelled || controller.signal.aborted) return;
+              if (pageEvents.length === 0 || escalation !== null) {
+                await sleepAbortable(escalation !== null ? 2000 : 1000, controller.signal);
               }
+            } catch (reason) {
+              if (cancelled || controller.signal.aborted || isAbortError(reason)) return;
+              setSnapshot((previous) => ({ ...previous, live: false, error: describeError(reason, t) }));
+              return;
             }
           }
         };
         void loop();
         return () => { cancelled = true; controller.abort(); };
-      }, [snapshot.live, projectId, t, loadObserver]);
+      }, [active, snapshot.live, projectId, t, loadObserver]);
       const observer = asObject(snapshot.observer);
       const running = asArray(observer.running);
       const stalled = asArray(observer.stalled);
@@ -22483,10 +27156,10 @@ window.__ModuleLoader__.load({
             variant: snapshot.live ? 'primary' : 'ghost',
             onClick: () => setSnapshot((previous) => ({ ...previous, live: !previous.live, error: '' })),
           })),
-        snapshot.error !== '' ? h('p', { className: 'rl-hint', role: 'alert' }, snapshot.error) : null,
+        snapshot.error !== '' ? h(LabErrorAlert, { headline: snapshot.error, diagnostic: snapshot.errorDiag, className: 'rl-hint', t }) : null,
         h('p', { className: 'rl-hint' }, `cursor ${numberOr(observer.cursor, 0)} · ${running.length} running · ${stalled.length} stalled · ${starving.length} starving · ${asArray(observer.openDisputes).length} open disputes` + (pauseReason ? ` · paused: ${pauseReason}` : '')),
         observer.escalation
-          ? h('p', { className: 'rl-hint', role: 'alert' }, `Escalation ${firstString(asObject(observer.escalation).code) || 'stalled'}: ${asArray(asObject(observer.escalation).nodes).map((row) => firstString(row?.nodeId)).join(', ')}` + (firstString(asObject(observer.escalation).pauseReason) ? ` · pauseReason ${firstString(asObject(observer.escalation).pauseReason)}` : ''))
+          ? h('p', { className: 'rl-hint', role: 'alert' }, `Escalation ${firstString(asObject(observer.escalation).code) || 'stalled'}: ${asArray(asObject(observer.escalation).nodes).map((row) => (typeof row === 'string' ? row : firstString(row?.nodeId))).filter(Boolean).join(', ')}` + (firstString(asObject(observer.escalation).pauseReason) ? ` · pauseReason ${firstString(asObject(observer.escalation).pauseReason)}` : ''))
           : null,
         stalled.length === 0
           ? h('p', { className: 'rl-hint' }, 'No stalled running node.')
@@ -22518,7 +27191,7 @@ window.__ModuleLoader__.load({
         const controller = new AbortController();
         Promise.allSettled([
           api.fetchRuns(projectId, controller.signal, t),
-          api.fetchEvents(projectId, 0, controller.signal, t),
+          api.fetchEvents(projectId, 0, controller.signal, t, MAX_LOG_EVENTS, true),
           api.fetchObserver(projectId, controller.signal, t),
         ]).then((results) => {
           if (controller.signal.aborted) return;
@@ -22568,10 +27241,10 @@ window.__ModuleLoader__.load({
         h('h4', { className: 'rl-expert-decisions-title' }, t('ws.obs.failures.stalls')),
         stalled.length === 0
           ? h('p', { className: 'rl-hint' }, t('ws.obs.failures.stallsEmpty'))
-          : stalled.map((row) => h('div', { key: firstString(row?.nodeId) + ':' + firstString(row?.why), className: 'rl-log-row' },
+          : stalled.map((row, index) => h('div', { key: firstString(row?.nodeId) + ':' + firstString(row?.why, row?.title) + ':' + String(index), className: 'rl-log-row' },
               h('span', { className: 'rl-mono' }, firstString(row?.nodeId) || '—'),
-              h('span', { className: 'rl-chip' }, firstString(row?.why) || t('ws.obs.failures.noCause')),
-              h('span', { className: 'rl-hint' }, t('ws.obs.failures.elapsed', { seconds: Math.round(numberOr(row?.stalledMs ?? row?.elapsedMs ?? row?.waitingMs, 0) / 1000) })))),
+              h('span', { className: 'rl-chip' }, firstString(row?.why, row?.title) || t('ws.obs.failures.noCause')),
+              h('span', { className: 'rl-hint' }, t('ws.obs.failures.elapsed', { seconds: Math.round(numberOr(row?.idleMs ?? row?.stalledMs ?? row?.elapsedMs ?? row?.waitingMs, 0) / 1000) })))),
         h('h4', { className: 'rl-expert-decisions-title' }, t('ws.obs.failures.timeline')),
         failureEvents.length === 0
           ? h('p', { className: 'rl-hint' }, t('ws.obs.failures.timelineEmpty'))
@@ -22583,11 +27256,11 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ObservabilityDrawer({ projectId, onClose, embedded = false, t }) {
+    function ObservabilityDrawer({ projectId, onClose, embedded = false, active: drawerActive = true, t }) {
       const [tab, setTab] = React.useState('queue');
       const tabs = [
-        { id: 'queue', labelKey: 'ws.obs.tab.queue', render: () => h(DispatchQueuePanel, { projectId, t }) },
-        { id: 'observer', labelKey: 'ws.obs.tab.observer', render: () => h(ObserverPanel, { projectId, t }) },
+        { id: 'queue', labelKey: 'ws.obs.tab.queue', render: () => h(DispatchQueuePanel, { projectId, active: drawerActive, t }) },
+        { id: 'observer', labelKey: 'ws.obs.tab.observer', render: () => h(ObserverPanel, { projectId, active: drawerActive, t }) },
         { id: 'failures', labelKey: 'ws.obs.tab.failures', render: () => h(FailureClusterPanel, { projectId, t }) },
         { id: 'timeline', labelKey: 'ws.obs.tab.timeline', render: () => h(EventTimelinePanel, { projectId, t }) },
         { id: 'claims', labelKey: 'ws.obs.tab.claims', render: () => h(ClaimEvidencePanel, { projectId, t }) },
@@ -22632,6 +27305,7 @@ window.__ModuleLoader__.load({
       const retainCopilotSession = typeof props.retainCopilotSession === 'function' ? props.retainCopilotSession : null;
       const SessionProvider = typeof props.SessionProvider === 'function' ? props.SessionProvider : null;
       const renderFactorySlot = typeof props.renderFactorySlot === 'function' ? props.renderFactorySlot : null;
+      const [cleanupReport, setCleanupReport] = React.useState(null);
       const [activeProjectId, setActiveProjectId] = React.useState(() => labNavigation.projectId || null);
       const [activeTab, setActiveTab] = React.useState(() => labNavigation.tab);
       const [deepLinkNodeId, setDeepLinkNodeId] = React.useState(() => labNavigation.nodeId);
@@ -22707,8 +27381,9 @@ window.__ModuleLoader__.load({
         MetainferLabErrorBoundary,
         { t },
         activeProjectId === null
-          ? h(LandingScreen, { key: 'landing', t, onOpenProject: openProject })
+          ? h(LandingScreen, { key: 'landing', t, onOpenProject: openProject, onCleanup: setCleanupReport })
           : h(WorkspaceScreen, {
+              onCleanup: setCleanupReport,
               key: activeProjectId,
               projectId: activeProjectId,
               initialNodeId: deepLinkNodeId,
@@ -22728,6 +27403,7 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'rl-operator-shell' },
         h(OperatorCredentialBanner, { t }),
+        h(CleanupReport, { report: cleanupReport, onDismiss: () => setCleanupReport(null), t }),
         h('div', { className: 'rl-operator-main' }, page),
       );
     }
@@ -22841,7 +27517,7 @@ window.__ModuleLoader__.load({
         );
         const t = ctx.locale.bind(NS);
         // Late activation/reapply cannot rely on an old page-injection snapshot.
-        void acquireOperatorCredential(t).catch(() => {});
+        void acquireOperatorCredential(t).catch(error => reportClientFault('operator.credentialBootstrap', error));
         const openNativeSession = buildNativeOpener(ctx);
         /** Open a node worktree in DSH's native file sidebar (files + document preview plugins). */
         const openNativeFiles = (sessionId, context) => {
@@ -22857,7 +27533,8 @@ window.__ModuleLoader__.load({
               if (ctx.sidebarRight && typeof ctx.sidebarRight.openTabIn === 'function') {
                 ctx.sidebarRight.openTabIn(firstString(sessionId), 'files', { revealIfOpened: true });
               }
-            } catch {
+            } catch (error) {
+              reportClientFault('shell.openFiles', error);
               // The native session still opened; a shell without the files tab
               // simply keeps the conversation visible.
             }
@@ -22883,6 +27560,7 @@ window.__ModuleLoader__.load({
             const reference = ctx.sessions.retain(target, { source: 'controllerOperation' });
             return reference !== undefined && reference !== null ? reference : null;
           } catch (error) {
+            reportClientFault('shell.retainSession', error);
             return null;
           }
         };
@@ -22904,6 +27582,7 @@ window.__ModuleLoader__.load({
             try {
               ctx.layout.selectPanel(PANEL_ID);
             } catch (error) {
+              reportClientFault('shell.selectPanel', error);
               if (bootAttempts < 20 && typeof setTimeout === 'function') setTimeout(selectBootPanel, 50);
             }
           };
@@ -22917,7 +27596,7 @@ window.__ModuleLoader__.load({
               ctx.layout.selectPanel(PANEL_ID);
             }
           } catch (error) {
-            // keep the overlay silent if the shell rejects the panel switch
+            reportClientFault('shell.returnToLab', error);
           }
         };
         ctx.slots.inject('shell.overlay', () =>
@@ -22980,7 +27659,7 @@ window.__ModuleLoader__.load({
       exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks };
       exported.__components = {
         LandingScreen,
-        CreateProjectWizard,
+        CreateProjectWizard, IntakeModal, DevicePolicyFields,
         MetainferLabPage,
         NodeTraceSection,
         DagCanvas,
@@ -22996,6 +27675,11 @@ window.__ModuleLoader__.load({
         ProfilerTab,
         WorkspaceScreen,
         WorkspaceTopBar,
+        CompactStatusCluster,
+        AutoConfirmModal,
+        AutonomousConfirmModal,
+        AutonomousStatusBar,
+        AutoStatusChip,
         ProjectsPanel,
         DashboardPanel,
         RunsPanel,
@@ -23007,6 +27691,8 @@ window.__ModuleLoader__.load({
         SessionsTab,
         AuditTab,
         FinishMergeDialog,
+        MergeCreateModal,
+        SuccessorModal,
         PushDialog,
         DeleteProjectDialog,
         ConfirmDialog,
@@ -23024,6 +27710,17 @@ window.__ModuleLoader__.load({
         OperatorCredentialBanner,
       };
       exported.__testing = {
+        autoPauseLabelKeyOf, autoPauseDetailOf, autoStrategyOf, autoAutonomyOf, buildAutonomousStartPayload,
+        readDevicePolicy, parseDeviceList, deviceDemandIssue, devicePolicyDraft, settingsDraftOf, settingsConfigFromDraft,
+        errorHelpers: {
+          describeError, formatClientError, formatClientErrorParts, formatStartOutcomeNotice,
+          sanitizeErrorDetail, LabRequestError, ERROR_CATALOG, KNOWN_ERROR_KEYS, LabErrorAlert,
+        },
+        serializeNeedsForWire,
+        nodeIsGpuJobOf, nodeRequestedGpuOf, nodeCpuOnlyOf, nodeEffectiveGpuSummaryOf,
+        gpuJobHeldGpuOf, gpuJobIsUnconfirmedOf, gpuJobStatusLabelOf, isOnDemandScopeCompatible,
+        summarizeGpuJobsByParent, filterDagCanvasGraph, formatParentGpuJobsBadge,
+        GpuJobInspectorSection, ParentGpuJobsSection, GpuModeScopeHint,
         LAB_ROUTE_STORAGE_KEY,
         readBootLabRoute,
         restoreBootLabRoute,

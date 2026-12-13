@@ -45,6 +45,7 @@ export function createResidentSession({
   maxQueries = limits.maxQueries ?? RESIDENT_LIMITS.maxQueries,
   maxTokens = limits.maxTokens ?? RESIDENT_LIMITS.maxTokens,
   wallClockMs = limits.wallClockMs ?? RESIDENT_LIMITS.wallClockMs,
+  handlers = null,
 } = {}) {
   const startedAt = clock();
   let queries = 0;
@@ -81,22 +82,44 @@ export function createResidentSession({
 
   async function invoke(tool, args = {}) {
     if (disposed) return { ok: false, code: 'session_disposed' };
-    if (submitted !== null && tool !== 'submit') return { ok: false, code: 'already_submitted' };
+    if (submitted !== null) return { ok: false, code: 'already_submitted', snapshot: snapshot() };
     if (!RESIDENT_TOOL_SURFACE.some((entry) => entry.name === tool)) return { ok: false, code: 'unknown_tool', tool };
     if (expired()) return { ok: false, code: 'wall_clock_exceeded', snapshot: snapshot() };
     if (queries >= budget.maxQueries && tool !== 'submit') return { ok: false, code: 'query_budget_exceeded', snapshot: snapshot() };
-    const cost = estimateTokens(args);
-    if (tokens + cost > budget.maxTokens) return { ok: false, code: 'token_budget_exceeded', snapshot: snapshot() };
-    queries += tool === 'submit' ? 0 : 1;
-    tokens += cost;
-    calls.push({ tool, at: clock(), tokens: cost });
     if (tool === 'submit') {
       const payload = args?.payload;
-      if (payload === undefined || payload === null) return { ok: false, code: 'submit_payload_required' };
+      if (payload === undefined || payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { ok: false, code: 'submit_payload_required', snapshot: snapshot() };
+      }
+    }
+    const cost = estimateTokens(args);
+    if (tokens + cost > budget.maxTokens) return { ok: false, code: 'token_budget_exceeded', snapshot: snapshot() };
+    if (tool === 'submit') {
+      const payload = args.payload;
+      tokens += cost;
+      calls.push({ tool, at: clock(), tokens: cost });
       submitted = payload;
       return { ok: true, tool, submitted: true, payload, snapshot: snapshot() };
     }
-    return { ok: true, tool, result: null, snapshot: snapshot() };
+    queries += 1;
+    tokens += cost;
+    calls.push({ tool, at: clock(), tokens: cost });
+    const handler = handlers && typeof handlers[tool] === 'function' ? handlers[tool] : null;
+    if (!handler) {
+      return { ok: true, tool, result: null, snapshot: snapshot() };
+    }
+    try {
+      const result = await handler(args ?? {});
+      return { ok: true, tool, result: result ?? null, snapshot: snapshot() };
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code ?? 'tool_error',
+        message: error instanceof Error ? error.message : String(error),
+        tool,
+        snapshot: snapshot(),
+      };
+    }
   }
 
   /** Compaction keeps the durable facts and drops the raw tool transcript. */

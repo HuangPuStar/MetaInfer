@@ -87,7 +87,10 @@ test('auto_stop cancels running node attempts through the service', async () => 
       store,
       kernel: null,
       git: null,
-      runtime: { cancel: async (pid, nodeId, options) => { cancelled.push([nodeId, options?.reason]); return { ok: true }; } },
+      runtime: { cancel: async (pid, nodeId, options) => {
+        cancelled.push([nodeId, options?.reason]);
+        return { ok: true, node: { ...(store.getNode(pid, nodeId) ?? { id: nodeId }), status: 'cancelled' } };
+      } },
       transcript: null,
       orchestrator: null,
       auto,

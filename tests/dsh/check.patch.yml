@@ -1,0 +1,20 @@
+# Run only via the DSH headless launcher in a fresh, empty test home.
+# No Web server, model task, SSH transport or device discovery is needed.
+- id: credentials
+  disabled: false
+- id: headless-runner
+  disabled: true
+- insert:
+    - id: connection
+      name: '@deepseek-ai/dsh-client-connection'
+    - id: agent-preset-registry
+      name: '@deepseek-ai/dsh-agent-preset-registry'
+      config:
+        default: lab-worker
+    - id: metainfer-research-lab
+      name: ../../index.js
+      config:
+        webotsBridge:
+          enabled: false
+    - id: metainfer-dsh-check
+      name: ./host-check.mjs

@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /**
  * WeBots bridge — the only new moving part of the WeBots integration.
  *
@@ -73,11 +74,20 @@ export async function readTokenTable(filePath = defaultTablePath(), { optional =
     if (!projectId || !token) {
       throw new Error(`webots token table entry #${index} needs both projectId and token (${filePath})`);
     }
+    let operatorIds;
+    if (entry?.operatorIds !== undefined) {
+      if (!Array.isArray(entry.operatorIds) || entry.operatorIds.length === 0
+        || entry.operatorIds.some((id) => typeof id !== 'string' || !id.trim())) {
+        throw new Error(`webots token table entry #${index} has invalid operatorIds (${filePath})`);
+      }
+      operatorIds = entry.operatorIds.map((id) => id.trim());
+    }
     return {
       projectId,
       token,
       actorId: entry.actorId ? String(entry.actorId) : null,
       roomId: entry.roomId ? String(entry.roomId) : null,
+      ...(operatorIds ? { operatorIds } : {}),
       label: entry.label ? String(entry.label) : projectId,
       ...(entry.pendingRoom ? { pendingRoom: entry.pendingRoom } : {}),
     };
@@ -88,6 +98,13 @@ export async function readTokenTable(filePath = defaultTablePath(), { optional =
 export async function webotsCall(token, name, args = {}, options = {}) {
   const endpoint = options.endpoint || WEBOTS_DEFAULT_ENDPOINT;
   const url = `${endpoint}?token=${encodeURIComponent(token)}`;
+  const timeoutMs = Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) > 0
+    ? Number(options.timeoutMs)
+    : 20_000;
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -103,9 +120,21 @@ export async function webotsCall(token, name, args = {}, options = {}) {
       method: 'tools/call',
       params: { name, arguments: args, _meta: META },
     }),
-    signal: options.signal ?? AbortSignal.timeout(20_000),
+    signal,
   });
-  const payload = await response.json();
+  const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
+  if (!response.ok) {
+    const rawBody = await response.text().catch(fault => { reportFault('webots-bridge.rawBody:126', fault); return ''; });
+    throw new Error(`${name} failed (HTTP ${response.status}${rawBody ? `: ${rawBody.slice(0, 200)}` : ''})`);
+  }
+  let payload;
+  if (contentType.includes('text/event-stream')) {
+    const rawStream = await response.text();
+    const dataLine = rawStream.split('\n').reverse().find((line) => line.startsWith('data:'));
+    payload = JSON.parse(dataLine ? dataLine.slice(5).trim() : rawStream);
+  } else {
+    payload = await response.json();
+  }
   if (payload?.error) {
     const error = new Error(payload.error.message || `${name} failed`);
     error.rpc = payload.error;
@@ -113,10 +142,10 @@ export async function webotsCall(token, name, args = {}, options = {}) {
   }
   const text = payload?.result?.content?.[0]?.text ?? '';
   if (payload?.result?.isError) throw new Error(text || `${name} failed`);
-  if (!response.ok) throw new Error(`${name} failed (HTTP ${response.status})`);
   try {
     return JSON.parse(text);
-  } catch {
+  } catch (fault) {
+    reportFault('webots-bridge.webotsCall:146', fault);
     return { raw: text };
   }
 }
@@ -176,20 +205,31 @@ export function createWebotsBridge(params) {
     bindings: 0,
   };
   let timer = null;
-  let stopped = true;
+  let stopped = false;
+  let stopController = null;
+  let generation = 0;
+  const activeBindings = new Set();
 
-  const call = (token, name, args, options) => webotsCall(token, name, args, { endpoint, ...options });
+  const callWith = (genSignal, token, name, args, options = {}) => webotsCall(token, name, args, {
+    endpoint,
+    ...(genSignal ? { signal: genSignal } : {}),
+    ...options,
+  });
+  const call = (token, name, args, options = {}) => callWith(stopController?.signal ?? null, token, name, args, options);
   const serverIntake = createServerIntake({
     service,
     provision: (projectId, name) => provisionProject({ projectId, name, tablePath, call, requireContact: true }),
   });
 
-  async function handleOne(binding, item) {
+  async function handleOne(binding, item, gen, genSignal) {
+    const aborted = () => stopped || gen !== generation || Boolean(genSignal?.aborted);
+    if (aborted()) return;
     const deliveryId = item.delivery_id;
-    const claim = await call(binding.token, 'network_delivery_claim', {
+    const claim = await callWith(genSignal, binding.token, 'network_delivery_claim', {
       request_id: requestId('claim'),
       delivery_id: deliveryId,
     });
+    if (aborted()) return;
     const claimId = claim?.claim_id;
     const attempt = claim?.attempt ?? 0;
     const messageId = claim?.message_id ?? item.message_id;
@@ -197,19 +237,33 @@ export function createWebotsBridge(params) {
     // A project chat turn can outlive the 3-minute reminder window; keep the
     // claim fresh while the model works.
     const heartbeat = setInterval(() => {
-      call(binding.token, 'network_delivery_report', {
+      if (aborted()) return;
+      callWith(genSignal, binding.token, 'network_delivery_report', {
         request_id: requestId('hb'),
         delivery_id: deliveryId,
         attempt,
         claim_id: claimId,
         status: 'thinking',
-      }).catch(() => {});
+      }).catch(fault => reportFault('webots-bridge.heartbeat:245', fault));
     }, 60_000);
     heartbeat.unref?.();
 
     try {
-      if (binding.kind === 'server') assertServerSender(binding, item);
-      const text = (await readBody(binding.token, messageId, { endpoint })).trim();
+      if (binding.kind === 'server') {
+        assertServerSender(binding, item);
+      } else {
+        if (binding.roomId && item?.room_id !== binding.roomId) {
+          throw new Error(`delivery room ${item?.room_id ?? '(missing)'} does not match bound project room ${binding.roomId}`);
+        }
+        if (Array.isArray(binding.operatorIds) && binding.operatorIds.length > 0) {
+          const senderId = item?.message?.sender_id;
+          if (item?.message?.sender_kind !== 'human' || !binding.operatorIds.includes(senderId)) {
+            throw new Error('unauthorized sender for bound project room');
+          }
+        }
+      }
+      const text = (await readBody(binding.token, messageId, { endpoint, ...(genSignal ? { signal: genSignal } : {}) })).trim();
+      if (aborted()) return;
       if (!text) throw new Error('message body is empty');
       let reply;
       if (binding.kind === 'server') {
@@ -219,7 +273,11 @@ export function createWebotsBridge(params) {
         if (result?.error) throw new Error(result.error);
         reply = replyTextOf(result) || '(项目 agent 没有返回文本)';
       }
-      await call(binding.token, 'network_delivery_complete', {
+      // Re-check the captured generation signal AFTER async generation so a
+      // stop() followed immediately by start() isolates late replies from the
+      // superseded generation.
+      if (aborted()) return;
+      await callWith(genSignal, binding.token, 'network_delivery_complete', {
         request_id: requestId('done'),
         delivery_id: deliveryId,
         attempt,
@@ -230,81 +288,110 @@ export function createWebotsBridge(params) {
       state.handled += 1;
       logger.info?.(`[webots-bridge] ${binding.label}: replied to ${deliveryId}`);
     } catch (error) {
+      if (aborted()) return;
       state.failed += 1;
       const message = error instanceof Error ? error.message : String(error);
       logger.warn?.(`[webots-bridge] ${binding.label}: delivery ${deliveryId} failed — ${message}`);
-      await call(binding.token, 'network_delivery_fail', {
+      await callWith(genSignal, binding.token, 'network_delivery_fail', {
         request_id: requestId('fail'),
         delivery_id: deliveryId,
         attempt,
         claim_id: claimId,
         error: message.slice(0, 1000),
-      }).catch(() => {});
+      }).catch(fault => reportFault('webots-bridge.handleOne:299', fault));
     } finally {
       clearInterval(heartbeat);
     }
   }
 
-  async function drain(binding) {
-    const inbox = await call(binding.token, 'network_inbox_list', { state: 'all', limit: 10 });
+  async function drain(binding, gen, genSignal) {
+    const aborted = () => stopped || gen !== generation || Boolean(genSignal?.aborted);
+    if (aborted()) return;
+    const inbox = await callWith(genSignal, binding.token, 'network_inbox_list', { state: 'all', limit: 50 });
+    if (aborted()) return;
     // A claim from a previous run (plugin reload, crash) would block this agent
     // forever: each agent may hold exactly one claim. Requeue it first.
     if (inbox?.claimed_delivery_id) {
       const stuck = (inbox.items || []).find((item) => item.delivery_id === inbox.claimed_delivery_id);
       if (stuck) {
-        await call(binding.token, 'network_delivery_retry', {
+        await callWith(genSignal, binding.token, 'network_delivery_retry', {
           request_id: requestId('retry'),
           delivery_id: stuck.delivery_id,
           expected_attempt: stuck.attempt,
-        }).catch(() => {});
+        }).catch(fault => reportFault('webots-bridge.drain:319', fault));
       }
     }
     const pending = (inbox?.items || [])
       .filter((item) => item.state === 'pending')
       .slice(0, maxPerTick);
-    for (const item of pending) await handleOne(binding, item);
+    for (const item of pending) {
+      if (aborted()) break;
+      await handleOne(binding, item, gen, genSignal);
+    }
   }
 
   async function tick() {
-    if (state.ticking) return;
+    if (stopped || state.ticking) return;
+    const gen = generation;
+    const genSignal = stopController?.signal ?? null;
+    const aborted = () => stopped || gen !== generation || Boolean(genSignal?.aborted);
     state.ticking = true;
     try {
       const bindings = await readTokenTable(tablePath);
+      if (aborted()) return;
       state.bindings = bindings.length;
       state.lastError = null;
-      for (const binding of bindings) {
-        if (binding.pendingRoom) continue;
+      await Promise.all(bindings.map(async (binding) => {
+        if (aborted() || binding.pendingRoom) return;
+        const bindingKey = binding.kind === 'server' ? `server:${binding.actorId}` : `prj:${binding.projectId}`;
+        if (activeBindings.has(bindingKey)) return;
+        activeBindings.add(bindingKey);
         try {
-          await drain(binding);
+          await drain(binding, gen, genSignal);
         } catch (error) {
-          state.lastError = error instanceof Error ? error.message : String(error);
-          logger.warn?.(`[webots-bridge] ${binding.label}: polling failed — ${state.lastError}`);
+          if (!aborted()) {
+            state.lastError = error instanceof Error ? error.message : String(error);
+            logger.warn?.(`[webots-bridge] ${binding.label}: polling failed — ${state.lastError}`);
+          }
+        } finally {
+          if (gen === generation) activeBindings.delete(bindingKey);
         }
-      }
-      state.lastTickAt = Date.now();
+      }));
+      if (!aborted()) state.lastTickAt = Date.now();
     } catch (error) {
-      state.lastError = error instanceof Error ? error.message : String(error);
-      logger.warn?.(`[webots-bridge] tick failed — ${state.lastError}`);
+      if (!aborted()) {
+        state.lastError = error instanceof Error ? error.message : String(error);
+        logger.warn?.(`[webots-bridge] tick failed — ${state.lastError}`);
+      }
     } finally {
-      state.ticking = false;
+      if (gen === generation) state.ticking = false;
     }
   }
 
   return {
     start() {
       if (state.started) return;
+      generation += 1;
       state.started = true;
       stopped = false;
-      timer = setInterval(() => { tick().catch(() => {}); }, pollMs);
+      state.ticking = false;
+      activeBindings.clear();
+      stopController = new AbortController();
+      timer = setInterval(() => { tick().catch(fault => reportFault('webots-bridge.createWebotsBridge:378', fault)); }, pollMs);
       timer.unref?.();
-      tick().catch(() => {});
+      tick().catch(fault => reportFault('webots-bridge.createWebotsBridge:380', fault));
       logger.info?.(`[webots-bridge] polling ${tablePath} every ${pollMs}ms`);
     },
     stop() {
+      generation += 1;
       stopped = true;
       state.started = false;
+      state.ticking = false;
+      activeBindings.clear();
       if (timer) clearInterval(timer);
       timer = null;
+      try { stopController?.abort(); } catch (fault) { reportFault('webots-bridge.createWebotsBridge:391', fault); /* already aborted */ }
+      stopController = null;
     },
     tick,
     state,
@@ -324,24 +411,36 @@ export function defaultHumanPath() {
   return path.join(home, 'metainfer-research-lab', 'webots-human.json');
 }
 
+const bindingWriteQueues = new Map();
+
 /** Store credentials atomically so the live poller cannot read a partial table. */
 export async function writeBinding(filePath, binding, { force = false } = {}) {
-  const bindings = await readBindings(filePath, true);
-  const sameBinding = (entry) => binding.kind === 'server'
-    ? entry.kind === 'server' && entry.actorId === binding.actorId
-    : entry.kind !== 'server' && entry.projectId === binding.projectId;
-  const next = bindings.filter((entry) => !sameBinding(entry));
-  if (!force && next.length !== bindings.length) throw new Error('WeBots binding already exists');
-  next.push(binding);
-  await mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  const temp = `${filePath}.${randomUUID()}.tmp`;
+  const previous = bindingWriteQueues.get(filePath) ?? Promise.resolve();
+  const run = previous.then(async () => {
+    const bindings = await readBindings(filePath, true);
+    const sameBinding = (entry) => binding.kind === 'server'
+      ? entry.kind === 'server' && entry.actorId === binding.actorId
+      : entry.kind !== 'server' && entry.projectId === binding.projectId;
+    const next = bindings.filter((entry) => !sameBinding(entry));
+    if (!force && next.length !== bindings.length) throw new Error('WeBots binding already exists');
+    next.push(binding);
+    await mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+    const temp = `${filePath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temp, `${JSON.stringify({ bindings: next }, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+      await rename(temp, filePath);
+    } finally {
+      await rm(temp, { force: true });
+    }
+    return next.length;
+  });
+  const tail = run.then(() => undefined, () => undefined);
+  bindingWriteQueues.set(filePath, tail);
   try {
-    await writeFile(temp, `${JSON.stringify({ bindings: next }, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
-    await rename(temp, filePath);
+    return await run;
   } finally {
-    await rm(temp, { force: true });
+    if (bindingWriteQueues.get(filePath) === tail) bindingWriteQueues.delete(filePath);
   }
-  return next.length;
 }
 
 export async function provisionProject({

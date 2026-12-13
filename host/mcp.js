@@ -5,9 +5,14 @@
  * other tool is a read-only view of the same Host service used by the Web UI.
  * The endpoint is exposed on the DSH Web origin at /mcp/metainfer-research-lab.
  */
+import { timingSafeEqual } from 'node:crypto';
+import path from 'node:path';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { z } from 'zod';
+import { publicView } from './kernel/actors.js';
+import { redactSensitiveText, sanitizePayloadForModel } from './redaction.js';
+import { validateWebhookUrl } from './notifier.js';
 
 const SERVER_NAME = 'metainfer-research-lab';
 const SERVER_VERSION = '1.0.0';
@@ -17,14 +22,16 @@ const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 function ok(value) {
+  const safe = sanitizePayloadForModel(publicView(value));
   return {
-    content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
-    structuredContent: value,
+    content: [{ type: 'text', text: JSON.stringify(safe, null, 2) }],
+    structuredContent: safe,
   };
 }
 
 function fail(error) {
-  const message = error instanceof Error ? error.message : String(error);
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const message = redactSensitiveText(rawMessage, { stripStacks: true });
   const code = error && typeof error === 'object' && typeof error.code === 'string' ? error.code : '';
   return {
     isError: true,
@@ -54,16 +61,21 @@ export function createServer(service) {
     {
       title: 'Create MetaInfer Research Lab project',
       description:
-        'Write operation. Create one project bound to an existing git repository, with a root ' +
+        'Write operation. Create one project bound to a local directory, with a root ' +
         'experiment prompt and optional role prompt overrides. The project is created in manual ' +
         'mode and the root node is planned; this tool never starts an experiment.',
       inputSchema: z.object({
         name: z.string().min(1).max(120),
         brief: z.string().min(1).max(8000),
         initialPrompt: z.string().min(10).max(8000).describe('Prompt for the root DAG node'),
-        repoPath: z.string().min(1).max(4096).describe('Absolute path to an existing git repository'),
+        repoPath: z.string().min(1).max(4096).describe('Absolute local directory; initializes Git and a local baseline if needed'),
         baseBranch: z.string().min(1).max(256).optional(),
-        needs: z.record(z.string(), z.number()).optional(),
+        needs: z.union([
+          z.record(z.string(), z.number()),
+          z.array(z.union([z.string(), z.object({ key: z.string(), amount: z.number() })])),
+        ]).optional(),
+        cpuOnly: z.boolean().optional(),
+        timeboxMinutes: z.number().int().min(1).max(1440).optional(),
         executionProfile: z.string().min(1).max(64).optional(),
         taskType: z.string().min(1).max(64).optional(),
         config: z.record(z.string(), z.unknown()).optional().describe('Lab project config; validated by the Host'),
@@ -79,9 +91,37 @@ export function createServer(service) {
     },
     async (args) => {
       try {
+        const trimmedRepoPath = typeof args.repoPath === 'string' ? args.repoPath.trim() : '';
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmedRepoPath) || !path.isAbsolute(trimmedRepoPath)) {
+          return fail(Object.assign(new Error('repoPath must be an absolute local directory path (URL schemes are forbidden)'), { code: 'bad_request' }));
+        }
         const config = args.config && typeof args.config === 'object' && !Array.isArray(args.config)
           ? { ...args.config }
           : {};
+        const mcpAuthenticated = Boolean(String(process.env.METAINFER_MCP_TOKEN || '').trim());
+        if (!mcpAuthenticated) {
+          if (Object.hasOwn(config, 'devicePolicy')) {
+            return fail(Object.assign(new Error('config.devicePolicy cannot be set over unauthenticated MCP; set METAINFER_MCP_TOKEN or configure devicePolicy in operator settings'), { code: 'operator_required' }));
+          }
+          if (config.workerSandboxMode === 'danger-full-access') {
+            return fail(Object.assign(new Error('config.workerSandboxMode="danger-full-access" is forbidden over unauthenticated MCP; set METAINFER_MCP_TOKEN or configure it in operator settings'), { code: 'operator_required' }));
+          }
+        }
+        if (config.notifications && typeof config.notifications === 'object' && !Array.isArray(config.notifications)) {
+          const cleanNotif = { ...config.notifications };
+          // MCP callers may not opt into private-network webhook SSRF bypasses.
+          delete cleanNotif.allowPrivateNetwork;
+          if (Array.isArray(cleanNotif.webhooks)) {
+            const allowPriv = process.env.METAINFER_ALLOW_PRIVATE_WEBHOOKS === '1';
+            for (const row of cleanNotif.webhooks) {
+              const checked = validateWebhookUrl(row?.url, { allowPrivateNetwork: allowPriv });
+              if (!checked.ok) {
+                return fail(Object.assign(new Error(`config.notifications webhook rejected: ${checked.reason}`), { code: 'bad_request' }));
+              }
+            }
+          }
+          config.notifications = cleanNotif;
+        }
         if (args.prompts) {
           config.prompts = { ...(config.prompts && typeof config.prompts === 'object' ? config.prompts : {}), ...args.prompts };
         }
@@ -91,7 +131,9 @@ export function createServer(service) {
           initialPrompt: args.initialPrompt,
           repoPath: args.repoPath,
           ...(args.baseBranch ? { baseBranch: args.baseBranch } : {}),
-          ...(args.needs ? { needs: args.needs } : {}),
+          ...(args.needs !== undefined ? { needs: args.needs } : {}),
+          ...(args.cpuOnly !== undefined ? { cpuOnly: args.cpuOnly } : {}),
+          ...(args.timeboxMinutes !== undefined ? { timeboxMinutes: args.timeboxMinutes } : {}),
           ...(args.executionProfile ? { executionProfile: args.executionProfile } : {}),
           ...(args.taskType ? { taskType: args.taskType } : {}),
           config,
@@ -131,7 +173,7 @@ export function createServer(service) {
     },
     async ({ projectId: id, limit, cursor }) => {
       try {
-        return ok(await service.getState(id, undefined, { limit: limit ?? 1000, cursor: cursor ?? null }));
+        return ok(await service.getState(id, undefined, { limit: limit ?? 1000, cursor: cursor ?? null, modelSafe: true }));
       } catch (error) { return fail(error); }
     },
   );
@@ -301,14 +343,42 @@ export function createServer(service) {
   return server;
 }
 
+function tokensEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function isLocalHostHeader(rawHost) {
+  if (typeof rawHost !== 'string' || !rawHost.trim()) return true;
+  const host = rawHost.trim().toLowerCase();
+  return /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host);
+}
+
+function isAllowedLocalOrigin(rawOrigin) {
+  if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) return true;
+  try {
+    const parsed = new URL(rawOrigin);
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]' || parsed.hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
 function authorized(req, token) {
   if (token) {
     const header = String(req.headers?.authorization || '');
-    if (header === `Bearer ${token}`) return true;
-    return String(req.headers?.['x-metainfer-mcp-token'] || '') === token;
+    const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
+    if (tokensEqual(bearer, token)) return true;
+    return tokensEqual(String(req.headers?.['x-metainfer-mcp-token'] || ''), token);
   }
   const remote = String(req.socket?.remoteAddress || '');
-  return remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  const localPeer = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  if (!localPeer) return false;
+  // Prevent browser DNS-rebinding / cross-origin requests from hitting the
+  // local MCP surface when METAINFER_MCP_TOKEN is unset.
+  return isLocalHostHeader(req.headers?.host) && isAllowedLocalOrigin(req.headers?.origin);
 }
 
 /**

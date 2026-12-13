@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /**
  * Model routing (M5): per-node model + reasoning effort with project-level
  * defaults, allowlists, catalog validation and simple cost accounting.
@@ -8,8 +9,19 @@
 import { LabError } from './git-engine.js';
 
 const CAPABILITY_TTL_MS = 60_000;
-const capabilityCache = new Map(); // `${provider}\u0000${model}` -> {at, info, error}
-const providerCatalogCache = { at: 0, value: [] };
+const NEGATIVE_CAPABILITY_TTL_MS = 5_000;
+const MAX_CAPABILITY_CACHE = 512;
+/** Per-`ctx.llm` isolated caches so distinct runtimes/tests never cross-contaminate and GC reclaims them. */
+const llmCaches = new WeakMap();
+
+function cacheForLlm(llm) {
+  let bucket = llmCaches.get(llm);
+  if (!bucket) {
+    bucket = { capabilities: new Map(), catalog: { at: 0, value: [] } };
+    llmCaches.set(llm, bucket);
+  }
+  return bucket;
+}
 
 function trimString(value, max = 200) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -54,12 +66,17 @@ export function findModelOption(project, ref) {
     if (byId) return byId;
   }
   if (ref.provider && ref.model) {
-    return options.find(
-      (option) =>
-        option.provider === ref.provider &&
-        option.model === ref.model &&
-        (ref.reasoningEffort ? option.reasoningEffort === ref.reasoningEffort : true),
-    ) ?? null;
+    const matching = options.filter(
+      (option) => option.provider === ref.provider && option.model === ref.model,
+    );
+    if (matching.length === 0) return null;
+    if (ref.reasoningEffort) {
+      const exact = matching.find((option) => option.reasoningEffort === ref.reasoningEffort);
+      if (exact) return exact;
+      const neutral = matching.find((option) => !option.reasoningEffort);
+      if (neutral) return neutral;
+    }
+    return matching[0];
   }
   return null;
 }
@@ -119,27 +136,44 @@ function defaultSelection(ctx) {
 export function resolveModelSelection(ctx, project, node, role) {
   const fallback = defaultSelection(ctx);
   const nodeRef = node ? cleanModelRef(node.model) : null;
+  const chain = [];
+  if (nodeRef) chain.push({ ref: nodeRef, source: nodeRef.source ?? 'user' });
+  if (role === 'merge') {
+    const mergeRef = roleRef(project, 'merge');
+    const workerRef = roleRef(project, 'worker');
+    if (mergeRef) chain.push({ ref: mergeRef, source: 'project-role' });
+    if (workerRef) chain.push({ ref: workerRef, source: 'worker' });
+  } else {
+    const roleCandidate = roleRef(project, role);
+    if (roleCandidate) chain.push({ ref: roleCandidate, source: 'project-role' });
+  }
+  const defaultRef = cleanModelRef(project?.config?.models?.default ?? project?.config?.models?.roles?.default);
+  if (defaultRef) chain.push({ ref: defaultRef, source: 'project-default' });
+
+  // Expand lazily top-down: stop as soon as provider and model are both known
+  // so a stale profileId in a lower-precedence fallback (e.g. models.default)
+  // never breaks a valid override on node.model or models.roles[role].
   let ref = null;
   let source = 'default';
-  if (nodeRef) {
-    ref = expandRef(project, nodeRef);
-    source = nodeRef.source ?? 'user';
-  } else {
-    const mergeRef = roleRef(project, 'merge');
-    const roleCandidate = role === 'merge'
-      ? (mergeRef ?? roleRef(project, 'worker'))
-      : roleRef(project, role);
-    const roleSource = role === 'merge' && !mergeRef ? 'worker' : 'project-role';
-    if (roleCandidate) {
-      ref = expandRef(project, roleCandidate);
-      source = roleSource;
+  for (const layer of chain) {
+    const expanded = expandRef(project, layer.ref);
+    if (!ref) {
+      ref = expanded;
+      source = layer.source;
     } else {
-      const defaultRef = cleanModelRef(project?.config?.models?.default ?? project?.config?.models?.roles?.default);
-      if (defaultRef) {
-        ref = expandRef(project, defaultRef);
-        source = 'project-default';
-      }
+      const effortOnly = !ref.provider && !ref.model;
+      ref = {
+        ...(effortOnly && expanded.profileId ? { profileId: expanded.profileId } : {}),
+        ...(ref.profileId ? { profileId: ref.profileId } : {}),
+        ...(ref.provider || expanded.provider ? { provider: ref.provider ?? expanded.provider } : {}),
+        ...(ref.model || expanded.model ? { model: ref.model ?? expanded.model } : {}),
+        ...(ref.reasoningEffort
+          ? { reasoningEffort: ref.reasoningEffort }
+          : (effortOnly && expanded.reasoningEffort ? { reasoningEffort: expanded.reasoningEffort } : {})),
+        ...(ref.reason ? { reason: ref.reason } : {}),
+      };
     }
+    if (ref.provider && ref.model) break;
   }
   const selection = {
     provider: ref?.provider ?? fallback.provider,
@@ -164,7 +198,7 @@ export function isModelInAllowlist(project, selection) {
   if (!Array.isArray(allowed) || allowed.length === 0) return true;
   return allowed.some((entry) => {
     if (entry === '*') return true;
-    if (entry === selection.profileId) return true;
+    if (selection.profileId && entry === selection.profileId) return true;
     return entry === `${selection.provider}/${selection.model}` || entry === `${selection.provider}:${selection.model}`;
   });
 }
@@ -172,9 +206,14 @@ export function isModelInAllowlist(project, selection) {
 async function resolveCapabilities(ctx, provider, model) {
   const llm = ctx.llm;
   if (!llm) return { available: false, reason: 'llm-unavailable' };
+  const { capabilities: capabilityCache } = cacheForLlm(llm);
   const key = `${provider}\u0000${model}`;
   const cached = capabilityCache.get(key);
-  if (cached && Date.now() - cached.at < CAPABILITY_TTL_MS) return cached.value;
+  if (cached) {
+    const ttl = cached.value?.available === false ? NEGATIVE_CAPABILITY_TTL_MS : CAPABILITY_TTL_MS;
+    if (Date.now() - cached.at < ttl) return cached.value;
+    capabilityCache.delete(key);
+  }
   let value;
   try {
     const providers = typeof llm.listProviders === 'function' ? llm.listProviders() : null;
@@ -203,6 +242,10 @@ async function resolveCapabilities(ctx, provider, model) {
       available: false,
       reason: error instanceof Error ? error.message : String(error),
     };
+  }
+  if (capabilityCache.size >= MAX_CAPABILITY_CACHE) {
+    const oldestKey = capabilityCache.keys().next().value;
+    if (oldestKey !== undefined) capabilityCache.delete(oldestKey);
   }
   capabilityCache.set(key, { at: Date.now(), value });
   return value;
@@ -289,6 +332,7 @@ export function effortChoices(project, modelRef) {
 async function providerCatalog(ctx) {
   const llm = ctx.llm;
   if (!llm || typeof llm.listProviders !== 'function') return [];
+  const { catalog: providerCatalogCache } = cacheForLlm(llm);
   if (Date.now() - providerCatalogCache.at < CAPABILITY_TTL_MS) return providerCatalogCache.value;
   let value = [];
   try {
@@ -304,7 +348,8 @@ async function providerCatalog(ctx) {
         models = typeof llm.listModels === 'function'
           ? (await llm.listModels(provider.id)).map((model) => ({ id: model.id, name: model.name ?? model.id }))
           : [];
-      } catch {
+      } catch (fault) {
+        reportFault('models.providerCatalog:328', fault);
         models = [];
       }
       // Thinking-strength gears come from the adapter, not from a fixed list.
@@ -320,12 +365,13 @@ async function providerCatalog(ctx) {
             efforts = info.efforts;
             defaultEffort = info.defaultEffort ?? null;
           }
-        } catch { /* keep the model without effort metadata */ }
+        } catch (fault) { reportFault('models.providerCatalog:344', fault); /* keep the model without effort metadata */ }
         withEfforts.push(efforts.length > 0 ? { ...model, efforts, defaultEffort } : model);
       }
       return { id: provider.id, name: provider.name, models: withEfforts.concat(models.slice(40)) };
     }));
-  } catch {
+  } catch (fault) {
+    reportFault('models.providerCatalog:349', fault);
     value = [];
   }
   providerCatalogCache.at = Date.now();
@@ -393,14 +439,19 @@ export function costOfUsage(project, selectionOrModel, usage) {
   const usageValue = usage ?? {};
   const ref = selectionOrModel ?? {};
   const option = findModelOption(project, ref);
-  const inPrice = option?.pricePerMTokIn ?? 0;
-  const outPrice = option?.pricePerMTokOut ?? 0;
+  const inPrice = Number.isFinite(Number(option?.pricePerMTokIn)) && Number(option.pricePerMTokIn) >= 0 ? Number(option.pricePerMTokIn) : 0;
+  const outPrice = Number.isFinite(Number(option?.pricePerMTokOut)) && Number(option.pricePerMTokOut) >= 0 ? Number(option.pricePerMTokOut) : 0;
   if (!option || (inPrice === 0 && outPrice === 0)) return { usd: 0, priced: false };
-  const cacheRead = usageValue.cacheReadTokens ?? 0;
-  const cachedInput = (usageValue.inputTokens ?? 0);
+  const nonNeg = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const cacheRead = nonNeg(usageValue.cacheReadTokens);
+  const cachedInput = nonNeg(usageValue.inputTokens);
+  const outputTokens = nonNeg(usageValue.outputTokens);
   const usd =
     ((cachedInput + cacheRead * 0.1) * inPrice) / 1_000_000 +
-    ((usageValue.outputTokens ?? 0) * outPrice) / 1_000_000;
+    (outputTokens * outPrice) / 1_000_000;
   return { usd: Math.round(usd * 1e6) / 1e6, priced: true };
 }
 

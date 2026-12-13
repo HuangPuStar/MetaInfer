@@ -69,8 +69,9 @@ test('bug #47: prose citations must not reject proposals — the runtime records
   // `referenceWarning` on acceptance and createChild stores it as
   // `proposalWarnings` on the node, so the lead citing a completed sibling
   // produces a running child instead of starving the auto driver.
-  const src = fs.readFileSync(new URL('../host/orchestrator.js', import.meta.url), 'utf8');
-  assert.ok(!src.includes('unreachable_node_reference'), 'the hard rejection code must be gone');
-  assert.ok(src.includes('referenceWarning'), 'acceptance must carry referenceWarning');
-  assert.ok(src.includes('proposalWarnings'), 'created nodes must record proposalWarnings');
+  const orchSrc = fs.readFileSync(new URL('../host/orchestrator.js', import.meta.url), 'utf8');
+  const propSrc = fs.readFileSync(new URL('../host/experts/proposals.js', import.meta.url), 'utf8');
+  assert.ok(!orchSrc.includes('unreachable_node_reference') && !propSrc.includes('unreachable_node_reference'), 'the hard rejection code must be gone');
+  assert.ok(propSrc.includes('referenceWarning'), 'acceptance must carry referenceWarning');
+  assert.ok(propSrc.includes('proposalWarnings'), 'created nodes must record proposalWarnings');
 });

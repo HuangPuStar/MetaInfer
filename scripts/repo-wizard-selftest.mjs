@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
+import { executionCapabilities } from '../host/execution.js';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost/?wizard=repo',
@@ -86,6 +87,8 @@ globalThis.fetch = async (url, options = {}) => {
 
   if (text.endsWith('/operator/credential')) return envelope({ ok: true, data: { token: 'synthetic-wizard-authority', issuedAt: 1700000000 } });
   if (text.includes('/repo/prepare')) {
+    if (mode === 'preview') return envelope({ ok: true, data: { ...PREPARED, initialized: false, needsInit: true, gitDir: '', baseCommit: null } });
+    if (mode === 'staged') return failure('repo_index_not_empty', 'refused to commit staged content');
     if (mode === 'git_missing') return failure('git_missing', 'Git is not installed or not on PATH');
     if (mode === 'remote_failed') return failure('remote_clone_failed', 'git clone failed: repository not found');
     if (mode === 'credential') return failure('operator_required', 'a write credential is required', 401);
@@ -114,7 +117,7 @@ const host = window.document.createElement('div');
 window.document.body.appendChild(host);
 const root = createRoot(host);
 await React.act(async () => {
-  root.render(React.createElement(CreateProjectWizard, { t, onCreated: () => {} }));
+  root.render(React.createElement(CreateProjectWizard, { t, capabilities: executionCapabilities({ DSH_HOME: '' }), onCreated: () => {} }));
   await wait(80);
 });
 
@@ -148,6 +151,16 @@ check('a prepared directory is reported', host.textContent.includes(t('wizard.re
 check('an initial commit is reported', host.textContent.includes(t('wizard.repo.prepared.initialCommit')));
 check('the base commit is shown', host.textContent.includes('abcdef1234567'));
 check('no error remains after success', errorText() === '');
+check('a local Windows path uses a read-only preview', prepareCall?.body.preview === true);
+mode = 'preview';
+await React.act(async () => { setValue(input, '/work/empty'); await wait(20); });
+await React.act(async () => { buttonByText(host, t('wizard.validate')).click(); await wait(60); });
+check('a local POSIX path uses a read-only preview', requests.at(-1).body?.preview === true);
+check('the preview explains automatic initialization on creation', host.textContent.includes(t('wizard.repo.pendingInit')));
+check('the preview reports neither an existing commit nor a clean worktree', !['wizard.repo.prepared.initialCommit', 'wizard.repo.prepared.localInit', 'wizard.repo.clean', 'wizard.repo.valid'].some(key => host.textContent.includes(t(key))));
+mode = 'staged';
+await React.act(async () => { buttonByText(host, t('wizard.validate')).click(); await wait(60); });
+check('existing staged edits get actionable advice', errorText().includes(t('wizard.repo.error.repo_index_not_empty')));
 
 // 2. Missing Git shows a localized message, a remediation hint and one install action.
 mode = 'git_missing';
@@ -172,6 +185,7 @@ check('the prepared chips return after installing Git', host.textContent.include
 mode = 'remote_failed';
 await React.act(async () => { setValue(input, 'https://github.com/example/missing'); await wait(20); });
 await React.act(async () => { buttonByText(host, t('wizard.validate')).click(); await wait(80); });
+check('remote preparation is not a local preview', requests.at(-1).body?.preview !== true);
 check('a clone failure is localized', errorText().includes(t('wizard.repo.error.remote_clone_failed')), errorText());
 check('a clone failure carries a remediation hint', hintText() === t('wizard.repo.hint.remote_clone_failed'), hintText());
 check('a clone failure does not offer a Git install', buttonByText(host, t('wizard.git.install')) === null);

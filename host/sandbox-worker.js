@@ -1,4 +1,6 @@
+import { reportFault } from './observability/faults.js';
 /** Sandbox computation belongs to a bound container; the DSH reasoning Agent stays on Host. */
+import { supportsOnDemandGpu } from './execution.js';
 import { isSandboxProfile } from './sandbox-targets.js';
 export const SANDBOX_PRESET = 'lab-sandbox-worker-v2';
 export const SANDBOX_TOOL = 'metainfer_sandbox';
@@ -52,8 +54,22 @@ export function createSandboxWorkerPolicy({ ctx, readOwner, backend, commitBindi
     },
   });
   const offCreated = ctx.on('agent/created', async ({ agent }) => {
+    // Prune stale finished/unknown entries so long-lived Hosts do not leak Agent graphs.
+    if (authorized.size > 32) {
+      for (const [id, entry] of authorized) {
+        try {
+          const live = readOwner(id);
+          if (!live || live.node.status !== 'running' || live.node.sessionId !== id || live.node.currentAttempt !== entry.scope.attempt) {
+            authorized.delete(id);
+          }
+        } catch (fault) {
+          reportFault('sandbox-worker.offCreated:63', fault);
+          authorized.delete(id);
+        }
+      }
+    }
     const owner = agent && readOwner(agent.id);
-    const preset = agent?.session?.header?.agentPreset;
+    const preset = agent?.session?.header?.agentPreset ?? agent?.session?.header?.meta?.agentPreset;
     if (!owner && preset !== SANDBOX_PRESET) return;
     requireSafe(!disposed && owner && preset === SANDBOX_PRESET, 'Sandbox worker requires its persona-only preset and unique node owner.');
     const scope = scopeOf(owner.project, owner.node);
@@ -61,15 +77,29 @@ export function createSandboxWorkerPolicy({ ctx, readOwner, backend, commitBindi
     if (authorized.get(agent.id)?.agent === agent) return;
     const tools = agent.ctx?.tools;
     requireSafe(typeof tools?.restrict === 'function' && typeof tools.guard === 'function' && typeof tools.schemas === 'function', 'Scoped tool policy APIs unavailable.');
-    tools.restrict({ allow: [SANDBOX_TOOL] });
+    const onDemandEnabled = supportsOnDemandGpu(owner.project?.config, owner.node?.execution, owner.node?.kind ?? 'experiment')
+      && owner.node?.cpuOnly !== true
+      && Number(owner.node?.sandbox?.gpuCount ?? 0) === 0;
+    const restrictAllow = onDemandEnabled ? [SANDBOX_TOOL, 'metainfer_lab'] : [SANDBOX_TOOL];
+    const sessionAllowed = onDemandEnabled ? new Set([...allowed, 'metainfer_lab']) : allowed;
+    tools.restrict({ allow: restrictAllow });
     tools.guard(call => {
-      try { requireSafe(allowed.has(call.name), 'Only sandbox/report/restricted transport tools permitted.'); current(call.agent, scope); return undefined; }
-      catch (error) { return error.message; }
+      try {
+        requireSafe(sessionAllowed.has(call.name), 'Only sandbox/report/restricted transport tools permitted.');
+        if (call.name === 'metainfer_lab') {
+          const args = call.args ?? call.input ?? null;
+          if (args && typeof args === 'object') {
+            requireSafe(args.action === 'gpu_job_run', 'Only gpu_job_run is permitted on an on-demand sandbox worker.');
+          }
+        }
+        current(call.agent, scope);
+        return undefined;
+      } catch (error) { return error.message; }
     });
     const visibleTools = tools.schemas(agent).map(row => row.name).sort();
-    requireSafe(visibleTools.includes(SANDBOX_TOOL) && visibleTools.every(name => allowed.has(name)), 'Unexpected inherited or child-local tool remains visible.');
+    requireSafe(visibleTools.includes(SANDBOX_TOOL) && visibleTools.every(name => sessionAllowed.has(name)), 'Unexpected inherited or child-local tool remains visible.');
     const binding = structuredClone(owner.node.sandbox);
-    binding.toolBoundary = { preset: SANDBOX_PRESET, agentId: agent.id, ...scope, installedAt: clock(), restrictAllow: [SANDBOX_TOOL], guardAllow: [...allowed], visibleTools };
+    binding.toolBoundary = { preset: SANDBOX_PRESET, agentId: agent.id, ...scope, installedAt: clock(), restrictAllow, guardAllow: [...sessionAllowed], visibleTools };
     await commitBinding({ expected: { ...scope, nodeRev: owner.node.rev ?? 0 }, binding, event: 'node/sandbox_policy_installed' });
     const fresh = readOwner(agent.id);
     requireSafe(!disposed && fresh && sameScope(scope, scopeOf(fresh.project, fresh.node)), 'Sandbox owner changed while policy was being persisted.');

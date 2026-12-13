@@ -102,7 +102,7 @@ order    —— asc（默认）/ desc
   "fromSeq": 4100, "toSeq": null }
 ```
 
-每行同时带 `projectSeq`（人读/游标）与 `seq`（全局行号，表格里作为 tooltip 显示）。
+对外接口每行以项目内序号返回 `seq`（与 `projectSeq` 相同，可直接传给 `fromSeq`）并同时保留 `globalSeq`（全局行号，表格里作为 tooltip 显示）；底层 `store.walQuery` 仍保留原始 `seq`（全局行号）与 `projectSeq`。
 
 典型用法（调度器）：
 

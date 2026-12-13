@@ -138,7 +138,12 @@ await scenario('persistent failure and remount', async () => {
 await scenario('generic forbidden', async () => {
   const module = client(); fixture.operationFailure = { code: 'budget_exhausted', message: 'budget exhausted' }; const error = await write(module).then(() => null, (reason) => reason);
   check('generic 403 is not classified as expired credential', error?.code === 'budget_exhausted' && module.__testing.operatorCredentialIssueOf(error) === false);
-  check('generic 403 keeps operation-specific message', module.__testing.describeError(error, t) === 'budget exhausted');
+  check('generic 403 keeps operation-specific message', (() => {
+    const described = module.__testing.describeError(error, t);
+    return described.includes('[BUDGET_EXHAUSTED]')
+      && !described.includes(t('ws.operator.missing'))
+      && described.includes(t('error.code.budget_exhausted'));
+  })());
   check('generic 403 neither auto-reloads nor replays operation', reloads === 0 && writes().length === 1);
   check('generic 403 does not discard a successfully acquired compatibility token', globalThis.__METAINFER_OPERATOR_TOKEN__ === fixture.token);
 });
@@ -235,14 +240,27 @@ await scenario('mounted dispute business failure survives credential readiness',
   await React.act(async () => { keepCurrent()?.click(); await flush(); });
   check('a generic dispute operation failure does not hide loaded rows or authorized controls', disputes.host.querySelectorAll('.rl-log-row').length === 1 && Boolean(keepCurrent()));
   await React.act(async () => { module.applyNow(); await flush(); });
-  check('a later ready event preserves the generic dispute business error', disputes.host.querySelector('[role="alert"]')?.textContent === 'budget exhausted for this dispute' && writes().length === 1);
+  check('a later ready event preserves the generic dispute business error', (() => {
+    const alert = disputes.host.querySelector('[role="alert"]');
+    const diag = alert?.querySelector('[data-testid="error-diagnostic"]')?.textContent ?? '';
+    return Boolean(alert?.textContent?.includes('[BUDGET_EXHAUSTED]'))
+      && diag.includes('budget exhausted for this dispute')
+      && writes().length === 1;
+  })());
   await disputes.close(); await banner.close(); module.dispose();
 });
 await scenario('read failure remains distinct from dispute operation recovery', async () => {
   const module = client(); const disputes = await mount(module, 'DisputeTablePanel'); fixture.rowsFailure = true;
   const retryRead = [...disputes.host.querySelectorAll('button')].find((button) => button.textContent === 'Retry');
   await React.act(async () => { retryRead?.click(); await flush(); module.applyNow(); await flush(); });
-  check('a failed rows read hides cached dispute rows even after credential readiness', disputes.host.querySelectorAll('.rl-log-row').length === 0 && disputes.host.querySelector('[role="alert"]')?.textContent === 'dispute rows unavailable' && !disputes.host.textContent.includes('Keep current'));
+  check('a failed rows read hides cached dispute rows even after credential readiness', (() => {
+    const alert = disputes.host.querySelector('[role="alert"]');
+    const diag = alert?.querySelector('[data-testid="error-diagnostic"]')?.textContent ?? '';
+    return disputes.host.querySelectorAll('.rl-log-row').length === 0
+      && Boolean(alert)
+      && diag.includes('dispute rows unavailable')
+      && !disputes.host.textContent.includes('Keep current');
+  })());
   await disputes.close(); module.dispose();
 });
 await scenario('ready events update mounted UI', async () => {

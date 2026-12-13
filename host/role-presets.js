@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /**
  * Canonical agent-preset identifiers used by role and session activations.
  *
@@ -20,6 +21,7 @@ export const ROLE_PRESETS = Object.freeze({
 export const REQUIRED_PRESETS = Object.freeze({
   ...ROLE_PRESETS,
   worker: 'lab-worker',
+  deviceWorker: 'lab-device-worker',
   merge: 'lab-merge',
   gc: 'lab-gc',
   chat: 'lab-chat',
@@ -80,7 +82,8 @@ export async function assertRolePresets(registry, presets = ROLE_PRESETS) {
       try {
         const rows = await registry.list();
         available = [...new Set((Array.isArray(rows) ? rows : []).map((row) => row?.id).filter(Boolean))].sort();
-      } catch {
+      } catch (fault) {
+        reportFault('role-presets.assertRolePresets:84', fault);
         // The missing ids and their original errors are the actionable detail.
       }
     }

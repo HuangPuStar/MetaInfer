@@ -1,3 +1,4 @@
+import { reportFault } from '../observability/faults.js';
 /**
  * Opaque actor identity, minted only by the Host.
  *
@@ -70,9 +71,10 @@ function persistRecord(record) {
     const write = keyStore.save(record);
     if (write && typeof write.then === 'function') {
       pendingWrites.add(write);
-      write.catch(() => {}).finally(() => pendingWrites.delete(write));
+      write.catch(fault => reportFault('kernel/actors.persistRecord:73', fault)).finally(() => pendingWrites.delete(write));
     }
-  } catch {
+  } catch (fault) {
+    reportFault('kernel/actors.persistRecord:75', fault);
     // A failed registry write must not turn an authentication attempt into a
     // crash. The in-process registry still authorizes; the next restart fails
     // closed rather than accepting an unpersisted key.
@@ -107,10 +109,12 @@ function registrationToken(input) {
 
 function suppliedKeys(input) {
   const session = input?.session && typeof input.session === 'object' ? input.session : null;
-  const headerMeta = session?.header?.meta && typeof session.header.meta === 'object' ? session.header.meta : null;
+  const header = session?.header && typeof session.header === 'object' ? session.header : null;
+  const headerMeta = header?.meta && typeof header.meta === 'object' ? header.meta : null;
   return [
     input?.actorKey,
     session?.actorKey,
+    header?.actorKey,
     input?.meta?.actorKey,
     headerMeta?.actorKey,
   ].filter((value) => typeof value === 'string' && value.length > 0);

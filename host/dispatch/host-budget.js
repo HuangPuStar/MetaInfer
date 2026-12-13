@@ -1,3 +1,5 @@
+import { operationsUnresolved } from '../sandbox-reconciliation.js';
+import { reportFault } from '../observability/faults.js';
 /** Project-wide Host quota only: persistent owners plus process-pending grants. */
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
@@ -27,12 +29,7 @@ function validToken(value) {
     || !Number.isSafeInteger(value.baseAttempt) || value.baseAttempt < 0 || value.forAttempt !== value.baseAttempt + 1
     || !(value.baseSessionId === null || text(value.baseSessionId)) || !Number.isFinite(value.createdAt)) return false;
   try { return equal(vector(value.resources),value.resources) && equal(targetOf({execution:value.target}),value.target) && executionFingerprint(value.target) === value.executionFingerprint; }
-  catch { return false; }
-}
-function operationsUnresolved(node) {
-  const operations = node.sandbox?.operations;
-  if (operations === undefined) return false;
-  return !plain(operations) || Object.values(operations).some(op => op?.state !== 'completed');
+  catch (fault) { reportFault('dispatch/host-budget.validToken:30', fault); return false; }
 }
 function physical(node) {
   return holdsResources(node) || (plain(node.resourcesHeld) && Object.keys(node.resourcesHeld).length > 0)
@@ -55,11 +52,11 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
   const PENDING_OWNER_TTL_MS = 60_000;
   const project = id => copy(readProject(id));
   const nodes = id => copy(readNodes(id));
-  const node = (p,n) => { try { return copy(readNode(p,n)); } catch { return undefined; } };
+  const node = (p,n) => { try { return copy(readNode(p,n)); } catch (fault) { reportFault('dispatch/host-budget.node:58', fault); return undefined; } };
   const held = (code,extra={}) => ({ok:false,released:false,status:'held',code,reason:code,...extra});
   function identity(token,current,record) {
     if (!current || current.id !== token.nodeId || current.projectId !== token.projectId) return false;
-    try { if (executionFingerprint(targetOf(current)) !== token.executionFingerprint || !equal(vector(current.needs??{}),token.resources)) return false; } catch { return false; }
+    try { if (executionFingerprint(targetOf(current)) !== token.executionFingerprint || !equal(vector(current.needs??{}),token.resources)) return false; } catch (fault) { reportFault('dispatch/host-budget.identity:62', fault); return false; }
     const attempt = current.currentAttempt ?? 0;
     if (attempt === token.baseAttempt) return (current.sessionId ?? null) === token.baseSessionId;
     if (attempt !== token.forAttempt) return false;
@@ -79,15 +76,16 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     known.record = copy(stored);
     return {token,current,record:copy(stored),entry:known};
   }
-  function expected(current,p) {
-    return {projectId:p.id,nodeId:current.id,nodeRev:current.rev??0,projectRev:p.revision,
+  function expected(current,p,{scopeProject=false}={}) {
+    return {projectId:p.id,nodeId:current.id,nodeRev:current.rev??0,
+      ...(scopeProject?{projectRev:p.revision}:{}),
       reservationId:current.hostBudgetReservation?.reservationId??null,currentAttempt:current.currentAttempt??0,sessionId:current.sessionId};
   }
   function snapshot(projectId) {
     const owners = new Map(), footprints = new Map(), conflicts = [];
     let all;
     try { if (!project(projectId)) throw Error('project missing');all=nodes(projectId);if (!Array.isArray(all)) throw Error('invalid nodes'); }
-    catch { return {slotsUsed:0,quotaUsed:{},owners:[],conflicts:['invalid project snapshot']}; }
+    catch (fault) { reportFault('dispatch/host-budget.snapshot:90', fault); return {slotsUsed:0,quotaUsed:{},owners:[],conflicts:['invalid project snapshot']}; }
     const byId = new Map();
     const add = (id,resources,source,token=null) => {
       let row=owners.get(id);
@@ -101,7 +99,7 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
         if (token && row.reservationId && row.reservationId!==token.reservationId) conflicts.push('conflicting generation: '+id);
         if (token) row.reservationId=token.reservationId;
         for (const [key,amount] of Object.entries(values)) row.resources[key]=Math.max(row.resources[key]??0,amount);
-      } catch { conflicts.push('invalid footprint: '+id); }
+      } catch (fault) { reportFault('dispatch/host-budget.add:104', fault); conflicts.push('invalid footprint: '+id); }
     };
     for (const current of all) {
       if (!current || !text(current.id) || current.projectId!==projectId || byId.has(current.id)) {conflicts.push('invalid/duplicate node');continue;}
@@ -121,7 +119,7 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
           const footprint=vector(current.resourcesHeld??current.needs??{});delete footprint.gpu;
           if (binding.gpuCount>0) footprint.gpu=binding.gpuCount;
           add(current.id,footprint,'physical-binding');pinned=true;
-        } catch { conflicts.push('invalid binding footprint: '+current.id); }
+        } catch (fault) { reportFault('dispatch/host-budget.snapshot:124', fault); conflicts.push('invalid binding footprint: '+current.id); }
       }
       if (current.resourcesHeld!==undefined && physical(current)) {add(current.id,current.resourcesHeld,'resources-held');pinned=true;}
       if (current.admission?.resources!==undefined) {add(current.id,current.admission.resources,'admission');pinned=true;}
@@ -164,18 +162,21 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     });
     // V4-08: quota follows the same live set. Counting a bare `persistent-owner`
     // claim at full `needs` made HOST_QUOTA fire while the UI showed free cards.
+    // On-demand `gpu_job` child nodes do not consume an LLM worker slot
+    // (`slotsUsed` / `maxRunningNodes`), but their held GPUs DO count in `quotaUsed`.
     const quotaUsed={};
     for (const row of live) for (const [key,amount] of Object.entries(row.resources)) quotaUsed[key]=(quotaUsed[key]??0)+amount;
-    return copy({slotsUsed:live.length,quotaUsed,owners:[...owners.values()],conflicts:[...new Set(conflicts)]});
+    const slotOwners = live.filter((row) => byId.get(row.nodeId)?.kind !== 'gpu_job');
+    return copy({slotsUsed:slotOwners.length,quotaUsed,owners:[...owners.values()],conflicts:[...new Set(conflicts)]});
   }
   async function update(ctx,next,event) {
     const {entry,token}=ctx;
     let p;
-    try {p=project(token.projectId);} catch {return held('READ_UNKNOWN');}
+    try {p=project(token.projectId);} catch (fault) { reportFault('dispatch/host-budget.update:174', fault);return held('READ_UNKNOWN');}
     entry.busy=true;
     let ack;
     try {ack=await commitReservation({expected:expected(ctx.current,p),reservation:copy(next),event});}
-    catch {entry.busy=false;entry.uncertain=true;return held('COMMIT_UNKNOWN');}
+    catch (fault) { reportFault('dispatch/host-budget.update:178', fault);entry.busy=false;entry.uncertain=true;return held('COMMIT_UNKNOWN');}
     entry.busy=false;
     if (ack?.ok!==true) {
       if (!['stale','budget_held'].includes(ack?.code)) entry.uncertain=true;
@@ -193,7 +194,8 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
       p=project(req.projectId);current=node(req.projectId,req.nodeId);resources=vector(req.resources);
       if (!p||!current||current.projectId!==req.projectId||current.id!==req.nodeId||!equal(resources,vector(current.needs??{}))) throw Error('scope/vector');
       target=targetOf(current);
-    } catch {return {status:'denied',code:'INVALID_REQUEST',reason:'invalid request scope, target or resource vector'};}
+    } catch (fault) { reportFault('dispatch/host-budget.reserve:196', fault);return {status:'denied',code:'INVALID_REQUEST',reason:'invalid request scope, target or resource vector'};}
+    if (!equal(p.config?.devicePolicy ?? null, req.devicePolicy ?? null)) return {status:'denied',code:'DEVICE_POLICY_CHANGED'};
     const existing=current.hostBudgetReservation;
     if (existing) {
       if (validToken(existing)&&existing.requestId===req.requestId&&existing.brokerId===req.brokerId&&equal(existing.resources,resources)
@@ -211,7 +213,7 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     const max=p.config?.maxRunningNodes??Infinity;
     let pools;
     try {pools=vector(p.config?.resourcePools??{});if (max!==Infinity&&(!Number.isSafeInteger(max)||max<0)) throw Error('limits');}
-    catch {return {status:'held',code:'INVALID_LIMITS',reason:'invalid project budget'};}
+    catch (fault) { reportFault('dispatch/host-budget.reserve:215', fault);return {status:'held',code:'INVALID_LIMITS',reason:'invalid project budget'};}
     for (const [key,used] of Object.entries(usage.quotaUsed)) if (used>(pools[key]??0)) return {status:'queued',code:'HOST_OVERCOMMITTED',reason:'existing project quota exceeds current limits'};
     if (usage.slotsUsed>=max) return {status:'queued',code:'HOST_SLOTS',reason:'project Host slots occupied'};
     for (const [key,amount] of Object.entries(resources)) {
@@ -226,8 +228,8 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     // This synchronous insert is before the first await and covers every lane.
     const entry={token:copy(token),record:copy(record),durable:false,busy:true,uncertain:false};pending.set(token.reservationId,entry);
     let ack;
-    try {ack=await commitReservation({expected:expected(current,p),reservation:copy(record),event:'node/host_budget_reserved'});}
-    catch {entry.busy=false;entry.uncertain=true;return {status:'held',code:'COMMIT_UNKNOWN',reason:'reservation acknowledgement unknown',token:copy(token)};}
+    try {ack=await commitReservation({expected:expected(current,p,{scopeProject:true}),reservation:copy(record),event:'node/host_budget_reserved'});}
+    catch (fault) { reportFault('dispatch/host-budget.reserve:231', fault);entry.busy=false;entry.uncertain=true;return {status:'held',code:'COMMIT_UNKNOWN',reason:'reservation acknowledgement unknown',token:copy(token)};}
     entry.busy=false;
     const fresh=node(token.projectId,token.nodeId);
     if (ack?.ok===true&&equal(fresh?.hostBudgetReservation,record)&&identity(token,fresh,record)) {
@@ -245,6 +247,13 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     const next={...ctx.record,state:'external-pending',effectStarted:true};
     // Busy is set by update before its first await, so this gate cannot repeat.
     return update(ctx,next,'node/host_budget_external_pending');
+  }
+  async function recordQueue(input, receipt) {
+    const ctx = context(input);
+    if (!ctx || ctx.record.brokerId !== 'cluster' || ctx.record.state !== 'external-pending'
+      || ctx.record.bound !== null || !ctx.record.effectStarted || ctx.record.queueReceipt
+      || !text(receipt?.ticket) || receipt?.req?.requestId !== input.requestId) return held('QUEUE_OWNER_MISMATCH');
+    return update(ctx, { ...ctx.record, queueReceipt:copy(receipt) }, 'node/cluster_queued');
   }
   async function bind(input,raw) {
     const ctx=context(input);
@@ -280,20 +289,30 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
   async function release(input,proof) {
     const ctx=context(input);
     if (!ctx) return repeatSafe(input)?{ok:true,released:true,alreadyReleased:true}:held('OWNER_UNCONFIRMED');
-    // forceTerminalRelease is set ONLY by the reaper's grace-expired terminal
-    // sweep: the attempt is over, so the local slot must free even when cleanup
-    // never verified. The normal path (no flag) still enforces blocked() and the
-    // verified-clean gate.
-    const forceTerminal = proof?.forceTerminalRelease === true && ['failed','cancelled','completed'].includes(ctx.current?.status);
-    if (!plain(proof)||!['no-effect','verified-clean'].includes(proof.kind)||(!forceTerminal&&blocked(ctx.current))) return held('BUDGET_HELD');
+    if (!plain(proof)||!['no-effect','verified-clean'].includes(proof.kind)||blocked(ctx.current)) return held('BUDGET_HELD');
     if ((proof.attempt!==undefined&&proof.attempt!==(ctx.current.currentAttempt??0))||(proof.sessionId!==undefined&&proof.sessionId!==ctx.current.sessionId)) return held('PROOF_IDENTITY_MISMATCH');
     if (proof.kind==='no-effect'&&ctx.record.effectStarted===true&&proof.noEffectConfirmed!==true) return held('NO_EFFECT_UNCONFIRMED');
-    if (proof.kind==='verified-clean'&&ctx.record.effectStarted===true&&!forceTerminal
-      && !(ctx.current.sandbox?.verifiedClean===true||ctx.current.termination?.verifiedClean===true||proof.verifiedClean===true)) return held('CLEAN_UNCONFIRMED');
+    const unstartedClusterBoundClean = ctx.record.state === 'bound'
+      && ctx.record.bound?.brokerId === 'cluster'
+      && ctx.record.bound?.leaseId === proof.leaseId
+      && ctx.record.bound?.attempt === undefined
+      && ctx.record.bound?.sessionId === undefined;
+    const unstartedClusterBindFailedClean = proof.bindFailed === true
+      && ctx.record.state === 'external-pending'
+      && ctx.record.bound === null;
+    const unstartedClusterClean = proof.clusterUnstartedLeaseReleased === true
+      && ctx.token.brokerId === 'cluster'
+      && ctx.current.status === 'planned'
+      && typeof proof.leaseId === 'string' && proof.leaseId.length > 0
+      && (unstartedClusterBoundClean || unstartedClusterBindFailedClean)
+      && (ctx.current.currentAttempt ?? 0) === (ctx.record.baseAttempt ?? 0)
+      && (ctx.current.sessionId ?? null) === (ctx.record.baseSessionId ?? null);
+    if (proof.kind==='verified-clean'&&ctx.record.effectStarted===true
+      && !(ctx.current.sandbox?.verifiedClean===true||ctx.current.termination?.verifiedClean===true||proof.verifiedClean===true||unstartedClusterClean)) return held('CLEAN_UNCONFIRMED');
     const {entry,token}=ctx;entry.busy=true;
     let ack;
-    try {ack=await commitReservation({expected:expected(ctx.current,project(token.projectId)),reservation:null,event:'node/host_budget_released',forceTerminalRelease:forceTerminal});}
-    catch {entry.busy=false;entry.uncertain=true;return held('COMMIT_UNKNOWN');}
+    try {ack=await commitReservation({expected:expected(ctx.current,project(token.projectId)),reservation:null,event:'node/host_budget_released'});}
+    catch (fault) { reportFault('dispatch/host-budget.release:303', fault);entry.busy=false;entry.uncertain=true;return held('COMMIT_UNKNOWN');}
     entry.busy=false;
     if (ack?.ok!==true) {if (!['stale','budget_held'].includes(ack?.code)) entry.uncertain=true;return held(ack?.code??'COMMIT_UNKNOWN');}
     const fresh=node(token.projectId,token.nodeId);
@@ -301,6 +320,27 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     released.set(token.reservationId,{token:copy(token),record:copy(ctx.record),attempt:fresh.currentAttempt??0,sessionId:fresh.sessionId??null});
     if (released.size>1024) released.delete(released.keys().next().value);
     pending.delete(token.reservationId);return {ok:true,released:true};
+  }
+  function shrink(projectId, nodeId, nextResources) {
+    let normalized;
+    try { normalized = vector(nextResources ?? {}); } catch (fault) { reportFault('dispatch/host-budget.shrink:314', fault); return { ok: false, code: 'INVALID_REQUEST' }; }
+    const current = node(projectId, nodeId);
+    const stored = current?.hostBudgetReservation;
+    if (!current || !stored) return { ok: false, code: 'OWNER_UNCONFIRMED' };
+    try {
+      if (!equal(vector(stored.resources ?? {}), normalized) || !equal(vector(current.needs ?? {}), normalized)) {
+        return { ok: false, code: 'SHRINK_MISMATCH' };
+      }
+    } catch (fault) { reportFault('dispatch/host-budget.shrink:322', fault); return { ok: false, code: 'SHRINK_MISMATCH' }; }
+    for (const entry of pending.values()) {
+      if (entry.token.projectId !== projectId || entry.token.nodeId !== nodeId) continue;
+      if (entry.token.reservationId !== stored.reservationId) return { ok: false, code: 'PENDING_OWNER_MISMATCH' };
+      if (entry.busy || entry.uncertain) return { ok: false, code: 'PENDING_UNCONFIRMED' };
+      entry.token = { ...entry.token, resources: copy(normalized) };
+      entry.record = copy(stored);
+      return { ok: true };
+    }
+    return { ok: true };
   }
   async function adopt(input) {
     if (!validToken(input)) return held('INVALID_TOKEN');
@@ -312,5 +352,5 @@ export function createHostBudget({readProject,readNodes,readNode,commitReservati
     pending.set(input.reservationId,{token:tokenOf(input),record:copy(record),durable:true,busy:false,uncertain:false});released.delete(input.reservationId);
     return {ok:true,state:record.state==='external-pending'?'held':record.state,token:tokenOf(record)};
   }
-  return {reserve,markExternal,bind,verify,release,adopt,snapshot};
+  return {reserve,markExternal,recordQueue,bind,verify,release,shrink,adopt,snapshot};
 }

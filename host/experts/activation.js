@@ -13,7 +13,9 @@
  *  - activation is capped per cycle so a wide roster cannot fan out the DAG.
  */
 
-import { getExpertDescriptor } from './registry.js';
+import { getExpertDescriptor, getExpertTemplate } from './registry.js';
+import { evaluateEscalationTriggers } from './triggers.js';
+import { isNonBlockingSuccessor, isRunnableNode } from '../kernel/runnable.js';
 
 /** Hard cap of experts woken per planning cycle. */
 export const EXPERT_ACTIVATION_CAP = 2;
@@ -39,6 +41,7 @@ const PROPOSAL_SCHEMA = {
               additionalProperties: false,
             },
           },
+          cpuOnly: { type: 'boolean' },
           successCriteria: { type: 'string' },
           timeboxMinutes: { type: 'integer' },
           rationale: { type: 'string' },
@@ -74,14 +77,22 @@ const REVIEW_SCHEMA = {
   additionalProperties: false,
 };
 
-/** The output contract an expert's template implies. */
-export function expertSchemaFor(template) {
-  return template === 'reviewer' || template === 'curator' ? REVIEW_SCHEMA : PROPOSAL_SCHEMA;
+/** True when the expert's answer carries successor proposals rather than a verdict. */
+export function expertProposes(expertOrTemplate) {
+  if (expertOrTemplate && typeof expertOrTemplate === 'object') {
+    if (expertOrTemplate.mayCreate !== true) return false;
+    const template = expertOrTemplate.template;
+    if (typeof template === 'string' && template.length > 0) {
+      return template === 'proposer';
+    }
+    return true;
+  }
+  return expertOrTemplate === 'proposer';
 }
 
-/** True when the expert's answer carries successor proposals rather than a verdict. */
-export function expertProposes(template) {
-  return !(template === 'reviewer' || template === 'curator');
+/** The output contract an expert's descriptor/template implies. */
+export function expertSchemaFor(expertOrTemplate) {
+  return expertProposes(expertOrTemplate) ? PROPOSAL_SCHEMA : REVIEW_SCHEMA;
 }
 
 /**
@@ -89,7 +100,7 @@ export function expertProposes(template) {
  * config, catalog experts come from the registry).
  * @param {object} project
  */
-export function resolveRoster(project) {
+export function resolveRoster(project, { now = Date.now() } = {}) {
   const hired = Array.isArray(project?.config?.experts) ? project.config.experts : [];
   const custom = Array.isArray(project?.config?.customExperts) ? project.config.customExperts : [];
   const overrides = project?.config?.expertOverrides && typeof project.config.expertOverrides === 'object'
@@ -98,10 +109,16 @@ export function resolveRoster(project) {
   const roster = [];
   for (const row of hired) {
     if (!row || row.status !== 'active') continue;
+    if (row.temporary === true && Number(row.expiresAt) > 0 && Number(row.expiresAt) <= now) continue;
     const id = typeof row.expertId === 'string' && row.expertId ? row.expertId : (typeof row.id === 'string' ? row.id : '');
     if (!id) continue;
-    const base = custom.find((entry) => entry?.id === id) ?? getExpertDescriptor(id);
-    if (!base) continue;
+    const customEntry = custom.find((entry) => entry?.id === id) ?? null;
+    const rawBase = customEntry ?? getExpertDescriptor(id);
+    if (!rawBase) continue;
+    const tpl = typeof rawBase.template === 'string' ? getExpertTemplate(rawBase.template) : null;
+    const base = customEntry && tpl
+      ? { ...rawBase, mayCreate: tpl.mayCreate === true, mayVeto: tpl.mayVeto === true }
+      : rawBase;
     // #39: expert_update / expert_hire --budget write config.expertOverrides, but
     // the run path read only the catalog descriptor, so a 60 s catalog wall clock
     // silently overrode every raised budget and expert runs died at 60 s. Merge
@@ -110,10 +127,11 @@ export function resolveRoster(project) {
     const descriptor = override ? {
       ...base,
       ...(typeof override.persona === 'string' && override.persona ? { persona: override.persona } : {}),
+      ...(override.model && typeof override.model === 'object' ? { model: { ...override.model } } : {}),
       ...(Array.isArray(override.tools) ? { tools: override.tools } : {}),
       ...(Array.isArray(override.triggers) ? { triggers: override.triggers } : {}),
       ...(typeof override.level === 'string' && override.level ? { level: override.level } : {}),
-      ...(typeof override.mayVeto === 'boolean' ? { mayVeto: override.mayVeto } : {}),
+      ...(typeof override.mayVeto === 'boolean' && !customEntry ? { mayVeto: override.mayVeto } : {}),
       ...(override.budget && typeof override.budget === 'object'
         ? { budget: { ...(base.budget ?? {}), ...override.budget } }
         : {}),
@@ -124,7 +142,10 @@ export function resolveRoster(project) {
     const model = row.model
       ? { ...(row.provider ?? descriptor.model?.provider ? { provider: row.provider ?? descriptor.model.provider } : {}), model: row.model }
       : (descriptor.model ?? null);
-    roster.push({ ...descriptor, id, model, roster: row });
+    const lens = (typeof row.lens === 'string' && row.lens.trim())
+      ? row.lens.trim()
+      : (typeof descriptor.lens === 'string' && descriptor.lens.trim() ? descriptor.lens.trim() : null);
+    roster.push({ ...descriptor, id, model, lens, roster: row });
   }
   return roster;
 }
@@ -134,15 +155,16 @@ export function resolveRoster(project) {
  * Deterministic and cheap: no model call decides whether a trigger fired.
  * @param {{project: object, nodes: object[], cycle: object}} input
  */
-export function firedTriggers({ project, nodes, cycle }) {
+export function firedTriggers({ project, nodes = [], cycle = null, runs = null, ledger = null, now = Date.now() }) {
   const fired = new Set();
   const parentIds = new Set();
   for (const node of nodes) {
+    if (!node || node.archivedAt || isNonBlockingSuccessor(node)) continue;
     const ids = Array.isArray(node.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node.parentId ? [node.parentId] : []);
     for (const id of ids) parentIds.add(id);
   }
   const completed = nodes
-    .filter((node) => node.status === 'completed')
+    .filter((node) => node && !node.archivedAt && node.status === 'completed')
     .sort((a, b) => (Number(b.timestamps?.completedAt ?? b.timestamps?.lastActivityAt ?? 0))
       - (Number(a.timestamps?.completedAt ?? a.timestamps?.lastActivityAt ?? 0)));
   const leaves = completed.filter((node) => !parentIds.has(node.id));
@@ -151,13 +173,43 @@ export function firedTriggers({ project, nodes, cycle }) {
   // completed node — not just a leaf. A fully chained graph (every completed
   // node already has a child) must still be able to open a new branch.
   if (completed.length > 0) fired.add('node.completed');
-  const inFlight = nodes.filter((node) => node.status === 'running' || node.status === 'planned').length;
+  if (nodes.some((node) => node && !node.archivedAt && node.status === 'failed')) {
+    fired.add('node.failed');
+  }
+  // Low-water tracks real running work plus runnable planned nodes; deferred,
+  // held, cancelled or archived nodes must not mask an empty runnable queue.
+  const inFlight = nodes.filter((node) => node && !node.archivedAt && (node.status === 'running' || isRunnableNode(node, now))).length;
   if (inFlight < 2) fired.add('low_water');
   if (leaves.some((node) => (node.review?.reviewedHeadCommit ?? null) !== (node.git?.headCommit ?? null))) {
     fired.add('review.requested');
   }
-  void project;
-  void cycle;
+  if (Array.isArray(cycle?.hierarchy?.branchEvents) && cycle.hierarchy.branchEvents.length > 0) {
+    fired.add('branch.event');
+  }
+  if (Array.isArray(cycle?.branchReports) && cycle.branchReports.length > 0) {
+    fired.add('branch.report');
+  }
+  const hierarchyEscalated = Object.values(cycle?.hierarchy?.escalations ?? {}).some(
+    (codes) => Array.isArray(codes) && codes.length > 0,
+  );
+  const triggerEscalated = evaluateEscalationTriggers({
+    nodes,
+    project,
+    ledger: ledger ?? project?.ledger,
+    knownHypotheses: project?.knownHypotheses ?? [],
+    now,
+  }).length > 0;
+  if (hierarchyEscalated || (Array.isArray(cycle?.chiefRunIds) && cycle.chiefRunIds.length > 0) || triggerEscalated) {
+    fired.add('escalation');
+  }
+  if (Array.isArray(runs) && nodes.length > 0) {
+    const lastIntervalAt = runs
+      .filter((run) => run && (run.expertId === 'lab-curator' || run.role === 'curator'))
+      .reduce((max, run) => Math.max(max, Number(run.startedAt ?? run.endedAt ?? 0) || 0), 0);
+    if (now - lastIntervalAt >= 15 * 60_000) {
+      fired.add('interval:15m');
+    }
+  }
   return { fired, leaves, attachable: completed, recent: completed.slice(0, 6) };
 }
 
@@ -177,7 +229,7 @@ export function selectActivations({ roster, fired, runs = [], leaves = [], attac
     // completed node counts as a parent, so `attachable` (default: leaves) is the
     // right emptiness test; requiring a leaf would silence every proposer on a
     // fully chained branch.
-    if (expertProposes(expert.template) && attachable.length === 0) continue;
+    if (expertProposes(expert) && attachable.length === 0) continue;
     const mine = runs.filter((run) => run.expertId === expert.id);
     const recent = mine.filter((run) => Number(run.startedAt ?? 0) > now - cooldownMs);
     if (recent.length > 0) continue;
@@ -207,22 +259,31 @@ const clip = (text, max) => {
  * and this text, so the focus set and the rules must be repeated here.
  * @param {{project: object, expert: object, leaves: object[], fired: Set<string>, maxProposals: number}} input
  */
-export function buildExpertPrompt({ project, expert, leaves, fired, maxProposals = 2 }) {
-  const focus = leaves.slice(-6).map((node) => ({
+export function buildExpertPrompt({ project, expert, leaves, attachable = [], fired, maxProposals = 2 }) {
+  const sourceNodes = Array.isArray(leaves) && leaves.length > 0
+    ? leaves
+    : (Array.isArray(attachable) ? attachable.slice(0, 6) : []);
+  const orderedLeaves = [...sourceNodes].sort((a, b) => (
+    Number(b?.timestamps?.completedAt ?? b?.timestamps?.lastActivityAt ?? b?.timestamps?.createdAt ?? 0)
+    - Number(a?.timestamps?.completedAt ?? a?.timestamps?.lastActivityAt ?? a?.timestamps?.createdAt ?? 0)
+  ));
+  const focus = orderedLeaves.slice(0, 6).map((node) => ({
     id: node.id,
     title: clip(node.title, 120),
     headCommit: node.git?.headCommit ?? null,
     report: clip(node.report?.summary ?? node.reportText ?? '', 700),
     metrics: node.report?.metrics ?? null,
   }));
-  const proposes = expertProposes(expert.template);
+  const proposes = expertProposes(expert);
   const lines = [
     `You are the ${expert.name ?? expert.id} of MetaInfer Research Lab.`,
+    ...(expert?.lens ? [`Lens: ${expert.lens}`] : []),
     '',
     '# Your standing brief (project persona)',
     String(expert.persona ?? '').trim() || 'You judge this experiment and state the next best move.',
     '',
     '# Project',
+    `Project ID: ${project?.id ?? ''}`,
     `Name: ${project.name}`,
     `Brief: ${clip(project.brief, 1200)}`,
     `Pool: ${JSON.stringify(project.config?.resourcePools ?? {})}`,

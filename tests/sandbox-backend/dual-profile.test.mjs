@@ -17,17 +17,20 @@ test('19 target identity and code pins are unchanged by the second site', () => 
   assert.equal(t.targetIdentity, '15f599c072a796ef9e6958584bf9337a3573d53908eb4af36daf71605bf5d4b6');
   assert.equal(t.configSha256, '6bdd182622353250a8d150e2892fb3072af360e7aff4f43adf4bfc7d43bc7f56');
   assert.deepEqual(t.devices.map(d => d.render), ['/dev/dri/renderD132', '/dev/dri/renderD133', '/dev/dri/renderD134', '/dev/dri/renderD135']);
+  assert.equal(t.codeSha256['bridge.py'], 'c5b2db75787ef3eef876473fa574e02fa2e2c782c1cf36e1d708c21b55d31fc8'); // r4 skips .git during collection
   assert.equal(t.codeSha256['remote-runtime/target_config.py'], 'f49a43317106ccae7a32cb2844c185105cb7c3a63cec326d098431a3ea4e2612');
 });
 
-test('27 target is independent and exposes only physical cards 0-1', () => {
+test('27 target independently pins physical cards 0-1 and 4-7', () => {
   const t = getSandboxTarget('pclab27');
-  assert.equal(CATALOG27_SHA256, '9faf3c63e69f9fef393dd2b362b25dc57cc7e92f0b3b48c61784ea18d224ae3f');
+  assert.equal(CATALOG27_SHA256, 'fa5e67540990ccb00227d1ae0f0c8c06fa8a1e05a31ec18945a3a034cce05906');
   assert.equal(t.profile, 'pclab27');
   assert.equal(t.sshAlias, 'pclab');
   assert.equal(t.remoteRoot, '/data/opensandbox-cluster-metainfer-20261111');
   assert.equal(t.python, '/data/opensandbox-cluster-metainfer-20261111/venv/bin/python');
   assert.deepEqual(t.devices, [
+    { render: '/dev/dri/renderD128', bdf: '0000:09:00.0' },
+    { render: '/dev/dri/renderD129', bdf: '0000:36:00.0' },
     { render: '/dev/dri/renderD132', bdf: '0000:85:00.0' },
     { render: '/dev/dri/renderD133', bdf: '0000:b5:00.0' },
     { render: '/dev/dri/renderD134', bdf: '0000:d5:00.0' },
@@ -36,10 +39,10 @@ test('27 target is independent and exposes only physical cards 0-1', () => {
   assert.equal(t.mount.target, '/data');
   assert.equal(t.mount.uuid, '4768d52c-06ef-4f19-9286-c4e352502a52');
   assert.equal(t.image, 'sha256:94a6bd36f4d857c24d240e0d010ce07c922ec47ea711bce179a35bbdc266fc94');
-  assert.equal(t.targetIdentity, '494096248bc46a757fc28c775aa02eee59ba4dfac92e5a70533788c8f395b377');
-  assert.equal(t.identityLabel, 't-jfajmjelyrvhk76crr3vvibo5zm3utp2zexfu4ctg6emr44vwn3q');
+  assert.equal(t.targetIdentity, '7846c44088e82dc1975d637ea5b6a4cf4e656addd885a94b8390fd9463b784de');
+  assert.equal(t.identityLabel, 't-pbdmiqei5aw4df25mn7klnvez5hgk2w53cc2ss4dsd6ziy5xqtpa');
   assert.equal(t.codeSha256['bridge.py'], '5cfed6d84a7e2ddfa071eac6c91965c8e655e23760c6c8110b0ee1e0d9104176');
-  assert.equal(t.codeSha256['remote-runtime/target_config.py'], '0653c27a622218c9804f13cb9ed66b3ccccc939ab6f4d4af1f68ab6402a2d2b8');
+  assert.equal(t.codeSha256['remote-runtime/target_config.py'], 'd2bab8436e2ce22a9cdbe8a4e70d0e0189130334f7c0292f3a0317fe441bee32');
 });
 
 test('unknown profiles are rejected and both reviewed profiles are sandbox profiles', () => {

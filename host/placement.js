@@ -42,22 +42,59 @@ function splitClauses(text) {
     .filter(Boolean);
 }
 
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Match a catalog token cleanly without false substring hits such as `node-1`
+ * inside `node-10` or `a` inside English prose, while still matching ASCII
+ * tokens adjacent to CJK characters (e.g. "必须使用A100").
+ */
+function containsToken(clauseLower, token) {
+  if (!token) return false;
+  const startsAscii = /^[a-z0-9_-]/i.test(token);
+  const endsAscii = /[a-z0-9_-]$/i.test(token);
+  if (startsAscii || endsAscii) {
+    const prefix = startsAscii ? '(^|[^a-z0-9_-])' : '';
+    const suffix = endsAscii ? '([^a-z0-9_-]|$)' : '';
+    return new RegExp(`${prefix}${escapeRegex(token)}${suffix}`, 'i').test(clauseLower);
+  }
+  return clauseLower.includes(token);
+}
+
 function hasAny(text, markers) {
-  return markers.some((marker) => text.includes(marker));
+  return markers.some((marker) => {
+    const trimmed = marker.trim();
+    if (/^[a-z]+$/.test(trimmed)) return containsToken(text, trimmed);
+    return text.includes(marker);
+  });
+}
+
+const GENERIC_GPU_TOKENS = new Set([
+  'nvidia', 'geforce', 'tesla', 'quadro', 'amd', 'radeon', 'instinct', 'hygon',
+  'intel', 'microsoft', 'advanced', 'data', 'center', 'gpu', 'dcu', 'accelerator',
+  'graphics', 'series', 'hbm', 'hbm2', 'hbm2e', 'hbm3', 'hbm3e', 'gddr5', 'gddr6',
+  'gddr6x', 'sxm', 'sxm4', 'sxm5', 'pcie', 'pci', 'nvl', 'nvlink', 'ecc',
+]);
+
+function isGenericGpuToken(token) {
+  return GENERIC_GPU_TOKENS.has(token) || /^\d+(?:gb|g|mib|mb|gib|tb)$/.test(token);
 }
 
 function modelTokens(model) {
-  const value = lower(model);
+  const value = lower(model).trim();
+  if (!value) return [];
   const tokens = value
     .split(/[^a-z0-9]+/)
-    .filter((token) => token.length >= 3 && !['nvidia', 'geforce', 'tesla', 'microsoft', 'advanced'].includes(token));
+    .filter((token) => token.length >= 3 && !isGenericGpuToken(token));
   return uniq([value, ...tokens]);
 }
 
 function machineCatalog(catalog) {
   const machines = Array.isArray(catalog?.machines) ? catalog.machines : [];
   const labelOptions = new Map(); // key -> Set(values)
-  const models = new Map(); // pattern -> label
+  const models = new Map(); // pattern -> Set(deviceModels)
   for (const machine of machines) {
     for (const [key, value] of Object.entries(machine.labels ?? {})) {
       const labelKey = lower(key);
@@ -65,8 +102,11 @@ function machineCatalog(catalog) {
       labelOptions.get(labelKey).add(lower(value));
     }
     for (const device of machine.devices ?? []) {
-      for (const token of modelTokens(device.model)) {
-        if (!models.has(token)) models.set(token, lower(device.model));
+      const fullModel = lower(device.model).trim();
+      if (!fullModel) continue;
+      for (const token of modelTokens(fullModel)) {
+        if (!models.has(token)) models.set(token, new Set());
+        models.get(token).add(fullModel);
       }
     }
   }
@@ -120,7 +160,7 @@ export function compilePlacementPolicy(text, catalog) {
 
     // Machine ids explicitly mentioned.
     for (const machineId of parsed.machineIds) {
-      if (clauseLower.includes(lower(machineId))) {
+      if (containsToken(clauseLower, lower(machineId))) {
         matched = true;
         if (negative) {
           if (!spec.require.excludeMachineIds.includes(machineId)) spec.require.excludeMachineIds.push(machineId);
@@ -138,7 +178,9 @@ export function compilePlacementPolicy(text, catalog) {
     for (const [key, values] of parsed.labelOptions.entries()) {
       for (const value of values) {
         const keyValueForms = [`${key}=${value}`, `${key}:${value}`, `${key} ${value}`];
-        if (!keyValueForms.some((form) => clauseLower.includes(form)) && !clauseLower.includes(value)) continue;
+        const explicitMatch = keyValueForms.some((form) => containsToken(clauseLower, form));
+        const standaloneMatch = value.length >= 2 && containsToken(clauseLower, value);
+        if (!explicitMatch && !standaloneMatch) continue;
         matched = true;
         if (negative) {
           addLabelConstraint(spec.require.excludeMachineLabels, key, value);
@@ -153,9 +195,22 @@ export function compilePlacementPolicy(text, catalog) {
       }
     }
 
-    // GPU model words.
-    for (const [pattern, model] of parsed.models.entries()) {
-      if (!clauseLower.includes(pattern)) continue;
+    // GPU model words: keep the most specific matched patterns so a full model
+    // string subsumes its shorter substrings and a shared family word never
+    // widens or over-excludes an explicit model selection.
+    const matchedModels = [];
+    for (const [pattern, modelSet] of parsed.models.entries()) {
+      if (containsToken(clauseLower, pattern)) matchedModels.push({ pattern, modelSet });
+    }
+    const isProperSubset = (small, big) => small.size < big.size && [...small].every((item) => big.has(item));
+    const specificModels = matchedModels.filter((candidate) => !matchedModels.some((other) => {
+      if (other.pattern === candidate.pattern) return false;
+      if (isProperSubset(other.modelSet, candidate.modelSet)) return true;
+      if (other.pattern.length > candidate.pattern.length && containsToken(other.pattern, candidate.pattern)) return true;
+      return false;
+    }));
+    for (const { pattern, modelSet } of specificModels) {
+      const model = [...modelSet].sort()[0] ?? pattern;
       matched = true;
       if (negative) {
         if (!spec.require.excludeGpuModels.includes(pattern)) spec.require.excludeGpuModels.push(pattern);
@@ -178,13 +233,15 @@ export function compilePlacementPolicy(text, catalog) {
       colocateKey = COLOCATE_KEYS.find((candidate) => parsed.labelOptions.has(candidate) && (candidate.includes('rack') || candidate === 'row')) ?? 'rack';
     } else if (/(同一|同|same)\s*(区域|zone)/iu.test(clause)) {
       matched = true;
-      colocateKey = parsed.labelOptions.has('zone') ? 'zone' : 'zone';
+      colocateKey = parsed.labelOptions.has('zone') ? 'zone' : (parsed.labelOptions.has('region') ? 'region' : 'zone');
     } else if (/(同一|同|same)\s*(网络|互联|fabric|interconnect)/iu.test(clause)) {
       matched = true;
       colocateKey = COLOCATE_KEYS.find((candidate) => ['network', 'interconnect', 'fabric'].includes(candidate) && parsed.labelOptions.has(candidate)) ?? 'network';
     }
     if (colocateKey) {
-      if (hard) {
+      if (negative) {
+        warnings.push(`暂不支持反向合置约束（不要同一 ${colocateKey}），已忽略该句，请改用机器或标签排除条件。`);
+      } else if (hard) {
         spec.require.colocate = colocateKey;
         explanation.push(`必须把租用机器放在同一 ${colocateKey}（colocate=${colocateKey}）`);
       } else {

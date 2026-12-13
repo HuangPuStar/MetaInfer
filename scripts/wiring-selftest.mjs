@@ -37,7 +37,7 @@ async function source(relative) {
 await test('auto.tickOne imports and invokes dispatchOnce on the real tick', async () => {
   const auto = await source('host/auto.js');
   assert.match(auto, /createAutoController\(\{[^}]*dispatchOnce/s, 'dispatchOnce is a dependency of the controller');
-  assert.match(auto, /await dispatchOnce\(projectId, \{ maxStarts: 4 \}\)/, 'tickOne invokes it');
+  assert.match(auto, /await dispatchOnce\(projectId, \{ maxStarts: 4, autoGeneration \}\)/, 'tickOne invokes it with the current generation');
 });
 
 await test('the Host index builds a kernel and passes dispatchOnce to auto + service', async () => {
@@ -45,10 +45,11 @@ await test('the Host index builds a kernel and passes dispatchOnce to auto + ser
   assert.match(index, /import \{ createKernel \}/);
   assert.match(index, /createKernel\(\{ store/);
   assert.match(index, /createDispatchOnce\(\{/);
-  assert.match(index, /launcher: \{\s+start: \(pid, nodeId, opts\) => runtime\.start\(pid, nodeId, opts\),\s+preempt: \(pid, nodeId, opts\) => runtime\.preempt\(pid, nodeId, opts\),\s+\}/);
+  assert.match(index, /launcher: \{\s+start: \(pid, nodeId, opts\) => runtime\.start\(pid, nodeId, \{ \.\.\.opts, autoGeneration: options\.autoGeneration \}\),\s+preempt: \(pid, nodeId, opts\) => runtime\.preempt\(pid, nodeId, opts\),\s+\}/);
   assert.match(index, /let service = null/);
-  assert.match(index, /service\s*\?\s*service\.dispatchOnce\(projectId, \{ \.\.\.options, includeStatus: false \}\)/);
-  assert.match(index, /createAutoController\(\{ store, kernel, orchestrator, cluster, dispatchOnce: autoDispatch \}\)/);
+  assert.match(index, /const opts = \{ \.\.\.options, autoGeneration, includeStatus: false \}/);
+  assert.match(index, /service\s*\?\s*service\.dispatchOnce\(projectId, opts\)/);
+  assert.match(index, /createAutoController\(\{[\s\S]*?store,[\s\S]*?kernel,[\s\S]*?orchestrator,[\s\S]*?cluster,[\s\S]*?dispatchOnce: autoDispatch/);
   assert.match(index, /dispatchOnce,\n\s+operatorAuthority,\n\s+version/);
 });
 
@@ -80,8 +81,10 @@ await test('Stage 3-5 surfaces are wired from HTTP through the service and into 
   for (const route of ['disputes', 'budgets', 'reviews', 'retrospective', 'intents', 'observer', 'events/wait', 'rotations', 'arbitrate']) {
     assert.ok(http.includes(`/${route}\``), `HTTP route /${route} exists`);
   }
+  const implementations = await Promise.all(['governance', 'review', 'query-and-dispatch', 'experts', 'events-and-observers']
+    .map(module => source(`host/lab/${module}.js`)));
   for (const method of ['listDisputes', 'classBudgetReport', 'generateRetrospective', 'listRetrospectives', 'reviewClaimsAction', 'openDispute', 'sweepDisputes', 'rotationStatus', 'rotateDueExperts', 'observerSnapshot', 'waitForEvents', 'observe', 'arbitrate']) {
-    assert.ok(serviceSource.includes(`function ${method}(`), `${method} exists`);
+    assert.ok(implementations.some(unit => unit.includes(`function ${method}(`)), `${method} exists`);
     assert.ok(serviceSource.includes(`    ${method},`), `${method} is exported on the service`);
   }
   assert.match(dispatcherSource, /applyClassBudgetsDetailed\(/);

@@ -86,13 +86,15 @@ export function parentIdsOf(node) {
  * deep-copied so a rejected commit never leaks partial changes into records the
  * store (or the projection) still references.
  */
-export function createWorkingSet(project, loadNode) {
+export function createWorkingSet(project, loadNode, loadRun = null) {
   const nodes = new Map();
+  const runs = new Map();
   const deleted = new Set();
   const touched = new Set();
   return {
     project: structuredClone(project),
     projectTouched: false,
+    runs,
     getNode(nodeId) {
       if (deleted.has(nodeId)) return undefined;
       if (!nodes.has(nodeId)) {
@@ -111,6 +113,18 @@ export function createWorkingSet(project, loadNode) {
       deleted.add(nodeId);
       touched.add(nodeId);
     },
+    getRun(runId) {
+      if (!runs.has(runId)) {
+        const stored = typeof loadRun === 'function' ? loadRun(runId) : undefined;
+        runs.set(runId, stored ? structuredClone(stored) : undefined);
+      }
+      return runs.get(runId);
+    },
+    putRun(run) {
+      if (run && typeof run.id === 'string') {
+        runs.set(run.id, structuredClone(run));
+      }
+    },
     touchedNodeIds: () => [...touched],
     isDeleted: (nodeId) => deleted.has(nodeId),
     peekNode: (nodeId) => nodes.get(nodeId),
@@ -119,6 +133,44 @@ export function createWorkingSet(project, loadNode) {
 
 function nodeEvent(type, node, data, effect) {
   return { type, nodeId: node.id, data, effects: [effect] };
+}
+
+/**
+ * Safely merge incoming caller counters into authoritative working-set counters
+ * so stale pre-lock snapshots never clobber tokensUsed, costUsd, cycles, or eventSeq.
+ */
+function mergeProjectCounters(currentRaw, incomingRaw, { allowNodeDecrement = false } = {}) {
+  const current = currentRaw && typeof currentRaw === 'object' ? currentRaw : {};
+  const incoming = structuredClone(incomingRaw);
+  const nextCounters = {
+    ...incoming,
+    ...current,
+  };
+  if (Number.isFinite(Number(incoming.cycles))) {
+    nextCounters.cycles = Math.max(Number(current.cycles) || 0, Number(incoming.cycles));
+  }
+  if (incoming.lastCycleAt !== undefined) {
+    nextCounters.lastCycleAt = Number.isFinite(Number(incoming.lastCycleAt)) && Number.isFinite(Number(current.lastCycleAt))
+      ? Math.max(Number(current.lastCycleAt), Number(incoming.lastCycleAt))
+      : incoming.lastCycleAt;
+  }
+  if (Number.isFinite(Number(incoming.nextNodeSeq))) {
+    nextCounters.nextNodeSeq = Math.max(Number(current.nextNodeSeq) || 0, Number(incoming.nextNodeSeq));
+  }
+  if (Number.isFinite(Number(incoming.nextGpuJobSeq))) {
+    nextCounters.nextGpuJobSeq = Math.max(Number(current.nextGpuJobSeq) || 0, Number(incoming.nextGpuJobSeq));
+  }
+  if (Number.isFinite(Number(incoming.nodes))) {
+    nextCounters.nodes = allowNodeDecrement
+      ? Math.max(0, Number(incoming.nodes))
+      : Math.max(Number(current.nodes) || 0, Number(incoming.nodes));
+  }
+  if (Number.isFinite(Number(incoming.eventSeq))) {
+    nextCounters.eventSeq = Math.max(Number(current.eventSeq) || 0, Number(incoming.eventSeq));
+  }
+  if (current.tokensUsed !== undefined) nextCounters.tokensUsed = current.tokensUsed;
+  if (current.costUsd !== undefined) nextCounters.costUsd = current.costUsd;
+  return nextCounters;
 }
 
 const reducers = {
@@ -145,15 +197,18 @@ const reducers = {
     ws.putNode(node);
     const event = nodeEvent(m.eventType ?? 'node/created', node, m.eventData ?? { status }, { op: 'node.put', nodeId: id, node });
     if (m.counters && typeof m.counters === 'object') {
-      ws.project.counters = structuredClone(m.counters);
+      const nextCounters = mergeProjectCounters(ws.project.counters, m.counters);
+      ws.project.counters = nextCounters;
       ws.projectTouched = true;
-      event.effects.push({ op: 'project.merge', set: { counters: structuredClone(m.counters) } });
+      event.effects.push({ op: 'project.merge', set: { counters: structuredClone(nextCounters) } });
     }
     const events = [event];
     // B20: a new child is a vote that its parent is alive. Any pending curator
     // nomination to defer/close the parent is withdrawn in the same commit.
+    // On-demand `gpu_job` child nodes are execution sub-runs, not DAG successors,
+    // so they must never withdraw curator nominations on their parent.
     const parentIds = parentIdsOf(input);
-    if (parentIds.length > 0 && Array.isArray(ws.project.intents)) {
+    if (input.kind !== 'gpu_job' && parentIds.length > 0 && Array.isArray(ws.project.intents)) {
       let changed = false;
       for (const intent of ws.project.intents) {
         if (intent.status !== 'pending' || intent.kind !== 'curate') continue;
@@ -198,8 +253,28 @@ const reducers = {
       node.lastCauseId = ctx.causeId;
       if (!node.causeId) node.causeId = ctx.causeId;
     }
+    const nodeTokens = (row) => {
+      if (!row || typeof row !== 'object') return 0;
+      const attemptSum = Array.isArray(row.attempts)
+        ? row.attempts.reduce((s, a) => s + (Number(a?.usage?.totalTokens) || 0), 0)
+        : 0;
+      return Math.max(attemptSum, Number(row.usage?.totalTokens) || 0);
+    };
+    const deltaTokens = Math.max(0, nodeTokens(node) - nodeTokens(existing));
+    const deltaCost = Math.max(0, (Number(node.costUsd) || 0) - (Number(existing.costUsd) || 0));
     ws.putNode(node);
-    return [nodeEvent(m.eventType ?? 'node/edited', node, m.eventData ?? {}, { op: 'node.put', nodeId: id, node })];
+    const ev = nodeEvent(m.eventType ?? 'node/edited', node, m.eventData ?? {}, { op: 'node.put', nodeId: id, node });
+    if (deltaTokens > 0 || deltaCost > 0) {
+      const nextCounters = {
+        ...(ws.project.counters ?? {}),
+        tokensUsed: (Number(ws.project.counters?.tokensUsed) || 0) + deltaTokens,
+        costUsd: Math.round(((Number(ws.project.counters?.costUsd) || 0) + deltaCost) * 1e6) / 1e6,
+      };
+      ws.project.counters = nextCounters;
+      ws.projectTouched = true;
+      ev.effects.push({ op: 'project.merge', set: { counters: structuredClone(nextCounters) } });
+    }
+    return [ev];
   },
 
   'node.update'(ws, m, ctx) {
@@ -258,8 +333,20 @@ const reducers = {
       updatedAt: ctx.now,
     };
     ws.putNode(node);
+    const effectSet = {
+      ...structuredClone(set),
+      status: to,
+      ...(ctx.causeId ? { lastCauseId: ctx.causeId } : {}),
+      ...(to === 'planned' ? {
+        timestamps: {
+          ...(set.timestamps && typeof set.timestamps === 'object' ? structuredClone(set.timestamps) : {}),
+          plannedAt: ctx.now,
+          runnableAt: ctx.now,
+        },
+      } : {}),
+    };
     return [nodeEvent(m.eventType ?? TRANSITION_EVENT[to], node, m.eventData ?? { from, to }, {
-      op: 'node.merge', nodeId, set: { ...structuredClone(set), status: to, ...(ctx.causeId ? { lastCauseId: ctx.causeId } : {}) }, unset: hadClaim ? ['claim'] : [], updatedAt: ctx.now,
+      op: 'node.merge', nodeId, set: effectSet, unset: hadClaim ? ['claim'] : [], updatedAt: ctx.now,
     })];
   },
 
@@ -369,9 +456,10 @@ const reducers = {
     ws.deleteNode(nodeId);
     const effects = [{ op: 'node.delete', nodeId }];
     if (m.counters && typeof m.counters === 'object') {
-      ws.project.counters = structuredClone(m.counters);
+      const nextCounters = mergeProjectCounters(ws.project.counters, m.counters, { allowNodeDecrement: true });
+      ws.project.counters = nextCounters;
       ws.projectTouched = true;
-      effects.push({ op: 'project.merge', set: { counters: structuredClone(m.counters) } });
+      effects.push({ op: 'project.merge', set: { counters: structuredClone(nextCounters) } });
     }
     return [{ type: m.eventType ?? 'node/deleted', nodeId, data: m.eventData ?? { status: node.status }, effects }];
   },
@@ -404,6 +492,36 @@ const reducers = {
     return [{ type: m.eventType ?? 'project/edited', data: m.eventData ?? { fields: Object.keys(set) }, effects: [{ op: 'project.merge', set: structuredClone(set), updatedAt: ctx.now }] }];
   },
 
+  /** Atomic claimStats increment under the executor's project lock (eliminates lost updates). */
+  'claim.recordStats'(ws, m, ctx) {
+    const actorId = requireString(m.actorId, 'actorId');
+    const deltaTotal = Number.isInteger(m.deltaTotal) && m.deltaTotal >= 0 ? m.deltaTotal : 0;
+    const deltaFailed = Number.isInteger(m.deltaFailed) && m.deltaFailed >= 0 ? m.deltaFailed : 0;
+    const current = ws.project.claimStats && typeof ws.project.claimStats === 'object'
+      ? ws.project.claimStats
+      : {};
+    const prev = current[actorId] && typeof current[actorId] === 'object' ? current[actorId] : {};
+    const nextRow = {
+      total: (Number.isInteger(prev.total) ? prev.total : 0) + deltaTotal,
+      failed: (Number.isInteger(prev.failed) ? prev.failed : 0) + deltaFailed,
+      updatedAt: ctx.now,
+    };
+    const nextClaimStats = { ...structuredClone(current), [actorId]: nextRow };
+    ws.project.claimStats = nextClaimStats;
+    ws.project.updatedAt = ctx.now;
+    ws.projectTouched = true;
+    return [{
+      type: m.eventType ?? 'claim/verified',
+      data: {
+        ...(m.eventData && typeof m.eventData === 'object' ? structuredClone(m.eventData) : {}),
+        actorId,
+        total: nextRow.total,
+        failed: nextRow.failed,
+      },
+      effects: [{ op: 'project.merge', set: { claimStats: structuredClone(nextClaimStats) }, updatedAt: ctx.now }],
+    }];
+  },
+
   'project.migration'(ws, m, ctx) {
     const config = requirePlainObject(m.config, 'config');
     const migration = requirePlainObject(config.migration, 'config.migration');
@@ -417,14 +535,13 @@ const reducers = {
     if (target > 1 && migration.parity?.ok !== true) {
       throw new MutationError('parity_required', 'S14 parity must pass before phase 2 or 3');
     }
-    const set = { config: structuredClone(config) };
-    Object.assign(ws.project, set);
+    ws.project.config = structuredClone(config);
     ws.project.updatedAt = ctx.now;
     ws.projectTouched = true;
     return [{
       type: 'project/migration_advanced',
       data: { from: currentPhase, to: target, switches: { experts: config.expertsMode, dispatch: config.dispatch?.strategy, contest: config.contest?.mode } },
-      effects: [{ op: 'project.merge', set, updatedAt: ctx.now }],
+      effects: [{ op: 'project.merge', set: { config: structuredClone(config) }, updatedAt: ctx.now }],
     }];
   },
 
@@ -623,9 +740,10 @@ const reducers = {
       effects: [{ op: 'cycle.put', cycle: { ...structuredClone(cycle), id } }],
     };
     if (m.counters && typeof m.counters === 'object') {
-      ws.project.counters = structuredClone(m.counters);
+      const nextCounters = mergeProjectCounters(ws.project.counters, m.counters);
+      ws.project.counters = nextCounters;
       ws.projectTouched = true;
-      event.effects.push({ op: 'project.merge', set: { counters: structuredClone(m.counters) } });
+      event.effects.push({ op: 'project.merge', set: { counters: structuredClone(nextCounters) } });
     }
     return [event];
   },
@@ -634,10 +752,35 @@ const reducers = {
   'run.put'(ws, m, ctx) {
     const run = requirePlainObject(m.run, 'run');
     const id = requireString(run.id, 'run.id');
+    const existing = typeof ws.getRun === 'function' ? ws.getRun(id) : ws.runs?.get?.(id);
+    const alreadyCounted = existing?._usageCounted === true || run._usageCounted === true;
+    const storedRun = { ...structuredClone(run), id };
+    if (alreadyCounted) {
+      storedRun._usageCounted = true;
+    }
+    const effects = [{ op: 'run.put', run: storedRun }];
+    const deltaTokens = run.status !== 'running' && !alreadyCounted
+      ? Math.max(0, Number(run.usage?.totalTokens) || 0)
+      : 0;
+    const deltaCost = run.status !== 'running' && !alreadyCounted
+      ? Math.max(0, Number(run.costUsd) || 0)
+      : 0;
+    if (deltaTokens > 0 || deltaCost > 0) {
+      storedRun._usageCounted = true;
+      const nextCounters = {
+        ...(ws.project.counters ?? {}),
+        tokensUsed: (Number(ws.project.counters?.tokensUsed) || 0) + deltaTokens,
+        costUsd: Math.round(((Number(ws.project.counters?.costUsd) || 0) + deltaCost) * 1e6) / 1e6,
+      };
+      ws.project.counters = nextCounters;
+      ws.projectTouched = true;
+      effects.push({ op: 'project.merge', set: { counters: structuredClone(nextCounters) } });
+    }
+    ws.putRun?.(storedRun);
     return [{
       type: m.eventType ?? 'run/saved',
       data: m.eventData ?? { role: run.role ?? null, status: run.status ?? null },
-      effects: [{ op: 'run.put', run: { ...structuredClone(run), id } }],
+      effects,
     }];
   },
 

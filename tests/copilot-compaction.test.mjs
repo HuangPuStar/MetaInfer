@@ -38,7 +38,7 @@ import test from 'node:test';
 const PRESETS = await readFile(new URL('../presets.patch.yml', import.meta.url), 'utf8');
 
 /** Presets whose session keeps history across many turns. */
-const LONG_LIVED = ['lab-worker', 'lab-chat', 'lab-merge', 'lab-dashboard'];
+const LONG_LIVED = ['lab-worker', 'lab-device-worker', 'lab-sandbox-worker-v2', 'lab-chat', 'lab-merge', 'lab-dashboard'];
 
 /** One-shot or never-running presets: compaction would only add a summarizer call. */
 const ONE_SHOT = ['lab-advisor', 'lab-scheduler', 'lab-controller', 'lab-gc', 'lab-intake'];
