@@ -31,6 +31,10 @@ export const DEFAULT_EXECUTION_PROFILES = {
  */
 export const SITE_SANDBOX_ENV = 'METAINFER_DEFAULT_SANDBOX';
 const CODEX_SANDBOX_MODES = new Set(['read-only', 'workspace-write', 'danger-full-access']);
+const CONTAINER_RUNNERS = new Set(['docker', 'podman']);
+const CONTAINER_NETWORKS = new Set(['none', 'host']);
+const CONTAINER_IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,511}$/;
+const CONTAINER_SHM_RE = /^[1-9][0-9]{0,3}[mg]$/i;
 const siteFileCache = { path: null, stamp: '', value: null };
 export function siteDefaultSandboxProfile(env = process.env) {
   const raw = typeof env?.[SITE_SANDBOX_ENV] === 'string' ? env[SITE_SANDBOX_ENV].trim() : '';
@@ -103,6 +107,20 @@ export function validateExecutionDemand(config, node) {
     throw new LabError('bad_request', 'Invalid GPU request: multiple machines require at least one GPU per machine.', 400);
   }
   if (mode === 'local' && machines > 1) throw new LabError('bad_request', 'Local execution cannot span multiple machines.', 400);
+  if (node.execution?.runner === 'container') {
+    if (node.execution.driver !== 'dsh' || node.execution.sandboxProfile !== undefined || node.kind === 'merge') {
+      throw new LabError('bad_request', 'Container execution requires a DSH experiment without a sandbox target.', 400);
+    }
+    if (machines !== 1 || gpu < 1) {
+      throw new LabError('bad_request', 'Container execution requires exactly one machine and at least one GPU.', 400);
+    }
+    if (!config?.devicePolicy) {
+      throw new LabError('device_policy_invalid', 'Container execution requires a pinned physical device policy.', 400);
+    }
+    if (typeof node.execution.containerImage !== 'string' || !node.execution.containerImage) {
+      throw new LabError('bad_request', 'Container execution requires containerImage.', 400);
+    }
+  }
   if (profile !== undefined) {
     if (config?.devicePolicy && gpu) {
       const target = getSandboxTarget(profile);
@@ -152,6 +170,11 @@ export function normalizeExecutionProfile(raw) {
   const reasoningEffort = typeof raw.reasoningEffort === 'string' ? raw.reasoningEffort.trim() : '';
   const codexPath = typeof raw.codexPath === 'string' ? raw.codexPath.trim() : '';
   const sandboxMode = typeof raw.sandboxMode === 'string' ? raw.sandboxMode.trim() : '';
+  const runner = typeof raw.runner === 'string' ? raw.runner.trim() : '';
+  const containerImage = typeof raw.containerImage === 'string' ? raw.containerImage.trim() : '';
+  const containerRuntime = typeof raw.containerRuntime === 'string' ? raw.containerRuntime.trim() : '';
+  const containerNetwork = typeof raw.containerNetwork === 'string' ? raw.containerNetwork.trim() : '';
+  const containerShmSize = typeof raw.containerShmSize === 'string' ? raw.containerShmSize.trim() : '';
   if (model.length > 256) throw new LabError('bad_request', 'execution model is too long', 400);
   if (codexPath.length > 4096) throw new LabError('bad_request', 'execution codexPath is too long', 400);
   if (reasoningEffort.length > 64) throw new LabError('bad_request', 'execution reasoningEffort is too long', 400);
@@ -160,6 +183,30 @@ export function normalizeExecutionProfile(raw) {
       throw new LabError('bad_request', 'sandboxMode must be read-only, workspace-write, or danger-full-access for codex driver', 400);
     }
   }
+  if (runner && !['bwrap', 'container'].includes(runner)) {
+    throw new LabError('bad_request', 'execution runner must be bwrap or container', 400);
+  }
+  if (runner === 'container') {
+    if (driver !== 'dsh') throw new LabError('bad_request', 'container execution requires driver dsh', 400);
+    if (Object.hasOwn(raw, 'sandboxProfile') && raw.sandboxProfile !== undefined) {
+      throw new LabError('bad_request', 'container execution cannot name a sandboxProfile', 400);
+    }
+    if (!containerImage) throw new LabError('bad_request', 'container execution requires containerImage', 400);
+  } else if (containerImage || containerRuntime || containerNetwork || containerShmSize) {
+    throw new LabError('bad_request', 'container options require execution runner container', 400);
+  }
+  if (containerImage && !CONTAINER_IMAGE_RE.test(containerImage)) {
+    throw new LabError('bad_request', 'containerImage is not a valid image reference', 400);
+  }
+  if (containerRuntime && !CONTAINER_RUNNERS.has(containerRuntime)) {
+    throw new LabError('bad_request', 'containerRuntime must be docker or podman', 400);
+  }
+  if (containerNetwork && !CONTAINER_NETWORKS.has(containerNetwork)) {
+    throw new LabError('bad_request', 'containerNetwork must be none or host', 400);
+  }
+  if (containerShmSize && !CONTAINER_SHM_RE.test(containerShmSize)) {
+    throw new LabError('bad_request', 'containerShmSize must be a size such as 8g', 400);
+  }
   return {
     driver,
     ...(Object.hasOwn(raw, 'sandboxProfile') ? { sandboxProfile: raw.sandboxProfile } : {}),
@@ -167,6 +214,11 @@ export function normalizeExecutionProfile(raw) {
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(codexPath ? { codexPath } : {}),
     ...(sandboxMode ? { sandboxMode } : {}),
+    ...(runner ? { runner } : {}),
+    ...(containerImage ? { containerImage } : {}),
+    ...(containerRuntime ? { containerRuntime } : {}),
+    ...(containerNetwork ? { containerNetwork } : {}),
+    ...(containerShmSize ? { containerShmSize } : {}),
   };
 }
 

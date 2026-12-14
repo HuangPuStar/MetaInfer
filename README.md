@@ -18,8 +18,8 @@
 ```
 
 - 只接受 0–1023 的整数，每个列表 1–64 项，禁止重复，非法输入不会自动变为不限制。已有项目要先停止并核销活动、排队和待清理的任务，才能通过人工设置改动或清空限制。没有固定执行模式的旧项目需另建项目才能启用。
-- **Local**：限定设备的 DSH Worker 使用 Linux `bwrap`，只允许通过 `metainfer_device_exec` 在 `/workspace` 执行。仅绑定已确认的渲染节点及驱动控制设备；不依赖可由用户改写的可见性环境变量。不支持外部 Codex 驱动、需要网络的命令、任意主机挂载或不具备命名空间能力的平台。不对未受管的其他进程承诺全机独占。DCU 使用本站 `renderD(128+编号)` 映射，NVIDIA 使用 Linux 设备 minor，不采用容器内重新编号。
-- **Cluster**：限定设备只支持同一台机器的本地放置，需要支持设备选择的新版协调器和真实注册的设备。协调器即时分配、排队和 Host 二次核验使用同一允许集合；不会在 Fleet 机器上猜测编号。只有当原始票据、集群、协调器、机器、持有人和在线状态均能核实时，才恢复冷启动排队；无法确认时不重复申请。
+- **Local**：限定设备的 DSH Worker 默认使用 Linux `bwrap`，只允许通过 `metainfer_device_exec` 在 `/workspace` 执行；节点 profile 可显式选择 Host 侧容器执行（`runner: "container"`）。两种方式都只绑定已确认的渲染节点及驱动控制设备，不依赖可由用户改写的可见性环境变量。默认路径不支持外部 Codex 驱动、需要网络的命令、任意主机挂载或不具备命名空间能力的平台。不对未受管的其他进程承诺全机独占。DCU 使用本站 `renderD(128+编号)` 映射，NVIDIA 使用 Linux 设备 minor，不采用容器内重新编号。
+- **Cluster**：限定设备只支持同一台机器的本地放置，需要支持设备选择的新版协调器和真实注册的设备。协调器即时分配、排队和 Host 二次核验使用同一允许集合；不会在 Fleet 机器上猜测编号。限定设备节点同样可在 profile 中选择 Host 侧容器执行，租约仍由协调器发放。只有当原始票据、集群、协调器、机器、持有人和在线状态均能核实时，才恢复冷启动排队；无法确认时不重复申请。
 - **OpenSandbox**：旧站点只接受数量。未部署协议升级时前端提示不可用，Host 拒绝带卡号的配置，绝不退回任意卡。本站可选升级见 [站点补丁说明](ops/DEVICE-POLICY.md)。
 
 ## 生命周期、故障与维护
@@ -121,6 +121,35 @@
 专家在 proposal 中可给出 `executionProfile` 或 `taskType`；节点检查器也可为 planned 节点选择 profile。不同 profile 可以指向不同本地 runtime、模型或推理强度。专家自身的模型仍由 `config.models.advisor` / `config.models.scheduler` 等角色配置决定。
 
 Codex 使用本机 Codex 原生登录/配置，不通过 DSH 模型 API。首次使用前需要完成 `codex login`，并确认 `~/.codex` 或 `codexPath` 指向的本地 Codex 可用。
+
+### 本地容器执行（可选，DCU）
+
+限定设备的节点可以在 `local` 或 `cluster` 模式下选择 Host 侧容器执行。Host 用 Docker/Podman 启动镜像，只把 `/dev/kfd` 和协调器实际租到的 `renderD*` 节点传进容器，工作树以 `/workspace` 读写挂载；容器只看到这些设备节点，`HIP_VISIBLE_DEVICES` 使用容器内的可见序号（0..n-1），物理隔离由设备节点绑定保证。容器不带特权、不挂 Docker socket，默认 `--network none`。镜像需要预先存在于 Host，命令在镜像内执行。
+
+```json
+{
+  "executionMode": "cluster",
+  "resourcePools": { "gpu": 1 },
+  "devicePolicy": { "physicalDevices": [5] },
+  "execution": {
+    "defaultProfile": "dcu-container",
+    "profiles": {
+      "dcu-container": {
+        "driver": "dsh",
+        "runner": "container",
+        "containerImage": "metainfer-osb-dcu:20261111-hyhal-torch",
+        "containerRuntime": "docker",
+        "containerNetwork": "none",
+        "containerShmSize": "8g"
+      }
+    }
+  }
+}
+```
+
+- `containerImage` 必填，必须是 Host 上已存在且已验证可导入 torch/HIP 的镜像；示例使用已在本机验证的 `metainfer-osb-dcu:20261111-hyhal-torch`。`containerRuntime` 为 `docker`（默认）或 `podman`，也可用环境变量 `METAINFER_CONTAINER_RUNTIME` 覆盖；`containerNetwork` 为 `none`（默认）或 `host`；`containerShmSize` 形如 `8g`，默认 `8g`。
+- 容器执行只接受单机、至少 1 张卡、非 merge 的 DSH 实验，且项目必须配置 `devicePolicy`；OpenSandbox 模式不能使用。现有未选择 `runner: "container"` 的节点仍走 bwrap，行为不变。
+- 若镜像、运行时或设备映射不可用，节点会以隔离失败告终，不会退回宿主 shell 或任意卡。需要网络、额外主机挂载或非 DCU 设备时，应单独设计执行 profile，而不是放宽默认隔离。
 
 ## DAG 生长回放
 
