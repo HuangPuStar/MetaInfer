@@ -9,6 +9,7 @@
  * - Periodic deadlines belong to the running attempt. The watchdog and the
  *   owner-checked recovery transaction are the only live cleanup writers.
  */
+import { operationsUnresolved } from './sandbox-reconciliation.js';
 import { isSandboxNode } from './gc.js';
 
 function withLockIfAvailable(store, projectId, fn) {
@@ -85,22 +86,12 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function hasUnresolvedSandboxOps(node) {
-  const operations = node?.sandbox?.operations;
-  if (operations === undefined) return false;
-  if (!isPlainObject(operations)) return true;
-  for (const op of Object.values(operations)) {
-    if (!op || op.state !== 'completed') return true;
-  }
-  return false;
-}
-
 function isAlignedPhysicalClean(node) {
   const sb = node?.sandbox;
   if (!sb || sb.verifiedClean !== true || !['released', 'noCapacity'].includes(sb.state)) return false;
   // sandbox-state.js:32 blocks admission while cancelRequested is active.
   if (sb.cancelRequested === true) return false;
-  if (hasUnresolvedSandboxOps(node)) return false;
+  if (operationsUnresolved(node)) return false;
 
   if (typeof sb.profile !== 'string' || sb.profile.length === 0) return false;
   const expectedProfile = node.execution?.sandboxProfile;
@@ -233,9 +224,8 @@ function classifyStartupNode(node, now = Date.now()) {
   }
 
   const rawOps = node.sandbox?.operations;
-  const opsInvalid = rawOps !== undefined && !isPlainObject(rawOps);
   const opValues = isPlainObject(rawOps) ? Object.values(rawOps) : [];
-  const unresolved = opsInvalid || opValues.some((row) => row?.state !== 'completed');
+  const unresolved = operationsUnresolved(node);
   const hasActiveOp = opValues.some((row) => row?.state === 'intent' || row?.state === 'inProgress');
   const physicalClean = isAlignedPhysicalClean(node);
   const pristine = node.status === 'planned'

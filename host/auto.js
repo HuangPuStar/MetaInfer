@@ -398,6 +398,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     const project = store.getProject(projectId);
     if (project) await saveEvent(project, 'auto/paused', {
       reason,
+      ...(reason === 'needUserDecision' ? { note: detail?.note ?? '' } : {}),
       ...(state.blockedBy.length > 0 ? { blockedBy: state.blockedBy } : {}),
     });
   }
@@ -738,6 +739,16 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         planningStarted = false;
       const progress = result.created.length + result.started.length;
       const leadFailure = leadFailureInCycle(result.cycle);
+      const lead = result.cycle?.lead;
+      if (!leadFailure && lead?.needUserDecision === true && state.status === 'running' && state.startedAt === autoGeneration) {
+        // Re-read after planning/dispatch. A user decision must not stop work already in flight.
+        const live = store.listNodes(projectId);
+        if (!live.some(node => node.status === 'running') && !runnableQueue(live, Date.now()).length) {
+          const note = typeof lead.note === 'string' ? lead.note.trim().slice(0, 3000) : '';
+          state.lastPlanSkip = note ? `need user decision: ${note}` : 'need user decision';
+          return pause(projectId, 'needUserDecision', { note });
+        }
+      }
       const throttle = progress === 0 ? throttleOfCycle(result.cycle) : null;
       // Round 41: a throttled proposal is not an idle planner. Keep the idle
       // streak untouched and track the temporary backpressure separately.
@@ -970,6 +981,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     if (now - Number(state.lastCappedDrainAt ?? 0) < 30_000) return;
     const project = store.getProject(projectId);
     if (!project) return;
+    const autoGeneration = state.startedAt ?? 0;
     const token = Symbol('drain');
     state.lastCappedDrainAt = now;
     let startDrain;

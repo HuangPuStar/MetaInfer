@@ -1,7 +1,7 @@
 import { reportFault } from '../observability/faults.js';
 import { registeredProviderIds } from '../models.js';
 import { buildAdvisorSnapshot } from '../snapshot.js';
-import { BRANCH_REPORT_SCHEMA, buildHierarchyReview, validateChiefDecision } from './hierarchy.js';
+import { BRANCH_REPORT_SCHEMA, buildHierarchyReview, escalationQuota, validateChiefDecision } from './hierarchy.js';
 import { EXPERT_ACTIVATION_CAP, buildExpertPrompt, expertProposes, expertSchemaFor, firedTriggers, resolveRoster, selectActivations } from './activation.js';
 import { buildBranchCandidateQueue, candidateSkipReason, candidateStats } from './candidates.js';
 import { formatRoleFailure } from '../role-errors.js';
@@ -36,13 +36,14 @@ export function createReviewPass({
       chief: review.chief,
       compression: review.compression,
       coverage: review.coverage,
-      escalations: review.escalations,
+      escalations: { ...review.escalations },
       reports: review.reports.map((report) => ({
         branchId: report.branchId,
         health: report.health,
         nodeCount: report.nodeCount,
         totalNodes: report.totalNodes,
         escalate: report.escalate,
+        reasonCodes: report.reasonCodes,
         evidence: report.evidence,
       })),
     };
@@ -213,10 +214,58 @@ export function createReviewPass({
     });
   }
 
+  // An escalation without a new node is advisory. It has no veto window and
+  // cannot mutate a completed node. Reserve the same epoch quota before waking
+  // Chief; replaying a stored report must not spend a second activation.
+  async function notifyBranchExceptions(projectId, cycle, branchRuns) {
+    for (const run of branchRuns) {
+      if (run.stored || !run.runId) continue;
+      const {branchId, runId} = run;
+      const report = cycle.hierarchy.reports.find(row => row.branchId === branchId);
+      const codes = cycle.hierarchy.escalations[branchId] ?? [];
+      if (!report?.escalate || !codes.length) continue;
+      const escalation = await withProjectLockIfNeeded(projectId, async () => {
+        const project = requireProject(projectId);
+        const epoch = String(project.config?.reviewEpoch ?? cycle.id);
+        const prior = project.reviewEscalations ?? [];
+        const fingerprint = `lab-lead:${branchId}:branch:${runId}`;
+        if (prior.some(row => row.fingerprint === fingerprint || (row.branchId === branchId && row.epoch === epoch
+          && [...(row.codes ?? [])].sort().join(',') === [...codes].sort().join(',')))) return null;
+        if (!escalationQuota({project, epoch}).allowed) {
+          cycle.skipped.push({stage:'chief', branchId, reason:'escalation quota reached'});
+          return null;
+        }
+        const parentId = run.events.at(-1)?.nodeId;
+        const row = { leadId:'lab-lead', branchId, parentId, codes, epoch, fingerprint, sourceRunId:runId, at:Date.now(),
+          triggers:[{kind:'lead_escalation', branchId, parentId, codes, epoch, fingerprint}] };
+        await commitMutations(projectId, [{op:'project.update', set:{reviewEscalations:[...prior,row]},
+          eventType:'review/escalated',eventData:{leadId:row.leadId, branchId, codes, epoch, sourceRunId:runId}}],
+          {causeId:`branch-escalation:${runId}`});
+        return row;
+      });
+      if (!escalation) continue;
+      const project = requireProject(projectId);
+      const input = { branchId, escalation, report, leadNote:cycle.lead?.note ?? null };
+      const prompt = [
+        'You are the L2 chief. Review this branch exception only. No pending node exists for this exception.',
+        'Give an advisory recommendation and rationale only. Do not change nodes or run experiments.',
+        'Cite verifiedEvidence with real nodeId, field, quote and a non-empty evidenceChain.',
+        `Project: ${projectId}`, JSON.stringify(input),
+      ].join('\n');
+      const { record, failure } = await runRole(project, 'chief', cycle, prompt, CHIEF_SCHEMA, input,
+        {timeoutMs:roleTimeoutMs(project,'chief'),maxQueries:ROLE_BUDGETS.chief.maxQueries});
+      cycle.chiefRunIds.push(record.id);
+      const errors = failure ? [record.failureSummary ?? formatRoleFailure(record)]
+        : validateChiefDecision({...record.output, action:record.output?.decision},store.listNodes(projectId));
+      if (errors.length) cycle.errors.push(`chief[${branchId}]: ${errors.join('; ')}`);
+      await saveRun(projectId, record, 'run/updated', {branchId, sourceRunId:runId, advisory:true, verified:!errors.length});
+    }
+  }
+
   /**
    * B11: a real hierarchy pass. A completed/failed branch event activates L0;
-   * only after the bounded BranchReports does L1 materialize; L2 is activated
-   * only for a routed pending window. The old advisor pass is not used in
+   * only after the bounded BranchReports does L1 materialize; L2 reviews
+   * routed node windows or branch-only exceptions. The old advisor pass is not used in
    * hierarchy mode, so `createdBy=lab-lead` is a real lead activation result,
    * not a label attached to an advisor run.
    */
@@ -226,6 +275,18 @@ export function createReviewPass({
     const review = buildHierarchyReview({ project, nodes, now: Date.now() });
     cycle.hierarchy = hierarchySummary(review);
     const events = Array.isArray(review.branchEvents) ? review.branchEvents : [];
+    cycle.chiefRunIds = [];
+    const summaries = new Map(cycle.hierarchy.reports.map(row => [row.branchId, row]));
+    const mergeReport = ({branchId, output}) => {
+      const summary = summaries.get(branchId);
+      if (!summary || !output) return;
+      if (['healthy', 'watch', 'dead'].includes(output.health)) summary.health = output.health;
+      const codes = Array.isArray(output.reasonCodes) ? output.reasonCodes.filter(code => typeof code === 'string' && code) : [];
+      if (summary.health === 'dead') codes.push('branch_death');
+      summary.reasonCodes = [...new Set(codes)];
+      summary.escalate = output.escalate === true || summary.reasonCodes.length > 0;
+      cycle.hierarchy.escalations[branchId] = [...new Set([...(review.escalations[branchId] ?? []), ...summary.reasonCodes])];
+    };
     const recordCandidates = (queue, options = {}) => {
       const stats = candidateStats(queue, { events, ...options });
       cycle.candidates = stats;
@@ -240,6 +301,10 @@ export function createReviewPass({
     // once and then park forever.
     let queue = buildBranchCandidateQueue({ project, nodes, runs: store.listRuns(projectId, 500) });
     cycle.hierarchy.planTrigger = events.length > 0 ? 'branch_event' : queue.pendingCount > 0 ? 'candidate_queue' : queue.blockedCount > 0 ? 'candidate_blocked' : 'noop';
+    // A noop still carries the latest successful L0 view, without notifying
+    // Chief again. A fresh event supersedes the earlier opinion on its branch.
+    const changed = new Set(events.map(row => row.branchId));
+    for (const row of queue.reports) if (!changed.has(row.branchId)) mergeReport(row);
     const initialSkip = events.length === 0 && queue.pendingCount === 0
       ? candidateSkipReason(queue, { events, reports: queue.reports.length })
       : null;
@@ -285,7 +350,7 @@ export function createReviewPass({
           cycle.errors.push(`branch[${branchId}]: ${run.record.failureSummary ?? formatRoleFailure(run.record)}`);
           continue;
         }
-        branchRuns.push({ branchId, events: branchEvents, output: run.record.output ?? null, report });
+        branchRuns.push({ branchId, runId: run.record.id, events: branchEvents, output: run.record.output ?? null, report });
         const fresh = requireProject(projectId);
         const reviewedByKey = new Map();
         for (const entry of Array.isArray(fresh.branchReviews) ? fresh.branchReviews : []) {
@@ -306,15 +371,7 @@ export function createReviewPass({
       }
     }
     cycle.branchReports = branchRuns;
-    for (const run of branchRuns) {
-      const codes = Array.isArray(run.output?.reasonCodes) ? run.output.reasonCodes : [];
-      if (codes.length === 0) continue;
-      const current = Array.isArray(cycle.hierarchy.escalations?.[run.branchId]) ? cycle.hierarchy.escalations[run.branchId] : [];
-      cycle.hierarchy.escalations = {
-        ...(cycle.hierarchy.escalations ?? {}),
-        [run.branchId]: [...new Set([...current, ...codes])],
-      };
-    }
+    for (const run of branchRuns) mergeReport(run);
     cycle.hierarchy.branchEventCount = events.length;
     cycle.hierarchy.branchRuns = cycle.branchRunIds ?? [];
 
@@ -328,7 +385,7 @@ export function createReviewPass({
       const reason = candidateSkipReason(queue, { events, reports: queue.reports.length });
       recordCandidates(queue, { skipReason: reason });
       cycle.skipped.push({ stage: 'lead', reason });
-      return;
+      return notifyBranchExceptions(projectId, cycle, branchRuns);
     }
     if (branchRuns.length === 0) {
       if (queue.pendingCount > 0 && queue.reports.length > 0) {
@@ -368,7 +425,7 @@ export function createReviewPass({
       cycle,
       leadParts.text,
       ADVISOR_SCHEMA,
-      { branchReports: branchRuns, pendingCandidates: queue.pending, review: { branchCount: review.branchCount, escalations: review.escalations } },
+      { branchReports: branchRuns, pendingCandidates: queue.pending, review: { branchCount: review.branchCount, escalations: cycle.hierarchy.escalations } },
       { timeoutMs: roleTimeoutMs(project, 'lead'), maxQueries: ROLE_BUDGETS.lead.maxQueries },
     );
     leadRun.record.inputStats = leadParts.stats;
@@ -391,9 +448,7 @@ export function createReviewPass({
         nodes: store.listNodes(projectId),
         leadDecisions,
       });
-      const failedReason = queue.pendingCount > 0
-        ? `blocked by failed lead run: ${boundedText(leadRun.record.error ?? 'unknown error', 500)}; ${queue.pendingCount} candidate(s) pending; ${decisionSummary(decisions)}`
-        : candidateSkipReason(queue, { events, reports: queue.reports.length });
+      const failedReason = `blocked by failed lead run: ${boundedText(leadRun.record.error ?? 'unknown error', 500)}; ${queue.pendingCount} candidate(s) pending; ${decisionSummary(decisions)}`;
       cycle.lead = buildLeadTrace({
         leadRun,
         applied: { createdNodeIds: [], createdCandidates: [], proposalResults: [], rejected: [] },
@@ -418,7 +473,7 @@ export function createReviewPass({
         recordCandidates(queue, { skipReason: failedReason });
         cycle.skipped.push({ stage: 'advisor', reason: failedReason });
       }
-      return;
+      return notifyBranchExceptions(projectId, cycle, branchRuns);
     }
     let applied = { createdNodeIds: [], rejected: [], consumedCandidateIds: [], createdCandidates: [], proposalResults: [] };
     if (leadRun.record.output && Array.isArray(leadRun.record.output.proposals)) {
@@ -445,11 +500,10 @@ export function createReviewPass({
       leadDecisions,
     });
     const proposalCount = Array.isArray(leadRun.record.output?.proposals) ? leadRun.record.output.proposals.length : 0;
-    const stallReason = applied.createdNodeIds.length === 0
-      ? (queue.pendingCount > 0
-          ? leadStallReason({ proposalCount, applied, decisions, pendingCount: queue.pendingCount })
-          : candidateSkipReason(queue, { events, reports: queue.reports.length }))
-      : null;
+    const note = boundedText(leadRun.record.output?.note, 3000).trim();
+    const stallReason = applied.createdNodeIds.length > 0 ? null
+      : leadRun.record.output?.needUserDecision === true ? (note ? `need user decision: ${note}` : 'need user decision')
+      : leadStallReason({ proposalCount, applied, decisions, pendingCount: queue.pendingCount });
     recordCandidates(queue, { consumedThisCycle: applied.consumedCandidateIds?.length ?? 0, skipReason: stallReason });
     cycle.lead = buildLeadTrace({ leadRun, applied, decisions, skipReason: stallReason, input: leadParts.stats });
     leadRun.record.createdNodeIds = applied.createdNodeIds;
@@ -466,16 +520,14 @@ export function createReviewPass({
     await saveRun(projectId, leadRun.record, 'run/updated', { created: applied.createdNodeIds.length });
     if (stallReason) cycle.skipped.push({ stage: 'advisor', reason: stallReason });
 
-    // L2 is exception-only: it activates only for a node that got a pending
-    // window in this cycle. No pending node means no chief run at all.
+    // Keep the normal node-veto path separate from branch-only advice.
     const pending = store.listNodes(projectId).filter((node) => applied.createdNodeIds.includes(node.id) && node.pendingHighReview);
-    cycle.chiefRunIds = [];
     for (const node of pending) {
       const chiefRun = await runRole(
         project,
         'chief',
         cycle,
-        chiefPrompt(project, node, review),
+        chiefPrompt(project, node, cycle.hierarchy),
         CHIEF_SCHEMA,
         { nodeId: node.id, pendingHighReview: node.pendingHighReview },
         { timeoutMs: roleTimeoutMs(project, 'chief'), maxQueries: ROLE_BUDGETS.chief.maxQueries },
@@ -489,6 +541,7 @@ export function createReviewPass({
       if (!outcome.ok) cycle.errors.push(`chief[${node.id}]: ${outcome.errors.join('; ')}`);
       await saveRun(projectId, chiefRun.record, 'run/updated', { reviewed: outcome.ok ? node.id : null });
     }
+    await notifyBranchExceptions(projectId, cycle, branchRuns);
   }
 
   /**

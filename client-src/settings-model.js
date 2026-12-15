@@ -22,6 +22,9 @@ function settingsDraftOf(project, promptDefaults) {
   const poolKeys = Object.keys(pools);
   const routing = projectRoutingOf(project);
   return {
+    requiredPythonModules: deviceModulesOf(config.execution),
+    modulesBaseline: deviceModulesOf(config.execution),
+    profileBaseline: config.execution?.defaultProfile || 'dsh',
     ...devicePolicyDraft(config.devicePolicy),
     devicePolicyBaseline: devicePolicyDraft(config.devicePolicy),
     poolsBaseline: { ...pools },
@@ -200,18 +203,23 @@ function settingsConfigFromDraft(draft, project, promptDefaults, t) {
   // polled project. An unrelated settings save must not undo another edit.
   const initial = draft.devicePolicyBaseline;
   const policyChanged = initial && Object.keys(initial).some(key => draft[key] !== initial[key]);
-  let devicePolicy;
-  if (policyChanged) {
+  const modulesChanged = draft.modulesBaseline !== undefined && draft.requiredPythonModules !== draft.modulesBaseline;
+  let devicePolicy, execution;
+  if (policyChanged || modulesChanged) {
+    if (draft.modulesBaseline !== undefined && (draft.profileBaseline !== (config.execution?.defaultProfile || 'dsh')
+      || deviceModulesOf(config.execution) !== draft.modulesBaseline)) throw new Error(t('device.changed'));
     const current = devicePolicyDraft(config.devicePolicy);
     if (Object.keys(initial).some(key => initial[key] !== current[key])) throw new Error(t('device.changed'));
     if (!EXECUTION_MODES.includes(config.executionMode)) throw new Error(t('device.legacy'));
     if (project?.executionModes?.devicePolicy !== true) throw new Error(t('device.unsupported'));
-    const parsed = readDevicePolicy({ ...draft, executionMode: config.executionMode }, project.executionModes);
+    const parsed = readDevicePolicy({ ...draft, executionMode: config.executionMode }, project.executionModes, config.execution);
     if (parsed.issue) throw new Error(t(parsed.issue));
+    if (modulesChanged) execution = parsed.execution;
     devicePolicy = parsed.policy;
   }
   return {
     ...(policyChanged ? { devicePolicy } : {}),
+    ...(execution ? { execution } : {}),
     ...(poolsChanged ? { resourcePools: pools } : {}),
     maxRunningNodes: Math.max(1, parseInteger(draft.maxRunningNodes, 4)),
     maxNodes: Math.max(1, parseInteger(draft.maxNodes, 60)),

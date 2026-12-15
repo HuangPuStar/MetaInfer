@@ -108,7 +108,8 @@ function IntakeConversation({ selection, capabilities, t, onClose, onCreated }) 
     try {
       const data = await api.command({
         type: 'project.intake_confirm', intakeId, start: true,
-        config: { executionMode: selection.executionMode, resourcePools: { gpu: selection.gpuCapacity }, devicePolicy: policySelection.policy },
+        config: { executionMode: selection.executionMode, resourcePools: { gpu: selection.gpuCapacity }, devicePolicy: policySelection.policy,
+          ...(policySelection.execution ? { execution: policySelection.execution } : {}) },
         needs: { gpu: selection.nodeGpu, ...(selection.machines ? { machines: selection.machines } : {}) },
       }, undefined, t);
       const record = asObject(data);
@@ -227,7 +228,7 @@ function IntakeConversation({ selection, capabilities, t, onClose, onCreated }) 
             'div',
             { className: 'rl-section' },
             h('h3', { className: 'rl-section-title' }, t('intake.preview')),
-            h(DevicePolicySummary, { policy: policySelection.policy, t }),
+            h(DevicePolicySummary, { policy: policySelection.policy, execution: policySelection.execution, t }),
             phase === 'starting' ? h('p', { className: 'rl-hint' }, t('intake.starting')) : null,
             missing.length > 0
               ? h('p', { className: 'rl-hint' }, t('intake.missing') + ': ' + missing.map((item) => firstString(asObject(item).label) || firstString(asObject(item).id)).join(', '))

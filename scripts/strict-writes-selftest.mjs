@@ -12,6 +12,7 @@ import { openStore } from '../host/store.js';
 import { createKernel } from '../host/kernel/instance.js';
 import { createLabService } from '../host/lab-service.js';
 import { createRuntime } from '../host/runtime.js';
+import { createHostAdmission } from '../host/dispatch/host-admission.js';
 import { memoryDomain, storeContext } from './lib/memory-domain.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,7 +42,8 @@ check('no production module writes the store directly', offenders.length === 0, 
 const fakeCtx = { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } };
 const store = await openStore(storeContext(memoryDomain()));
 const kernel = createKernel({ store });
-const runtime = createRuntime({ ctx: fakeCtx, store, git: null, kernel, onTerminated: () => {}, cluster: null });
+const hostAdmission = createHostAdmission({ store, kernel, brokersFor: () => new Map() });
+const runtime = createRuntime({ hostAdmission, ctx: fakeCtx, store, git: null, kernel, onTerminated: () => {}, cluster: null });
 const service = createLabService({
   ctx: fakeCtx, store, kernel, git: null, runtime, transcript: null, orchestrator: null, auto: null, cluster: null, clusterAdmin: null,
 });

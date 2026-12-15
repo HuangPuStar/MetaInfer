@@ -148,7 +148,18 @@ function fleetLabelChipsOf(raw) {
 }
 
 const CLUSTER_FLEET_PLACEMENTS = ['local', 'fleet', 'auto'];
-const CLUSTER_FLEET_RUNTIMES = ['docker', 'podman', 'apptainer', 'none'];
+const CLUSTER_FLEET_RUNTIMES = ['none', 'docker', 'podman', 'apptainer'];
+
+// A missing runtime in a saved machine historically means Docker. Only new
+// rows opt into direct SSH and use a key distinct from persisted row indices.
+function newFleetMachineDraft(machines, sequence) {
+  const ids = new Set(machines.map(machine => machine.machineId));
+  let index = machines.length + 1;
+  while (ids.has('gpu-node-' + index)) index++;
+  const machine = { machineId: 'gpu-node-' + index, container: { runtime: 'none' } };
+  const draft = fleetDraftOf(fleetConfigOf({ machines: [machine] }));
+  return { ...draft.machines[0], key: 'fleet-machine-new-' + sequence };
+}
 
 function fleetPairsOf(raw) {
   return asArray(raw)
@@ -288,7 +299,7 @@ function fleetConfigFromDraft(draft, t) {
           .filter((line) => line !== ''),
         command: clusterConfigTrimmed(row?.sshCommand) || 'ssh',
       },
-      container: {
+      container: row?.containerRuntime === 'none' ? { runtime: 'none', env } : {
         runtime: CLUSTER_FLEET_RUNTIMES.indexOf(firstString(row?.containerRuntime)) >= 0 ? firstString(row?.containerRuntime) : 'docker',
         name: clusterConfigTrimmed(row?.containerName),
         workdir: clusterConfigTrimmed(row?.containerWorkdir),
@@ -491,7 +502,7 @@ function clusterConfigPatchOf(draft, payload, t) {
   else if (clusterConfigTrimmed(draft.tokenInput) !== '') patch.token = String(draft.tokenInput).trim();
   const builtFleet = fleetConfigFromDraft(draft.fleet, t);
   if (builtFleet.error !== undefined) return { patch, error: builtFleet.error };
-  if (JSON.stringify(builtFleet.fleet) !== JSON.stringify(fleetConfigOf(config.fleet))) patch.fleet = builtFleet.fleet;
+  if (JSON.stringify(fleetConfigOf(builtFleet.fleet)) !== JSON.stringify(fleetConfigOf(config.fleet))) patch.fleet = builtFleet.fleet;
   return { patch, error: '' };
 }
 

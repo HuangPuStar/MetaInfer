@@ -32,6 +32,7 @@ function CompactStatusCluster({ auto, project, nodeCount, runningCount, runningN
   const status = autoStatusOf(auto);
   const maxNodes = Math.round(projectMaxNodes(project));
   const reason = status === 'paused' ? t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))) : '';
+  const note = status === 'paused' ? autoDecisionNoteOf(auto) : '';
   const waitingText = t(autoWaitingLabelKeyOf(autoWaitingReasonOf(auto)));
   const statusText = status === 'off' ? t('ws.mode.manual')
     : status === 'running' ? t('ws.auto.running')
@@ -46,7 +47,7 @@ function CompactStatusCluster({ auto, project, nodeCount, runningCount, runningN
       {
         type: 'button',
         className: 'rl-compact-status rl-compact-status-' + status,
-        title: statusText + (reason === '' ? '' : ' · ' + reason),
+        title: [statusText, reason, note].filter(Boolean).join(' · '),
         'aria-label': statusText + (reason === '' ? '' : ' · ' + reason),
         onClick: onOpen,
       },

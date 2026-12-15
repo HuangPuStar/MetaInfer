@@ -25,19 +25,31 @@ function fixture({ factory = true } = {}) {
     terminate: async (...args) => { calls.push(['terminate', ...args]); return { node: structuredClone(node) }; },
     pumpLeases: async () => calls.push(['pump']), tick: async () => calls.push(['tick']),
     dispose: async () => { await new Promise(setImmediate); calls.push(['dispose']); }, has: () => false };
-  const runtime = createRuntime({ ctx: {}, store, kernel, git: {}, sandboxBackend: {}, sandboxAdmission: {},
+  const hostAdmission = {
+    request(projectId,nodeId,options) {
+      const lease = {broker:'sandbox-admission',projectId,nodeId};
+      return runtime.start(projectId,nodeId,{...options,lease,decisionId:'granted'});
+    },
+    verify:assert.fail, beforeEffects:assert.fail, release:assert.fail, finalize:assert.fail,
+  };
+  const runtime = createRuntime({ ctx: {}, store, kernel, git: {}, sandboxBackend: {}, hostAdmission,
     ...(factory ? { sandboxFactory: deps => { sandboxDeps = deps; return sandbox; } } : {}) });
   return { runtime, calls, get node() { return node; }, set node(n) { node = n; }, get deps() { return sandboxDeps; } };
 }
 test('sandbox start routes before local model/cluster/danger mode', async () => {
   const f = fixture(); await f.runtime.start('p', 'n', { marker: 'only' });
-  assert.deepEqual(f.calls, [['start', 'p', 'n', { marker: 'only' }]]);
+  assert.deepEqual(f.calls, [['start', 'p', 'n', { marker:'only', lease:{broker:'sandbox-admission',projectId:'p',nodeId:'n'},decisionId:'granted' }]]);
   assert.equal(typeof f.deps.worker.select, 'function'); assert.equal(typeof f.deps.worker.anchor, 'function'); assert.equal(typeof f.deps.worker.usage, 'function');
 });
 test('CPU/binding-only/invalid sandbox policy never falls through to local', async () => {
   for (const execution of [{ driver: 'dsh', sandboxProfile: 'pclab19' }, { driver: 'dsh', sandboxProfile: null }, { driver: 'dsh' }]) {
     const f = fixture(); f.node = { ...f.node, execution, needs: {}, sandbox: { backend: 'opensandbox' } };
-    await f.runtime.start('p', 'n'); assert.equal(f.calls[0][0], 'start');
+    if (execution.sandboxProfile === null) {
+      await assert.rejects(f.runtime.start('p','n'), {code:'SANDBOX_INPUT'});
+      assert.deepEqual(f.calls, []);
+    } else {
+      await f.runtime.start('p', 'n'); assert.equal(f.calls[0][0], 'start');
+    }
   }
 });
 test('cancel/terminate preserve expected revision and bypass local reaper', async () => {
@@ -54,7 +66,7 @@ test('followup/merge/preempt reject rather than become Host work', async () => {
 test('retry rejects Unknown without changing its owner', async () => {
   const f = fixture(); f.node = { ...f.node, status: 'failed', currentAttempt: 1,
     sandbox: { backend: 'opensandbox', profile: 'pclab19', state: 'unknown', verifiedClean: false, operations: { exec: { state: 'unknown' } } } };
-  const before = structuredClone(f.node); await assert.rejects(f.runtime.retry('p', 'n'), /sandbox|沙箱/i);
+  const before = structuredClone(f.node); await assert.rejects(f.runtime.retry('p', 'n'), {code:'sandbox_held'});
   assert.deepEqual(f.node, before); assert.equal(f.calls.length, 0);
 });
 test('clean retry plans via kernel then uses same admission path', async () => {

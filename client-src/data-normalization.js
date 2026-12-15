@@ -84,11 +84,16 @@ function autoStatusOf(auto) {
   return status === 'off' || status === 'running' || status === 'paused' || status === 'waiting' ? status : 'off';
 }
 function autoPauseReasonOf(auto) {
-  const reason = firstString(asObject(auto).pauseReason);
+  const reason = firstString(asObject(auto).pauseReason, asObject(asObject(auto).state).pauseReason);
   return reason;
 }
+function autoDecisionNoteOf(auto) {
+  if (autoPauseReasonOf(auto) !== 'needUserDecision') return '';
+  const skip = firstString(auto?.lastPlanSkip);
+  return firstString(auto?.note, auto?.pauseNote, /^need user decision: /i.test(skip) ? skip.slice(20) : '').trim();
+}
 function autoPauseLabelKeyOf(reason) {
-  const known = ['maxCycles', 'maxWallClock', 'maxNodes', 'noProgress', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued'];
+  const known = ['maxCycles', 'maxWallClock', 'maxNodes', 'noProgress', 'needUserDecision', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued'];
   return known.indexOf(reason) >= 0 ? 'ws.auto.pause.' + reason : 'ws.auto.pause.unknown';
 }
 /** Waiting is not always "waiting for a human": map the Host reason. */

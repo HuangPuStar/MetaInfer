@@ -80,4 +80,20 @@ test('malformed, oversized, duplicate or non-unknown decisions fail closed', () 
   await rejects(b, 'SANDBOX_CONFIG');
 }, { unresolved: [opRow] }));
 
+test('read-only review reports exact additive drift without granting admission or approving bindings', () => run(async ({ b, f }) => {
+  const extra = { ...opRow, identity: BID, fileSha256: sha('new-row') };
+  f.probe.unresolved.push(extra);
+  const review = await b.reviewAdmission('pclab19');
+  assert.equal(review.ready, false);
+  assert.deepEqual(review.added, [BID]);
+  assert.deepEqual(review.candidate.accepted, [...decision(f).accepted, {kind:'operations',id:BID,state:'unknown',fileSha256:extra.fileSha256}]);
+  await rejects(b, 'SANDBOX_PREFLIGHT');
+  f.probe.unresolved[0].fileSha256 = sha('changed');
+  await assert.rejects(() => b.reviewAdmission('pclab19'));
+  f.probe.unresolved = [{...opRow}, {...extra, kind:'bindings', state:'createUnknown'}];
+  await assert.rejects(() => b.reviewAdmission('pclab19'));
+  f.probe.unresolved = [{...opRow},extra]; f.probe.markers.stop.present = true;
+  await assert.rejects(() => b.reviewAdmission('pclab19'));
+}, { unresolved: [{ ...opRow }], decision: f => decision(f) }));
+
 async function writes(f, value) { await writeFile(f.decisionPath, typeof value === 'string' ? value : JSON.stringify(value)); }

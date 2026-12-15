@@ -269,16 +269,25 @@ window.__ModuleLoader__.load({
       "device.capacity": "节点申请的 GPU 数超过了允许列表中的卡数。",
       "device.changed": "此项目的物理卡限制已在别处更新。请重置表单，核对最新限制后再保存。",
       "device.clear": "清空卡号限制",
+      "device.clearWithModules": "清空卡号限制和依赖预检",
       "device.clusterLocal": "Cluster 仅支持单机 Local 放置下的物理卡限制。多机或 Fleet 请勿指定物理卡号。",
       "device.count": "申请的 GPU 数必须与指定的物理卡数量一致，或选择 0 张卡仅使用 CPU。",
+      "device.direct": "任务直接在执行机器的项目工作目录中使用 GPU，无需镜像。指定卡号时仅可使用单机，填写的是机器上的物理卡号。",
+      "device.directUnsupported": "当前主机未声明支持按物理卡号直接执行。请更新主机后刷新页面。",
       "device.exact": "指定使用的物理卡号",
       "device.exactHelp": "每个 GPU 任务必须使用列出的全部卡，不会改用其他卡。",
       "device.invalid": "每个列表最多 64 个物理卡号，须为 0–1023 的整数，以逗号分隔，不可重复或留空项。",
       "device.legacy": "旧项目没有固定执行模式。要限制物理卡，请新建项目并选择执行模式。",
+      "device.modulesFuture": "修改仅影响使用默认执行配置的新节点，不会更改已有节点。",
+      "device.modulesHint": "用逗号分隔，如 torch, tilelang。启动前检查执行机器原生 Python 环境，不自动安装。",
+      "device.modulesInvalid": "请输入 1–16 个不重复的 Python 顶层模块名，以逗号分隔。",
+      "device.modulesPolicy": "如需预检依赖，请先填写允许使用或指定使用的物理卡号。",
+      "device.modulesUnsupported": "当前环境不支持依赖预检，请检查主机版本和执行模式。",
       "device.poolsChanged": "项目资源池已在其他会话中更新。请重置后核对并重新保存。",
+      "device.requiredPythonModules": "预检 Python 模块（可选）",
       "device.sandboxUnsupported": "本站 OpenSandbox 暂不支持按物理卡号分配。申请卡数不保证分配到某张指定卡；需要指定卡时请更换支持该功能的执行模式。",
       "device.subset": "指定卡号必须全部包含在允许列表中。",
-      "device.syntax": "输入 0–1023 的整数，用逗号分隔。这里填的是主机物理卡号，不是卡数或容器内编号。两项留空即不限制。CPU 任务不申请计算卡。",
+      "device.syntax": "输入 0–1023 的物理卡号，用逗号分隔。两项留空即不限制。CPU 任务不申请计算卡。",
       "device.title": "物理计算卡限制（可选）",
       "device.unsupported": "未获取到物理卡限制能力，暂时无法指定卡号。请检查 Host 版本及连接。",
       "error.code.appeal_window_required": "仍在申诉窗口期内，暂时不能执行",
@@ -547,7 +556,7 @@ window.__ModuleLoader__.load({
       "intake.creating": "创建中…",
       "intake.empty": "还没有消息。先描述你的项目目标、仓库路径和初始任务。",
       "intake.error": "对话失败",
-      "intake.execution.locked": "进入对话后，执行模式和卡数将固定。确认创建时会启动根节点。",
+      "intake.execution.locked": "进入对话后，执行模式、卡数、物理卡限制与依赖预检将固定。确认创建时会启动根节点。",
       "intake.execution.mismatch": "草稿中的执行模式或卡数与所选配置不一致。请关闭后重新创建。",
       "intake.execution.next": "下一步：描述项目",
       "intake.group.limits": "并发与资源",
@@ -676,14 +685,14 @@ window.__ModuleLoader__.load({
       "wizard.error.noProject": "Host 未返回项目 id",
       "wizard.execution.capacity": "项目 GPU 池总量",
       "wizard.execution.cluster": "Cluster · 集群",
-      "wizard.execution.cluster.hint": "由协调器分配资源，适合共享计算卡。调度不等于容器隔离。",
+      "wizard.execution.cluster.hint": "由协调器分配资源，在执行机器的工作目录中直接使用 GPU，无需镜像。指定卡号仅限单机本地放置。",
       "wizard.execution.clusterDisabled": "集群尚未启用。可以先创建项目或运行 CPU 任务；使用 GPU 前请先启用协调器。",
       "wizard.execution.clusterEmpty": "协调器当前未登记 GPU。仍可配置项目并运行 CPU 任务。",
       "wizard.execution.cpu": "0 表示仅使用 CPU，当前最多申请 {max} 张卡。",
       "wizard.execution.fixed": "OpenSandbox 资源池最多 {pool} 张卡，单节点最多 {perNode} 张卡，固定租约最长 {minutes} 分钟。",
       "wizard.execution.invalid": "请检查卡数和机器数。节点申请不能超过项目资源池或后端上限。",
       "wizard.execution.local": "Local · 本地",
-      "wizard.execution.local.hint": "在 DSH 主机执行，适合本地调试。不提供容器隔离。",
+      "wizard.execution.local.hint": "在 DSH 主机的工作目录中直接使用 GPU，无需沙箱或容器镜像。",
       "wizard.execution.machines": "仅 Cluster 可选。留空由协调器安排；填写 1–8 台，且不能超过节点申请的卡数。",
       "wizard.execution.noSite": "当前站点未配置 OpenSandbox，暂不可选。",
       "wizard.execution.nodeGpu": "根节点申请 GPU 数",
@@ -833,6 +842,7 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.maxNodes": "已达节点上限",
       "ws.auto.pause.maxTokens": "已达 token 预算",
       "ws.auto.pause.maxWallClock": "已达最长运行时间",
+      "ws.auto.pause.needUserDecision": "需要你做出决定",
       "ws.auto.pause.noProgress": "连续多轮没有新进展",
       "ws.auto.pause.resourcesQueued": "集群资源排队中",
       "ws.auto.pause.unknown": "未知原因",
@@ -965,11 +975,11 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.error.busy": "仍有节点持有 GPU 租约，无法应用集群配置；请等待任务完成或停止相关节点后重试。",
       "ws.clusterConfig.error.invalid": "集群配置无效",
       "ws.clusterConfig.error.unavailable": "Host 未启用集群管理",
-      "ws.clusterConfig.fleet.baremetal.hint": "裸机模式（runtime=none）：SSH 直接在远端主机执行，无需容器名/工作目录；请用 pathMap 把 worktree 映射到远端可访问路径，并确保远端已有代码与 Python/DCU 环境。",
+      "ws.clusterConfig.fleet.baremetal.hint": "通过 SSH 直接使用远端机器的 GPU 和原生环境，无需镜像。请确保远端能访问项目工作目录，并已安装所需的 Python 包和驱动。",
       "ws.clusterConfig.fleet.container.env": "环境变量（每行 KEY=VALUE）",
       "ws.clusterConfig.fleet.container.env.invalid": "环境变量每行应为 KEY=VALUE 格式",
       "ws.clusterConfig.fleet.container.name": "容器名",
-      "ws.clusterConfig.fleet.container.runtime": "容器运行时",
+      "ws.clusterConfig.fleet.container.runtime": "执行方式",
       "ws.clusterConfig.fleet.container.user": "容器内用户",
       "ws.clusterConfig.fleet.container.workdir": "容器工作目录",
       "ws.clusterConfig.fleet.devices": "设备",
@@ -981,9 +991,11 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.fleet.devices.memory": "显存 MiB",
       "ws.clusterConfig.fleet.devices.model": "型号",
       "ws.clusterConfig.fleet.devices.remove": "移除设备",
+      "ws.clusterConfig.fleet.direct": "直连机器（SSH）",
       "ws.clusterConfig.fleet.enabled": "启用远程舰队",
       "ws.clusterConfig.fleet.hide": "收起远程舰队设置",
-      "ws.clusterConfig.fleet.hint": "控制机 DSH 可能没有本地 GPU；worker 会通过 SSH 进入远程容器执行，代码/worktree 位于共享 NFS。若容器内看到的路径与本地不同，请设置路径映射（Windows 本机路径如 C:\\... 必须映射到容器内 POSIX/NFS 路径）。",
+      "ws.clusterConfig.fleet.hint": "新机器默认通过 SSH 直连。Cluster 项目需要直连机器；既有配置不会自动切换。若共享工作目录的本地和远端路径不同，请填写路径映射。",
+      "ws.clusterConfig.fleet.legacyHint": "这是兼容旧项目的容器配置。要将这台机器用于明确选择 Cluster 的项目，请管理员确认远端环境后，手动选择“直连机器（SSH）”并保存。",
       "ws.clusterConfig.fleet.machine.add": "＋ 添加远程机器",
       "ws.clusterConfig.fleet.machine.advanced": "机器高级设置",
       "ws.clusterConfig.fleet.machine.id": "machineId",
@@ -999,7 +1011,7 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.fleet.machines": "远程机器",
       "ws.clusterConfig.fleet.machines.empty": "还没有远程机器",
       "ws.clusterConfig.fleet.masterPort": "Master 通信端口",
-      "ws.clusterConfig.fleet.pathMap": "全局路径映射（本地 → 容器/NFS）",
+      "ws.clusterConfig.fleet.pathMap": "全局路径映射（本地 → 远端工作目录）",
       "ws.clusterConfig.fleet.pathMap.add": "＋ 添加路径映射",
       "ws.clusterConfig.fleet.pathMap.from": "本地路径",
       "ws.clusterConfig.fleet.pathMap.remove": "移除路径映射",
@@ -2178,16 +2190,25 @@ window.__ModuleLoader__.load({
       "device.capacity": "The requested GPU count exceeds the allowed device list.",
       "device.changed": "Device restrictions changed elsewhere. Reset the form and review the latest policy before saving.",
       "device.clear": "Clear device restrictions",
+      "device.clearWithModules": "Clear device restrictions and dependency checks",
       "device.clusterLocal": "Cluster device restrictions require single-machine local placement. They are unavailable for multiple machines or Fleet.",
       "device.count": "Request exactly as many GPUs as the number of pinned IDs, or choose 0 for CPU only.",
+      "device.direct": "Tasks use GPUs directly in the project working directory on the execution machine. No image is needed. Device selection requires a single machine and uses its physical IDs.",
+      "device.directUnsupported": "This Host does not advertise direct device selection. Update the Host and refresh the page.",
       "device.exact": "Exact physical device IDs",
       "device.exactHelp": "Each GPU task must use all listed devices. No substitution is allowed.",
       "device.invalid": "Use up to 64 unique, comma-separated integers from 0 to 1023 in each list. Empty entries are not allowed.",
       "device.legacy": "This legacy project has no fixed execution mode. Create a project and select an execution mode to restrict physical devices.",
+      "device.modulesFuture": "Changes apply only to new nodes that use the default execution profile.",
+      "device.modulesHint": "Enter comma-separated names, e.g. torch, tilelang. The machine’s native Python environment is checked before launch. Nothing is installed.",
+      "device.modulesInvalid": "Enter 1–16 unique top-level Python module names separated by commas.",
+      "device.modulesPolicy": "Specify allowed or exact physical device IDs to enable dependency checks.",
+      "device.modulesUnsupported": "Dependency checks are unavailable. Check the Host version and execution mode.",
       "device.poolsChanged": "Resource pools changed in another session. Reset and review the latest configuration before saving.",
+      "device.requiredPythonModules": "Required Python modules (optional)",
       "device.sandboxUnsupported": "This OpenSandbox site cannot select physical device IDs. A GPU count does not guarantee a particular card. Choose another supported mode if you need a specific device.",
       "device.subset": "Every exact device ID must be on the allowed list.",
-      "device.syntax": "Enter comma-separated integers from 0 to 1023. Use host physical IDs, not GPU counts or container IDs. Leave both fields empty for no restriction. CPU tasks request no devices.",
+      "device.syntax": "Enter comma-separated physical IDs from 0 to 1023, not GPU counts. Leave both fields empty for no restriction. CPU tasks request no devices.",
       "device.title": "Physical device restrictions (optional)",
       "device.unsupported": "Device restrictions are unavailable. Check the Host version and connection.",
       "error.code.appeal_window_required": "The appeal window is still open; the action cannot run yet",
@@ -2456,7 +2477,7 @@ window.__ModuleLoader__.load({
       "intake.creating": "Creating…",
       "intake.empty": "No messages yet. Start with the project goal, repository path and initial task.",
       "intake.error": "Conversation failed",
-      "intake.execution.locked": "The backend and card counts are fixed for this conversation. Confirming creation starts the root node.",
+      "intake.execution.locked": "The execution mode, card counts, device restrictions and dependency checks are fixed for this conversation. Confirming creation starts the root node.",
       "intake.execution.mismatch": "The draft no longer matches your backend or card selection. Close it and start again.",
       "intake.execution.next": "Next: describe the project",
       "intake.group.limits": "Concurrency and resources",
@@ -2585,14 +2606,14 @@ window.__ModuleLoader__.load({
       "wizard.error.noProject": "The Host did not return a project id",
       "wizard.execution.capacity": "Project GPU pool size",
       "wizard.execution.cluster": "Cluster",
-      "wizard.execution.cluster.hint": "Share cards through coordinator leases. Scheduling does not provide container isolation.",
+      "wizard.execution.cluster.hint": "The coordinator allocates resources. Tasks use GPUs directly in the assigned machine’s working directory, without an image. Physical IDs require single-machine local placement.",
       "wizard.execution.clusterDisabled": "The cluster is disabled. You can still create projects and run CPU tasks. Enable the coordinator before requesting GPUs.",
       "wizard.execution.clusterEmpty": "No GPUs are registered with the coordinator. You can still configure the project and run CPU tasks.",
       "wizard.execution.cpu": "0 means CPU only. The current limit is {max} GPU(s).",
       "wizard.execution.fixed": "OpenSandbox: up to {pool} GPUs per pool, {perNode} per node and {minutes} minutes per fixed lease.",
       "wizard.execution.invalid": "Check the GPU and machine counts. A node must fit both the project pool and the backend limits.",
       "wizard.execution.local": "Local",
-      "wizard.execution.local.hint": "Debug directly on the DSH host. No container isolation.",
+      "wizard.execution.local.hint": "Use GPUs directly in the DSH machine’s working directory. No sandbox or container image is required.",
       "wizard.execution.machines": "Optional for Cluster only. Leave blank for coordinator placement, or specify 1–8 machines, not exceeding the requested GPUs.",
       "wizard.execution.noSite": "OpenSandbox is unavailable because no site is configured.",
       "wizard.execution.nodeGpu": "Root node GPUs",
@@ -2742,6 +2763,7 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.maxNodes": "Max nodes reached",
       "ws.auto.pause.maxTokens": "Token budget reached",
       "ws.auto.pause.maxWallClock": "Max wall clock reached",
+      "ws.auto.pause.needUserDecision": "Your decision is needed",
       "ws.auto.pause.noProgress": "No progress for several cycles",
       "ws.auto.pause.resourcesQueued": "Queued for cluster resources",
       "ws.auto.pause.unknown": "Unknown reason",
@@ -2874,11 +2896,11 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.error.busy": "A node still holds a GPU lease, so the cluster configuration cannot be applied; wait for it to finish or stop the node and retry.",
       "ws.clusterConfig.error.invalid": "Invalid cluster configuration",
       "ws.clusterConfig.error.unavailable": "Cluster administration is not enabled on the Host",
-      "ws.clusterConfig.fleet.baremetal.hint": "Bare metal (runtime=none): SSH executes directly on the remote host; no container name/workdir is needed. Use pathMap to map the worktree to a remote-visible path and make sure the code and Python/DCU environment already exist there.",
+      "ws.clusterConfig.fleet.baremetal.hint": "Run directly over SSH using the remote machine’s GPUs and native environment. No image is required. Check that the worktree is accessible and that Python dependencies and drivers are installed.",
       "ws.clusterConfig.fleet.container.env": "Environment (one KEY=VALUE per line)",
       "ws.clusterConfig.fleet.container.env.invalid": "Each environment line must be KEY=VALUE",
       "ws.clusterConfig.fleet.container.name": "Container name",
-      "ws.clusterConfig.fleet.container.runtime": "Container runtime",
+      "ws.clusterConfig.fleet.container.runtime": "Execution method",
       "ws.clusterConfig.fleet.container.user": "Container user",
       "ws.clusterConfig.fleet.container.workdir": "Container workdir",
       "ws.clusterConfig.fleet.devices": "Devices",
@@ -2890,9 +2912,11 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.fleet.devices.memory": "Memory MiB",
       "ws.clusterConfig.fleet.devices.model": "Model",
       "ws.clusterConfig.fleet.devices.remove": "Remove device",
+      "ws.clusterConfig.fleet.direct": "Direct SSH",
       "ws.clusterConfig.fleet.enabled": "Enable remote fleet",
       "ws.clusterConfig.fleet.hide": "Hide remote fleet settings",
-      "ws.clusterConfig.fleet.hint": "The DSH control machine may have no local GPU; workers execute over SSH inside remote containers while the code/worktree lives on shared NFS. Set a path map when the container sees a different path (Windows paths such as C:\\... must map to a POSIX/NFS path inside the Linux container).",
+      "ws.clusterConfig.fleet.hint": "New machines default to direct SSH. Cluster projects require direct execution. Existing machines are not changed automatically. Map the shared worktree if the local and remote paths differ.",
+      "ws.clusterConfig.fleet.legacyHint": "This container configuration is for legacy projects. Before using this machine for a project explicitly set to Cluster, ask an administrator to verify its native environment, select Direct SSH and save.",
       "ws.clusterConfig.fleet.machine.add": "+ Add remote machine",
       "ws.clusterConfig.fleet.machine.advanced": "Machine advanced settings",
       "ws.clusterConfig.fleet.machine.id": "machineId",
@@ -2908,7 +2932,7 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.fleet.machines": "Remote machines",
       "ws.clusterConfig.fleet.machines.empty": "No remote machines yet",
       "ws.clusterConfig.fleet.masterPort": "Master port",
-      "ws.clusterConfig.fleet.pathMap": "Global path map (local → container/NFS)",
+      "ws.clusterConfig.fleet.pathMap": "Global path map (local → remote worktree)",
       "ws.clusterConfig.fleet.pathMap.add": "+ Add path mapping",
       "ws.clusterConfig.fleet.pathMap.from": "Local path",
       "ws.clusterConfig.fleet.pathMap.remove": "Remove path mapping",
@@ -6685,7 +6709,18 @@ window.__ModuleLoader__.load({
     }
 
     const CLUSTER_FLEET_PLACEMENTS = ['local', 'fleet', 'auto'];
-    const CLUSTER_FLEET_RUNTIMES = ['docker', 'podman', 'apptainer', 'none'];
+    const CLUSTER_FLEET_RUNTIMES = ['none', 'docker', 'podman', 'apptainer'];
+
+    // A missing runtime in a saved machine historically means Docker. Only new
+    // rows opt into direct SSH and use a key distinct from persisted row indices.
+    function newFleetMachineDraft(machines, sequence) {
+      const ids = new Set(machines.map(machine => machine.machineId));
+      let index = machines.length + 1;
+      while (ids.has('gpu-node-' + index)) index++;
+      const machine = { machineId: 'gpu-node-' + index, container: { runtime: 'none' } };
+      const draft = fleetDraftOf(fleetConfigOf({ machines: [machine] }));
+      return { ...draft.machines[0], key: 'fleet-machine-new-' + sequence };
+    }
 
     function fleetPairsOf(raw) {
       return asArray(raw)
@@ -6825,7 +6860,7 @@ window.__ModuleLoader__.load({
               .filter((line) => line !== ''),
             command: clusterConfigTrimmed(row?.sshCommand) || 'ssh',
           },
-          container: {
+          container: row?.containerRuntime === 'none' ? { runtime: 'none', env } : {
             runtime: CLUSTER_FLEET_RUNTIMES.indexOf(firstString(row?.containerRuntime)) >= 0 ? firstString(row?.containerRuntime) : 'docker',
             name: clusterConfigTrimmed(row?.containerName),
             workdir: clusterConfigTrimmed(row?.containerWorkdir),
@@ -7028,7 +7063,7 @@ window.__ModuleLoader__.load({
       else if (clusterConfigTrimmed(draft.tokenInput) !== '') patch.token = String(draft.tokenInput).trim();
       const builtFleet = fleetConfigFromDraft(draft.fleet, t);
       if (builtFleet.error !== undefined) return { patch, error: builtFleet.error };
-      if (JSON.stringify(builtFleet.fleet) !== JSON.stringify(fleetConfigOf(config.fleet))) patch.fleet = builtFleet.fleet;
+      if (JSON.stringify(fleetConfigOf(builtFleet.fleet)) !== JSON.stringify(fleetConfigOf(config.fleet))) patch.fleet = builtFleet.fleet;
       return { patch, error: '' };
     }
 
@@ -7175,11 +7210,16 @@ window.__ModuleLoader__.load({
       return status === 'off' || status === 'running' || status === 'paused' || status === 'waiting' ? status : 'off';
     }
     function autoPauseReasonOf(auto) {
-      const reason = firstString(asObject(auto).pauseReason);
+      const reason = firstString(asObject(auto).pauseReason, asObject(asObject(auto).state).pauseReason);
       return reason;
     }
+    function autoDecisionNoteOf(auto) {
+      if (autoPauseReasonOf(auto) !== 'needUserDecision') return '';
+      const skip = firstString(auto?.lastPlanSkip);
+      return firstString(auto?.note, auto?.pauseNote, /^need user decision: /i.test(skip) ? skip.slice(20) : '').trim();
+    }
     function autoPauseLabelKeyOf(reason) {
-      const known = ['maxCycles', 'maxWallClock', 'maxNodes', 'noProgress', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued'];
+      const known = ['maxCycles', 'maxWallClock', 'maxNodes', 'noProgress', 'needUserDecision', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued'];
       return known.indexOf(reason) >= 0 ? 'ws.auto.pause.' + reason : 'ws.auto.pause.unknown';
     }
     /** Waiting is not always "waiting for a human": map the Host reason. */
@@ -9726,7 +9766,7 @@ window.__ModuleLoader__.load({
     }
     // #endregion
 
-    /** Physical IDs are Host indices, not pool sizes or container-local ordinals. */
+    /** Physical IDs are machine indices, not pool sizes or visible ordinals. */
     function devicePolicyDraft(policy) {
       const text = value => Array.isArray(value) ? value.join(', ') : '';
       return {
@@ -9748,6 +9788,7 @@ window.__ModuleLoader__.load({
       if (!EXECUTION_MODES.includes(mode)) return 'device.legacy';
       if (capabilities?.devicePolicy !== true) return 'device.unsupported';
       if (mode === 'opensandbox' && capabilities.sandboxDeviceSelection !== true) return 'device.sandboxUnsupported';
+      if (mode !== 'opensandbox' && capabilities.directDeviceExecution !== true) return 'device.directUnsupported';
       if (mode === 'cluster' && capabilities.clusterPlacementMode === 'fleet') return 'device.clusterLocal';
       return '';
     }
@@ -9760,28 +9801,54 @@ window.__ModuleLoader__.load({
       return '';
     }
 
+    function deviceModulesOf(execution) {
+      const profile = execution?.profiles?.[execution.defaultProfile || 'dsh'];
+      return Array.isArray(profile?.requiredPythonModules) ? profile.requiredPythonModules.join(', ') : '';
+    }
+
     /** Invalid input is never normalized to an unrestricted policy. */
-    function readDevicePolicy(values, capabilities) {
+    function readDevicePolicy(values, capabilities, existing) {
       const allowed = parseDeviceList(values.allowedPhysicalDevicesInput);
       const exact = parseDeviceList(values.physicalDevicesInput);
       if (!allowed || !exact) return { issue: 'device.invalid' };
-      if (!allowed.length && !exact.length) return { policy: null };
+      const restricted = allowed.length || exact.length;
       const backend = deviceBackendIssue(values.executionMode, capabilities);
-      if (backend) return { issue: backend };
+      if (restricted && backend) return { issue: backend };
       if (allowed.length && exact.some(id => !allowed.includes(id))) return { issue: 'device.subset' };
-      if (Number(values.machines) > 1) return { issue: 'device.clusterLocal' };
-      const policy = {
+      if (restricted && Number(values.machines) > 1) return { issue: 'device.clusterLocal' };
+      const policy = restricted ? {
         ...(allowed.length ? { allowedPhysicalDevices: allowed } : {}),
         ...(exact.length ? { physicalDevices: exact } : {}),
-      };
+      } : null;
       const issue = deviceDemandIssue(policy, values.nodeGpu, values.machines);
-      return issue ? { issue } : { policy };
+      if (issue) return { issue };
+      const raw = String(values.requiredPythonModules ?? '').trim();
+      if (!raw && !deviceModulesOf(existing)) return { policy };
+      if (raw && !policy) return { issue: 'device.modulesPolicy' };
+      const name = existing?.defaultProfile || 'dsh';
+      const previous = existing?.profiles?.[name];
+      if (backend || !['local', 'cluster'].includes(values.executionMode) || capabilities?.requiredPythonModules !== true
+        || (previous?.driver && previous.driver !== 'dsh') || previous?.sandboxProfile) return { issue: 'device.modulesUnsupported' };
+      const modules = raw ? raw.split(/[,，]/).map(value => value.trim()) : [];
+      if (modules.length > 16 || new Set(modules).size !== modules.length
+        || modules.some(value => !/^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(value))) return { issue: 'device.modulesInvalid' };
+      // Patch only the default profile. Keep DSH model preferences, never copy a
+      // legacy execution target or arbitrary machine settings from a stale draft.
+      const profile = { driver: 'dsh' };
+      if (previous?.model) profile.model = previous.model;
+      if (previous?.reasoningEffort) profile.reasoningEffort = previous.reasoningEffort;
+      if (modules.length) profile.requiredPythonModules = modules;
+      return { policy, execution: { defaultProfile: name, profiles: { [name]: profile } } };
     }
 
-    function DevicePolicyFields({ values, capabilities, onChange, disabled = false, t }) {
+    function DevicePolicyFields({ values = {}, capabilities, onChange, disabled = false, t, existing }) {
       const issue = deviceBackendIssue(values.executionMode, capabilities);
-      const result = readDevicePolicy(values, capabilities);
+      const result = readDevicePolicy(values, capabilities, existing);
       const hasInput = !!(values.allowedPhysicalDevicesInput || values.physicalDevicesInput);
+      const direct = ['local', 'cluster'].includes(values.executionMode) && capabilities?.directDeviceExecution === true;
+      const profile = existing?.profiles?.[existing.defaultProfile || 'dsh'];
+      const canCheck = direct && !issue && hasInput && capabilities?.requiredPythonModules === true
+        && (!profile?.driver || profile.driver === 'dsh') && !profile?.sandboxProfile;
       const field = (id, key, hint) => h(LabField, { label: t(key), hint: t(hint) },
         h(LabInput, {
           type: 'text', value: values[id] ?? '', ariaLabel: t(key), disabled: disabled || !!issue,
@@ -9789,21 +9856,26 @@ window.__ModuleLoader__.load({
         }));
       return h('div', { className: 'rl-device-policy', role: 'group', 'aria-label': t('device.title') },
         h('h4', { className: 'rl-section-title' }, t('device.title')),
+        direct ? h('p', { className: 'rl-hint' }, t('device.direct')) : null,
         issue ? h('p', { className: 'rl-hint', role: 'status' }, t(issue)) : null,
         !issue || hasInput ? h('div', { className: 'rl-form-grid' },
           field('allowedPhysicalDevicesInput', 'device.allowed', 'device.allowedHelp'),
           field('physicalDevicesInput', 'device.exact', 'device.exactHelp')) : null,
         !issue ? h('p', { className: 'rl-hint' }, t('device.syntax')) : null,
         values.executionMode === 'cluster' && !issue ? h('p', { className: 'rl-hint' }, t('device.clusterLocal')) : null,
+        canCheck ? field('requiredPythonModules', 'device.requiredPythonModules', 'device.modulesHint') : null,
+        canCheck && values.modulesBaseline !== undefined ? h('p', { className: 'rl-hint' }, t('device.modulesFuture')) : null,
         result.issue && result.issue !== issue ? h('p', { role: 'alert', className: 'rl-error-text' }, t(result.issue)) : null,
-        hasInput && EXECUTION_MODES.includes(values.executionMode) && capabilities?.devicePolicy === true
-          ? h(LabButton, { label: t('device.clear'), variant: 'ghost', disabled,
-            onClick: () => onChange(devicePolicyDraft(null)) }) : null);
+        (hasInput || values.requiredPythonModules) && EXECUTION_MODES.includes(values.executionMode) && capabilities?.devicePolicy === true
+          ? h(LabButton, { label: t(values.requiredPythonModules ? 'device.clearWithModules' : 'device.clear'), variant: 'ghost', disabled,
+            onClick: () => onChange({ ...devicePolicyDraft(null), requiredPythonModules: '' }) }) : null);
     }
 
-    function DevicePolicySummary({ policy, t }) {
+    function DevicePolicySummary({ policy, execution, t }) {
       if (!policy) return null;
+      const modules = deviceModulesOf(execution);
       return h('div', { className: 'rl-field' },
+        modules ? h(LabInfoRow, { label: t('device.requiredPythonModules'), value: modules, mono: true }) : null,
         policy.allowedPhysicalDevices?.length ? h(LabInfoRow, {
           label: t('device.allowed'), value: policy.allowedPhysicalDevices.join(', '), mono: true,
         }) : null,
@@ -10146,7 +10218,9 @@ window.__ModuleLoader__.load({
             baseBranch: values.baseBranch || repoInfo.defaultBranch,
           });
           payload.config.resourcePools = collected.value;
-          payload.config.devicePolicy = readDevicePolicy(values, capabilities).policy;
+          const { policy, execution } = readDevicePolicy(values, capabilities);
+          payload.config.devicePolicy = policy;
+          if (execution) payload.config.execution = execution;
           const response = await api.createProject(payload, controller.signal, t);
           const record = asObject(response);
           const project = record?.project !== null && typeof record?.project === 'object' ? record?.project : null;
@@ -10520,7 +10594,8 @@ window.__ModuleLoader__.load({
         try {
           const data = await api.command({
             type: 'project.intake_confirm', intakeId, start: true,
-            config: { executionMode: selection.executionMode, resourcePools: { gpu: selection.gpuCapacity }, devicePolicy: policySelection.policy },
+            config: { executionMode: selection.executionMode, resourcePools: { gpu: selection.gpuCapacity }, devicePolicy: policySelection.policy,
+              ...(policySelection.execution ? { execution: policySelection.execution } : {}) },
             needs: { gpu: selection.nodeGpu, ...(selection.machines ? { machines: selection.machines } : {}) },
           }, undefined, t);
           const record = asObject(data);
@@ -10639,7 +10714,7 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'rl-section' },
                 h('h3', { className: 'rl-section-title' }, t('intake.preview')),
-                h(DevicePolicySummary, { policy: policySelection.policy, t }),
+                h(DevicePolicySummary, { policy: policySelection.policy, execution: policySelection.execution, t }),
                 phase === 'starting' ? h('p', { className: 'rl-hint' }, t('intake.starting')) : null,
                 missing.length > 0
                   ? h('p', { className: 'rl-hint' }, t('intake.missing') + ': ' + missing.map((item) => firstString(asObject(item).label) || firstString(asObject(item).id)).join(', '))
@@ -14196,6 +14271,7 @@ window.__ModuleLoader__.load({
       const status = autoStatusOf(auto);
       const maxNodes = Math.round(projectMaxNodes(project));
       const reason = status === 'paused' ? t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))) : '';
+      const note = status === 'paused' ? autoDecisionNoteOf(auto) : '';
       const waitingText = t(autoWaitingLabelKeyOf(autoWaitingReasonOf(auto)));
       const statusText = status === 'off' ? t('ws.mode.manual')
         : status === 'running' ? t('ws.auto.running')
@@ -14210,7 +14286,7 @@ window.__ModuleLoader__.load({
           {
             type: 'button',
             className: 'rl-compact-status rl-compact-status-' + status,
-            title: statusText + (reason === '' ? '' : ' · ' + reason),
+            title: [statusText, reason, note].filter(Boolean).join(' · '),
             'aria-label': statusText + (reason === '' ? '' : ' · ' + reason),
             onClick: onOpen,
           },
@@ -16877,7 +16953,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Remote GPU fleet editor (SSH + containers + NFS path maps). */
+    /** Remote GPU fleet editor (direct SSH, legacy containers and NFS path maps). */
     function FleetEditor({ fleet, open, onToggle, onField, onMachine, onAddMachine, onRemoveMachine, onDevice, onAddDevice, onRemoveDevice, onPath, onAddPath, onRemovePath, onLabel, onAddLabel, onRemoveLabel, t }) {
       const pathRows = (listField, machineKey, rows, keyPrefix) =>
         h(
@@ -17011,32 +17087,24 @@ window.__ModuleLoader__.load({
                         })),
                       h(LabField, { label: t('ws.clusterConfig.fleet.container.runtime') },
                         h(LabSelect, {
-                          value: machine.containerRuntime,
+                          value: machine.containerRuntime || 'docker',
                           ariaLabel: t('ws.clusterConfig.fleet.container.runtime') + ' ' + machine.key,
-                          options: CLUSTER_FLEET_RUNTIMES.map((runtime) => ({ value: runtime, label: runtime })),
+                          options: CLUSTER_FLEET_RUNTIMES.map((runtime) => ({
+                            value: runtime, label: runtime === 'none' ? t('ws.clusterConfig.fleet.direct') : runtime,
+                          })),
                           onChange: (event) => onMachine(machine.key, 'containerRuntime', event?.target.value),
                         })),
                       machine.containerRuntime === 'none'
                         ? h('p', { className: 'rl-hint' }, t('ws.clusterConfig.fleet.baremetal.hint'))
-                        : null,
-                      h(LabField, { label: t('ws.clusterConfig.fleet.container.name') },
-                        h(LabInput, {
-                          value: machine.containerName,
-                          ariaLabel: t('ws.clusterConfig.fleet.container.name') + ' ' + machine.key,
-                          onChange: (event) => onMachine(machine.key, 'containerName', event?.target.value),
-                        })),
-                      h(LabField, { label: t('ws.clusterConfig.fleet.container.workdir') },
-                        h(LabInput, {
-                          value: machine.containerWorkdir,
-                          ariaLabel: t('ws.clusterConfig.fleet.container.workdir') + ' ' + machine.key,
-                          onChange: (event) => onMachine(machine.key, 'containerWorkdir', event?.target.value),
-                        })),
-                      h(LabField, { label: t('ws.clusterConfig.fleet.container.user') },
-                        h(LabInput, {
-                          value: machine.containerUser,
-                          ariaLabel: t('ws.clusterConfig.fleet.container.user') + ' ' + machine.key,
-                          onChange: (event) => onMachine(machine.key, 'containerUser', event?.target.value),
-                        })),
+                        : h(React.Fragment, null,
+                            h('p', { className: 'rl-hint', role: 'status' }, t('ws.clusterConfig.fleet.legacyHint')),
+                            ...[['containerName', 'name'], ['containerWorkdir', 'workdir'], ['containerUser', 'user']].map(([field, key]) => {
+                              const label = t('ws.clusterConfig.fleet.container.' + key);
+                              return h(LabField, { key: field, label }, h(LabInput, {
+                                value: machine[field], ariaLabel: label + ' ' + machine.key,
+                                onChange: event => onMachine(machine.key, field, event.target.value),
+                              }));
+                            })),
                     ),
                     h(LabField, { label: t('ws.clusterConfig.fleet.container.env') },
                       h(LabTextarea, {
@@ -17295,34 +17363,14 @@ window.__ModuleLoader__.load({
         setError('');
       };
       const addFleetMachine = () => {
-        fleetSeqRef.current += 1;
-        setState((previous) => ({
-          ...previous,
-          draft: Object.assign({}, previous.draft, {
-            fleet: Object.assign({}, previous.draft.fleet, {
-              machines: asArray(previous.draft.fleet.machines).concat([{
-                key: 'fleet-machine-' + fleetSeqRef.current,
-                machineId: 'gpu-node-' + String(asArray(previous.draft.fleet.machines).length + 1),
-                masterAddr: '',
-                sshHost: '',
-                sshUser: 'root',
-                sshPort: '22',
-                sshKeyPath: '',
-                sshOptions: '',
-                sshCommand: 'ssh',
-                containerRuntime: 'docker',
-                containerName: '',
-                containerWorkdir: '',
-                containerUser: '',
-                containerEnv: '',
-                devicesMode: 'auto',
-                devices: [],
-                pathMap: [],
-                advancedOpen: false,
-              }]),
-            }),
-          }),
-        }));
+        const sequence = ++fleetSeqRef.current;
+        setState((previous) => {
+          const fleet = previous.draft.fleet;
+          const machines = asArray(fleet.machines);
+          return { ...previous, draft: { ...previous.draft, fleet: {
+            ...fleet, machines: [...machines, newFleetMachineDraft(machines, sequence)],
+          } } };
+        });
         setError('');
         setSuccess('');
       };
@@ -18725,7 +18773,7 @@ window.__ModuleLoader__.load({
         meta = t('ws.auto.cycles', { count: cycles, max: limits.maxCycles }) + (elapsed ? ' · ' + t('ws.auto.elapsed', { time: elapsed }) : '');
       } else if (status === 'paused') {
         label = t('ws.auto.paused');
-        meta = t(autoPauseLabelKeyOf(autoPauseReasonOf(auto)));
+        meta = [t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))), autoDecisionNoteOf(auto)].filter(Boolean).join(' · ');
       } else {
         label = t(autoWaitingLabelKeyOf(autoWaitingReasonOf(auto)));
         meta = t('ws.auto.viewPending') + ' ' + String(pendingProposals);
@@ -18951,6 +18999,9 @@ window.__ModuleLoader__.load({
       const poolKeys = Object.keys(pools);
       const routing = projectRoutingOf(project);
       return {
+        requiredPythonModules: deviceModulesOf(config.execution),
+        modulesBaseline: deviceModulesOf(config.execution),
+        profileBaseline: config.execution?.defaultProfile || 'dsh',
         ...devicePolicyDraft(config.devicePolicy),
         devicePolicyBaseline: devicePolicyDraft(config.devicePolicy),
         poolsBaseline: { ...pools },
@@ -19129,18 +19180,23 @@ window.__ModuleLoader__.load({
       // polled project. An unrelated settings save must not undo another edit.
       const initial = draft.devicePolicyBaseline;
       const policyChanged = initial && Object.keys(initial).some(key => draft[key] !== initial[key]);
-      let devicePolicy;
-      if (policyChanged) {
+      const modulesChanged = draft.modulesBaseline !== undefined && draft.requiredPythonModules !== draft.modulesBaseline;
+      let devicePolicy, execution;
+      if (policyChanged || modulesChanged) {
+        if (draft.modulesBaseline !== undefined && (draft.profileBaseline !== (config.execution?.defaultProfile || 'dsh')
+          || deviceModulesOf(config.execution) !== draft.modulesBaseline)) throw new Error(t('device.changed'));
         const current = devicePolicyDraft(config.devicePolicy);
         if (Object.keys(initial).some(key => initial[key] !== current[key])) throw new Error(t('device.changed'));
         if (!EXECUTION_MODES.includes(config.executionMode)) throw new Error(t('device.legacy'));
         if (project?.executionModes?.devicePolicy !== true) throw new Error(t('device.unsupported'));
-        const parsed = readDevicePolicy({ ...draft, executionMode: config.executionMode }, project.executionModes);
+        const parsed = readDevicePolicy({ ...draft, executionMode: config.executionMode }, project.executionModes, config.execution);
         if (parsed.issue) throw new Error(t(parsed.issue));
+        if (modulesChanged) execution = parsed.execution;
         devicePolicy = parsed.policy;
       }
       return {
         ...(policyChanged ? { devicePolicy } : {}),
+        ...(execution ? { execution } : {}),
         ...(poolsChanged ? { resourcePools: pools } : {}),
         maxRunningNodes: Math.max(1, parseInteger(draft.maxRunningNodes, 4)),
         maxNodes: Math.max(1, parseInteger(draft.maxNodes, 60)),
@@ -19365,6 +19421,10 @@ window.__ModuleLoader__.load({
           // any fields the user did not submit.
           if (config.resourcePools) setDraft(previous => ({ ...previous, poolsBaseline: { ...config.resourcePools } }));
           if (config.routing?.maxAttempts) setDraft(previous => ({ ...previous, attemptsBaseline: String(config.routing.maxAttempts) }));
+          if (config.execution) {
+            const saved = deviceModulesOf(config.execution);
+            setDraft(previous => ({ ...previous, requiredPythonModules: saved, modulesBaseline: saved, profileBaseline: config.execution.defaultProfile }));
+          }
           if (Object.prototype.hasOwnProperty.call(config, 'devicePolicy')) {
             const saved = devicePolicyDraft(config.devicePolicy);
             setDraft(previous => ({ ...previous, ...saved, devicePolicyBaseline: saved }));
@@ -19812,7 +19872,7 @@ window.__ModuleLoader__.load({
               ),
               h(DevicePolicyFields, {
                 values: { ...draft, executionMode: projectConfig(project).executionMode },
-                capabilities: project?.executionModes, disabled: saving, t,
+                capabilities: project?.executionModes, existing: projectConfig(project).execution, disabled: saving, t,
                 onChange: patch => { setDraft(previous => ({ ...previous, ...patch })); setError(''); },
               }),
               h('p', { className: 'rl-hint' }, t('ws.settings.pools.hint')),
@@ -23846,7 +23906,7 @@ window.__ModuleLoader__.load({
       exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks };
       exported.__components = {
         LandingScreen,
-        CreateProjectWizard,
+        CreateProjectWizard, IntakeModal, DevicePolicyFields,
         MetainferLabPage,
         NodeTraceSection,
         DagCanvas,
@@ -23890,7 +23950,7 @@ window.__ModuleLoader__.load({
         OperatorCredentialBanner,
       };
       exported.__testing = {
-        readDevicePolicy, parseDeviceList, deviceDemandIssue, devicePolicyDraft, settingsDraftOf, settingsConfigFromDraft,
+        autoPauseLabelKeyOf, readDevicePolicy, parseDeviceList, deviceDemandIssue, devicePolicyDraft, settingsDraftOf, settingsConfigFromDraft,
         LAB_ROUTE_STORAGE_KEY,
         readBootLabRoute,
         restoreBootLabRoute,

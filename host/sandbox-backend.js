@@ -1,3 +1,4 @@
+import { cleanupCandidate } from './sandbox-reconciliation.js';
 import { reportFault } from './observability/faults.js';
 /** Host-only v2 transport. Kernel durable intents are the authority; never replay uncertainty. */
 import { execFile } from 'node:child_process';
@@ -263,7 +264,7 @@ function createLocalBridge(t, home) {
   };
 }
 
-export function createSandboxBackend({ ctx, readNode, commitBinding, configPath, requestsDir, decisionPath, configPaths, decisionPaths, clock = Date.now, transport } = {}) {
+export function createSandboxBackend({ ctx, readNode, commitBinding, configPath, requestsDir, decisionPath, configPaths, decisionPaths, cleanupDir, clock = Date.now, transport } = {}) {
   check(typeof readNode === 'function' && typeof commitBinding === 'function', 'SANDBOX_CONFIG', 'Backend requires scoped reads and kernel binding CAS');
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
   // Only the root-owned Web launcher can opt this Host into its own reviewed local target.
@@ -294,7 +295,22 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     catch (fault) { reportFault('sandbox-backend.admission:293', fault); sandboxFail('SANDBOX_CONFIG', 'Malformed historical admission decision'); }
     return admissionDecision(t, value);
   }
-  async function preflight(profile, { signal } = {}) {
+  // Independent operator receipt. A site-wide historical decision never
+  // authorizes removal of a Host claim, even for the same operation UUID.
+  async function reviewedCleanup(node) {
+    const candidate = cleanupCandidate(node);
+    if (!candidate) return null;
+    const dir = cleanupDir ?? path.join(home, 'metainfer-research-lab', 'opensandbox-cleanup');
+    try {
+      const stat = await lstat(dir);
+      check(stat.isDirectory() && await realpath(dir) === path.resolve(dir)
+        && (process.platform === 'win32' || (stat.uid === process.getuid() && !(stat.mode & 0o077))),
+        'SANDBOX_CONFIG', 'Expected a private operator cleanup directory');
+      const bytes = await boundedFile(path.join(dir, candidate.bindingId + '.json'), 65536);
+      return equal(JSON.parse(bytes.toString('utf8')), candidate) ? candidate : null;
+    } catch (error) { if (error?.code === 'ENOENT') return null; throw error; }
+  }
+  async function scan(profile, { signal } = {}) {
     const t = getSandboxTarget(profile); await configuration(t); check(!signal?.aborted, 'SANDBOX_CANCELLED', 'Cancelled before preflight');
     const decision = await admission(t);
     const value = envelope(profile === localProfile ? await localBridge.preflight(signal) : await call('ssh_exec', { alias: t.sshAlias, command: `${quote(t.python)} -B -I -c ${quote(preflightSource(t))}`, timeoutMs: 30000 }, { signal }));
@@ -306,6 +322,27 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
       && value.markers?.nativePending && (value.markers.nativePending.present === false || value.markers.nativePending.bytes === 0)
       && Array.isArray(value.unresolved),
       'SANDBOX_PREFLIGHT', 'Target identity/physical guard or STOP/Unknown/native pending blocks admission');
+    return { t, decision, value };
+  }
+  // Only the operator CLI calls this. It returns a draft, never a grant. Refuse
+  // to propose replacements for changed/missing approvals or uncertain creates.
+  async function reviewAdmission(profile, options) {
+    const { t, decision, value } = await scan(profile, options);
+    const accepted = decision?.accepted ?? [];
+    const prior = value.unresolved.filter(row => accepted.some(a => a.id === row?.identity && a.kind === row.kind));
+    historicalRows(prior, accepted);
+    const additions = value.unresolved.filter(row => !prior.includes(row));
+    if (!additions.length) return { ready:true, added:[], candidate:null };
+    check(additions.every(row => row?.kind === 'operations' && row.state === 'unknown'),
+      'SANDBOX_PREFLIGHT', 'Only historical unknown operations may be reviewed');
+    const candidate = { schemaVersion:1, kind:ADMISSION_DECISION_KIND, decisionId:randomUUID(), profile,
+      targetIdentity:t.targetIdentity, catalogSha256:t.catalogSha256, decidedAt:clock(),
+      accepted:[...accepted, ...additions.map(row => ({kind:row.kind, id:row.identity, state:row.state, fileSha256:row.fileSha256}))] };
+    historicalRows(value.unresolved, admissionDecision(t, candidate).accepted);
+    return { ready:false, added:additions.map(row => row.identity), candidate };
+  }
+  async function preflight(profile, options) {
+    const { decision, value } = await scan(profile, options);
     let historicalAdmission = null;
     if (decision) historicalAdmission = { decisionId: decision.decisionId, accepted: historicalRows(value.unresolved, decision.accepted) };
     else check(value.unresolved.length === 0, 'SANDBOX_PREFLIGHT', 'Target identity/physical guard or STOP/Unknown/native pending blocks admission');
@@ -574,5 +611,5 @@ export function createSandboxBackend({ ctx, readNode, commitBinding, configPath,
     return rpc(cap, 'status', {}, (reply, prior) => { const d = ok(reply); check(d?.live === true, 'SANDBOX_REPLY', 'Sandbox is not live');
       return { binding: bindingData(d.binding, cap, prior, 'ready'), value: { binding: d.binding, live: true } }; });
   }
-  return { hasAcquireBoundary: true, isSandbox: node => Boolean(profile(node)), target: getSandboxTarget, preflight, prepare, execute, collect, release, heartbeat };
+  return { hasAcquireBoundary: true, isSandbox: node => Boolean(profile(node)), target: getSandboxTarget, preflight, reviewAdmission, reviewedCleanup, prepare, execute, collect, release, heartbeat };
 }

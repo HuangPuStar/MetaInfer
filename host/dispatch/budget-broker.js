@@ -1,3 +1,4 @@
+import { operationsUnresolved } from '../sandbox-reconciliation.js';
 import { reportFault } from '../observability/faults.js';
 /** A raw resource broker plus one project-wide Host reservation authority. */
 import { isDeepStrictEqual } from 'node:util';
@@ -49,9 +50,9 @@ export function hasContradictorySandboxOwnership(node, expected = null) {
 
   const operations = sbx.operations;
   if (operations !== undefined) {
-    if (!isPlainObject(operations)) return true;
+    if (operationsUnresolved(node)) return true;
     for (const op of Object.values(operations)) {
-      if (!isPlainObject(op) || op.state !== 'completed') return true;
+      if (!isPlainObject(op)) return true;
       if (op.bindingId !== undefined && sbx.bindingId !== undefined && op.bindingId !== sbx.bindingId) return true;
       if (op.projectId !== undefined && expectedProjectId !== undefined && op.projectId !== expectedProjectId) return true;
       if (op.nodeId !== undefined && expectedNodeId !== undefined && op.nodeId !== expectedNodeId) return true;

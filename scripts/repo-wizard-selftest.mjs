@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
+import { executionCapabilities } from '../host/execution.js';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', {
   url: 'http://localhost/?wizard=repo',
@@ -114,7 +115,7 @@ const host = window.document.createElement('div');
 window.document.body.appendChild(host);
 const root = createRoot(host);
 await React.act(async () => {
-  root.render(React.createElement(CreateProjectWizard, { t, onCreated: () => {} }));
+  root.render(React.createElement(CreateProjectWizard, { t, capabilities: executionCapabilities({ DSH_HOME: '' }), onCreated: () => {} }));
   await wait(80);
 });
 

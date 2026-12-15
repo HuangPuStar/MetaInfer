@@ -194,7 +194,8 @@ export function createClusterManager({ ctx, config, logger }) {
       if (!container.name) throw new Error(`${machine.machineId}: container.name is required`);
       return `apptainer exec ${shQuote(container.name)} ${command}`;
     }
-    return command;
+    // Non-interactive SSH sessions also lack the vendor bins on PATH.
+    return `PATH="$PATH:/opt/hyhal/bin:/opt/rocm/bin"; if command -v hy-smi >/dev/null; then ${command}; else rocm-smi ${args.join(' ')}; fi`;
   }
 
   async function discoverFleetDevices(machine) {
@@ -219,7 +220,7 @@ export function createClusterManager({ ctx, config, logger }) {
     const nvidiaDevices = String(nvidia)
       .split('\n')
       .map((line) => line.split(',').map((part) => part.trim()))
-      .filter((parts) => parts.length >= 4)
+      .filter((parts) => parts.length >= 4 && /^\d+$/.test(parts[0]))
       .map(([index, uuid, name, memory]) => ({
         id: `${machine.machineId}:${uuid || index}`,
         localId: index,
@@ -297,7 +298,12 @@ export function createClusterManager({ ctx, config, logger }) {
   }
 
   function getFleetMachines() {
-    return fleetConfig.machines;
+    // Keep detected PCI/ordinal mappings process-local; launch and cleanup
+    // must see the same inventory as the coordinator, not an empty settings row.
+    return fleetConfig.machines.map(machine => {
+      const devices = fleetInventory.get(machine.machineId);
+      return machine.devices?.length || !devices ? machine : { ...machine, devices: structuredClone(devices) };
+    });
   }
 
   async function registerSelf() {

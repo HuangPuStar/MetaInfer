@@ -1,3 +1,4 @@
+import { operationsUnresolved } from '../sandbox-reconciliation.js';
 import { reportFault } from '../observability/faults.js';
 /** Project-wide Host quota only: persistent owners plus process-pending grants. */
 import { randomUUID } from 'node:crypto';
@@ -29,11 +30,6 @@ function validToken(value) {
     || !(value.baseSessionId === null || text(value.baseSessionId)) || !Number.isFinite(value.createdAt)) return false;
   try { return equal(vector(value.resources),value.resources) && equal(targetOf({execution:value.target}),value.target) && executionFingerprint(value.target) === value.executionFingerprint; }
   catch (fault) { reportFault('dispatch/host-budget.validToken:30', fault); return false; }
-}
-function operationsUnresolved(node) {
-  const operations = node.sandbox?.operations;
-  if (operations === undefined) return false;
-  return !plain(operations) || Object.values(operations).some(op => op?.state !== 'completed');
 }
 function physical(node) {
   return holdsResources(node) || (plain(node.resourcesHeld) && Object.keys(node.resourcesHeld).length > 0)

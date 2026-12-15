@@ -18,13 +18,13 @@
 ```
 
 - 只接受 0–1023 的整数，每个列表 1–64 项，禁止重复，非法输入不会自动变为不限制。已有项目要先停止并核销活动、排队和待清理的任务，才能通过人工设置改动或清空限制。没有固定执行模式的旧项目需另建项目才能启用。
-- **Local**：限定设备的 DSH Worker 默认使用 Linux `bwrap`，只允许通过 `metainfer_device_exec` 在 `/workspace` 执行；节点 profile 可显式选择 Host 侧容器执行（`runner: "container"`）。两种方式都只绑定已确认的渲染节点及驱动控制设备，不依赖可由用户改写的可见性环境变量。默认路径不支持外部 Codex 驱动、需要网络的命令、任意主机挂载或不具备命名空间能力的平台。不对未受管的其他进程承诺全机独占。DCU 使用本站 `renderD(128+编号)` 映射，NVIDIA 使用 Linux 设备 minor，不采用容器内重新编号。
-- **Cluster**：限定设备只支持同一台机器的本地放置，需要支持设备选择的新版协调器和真实注册的设备。协调器即时分配、排队和 Host 二次核验使用同一允许集合；不会在 Fleet 机器上猜测编号。限定设备节点同样可在 profile 中选择 Host 侧容器执行，租约仍由协调器发放。只有当原始票据、集群、协调器、机器、持有人和在线状态均能核实时，才恢复冷启动排队；无法确认时不重复申请。
+- **Local**：直接使用运行 DSH 的机器，在节点的真实工作目录执行。指定卡号后，Linux 通过 `systemd-run --scope` 管理进程及其可访问的设备，不使用 bwrap、容器或私有文件系统。海光 DCU 按 `renderD(128+编号)` 和 PCI 地址核对，NVIDIA 按 Linux 设备编号核对。此模式只适合受信任的代码，不对其他非受管进程承诺全机独占。
+- **Cluster**：由协调器分配真实设备。指定物理卡号或白名单只支持单机本地放置，排队和启动复核使用同一列表。远端 Fleet 按每台机器登记的 `localId` 和租约通过 SSH 直连，不猜测跨机器的全局编号。新机器默认直连；已有容器机器须由管理员确认并改选“直连机器（SSH）”，否则明确拒绝启动。
 - **OpenSandbox**：旧站点只接受数量。未部署协议升级时前端提示不可用，Host 拒绝带卡号的配置，绝不退回任意卡。本站可选升级见 [站点补丁说明](ops/DEVICE-POLICY.md)。
 
 ## 生命周期、故障与维护
 
-启动、重试、自动调度均需 HostAdmission。Host 与沙箱共享尝试代次、截止时间、终态及清理事务：先确认物理清理，再归还原始租约，核对归属并提交，最后释放预算。未确认时保留 `cleanup-pending` 或 `release-pending`；不凭本地进程消失、等待超时或重启强制清空。Fleet 的远端勘验要求机器管理员 SSH、Python 3 和能按设备查询的 `nvidia-smi`，不支持或缺少证据时保留待核验状态。旧版已存在的未决记录不会被强制抹掉。
+启动、重试、自动调度均需 HostAdmission。Host 与沙箱共享尝试代次、截止时间、终态及清理事务：先确认物理清理，再归还原始租约，核对归属并提交，最后释放预算。未确认时保留 `cleanup-pending` 或 `release-pending`；不凭本地进程消失、等待超时或重启强制清空。Fleet 的远端勘验要求机器管理员 SSH、Python 3 和能按设备查询的 `nvidia-smi` 或可识别进程表的海光管理工具，不支持或缺少证据时保留待核验状态。旧版已存在的未决记录不会被强制抹掉。
 
 `metainfer_lab` 的 `health` 返回 `diagnostics`（进程内累计次数、最近 12 项、淘汰和记录失败次数）。同类故障一分钟内限频，最多保留 128 项，不收集命令正文、凭据或异常原文。前端同类降级记录在浏览器控制台，正常取消除外。
 
@@ -122,34 +122,32 @@
 
 Codex 使用本机 Codex 原生登录/配置，不通过 DSH 模型 API。首次使用前需要完成 `codex login`，并确认 `~/.codex` 或 `codexPath` 指向的本地 Codex 可用。
 
-### 本地容器执行（可选，DCU）
+### 直连计算卡与启动预检
 
-限定设备的节点可以在 `local` 或 `cluster` 模式下选择 Host 侧容器执行。Host 用 Docker/Podman 启动镜像，只把 `/dev/kfd` 和协调器实际租到的 `renderD*` 节点传进容器，工作树以 `/workspace` 读写挂载；容器只看到这些设备节点，`HIP_VISIBLE_DEVICES` 使用容器内的可见序号（0..n-1），物理隔离由设备节点绑定保证。容器不带特权、不挂 Docker socket，默认 `--network none`。镜像需要预先存在于 Host，命令在镜像内执行。
+Local 和本机 Cluster 指定卡号时使用 DSH 工作进程。机器须支持 systemd 设备访问控制，DSH 需能创建、查询和停止临时进程组；缺少条件时不会换卡或无约束运行。进程组退出得到确认后才归还租约。节点使用主机运行环境，不需要容器镜像；原先明确指定 `runner` 或隔离权限的配置不会被自动降级为直连。
+
+海光卡启动前核对 HIP 枚举的设备数量和 PCI 地址。可在物理卡设置下填写“预检 Python 模块”，例如 `torch, tilelang, deep_gemm`，也可在执行配置中设置：
 
 ```json
 {
-  "executionMode": "cluster",
-  "resourcePools": { "gpu": 1 },
-  "devicePolicy": { "physicalDevices": [5] },
+  "executionMode": "local",
+  "resourcePools": {"gpu": 1},
+  "devicePolicy": {"physicalDevices": [4]},
   "execution": {
-    "defaultProfile": "dcu-container",
-    "profiles": {
-      "dcu-container": {
-        "driver": "dsh",
-        "runner": "container",
-        "containerImage": "metainfer-osb-dcu:20261111-hyhal-torch",
-        "containerRuntime": "docker",
-        "containerNetwork": "none",
-        "containerShmSize": "8g"
-      }
-    }
+    "defaultProfile": "dsh",
+    "profiles": {"dsh": {"driver": "dsh", "requiredPythonModules": ["torch", "tilelang"]}}
   }
 }
 ```
 
-- `containerImage` 必填，必须是 Host 上已存在且已验证可导入 torch/HIP 的镜像；示例使用已在本机验证的 `metainfer-osb-dcu:20261111-hyhal-torch`。`containerRuntime` 为 `docker`（默认）或 `podman`，也可用环境变量 `METAINFER_CONTAINER_RUNTIME` 覆盖；`containerNetwork` 为 `none`（默认）或 `host`；`containerShmSize` 形如 `8g`，默认 `8g`。
-- 容器执行只接受单机、至少 1 张卡、非 merge 的 DSH 实验，且项目必须配置 `devicePolicy`；OpenSandbox 模式不能使用。现有未选择 `runner: "container"` 的节点仍走 bwrap，行为不变。
-- 若镜像、运行时或设备映射不可用，节点会以隔离失败告终，不会退回宿主 shell 或任意卡。需要网络、额外主机挂载或非 DCU 设备时，应单独设计执行 profile，而不是放宽默认隔离。
+这里检查的是节点运行环境的 `python3` 能否导入模块，不安装软件，也不证明版本和性能达标。需要容器隔离时，请另建 OpenSandbox 项目。
+
+### OpenSandbox：区分新任务准入和旧任务清理
+
+管理员可在已配置本地 Bridge 的主机上运行 `node scripts/sandbox-review.mjs admission` 核查新增的历史未知操作；运行 `node scripts/sandbox-review.mjs cleanup prj-xxxxxxxx n-0001` 核查单次任务的释放凭据。两者只输出草案，不写入审核决定。不要把草案直接当作已审核结论。
+
+- 准入：人工逐条核对远端操作和文件摘要，仍须按站点流程批准完整的 `candidate`。若之前审核过的记录发生变化、存在物理拦截标记或站点身份变化，预检继续拒绝。解决阻塞后，对从未执行的 `PREFLIGHT_BLOCKED` 节点手动点“启动”，系统会复查旧归属、归还未使用的预约、重新申请并再次预检，不复用过期租约。
+- 清理：先核对尝试、会话、物理设备、容器和后续释放回执。管理员独立批准后，将该节点的 `candidate` 对象单独保存为 `$DSH_HOME/metainfer-research-lab/opensandbox-cleanup/<bindingId>.json`（目录归 DSH 运行用户，权限 `0700`）。恢复扫描只结算证据完全一致的资源，不重放未知命令、不更改实验结果，也不解除外部人工拦截。手动重试时原操作与审核凭据保存在旧尝试中。
 
 ## DAG 生长回放
 
@@ -255,10 +253,10 @@ Codex 使用本机 Codex 原生登录/配置，不通过 DSH 模型 API。首次
     API `GET /v1/status` 供监控；CLI `scripts/cluster-status.mjs` 仅作运维备用。
     治理：**一个集群只跑一个 coordinator**，其余为 client；已有 clusterId 校验、state 文件锁、machine claim 三道防护。
     **远程 GPU 舰队（V6）**：若控制机没有 GPU，在同一个「集群设置」里展开“远程 GPU 机器（Fleet over SSH）”，
-    填 SSH/容器/NFS 映射与设备；节点 needs 加 `machines` 即可申请多机整卡，Host 会生成 `.dshex-run/remote.sh|launch.sh`
+    填 SSH、共享工作目录映射与设备；节点 needs 加 `machines` 即可申请多机整卡，Host 会生成 `.dshex-run/remote.sh|launch.sh`
     让 worker 远程执行（详见下方能力说明）。
     注意：local placement 仍机器亲和；fleet placement（V6）可由 coordinator 跨多台已注册的远程 GPU 机器发多机整卡 lease，
-    控制机无需 GPU，worker 通过 SSH/容器/NFS 远程执行。详细说明见 [docs/06 第 9/11/12 节](docs/06-multi-tenant-and-model-routing.md)。
+    控制机无需 GPU，worker 通过 SSH 直连远端机器执行。详细说明见 [docs/06 第 9/11/12 节](docs/06-multi-tenant-and-model-routing.md)。
 11. **其他**：失败节点 ↻ 重试；项目删除（可选清理 worktree）；`⋯` 菜单推送分支/tag；runs/检查器显示 token/成本；
    确定性超时 kill 后 GC 会异步生成 postmortem。
 
@@ -303,7 +301,7 @@ header 也始终保留原生打开按钮。复用同一 project.copilotSessionId
   每项可「恢复默认」，保存时不会把默认文本误存成覆盖。worker 前缀默认无额外前缀，Host 会在自定义
   基础提示词后追加规则/schema/快照。
 - 有枚举配置的字段都改为下拉：模型 provider/model（节点模型、项目角色模型、reviewers、modelOptions）、
-  推理强度、放置模式/容器 runtime 等；资源需求 key 从项目资源池下拉。自由文本（lens、id、tags、价格、
+  推理强度、放置模式/远端执行方式 等；资源需求 key 从项目资源池下拉。自由文本（lens、id、tags、价格、
   仓库路径、任务 prompt）保持输入。
 
 ## Windows 兼容性
@@ -319,27 +317,27 @@ Host 插件只用 Node 内置模块 + zod，主流程可运行在 Windows 上的
   `reaper: "unsupported"` / `reaperSupported: false` 和说明；GPU 验证仍执行。macOS 同理为 best-effort。
 - **远程 Fleet**：每个节点生成 `.dshex-run/remote.sh|launch.sh`（POSIX）、`remote.ps1|launch.ps1` 和
   `remote.cmd|launch.cmd`（Windows），以及跨平台 `runner.mjs`；worker 提示词按 Host 平台给出命令。
-  Windows 本机 worktree 路径（如 `C:\...`）必须通过 **Fleet pathMap** 映射到 Linux 容器内的
+  Windows 本机 worktree 路径（如 `C:\...`）必须通过 **Fleet pathMap** 映射到远端 Linux 机器上的
   POSIX/NFS 路径，否则 start 会明确报 `fleet_path_map_required`。
 - **自测**：临时文件使用 `os.tmpdir()`，不再硬编码 `/tmp`；demo 仓库路径可用
   `MIRL_DEMO_REPO` 环境变量或同级 `../metainfer-demo-repo`。
-- **已知边界**：Windows 上未经真实 GPU/SSH/容器 E2E 验证（开发机为 Linux）；remote fleet 的远端容器
+- **已知边界**：Windows 上未经真实 GPU/SSH E2E 验证（开发机为 Linux）；remote fleet 的执行机器
   仍假定 Linux + bash；Windows 本地进程残留检测弱于 Linux，建议上线前在目标 Windows 机器跑一遍
   `node --check host/*.js client.js`、`node scripts/selftest.mjs` 和一个本地 demo 项目。
 
 ## 多机多节点能力（V6 远程 GPU 舰队）
 
-适用场景：DSH Lab 跑在无 GPU 的控制机，GPU 在若干台服务器上；所有机器挂 NFS，训练在容器里，
-控制机可通过 SSH 登录 GPU 机器并进入容器。V6 已支持：
+适用场景：DSH Lab 跑在无 GPU 的控制机，GPU 在若干台服务器上；所有机器挂 NFS，
+控制机通过 SSH 直连 GPU 机器执行训练。V6 已支持：
 
-- 集群设置里配置 **Fleet（SSH + 容器 + NFS）**：机器、SSH、容器、设备、pathMap；
+- 集群设置里配置 **Fleet（SSH + NFS）**：机器、SSH、直连方式（`container.runtime: "none"`）、设备、pathMap；
 - 节点声明 `needs: {gpu: 4, machines: 2}`：Host **先**向 coordinator 申请跨机整卡 lease（不足则整个请求排队），
   **再**在 worktree 生成 `.dshex-run/remote.sh` / `.dshex-run/launch.sh`（注入 rank/world size/GPU/master 环境），
-  worker 通过包装器 SSH 进远端容器执行 GPU 程序；
-- worktree 在 NFS 上，容器能看到同一份代码；`.dshex-run/` 已被 git exclude，不会进入实验 commit；
+  worker 通过包装器 SSH 到租到的机器执行 GPU 程序；
+- worktree 在 NFS 上，各台机器能看到同一份代码；`.dshex-run/` 已被 git exclude，不会进入实验 commit；
 - 支持单机多卡、单机多节点、单节点跨多机（torchrun/MPI 风格启动）。
 
-仍有限制：worker agent 本身仍在控制机（只有 GPU 命令远程执行）；容器/SSH 需预先配置；远端进程不会因 lease
+仍有限制：worker agent 本身仍在控制机（只有 GPU 命令远程执行）；SSH 和机器原生运行环境需预先配置；远端进程不会因 lease
 到期被自动 kill；项目 DAG 仍为单 DSH 本地存储（无跨 DSH 项目联邦）；不支持 K8s/Slurm 编排。
 详见 [docs/06 第 11 节](docs/06-multi-tenant-and-model-routing.md)。
 

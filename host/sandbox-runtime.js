@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { attemptKey as keyOf, applyUsage, closeAttempt, deadlinePassed, isTerminal, lifecycleFault,
   notifyTerminal, openAttempt, sameOwner, scopeOf, settleAttempt, stopStatus } from './runtime/attempt-lifecycle.js';
 import { isDeepStrictEqual } from 'node:util';
-import { sandboxAdmissionBlock } from './sandbox-state.js';
+import { sandboxAdmissionBlock, unusedSandboxPermit } from './sandbox-state.js';
+import { cleanupCandidate, reviewedRelease } from './sandbox-reconciliation.js';
 import { isAutoGenerationCurrent } from './dispatch/project-request.js';
 import { isRunnableNode } from './kernel/runnable.js';
 import { startActivation } from './subagent-compat.js';
@@ -122,6 +123,9 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
     return binding?.verifiedClean === true && ['released', 'noCapacity'].includes(binding.state)
       && binding.cancelRequested !== true && !uncertain(binding);
   }
+  function cleanForSettlement(node) {
+    return bindingClean(node.sandbox) || reviewedRelease(node);
+  }
   function matchesBinding(binding, entry) {
     return binding && binding.bindingId === entry.bindingId && binding.sessionId === entry.sessionId
       && binding.attempt === entry.attempt && binding.profile === entry.execution.sandboxProfile
@@ -144,7 +148,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       }
       entry.bindingId ??= binding.bindingId;
       if (!matchesBinding(binding, entry)) return { verifiedClean: false, code: 'NO_CLEANUP_PROOF' };
-      if (!bindingClean(binding)) {
+      if (!cleanForSettlement(current.node)) {
         // Releasing the container must never erase an unknown prior command.
         if (entry.recovering && binding.verifiedClean && uncertain(binding)) return { verifiedClean: false, code: 'CLEANUP_UNRESOLVED' };
         released = await backend.release(current.project, current.node);
@@ -162,7 +166,13 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       if (noAcquire) {
         check((entry.recovering || entry.acquireStarted === false) && isDeepStrictEqual(n.sandbox, binding), 'Acquire boundary changed.');
         if (n.sandbox && n.sandbox.attempt !== n.currentAttempt) delete n.sandbox;
+        if (entry.rechecking) {
+          check(unusedSandboxPermit(n) && n.rev === entry.recheckRev && n.sandboxGate?.code === 'PREFLIGHT_BLOCKED',
+            'Preflight gate changed during operator recheck.');
+          delete n.resourceWait;
+        }
         n.hostBudgetCleanup = { phase: 'before-acquire', leaseId: entry.lease.leaseId,
+          ...(entry.rechecking ? { rechecked:true } : {}),
           attempt: n.currentAttempt ?? 0, sessionId: n.sessionId, verifiedClean: true, at: clock() };
       } else {
         if (!bindingClean(n.sandbox) && entry.recovering && isDeepStrictEqual(n.sandbox, binding)
@@ -170,8 +180,9 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
           // Persist only the physical ACK, retaining the Host's operation ledger.
           n.sandbox = { ...n.sandbox, state: 'released', verifiedClean: true, cancelRequested: false };
         }
-        check(matchesBinding(n.sandbox, entry) && bindingClean(n.sandbox), 'No fresh physical release proof.');
+        check(matchesBinding(n.sandbox, entry) && cleanForSettlement(n), 'No fresh physical release proof.');
       }
+      if (n.dispatchHold && !isSelfCleanupHold(n.dispatchHold)) return;
       delete n.resourcesHeld; n.deadlineAt = null;
       if (isSelfCleanupHold(n.dispatchHold)) delete n.dispatchHold;
       delete n.sandboxGate;
@@ -188,7 +199,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       commit: async ({ clean }) => {
         if (!clean || (!entry.lease && !entry.claim)) return;
         await change(entry, 'node/sandbox_released', n => {
-          check(!n.sandbox || bindingClean(n.sandbox), 'Physical cleanup no longer confirmed.');
+          check(!n.sandbox || cleanForSettlement(n), 'Physical cleanup no longer confirmed.');
           delete n.admission; delete n.claim;
         });
       },
@@ -431,6 +442,33 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       return response(entry, 'held', { code: error.code ?? 'SANDBOX_START_FAILED' });
     }
   }
+  // Manual start only. A blocked permit has no execution lifetime to resume;
+  // return it through normal settlement and get a fresh lease and deadline.
+  const rechecks = new Set();
+  async function recheckPreflight(projectId, nodeId) {
+    const key = keyOf(projectId, nodeId), { project, node } = snapshot(projectId, nodeId);
+    const lease = node.admission;
+    const entry = { key, projectId, nodeId, lease, owner: scopeOf(node), claim:node.claim,
+      attempt:node.currentAttempt, sessionId:node.sessionId, phase:'preflight', acquireStarted:false,
+      rechecking:true, recheckRev:node.rev };
+    const blocked = () => response(entry, 'held', { code:'PREFLIGHT_BLOCKED' });
+    if (disposed || active.has(key) || rechecks.has(key) || !unusedSandboxPermit(node)
+      || sandboxAdmissionBlock(node) !== 'sandbox_gate:PREFLIGHT_BLOCKED'
+      || (node.resourceWait && node.resourceWait.backend !== 'opensandbox-guard')) return blocked();
+    rechecks.add(key);
+    try {
+      if (!await admission.verify(project, node, lease, node.claim.decisionId)) return blocked();
+      let result;
+      try { result = await backend.preflight(lease.profile); }
+      catch (error) { return response(entry, 'held', {code:'PREFLIGHT_BLOCKED', reason:String(error.message ?? error).slice(0,1000)}); }
+      const current = snapshot(projectId, nodeId);
+      if (result?.ready !== true || disposed || active.has(key) || !isDeepStrictEqual(node, current.node)
+        || !await admission.verify(current.project, current.node, lease, node.claim.decisionId)) return blocked();
+      const retired = await cleanup(entry);
+      if (!retired.released || disposed) return response(entry, 'held', {code:retired.reason ?? 'START_REVOKED'});
+      return await admission.request(projectId, nodeId, {});
+    } finally { rechecks.delete(key); }
+  }
   async function terminate(projectId, nodeId, kind, payload = {}) {
     check(['cancel', 'timeout', 'failure', 'resource_lost', 'dispose'].includes(kind), 'Sandbox preemption/continuation is unsupported.');
     const entry = active.get(keyOf(projectId, nodeId));
@@ -518,7 +556,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       for (const stored of store.listNodes(project.id)) {
         if (!isSandbox(stored) || !['completed', 'failed', 'cancelled'].includes(stored.status)) continue;
         const binding = stored.sandbox;
-        const physicallyClean = bindingClean(binding);
+        const physicallyClean = cleanForSettlement(stored);
         if (!binding && !stored.admission && !stored.claim && !stored.hostBudgetReservation) { orphanRelease.delete(keyOf(project.id, stored.id)); continue; }
         const needsLogical = Boolean(
           stored.admission
@@ -550,9 +588,33 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
             execution: clone(stored.execution), lease: clone(stored.admission), claim: clone(stored.claim),
             needs: clone(stored.needs), timeboxMs: stored.timeboxMs, bindingId: binding?.bindingId,
             recovering: true, phase: 'recovering' };
-          if (stored.dispatchHold && !isSelfCleanupHold(stored.dispatchHold)) continue;
           if (stored.claim && (!stored.admission || stored.claim.leaseId !== stored.admission.leaseId)) continue;
           if (entry.lease && (entry.lease.projectId !== project.id || entry.lease.nodeId !== stored.id || entry.lease.profile !== stored.execution.sandboxProfile)) continue;
+          if (stored.dispatchHold && !isSelfCleanupHold(stored.dispatchHold)) {
+            // An operator dispatch hold is not a reason to keep a finished
+            // container alive. Record only the physical receipt; never settle
+            // the permit, claim, or budget on the operator's behalf.
+            if (stored.dispatchHold.reason === 'sandbox_held' && stored.dispatchHold.by === 'operator'
+                && !stored.sandboxGate && binding?.state === 'ready' && binding.verifiedClean === false && !uncertain(binding)) {
+              const receipt = await physical(entry);
+              if (!receipt.verifiedClean) throw new Error(receipt.code);
+              orphanRelease.delete(key);
+            }
+            continue;
+          }
+          if (!physicallyClean && binding?.verifiedClean && uncertain(binding) && backend.reviewedCleanup) {
+            const review = await backend.reviewedCleanup(stored);
+            if (review) {
+              await change(entry, 'node/sandbox_resource_reviewed', n => {
+                check(!disposed && isDeepStrictEqual(cleanupCandidate(n), review), 'Sandbox cleanup evidence changed.');
+                n.sandboxCleanupReview = clone(review);
+              });
+            } else if (stored.dispatchHold?.code === 'CLEANUP_UNRESOLVED') {
+              // A recorded unknown needs human review, not repeated identical
+              // kernel writes or Bridge calls. Recheck the receipt next sweep.
+              continue;
+            }
+          }
           const result = await settle(entry);
           if (!result.released) throw new Error(result.reason ?? 'SANDBOX_RELEASE_UNCONFIRMED');
           orphanRelease.delete(key);
@@ -571,5 +633,5 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
     await Promise.all([...active.values()].map(entry => terminateEntry(entry, 'dispose').catch(error => lifecycleFault('sandbox-dispose', error, entry))));
   }
   return { isSandbox, has: (projectId, nodeId) => active.has(keyOf(projectId, nodeId)), start, terminate, tick, pumpLeases, dispose,
-    sweepOrphanBindings, orphanBindings: () => [...orphanRelease].map(([key, row]) => ({ key, ...row })) };
+    recheckPreflight, sweepOrphanBindings, orphanBindings: () => [...orphanRelease].map(([key, row]) => ({ key, ...row })) };
 }

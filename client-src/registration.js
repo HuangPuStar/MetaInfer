@@ -149,7 +149,7 @@ if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
   exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks };
   exported.__components = {
     LandingScreen,
-    CreateProjectWizard,
+    CreateProjectWizard, IntakeModal, DevicePolicyFields,
     MetainferLabPage,
     NodeTraceSection,
     DagCanvas,
@@ -193,7 +193,7 @@ if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
     OperatorCredentialBanner,
   };
   exported.__testing = {
-    readDevicePolicy, parseDeviceList, deviceDemandIssue, devicePolicyDraft, settingsDraftOf, settingsConfigFromDraft,
+    autoPauseLabelKeyOf, readDevicePolicy, parseDeviceList, deviceDemandIssue, devicePolicyDraft, settingsDraftOf, settingsConfigFromDraft,
     LAB_ROUTE_STORAGE_KEY,
     readBootLabRoute,
     restoreBootLabRoute,

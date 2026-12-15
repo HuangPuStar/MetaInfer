@@ -1,4 +1,5 @@
 /** Targeted kernel CAS for logical Host quota; never edits physical bindings. */
+import { operationsUnresolved } from '../sandbox-reconciliation.js';
 import { isDeepStrictEqual } from 'node:util';
 const plain = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const reject = (code, message) => ({ok:false,code,message});
@@ -18,11 +19,10 @@ export function createHostBudgetWriter({store,kernel}) {
         || expected.projectRev!==project.revision || expected.currentAttempt!==(node.currentAttempt??0)
         || expected.sessionId!==node.sessionId || (expected.reservationId??null)!==(old?.reservationId??null)) return reject('stale','Budget owner/revision changed.');
       if (reservation===null) {
-        const operations=node.sandbox?.operations;
         if (node.status==='running' || node.claim || node.admission || node.sandboxGate || node.resourcesHeld!==undefined
           || (node.lease && !(node.lease.state==='released' && node.lease.verifiedClean===true))
           || node.termination?.verifiedClean===false || node.sandbox?.cancelRequested===true || node.dispatchHold?.reason==='sandbox_held'
-          || (operations!==undefined && (!plain(operations) || Object.values(operations).some(op=>op?.state!=='completed')))
+          || operationsUnresolved(node)
           || (node.sandbox?.bindingId && (node.sandbox.verifiedClean!==true || !['released','noCapacity'].includes(node.sandbox.state)))) return reject('budget_held','Owner still holds work, admission or uncertainty.');
       } else {
         if (reservation.projectId!==project.id || reservation.nodeId!==node.id

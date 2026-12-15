@@ -53,7 +53,9 @@ function identityLabel(hex) {
 const target = freeze({ ...record, ...config, targetIdentity, identityLabel: identityLabel(targetIdentity),
   configSha256: '6bdd182622353250a8d150e2892fb3072af360e7aff4f43adf4bfc7d43bc7f56',
   codeSha256: {
-    'bridge.py': '5cfed6d84a7e2ddfa071eac6c91965c8e655e23760c6c8110b0ee1e0d9104176',
+    // Station 19 r4 excludes .git during collection. All other code pins and
+    // the catalog (including historical ownership) remain unchanged.
+    'bridge.py': 'c5b2db75787ef3eef876473fa574e02fa2e2c782c1cf36e1d708c21b55d31fc8',
     'adapter/dcu_adapter.py': '915841e1218269f855c715dc83164de11a6c0cebf6fbd85eda4e2d14d5e7301f',
     'adapter/launch.py': 'b3f0b0890a3aae9c6ef2e5d95f686ed046811261f92c075482b1d785d38fd55a',
     'remote-runtime/target_config.py': 'f49a43317106ccae7a32cb2844c185105cb7c3a63cec326d098431a3ea4e2612',

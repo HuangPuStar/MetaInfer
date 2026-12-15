@@ -287,15 +287,15 @@ export function buildBranchReport({ branchId, nodes = [], inputNodes = null, buc
   }
   const selected = selectedNewestFirst.reverse();
   const compact = compactNewestFirst.reverse();
-  const verified = compact.filter((node) => node.status === 'completed')
+  const verified = compact.filter((node) => node.status === 'completed' && node.report?.success !== false)
     .map((node) => ({ nodeId: node.id, hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160), confidence: Number(node.report?.confidence ?? node.confidence ?? 0) }));
-  const ruledOut = compact.filter((node) => node.status === 'failed' || node.status === 'cancelled')
+  const ruledOut = compact.filter((node) => node.status === 'failed' || node.status === 'cancelled'
+    || (node.status === 'completed' && node.report?.success === false))
     .map((node) => ({ nodeId: node.id, hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160), reason: nodeFailureReason(node, 160) }));
   const candidates = compact.filter((node) => node.status === 'proposed' || node.status === 'planned')
     .map((node) => ({ nodeId: node.id, title: text(node.title, 120), textOnly: true }));
   const active = compact.some((node) => node.status === 'running' || node.status === 'planned' || node.status === 'proposed');
-  const terminalFailures = compact.filter((node) => node.status === 'failed' || node.status === 'cancelled').length;
-  const health = active ? (terminalFailures >= compact.length && compact.length > 0 ? 'dead' : 'healthy') : (compact.length > 0 && terminalFailures === compact.length ? 'dead' : 'watch');
+  const health = active ? 'healthy' : (compact.length > 0 && ruledOut.length === compact.length ? 'dead' : 'watch');
   const evidence = compact.filter((node) => node.status === 'completed' && typeof node.report?.summary === 'string' && node.report.summary.length > 0)
     .slice(0, 5)
     .map((node) => ({ nodeId: node.id, field: 'report.summary', quote: text(node.report.summary, 80) }));
@@ -531,7 +531,8 @@ export function buildHierarchyReview({ project, nodes = [], now = Date.now() }) 
     .map((node) => ({ nodeId: node.id, branchId: rootOf(node.id), eventKey: branchEventKey(node), status: node.status }))
     .filter((event) => !reviewedEvents.has(event.eventKey));
   const completed = present.filter((node) => node.status === 'completed').length;
-  const coveredCompleted = reports.reduce((sum, report) => sum + report.verified.length, 0);
+  const coveredCompleted = reports.reduce((sum, report) => sum + report.verified.length
+    + report.ruledOut.filter(row => byId.get(row.nodeId)?.status === 'completed').length, 0);
   return {
     enabled: true,
     generatedAt: now,

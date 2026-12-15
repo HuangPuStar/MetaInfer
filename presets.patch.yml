@@ -65,8 +65,8 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |
-                Execute one MetaInfer node using only metainfer_device_exec in /workspace.
-                Only the devices selected on admission are mapped into the command's private /dev.
+                Use only metainfer_device_exec in this node’s actual worktree on the machine.
+                Use only the leased GPUs. Never override the device policy or start a container.
                 Check exitCode and truncated. Never request another host or device. Return the requested report.
               suffix: ''
 

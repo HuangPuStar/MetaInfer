@@ -5,6 +5,7 @@ import { startActivation } from '../subagent-compat.js';
 import { resolveModelSelection } from '../models.js';
 import { newSessionId } from '../store.js';
 import { text } from './config.js';
+import { normalizeExecutionProfile, validateExecutionDemand } from '../execution.js';
 
 export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
 
@@ -331,9 +332,27 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
       throw new LabError('intake_incomplete', `missing required fields: ${missing.map((field) => field.label).join(', ')}`, 400);
     }
     const payload = intakePayload(draft);
+    // Execution is never a conversation-editable field. This also covers tool
+    // confirmations without a UI selection and schemas from an older client.
+    delete payload.executionProfile;
+    delete payload.config.execution;
+    if (options.config?.execution !== undefined) {
+      const { executionMode, execution, devicePolicy } = options.config;
+      const raw = execution?.profiles?.dsh;
+      if (!['local', 'cluster'].includes(executionMode) || !devicePolicy || execution?.defaultProfile !== 'dsh'
+        || raw?.driver !== 'dsh' || !Array.isArray(raw.requiredPythonModules)
+        || Object.keys(execution).some(key => !['defaultProfile', 'profiles'].includes(key))
+        || Object.keys(execution.profiles).length !== 1 || Object.keys(raw).some(key => !['driver', 'requiredPythonModules'].includes(key))) {
+        throw new LabError('bad_request', 'Intake accepts only native Python dependency checks for device-restricted Local or Cluster projects.', 400);
+      }
+      const profile = normalizeExecutionProfile(raw);
+      validateExecutionDemand({ executionMode, devicePolicy }, { execution: profile, needs: options.needs });
+      payload.config.execution = { defaultProfile: 'dsh', profiles: { dsh: profile } };
+    }
     // Confirm the visible form selection, not a value inferred by the intake agent.
     if (options.config?.executionMode !== undefined) {
       payload.config.executionMode = options.config.executionMode;
+      delete payload.config.devicePolicy;
       if (Object.hasOwn(options.config,'devicePolicy')) payload.config.devicePolicy = options.config.devicePolicy;
       if (options.config.resourcePools?.gpu !== undefined) payload.config.resourcePools = {
         ...payload.config.resourcePools, gpu: options.config.resourcePools.gpu,

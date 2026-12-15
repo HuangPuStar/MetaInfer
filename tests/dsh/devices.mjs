@@ -80,7 +80,9 @@ test('no downgrade to unpinned, remote, count-only or alternate execution',()=>{
 });
 test('CPU-only restricted workers get no accelerator bind',()=>{
   const cmd=deviceCommand('/workspace',[],'true');
-  assert.ok(!cmd.includes('--dev-bind'));assert.ok(cmd.includes('--clearenv'));assert.ok(cmd.includes('--unshare-all'));
+  assert.ok(!cmd.some(arg=>arg.startsWith('--property=DeviceAllow=')));
+  assert.ok(cmd.includes('--property=DevicePolicy=closed'));assert.ok(cmd.includes('CUDA_VISIBLE_DEVICES='));
+  assert.doesNotMatch(cmd.join(' '),/bwrap|--unshare|docker|podman/);
   assert.throws(()=>deviceCommand('/workspace',[{index:5,kind:'dcu',file:'/dev/dri/renderD132'}],'true'));
 });
 test('Fleet recovery refuses an unconfirmed or wrong-owner receipt',async()=>{

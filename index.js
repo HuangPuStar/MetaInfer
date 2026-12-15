@@ -236,7 +236,7 @@ export async function apply(ctx, config = {}) {
     brokerMaps.delete(projectId);
     brokerInitializations.delete(projectId);
   }
-  const hostAdmission = createHostAdmission({ store, kernel, budget: hostBudget, brokersFor, cluster, deviceLedger, drainDevice:deviceWorker.drainDevice,
+  const hostAdmission = createHostAdmission({ store, kernel, budget: hostBudget, brokersFor, cluster, deviceLedger, preflightDevice:deviceWorker.preflight, drainDevice:deviceWorker.drainDevice,
     confirmRemoteCleanup: createFleetVerifier({ctx, cluster, readNode}),
     start: (projectId, nodeId, options) => runtime.start(projectId, nodeId, options) });
 

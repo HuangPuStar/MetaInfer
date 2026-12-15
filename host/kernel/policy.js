@@ -178,6 +178,11 @@ export const PRESET_POLICIES = Object.freeze({
     allowed: Object.freeze([...READ, ...DAG]),
     note: 'workers read state and navigate the DAG; they never change the lab',
   }),
+  'lab-device-worker': Object.freeze({
+    kind: 'worker',
+    allowed: Object.freeze([]),
+    note: 'native device worker uses metainfer_device_exec only; no lab tool actions',
+  }),
   'lab-sandbox-worker-v2': Object.freeze({
     kind: 'worker',
     allowed: Object.freeze([]),

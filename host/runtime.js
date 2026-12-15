@@ -347,6 +347,10 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     }
     validateExecutionDemand(preProject.config, preNode);
     if (!isAutoGenerationCurrent(preProject, options.autoGeneration)) throw new LabError('auto_stopped', 'This auto run has stopped.', 409);
+    if (!options.lease && !options.decisionId && options.recheckPreflight === true && options.autoGeneration == null
+      && needsSandbox(preNode) && preNode.sandboxGate?.code === 'PREFLIGHT_BLOCKED') {
+      return sandboxLane().recheckPreflight(projectId, nodeId);
+    }
     if (!options.lease && !options.decisionId) return hostAdmission.request(projectId, nodeId, options);
     const lease = options.lease;
     if (!lease || !options.decisionId || lease.projectId !== projectId || lease.nodeId !== nodeId
@@ -443,7 +447,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     await hostChange(planned, 'node/cancelled', current => {
       current.status = 'cancelled'; delete current.resourceWait;
       current.timestamps = { ...(current.timestamps ?? {}), completedAt: Date.now() };
-    }, options);
+    }, { ...options, causeId: options.causeId ?? `cancel:${projectId}:${nodeId}:${node.rev ?? 0}` });
     if (node.hostBudgetReservation?.brokerId === 'cluster') await hostAdmission.cancelQueued?.(projectId, nodeId);
     return { node: hostCopy(requireNode(projectId, nodeId)), revision: requireProject(projectId).revision };
   }

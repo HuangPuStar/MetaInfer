@@ -5,14 +5,17 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { candidates, selectionMatches } from './device-policy.js';
 import { reportFault } from '../observability/faults.js';
-const executable = '/usr/bin/bwrap';
 function unavailable(message) { throw Object.assign(new Error(message), { code: 'device_unavailable' }); }
-export function requireDeviceRunner() {
+function trustedRunner(file) {
   if (process.platform !== 'linux') unavailable('Physical device selection requires a Linux worker.');
-  const bin = lstatSync(executable);
+  const bin = lstatSync(file);
   if (!bin.isFile() || bin.uid !== 0 || (bin.mode & 0o022)) unavailable('Untrusted device runner.');
-  accessSync(executable, constants.X_OK);
-  return executable;
+  accessSync(file, constants.X_OK);
+  return file;
+}
+export function requireDeviceRunner() {
+  trustedRunner('/usr/bin/systemctl');
+  return trustedRunner('/usr/bin/systemd-run');
 }
 function character(file) {
   try {
@@ -33,7 +36,8 @@ export function discoverPhysical(index) {
     if (!/^\w{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$/i.test(bdf) || !character('/dev/kfd')
       || readFileSync(`${drm}/dev`, 'utf8').trim() !== `226:${minor}`
       || render.rdev !== (226 * 256 + minor % 256 + Math.floor(minor / 256) * 1048576)) unavailable('Unverified DCU render node.');
-    return { index, kind:'dcu', bdf, ...render };
+    const hygon = readFileSync(`${drm}/device/vendor`, 'utf8').trim() === '0x1d94';
+    return { index, kind:'dcu', bdf, ...render, ...(hygon ? { hygon } : {}) };
   }
   if (nvidia) {
     if (nvidia.rdev !== (195 * 256 + index % 256 + Math.floor(index / 256) * 1048576)

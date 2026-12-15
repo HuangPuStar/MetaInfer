@@ -14,7 +14,7 @@ import { formatLocalLeaseConstraint } from './merge.js';
 import { attemptKey as keyOf, lifecycleFault, openAttempt, scopeOf as hostScope } from './attempt-lifecycle.js';
 
 const hostCopy = structuredClone;
-const DEVICE_INSTRUCTION = 'This task is device-restricted. Use only metainfer_device_exec for shell and file operations in /workspace, not the host. Device IDs are remapped automatically. Never override visibility.';
+const DEVICE_INSTRUCTION = 'Run directly in this node’s machine worktree. Use only metainfer_device_exec for shell and file operations. The lease controls GPU access; physical IDs are listed in METAINFER_PHYSICAL_DEVICES. Do not override visibility, change device assignments, start containers, or leave background processes.';
 const WIP_CHECKPOINT_MS = 10 * 60_000;
 const MERGE_STALL_SWEEP_MS = 60_000;
 
@@ -301,6 +301,11 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
         if (node.kind === 'merge' || rawAdmissionLease.devicePolicy || rawAdmissionLease.placement === 'fleet') throw new LabError('unsupported', 'External execution requires a local non-merge Host attempt', 409);
         await assertClusterHostPermitLive(entry);
         return await startExternalNode(project, hostLive(entry), execution, entry);
+      }
+      if (rawAdmissionLease.devicePolicy && hostAdmission.preflightDevice) {
+        await assertClusterHostPermitLive(entry);
+        await hostAdmission.preflightDevice(hostCopy(hostLive(entry)), entry.controller.signal);
+        hostLive(entry);
       }
       const anchor = await ensureAnchor(project, hostLive(entry)); hostLive(entry);
       let remotePrompt = '';

@@ -1,5 +1,6 @@
 /** Shared interpretation of physical ownership versus unresolved admission/results. */
 import { isSandboxProfile } from './sandbox-targets.js';
+import { reviewedRelease } from './sandbox-reconciliation.js';
 export function sandboxProfileOf(node) {
   return node?.execution?.sandboxProfile ?? null;
 }
@@ -13,6 +14,20 @@ export function holdsResources(node) {
   const binding = bindingOf(node);
   if (binding) return binding.verifiedClean !== true;
   return false; // a logical admission/gate is not a physical allocation
+}
+
+// Match an unused, committed reservation, not just a missing remote binding.
+export function unusedSandboxPermit(node) {
+  const a = node?.admission, r = node?.hostBudgetReservation;
+  return node?.status === 'planned' && !node.lease && node.resourcesHeld === undefined && !node.hostBudgetGate
+    && !node.dispatchHold && !node.sandbox && !node.termination && a?.broker === 'sandbox-admission'
+    && a.projectId === node.projectId && a.nodeId === node.id && a.profile === sandboxProfileOf(node)
+    && a.forAttempt === (node.currentAttempt ?? 0) + 1 && Boolean(a.leaseId) && Boolean(a.launchGeneration)
+    && node.claim?.broker === a.broker && node.claim.leaseId === a.leaseId && Boolean(node.claim.decisionId)
+    && r?.state === 'bound' && r.effectStarted === false && r.brokerId === a.broker && r.bound?.brokerId === a.broker
+    && r.bound.leaseId === a.leaseId && r.bound.launchGeneration === a.launchGeneration
+    && r.bound.attempt === undefined && r.bound.sessionId === undefined && r.forAttempt === a.forAttempt
+    && r.baseAttempt === (node.currentAttempt ?? 0) && r.baseSessionId === (node.sessionId ?? null);
 }
 
 export function sandboxAdmissionBlock(node) {
@@ -33,6 +48,7 @@ export function sandboxAdmissionBlock(node) {
   // The newest completed release must never erase an older command Unknown.
   const operations = binding?.operations ?? {};
   if (!operations || typeof operations !== 'object' || Array.isArray(operations)) return 'sandbox_operation_unknown';
+  if (binding && reviewedRelease(node)) return null;
   for (const operation of Object.values(operations)) {
     if (operation?.state !== 'completed') return operation?.state === 'intent' ? 'sandbox_operation_pending' : 'sandbox_operation_unknown';
   }
@@ -41,7 +57,8 @@ export function sandboxAdmissionBlock(node) {
     // Only a positive, attempt- and lease-specific proof from this runtime
     // can release an unused permit. Missing bindings alone never suffice.
     const proof = node.hostBudgetCleanup;
-    const noAcquire = ['failed', 'cancelled'].includes(node.status)
+    const noAcquire = (['failed', 'cancelled'].includes(node.status)
+      || (proof?.rechecked === true && unusedSandboxPermit(node)))
       && proof?.verifiedClean === true && proof.phase === 'before-acquire'
       && proof.leaseId === node.admission.leaseId && Boolean(proof.leaseId)
       && proof.attempt === (node.currentAttempt ?? 0) && proof.sessionId === node.sessionId;

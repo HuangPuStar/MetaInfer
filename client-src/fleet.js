@@ -1,4 +1,4 @@
-/** Remote GPU fleet editor (SSH + containers + NFS path maps). */
+/** Remote GPU fleet editor (direct SSH, legacy containers and NFS path maps). */
 function FleetEditor({ fleet, open, onToggle, onField, onMachine, onAddMachine, onRemoveMachine, onDevice, onAddDevice, onRemoveDevice, onPath, onAddPath, onRemovePath, onLabel, onAddLabel, onRemoveLabel, t }) {
   const pathRows = (listField, machineKey, rows, keyPrefix) =>
     h(
@@ -132,32 +132,24 @@ function FleetEditor({ fleet, open, onToggle, onField, onMachine, onAddMachine, 
                     })),
                   h(LabField, { label: t('ws.clusterConfig.fleet.container.runtime') },
                     h(LabSelect, {
-                      value: machine.containerRuntime,
+                      value: machine.containerRuntime || 'docker',
                       ariaLabel: t('ws.clusterConfig.fleet.container.runtime') + ' ' + machine.key,
-                      options: CLUSTER_FLEET_RUNTIMES.map((runtime) => ({ value: runtime, label: runtime })),
+                      options: CLUSTER_FLEET_RUNTIMES.map((runtime) => ({
+                        value: runtime, label: runtime === 'none' ? t('ws.clusterConfig.fleet.direct') : runtime,
+                      })),
                       onChange: (event) => onMachine(machine.key, 'containerRuntime', event?.target.value),
                     })),
                   machine.containerRuntime === 'none'
                     ? h('p', { className: 'rl-hint' }, t('ws.clusterConfig.fleet.baremetal.hint'))
-                    : null,
-                  h(LabField, { label: t('ws.clusterConfig.fleet.container.name') },
-                    h(LabInput, {
-                      value: machine.containerName,
-                      ariaLabel: t('ws.clusterConfig.fleet.container.name') + ' ' + machine.key,
-                      onChange: (event) => onMachine(machine.key, 'containerName', event?.target.value),
-                    })),
-                  h(LabField, { label: t('ws.clusterConfig.fleet.container.workdir') },
-                    h(LabInput, {
-                      value: machine.containerWorkdir,
-                      ariaLabel: t('ws.clusterConfig.fleet.container.workdir') + ' ' + machine.key,
-                      onChange: (event) => onMachine(machine.key, 'containerWorkdir', event?.target.value),
-                    })),
-                  h(LabField, { label: t('ws.clusterConfig.fleet.container.user') },
-                    h(LabInput, {
-                      value: machine.containerUser,
-                      ariaLabel: t('ws.clusterConfig.fleet.container.user') + ' ' + machine.key,
-                      onChange: (event) => onMachine(machine.key, 'containerUser', event?.target.value),
-                    })),
+                    : h(React.Fragment, null,
+                        h('p', { className: 'rl-hint', role: 'status' }, t('ws.clusterConfig.fleet.legacyHint')),
+                        ...[['containerName', 'name'], ['containerWorkdir', 'workdir'], ['containerUser', 'user']].map(([field, key]) => {
+                          const label = t('ws.clusterConfig.fleet.container.' + key);
+                          return h(LabField, { key: field, label }, h(LabInput, {
+                            value: machine[field], ariaLabel: label + ' ' + machine.key,
+                            onChange: event => onMachine(machine.key, field, event.target.value),
+                          }));
+                        })),
                 ),
                 h(LabField, { label: t('ws.clusterConfig.fleet.container.env') },
                   h(LabTextarea, {

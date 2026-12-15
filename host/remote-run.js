@@ -48,17 +48,77 @@ function psQuote(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
-function buildMachineEntry(machine, group, node, fleet, rank, masterAddr) {
+const GPU_VISIBILITY_ENV = [
+  'CUDA_VISIBLE_DEVICES',
+  'HIP_VISIBLE_DEVICES',
+  'ROCR_VISIBLE_DEVICES',
+  'HYGON_VISIBLE_DEVICES',
+  'NVIDIA_VISIBLE_DEVICES',
+];
+
+function configuredFleetDevice(machine, deviceId) {
+  return (machine.devices ?? []).find(
+    (device) => device.id === deviceId || `${machine.machineId}:${device.id}` === deviceId,
+  );
+}
+
+function clusterConfigError(code, message) {
+  const error = new Error(`${code}: ${message}`);
+  error.code = code;
+  return error;
+}
+
+function validateNativeClusterMachine(machine, group) {
+  const runtime = machine.container?.runtime;
+  if (runtime !== 'none') {
+    throw clusterConfigError(
+      'cluster_native_required',
+      `fleet.machines[].container.runtime 必须显式设为 "none"（机器 "${machine.machineId}" 为 ` +
+      `${JSON.stringify(runtime ?? null)}）；显式 cluster 不会启动容器或回退宿主。`,
+    );
+  }
+  const visibility = Object.keys(machine.container?.env ?? {})
+    .filter((key) => GPU_VISIBILITY_ENV.includes(key));
+  if (visibility.length > 0) {
+    throw clusterConfigError(
+      'cluster_visibility_env_not_allowed',
+      `fleet.machines[].container.env 不允许覆盖可见卡变量（${visibility.join(', ')}，机器 ` +
+      `"${machine.machineId}"）；显式 cluster 按租约 localId 生成。`,
+    );
+  }
+  const seen = new Set();
+  if (!group.deviceIds?.length) throw clusterConfigError('cluster_native_device_invalid', '所选机器没有已分配的计算卡。');
+  for (const deviceId of group.deviceIds) {
+    const known = configuredFleetDevice(machine, deviceId);
+    if (!known) {
+      throw clusterConfigError(
+        'cluster_native_device_unknown',
+        `租约设备 "${deviceId}" 未在 fleet.machines[].devices 中配置（机器 "${machine.machineId}"）；` +
+        '显式 cluster 只使用已配置的 localId。',
+      );
+    }
+    const localId = String(known.localId ?? '');
+    if (!/^(?:0|[1-9]\d{0,3}|GPU-[a-fA-F0-9-]+)$/.test(localId) || seen.has(localId)) {
+      throw clusterConfigError(
+        'cluster_native_device_invalid',
+        `设备 "${deviceId}" 没有可用的 localId（机器 "${machine.machineId}"）；` +
+        '显式 cluster 只使用真实卡号。',
+      );
+    }
+    seen.add(localId);
+  }
+}
+
+function buildMachineEntry(machine, group, node, fleet, rank, masterAddr, nativeCluster) {
   const remoteWorktree = remotePathFor(machine, node.git.worktreePath, fleet.pathMap);
   const devices = (group.deviceIds ?? []).map((deviceId) => {
-    const known = (machine.devices ?? []).find(
-      (device) => device.id === deviceId || `${machine.machineId}:${device.id}` === deviceId,
-    );
+    const known = configuredFleetDevice(machine, deviceId);
     return {
       id: deviceId,
       localId: known?.localId ?? deviceId.split(':').pop(),
     };
   });
+  const visibleDevices = devices.map((device) => device.localId).join(',');
   return {
     rank,
     machineId: machine.machineId,
@@ -67,7 +127,8 @@ function buildMachineEntry(machine, group, node, fleet, rank, masterAddr) {
     container: machine.container,
     remoteWorktree,
     devices,
-    cudaVisibleDevices: devices.map((device) => device.localId).join(','),
+    cudaVisibleDevices: visibleDevices,
+    ...(nativeCluster ? { hipVisibleDevices: visibleDevices } : {}),
     masterAddr,
     masterPort: fleet.masterPort,
   };
@@ -99,9 +160,17 @@ function envPairs(machine, extra = {}) {
   const baseEnv = machine.container?.env !== undefined
     ? sanitizeEnvMap(machine.container.env)
     : sanitizeEnvMap(manifest.containerEnv);
+  if (manifest.nativeCluster) {
+    for (const key of ['CUDA_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'HYGON_VISIBLE_DEVICES', 'NVIDIA_VISIBLE_DEVICES']) {
+      delete baseEnv[key];
+    }
+  }
   const pairs = {
     ...baseEnv,
     CUDA_VISIBLE_DEVICES: machine.cudaVisibleDevices,
+    ...(manifest.nativeCluster
+      ? { HIP_VISIBLE_DEVICES: machine.hipVisibleDevices ?? machine.cudaVisibleDevices }
+      : {}),
     DSHEX_LEASE_ID: manifest.leaseId,
     DSHEX_MACHINE_ID: machine.machineId,
     DSHEX_RANK: String(machine.rank),
@@ -236,6 +305,7 @@ const LAUNCH_CMD = `@echo off
  */
 export async function prepareRemoteRun({ project, node, lease, cluster }) {
   const fleet = cluster.getFleetConfig();
+  const nativeCluster = project?.config?.executionMode === 'cluster';
   const machineConfigs = new Map((cluster.getFleetMachines() ?? []).map((machine) => [machine.machineId, machine]));
   const groups = Array.isArray(lease?.machines) && lease.machines.length > 0
     ? lease.machines
@@ -251,7 +321,8 @@ export async function prepareRemoteRun({ project, node, lease, cluster }) {
     if (!machine) {
       throw new Error(`fleet machine "${group.machineId}" is not configured on this DSH instance`);
     }
-    machines.push(buildMachineEntry(machine, group, node, fleet, rank, masterAddress));
+    if (nativeCluster) validateNativeClusterMachine(machine, group);
+    machines.push(buildMachineEntry(machine, group, node, fleet, rank, masterAddress, nativeCluster));
     rank += 1;
   }
   if (process.platform === 'win32') {
@@ -260,7 +331,9 @@ export async function prepareRemoteRun({ project, node, lease, cluster }) {
         throw new Error(
           `fleet_path_map_required: remote path "${machine.remoteWorktree}" is a local Windows path. ` +
           'Configure fleet.pathMap (or the machine pathMap) from the local worktree prefix to the ' +
-          'POSIX/NFS path visible inside the Linux container.',
+          (nativeCluster
+            ? 'POSIX/NFS path visible on the leased native host.'
+            : 'POSIX/NFS path visible inside the Linux container.'),
         );
       }
     }
@@ -279,6 +352,7 @@ export async function prepareRemoteRun({ project, node, lease, cluster }) {
     localWorktree: node.git.worktreePath,
     masterPort: fleet.masterPort,
     containerEnv,
+    ...(nativeCluster ? { nativeCluster: true } : {}),
     hostPlatform: process.platform,
     nodePath: process.execPath,
     machines,
@@ -296,6 +370,7 @@ export async function prepareRemoteRun({ project, node, lease, cluster }) {
     '',
     `Lease: ${lease?.leaseId ?? '(none)'} (expires ${lease?.expiresAt ? new Date(lease.expiresAt).toISOString() : 'unknown'})`,
     `Machines: ${machines.map((machine) => `${machine.machineId} (${machine.cudaVisibleDevices})`).join(', ')}`,
+    ...(nativeCluster ? ['Execution: native direct on every leased host (container.runtime=none); do not start containers.'] : []),
     '',
     'Do NOT SSH to machines outside this lease. Use:',
     '  POSIX:     ./.dshex-run/remote.sh <machineId> <command...>',
@@ -305,7 +380,9 @@ export async function prepareRemoteRun({ project, node, lease, cluster }) {
     '  Any:       node .dshex-run/runner.mjs remote <machineId> <command...>',
     '             node .dshex-run/runner.mjs launch \'<command with $DSHEX_* variables>\'',
     '',
-    'Environment on every machine: CUDA_VISIBLE_DEVICES, DSHEX_MACHINE_ID, DSHEX_RANK,',
+    nativeCluster
+      ? 'Environment on every machine: CUDA_VISIBLE_DEVICES, HIP_VISIBLE_DEVICES, DSHEX_MACHINE_ID, DSHEX_RANK,'
+      : 'Environment on every machine: CUDA_VISIBLE_DEVICES, DSHEX_MACHINE_ID, DSHEX_RANK,',
     'DSHEX_WORLD_SIZE, DSHEX_GPUS, DSHEX_MASTER_ADDR, DSHEX_MASTER_PORT.',
   ].join('\n');
   await writeFile(path.join(dir, 'README.md'), readme, 'utf8');
@@ -333,9 +410,25 @@ export async function prepareRemoteRun({ project, node, lease, cluster }) {
     '',
     '# Remote GPU execution (this node uses a remote fleet lease)',
     'This DSH host does not execute GPU work for this node. The leased machines are:',
-    ...machines.map((machine) => `- ${machine.machineId}${Object.keys(machine.labels ?? {}).length > 0 ? ` [${Object.entries(machine.labels).map(([key, value]) => `${key}=${value}`).join(', ')}]` : ''}: SSH ${machine.ssh.user}@${machine.ssh.host}, container ${machine.container.runtime}:${machine.container.name}, project dir ${machine.remoteWorktree}, CUDA_VISIBLE_DEVICES=${machine.cudaVisibleDevices}`),
+    ...machines.map((machine) => {
+      const labels = Object.keys(machine.labels ?? {}).length > 0
+        ? ` [${Object.entries(machine.labels).map(([key, value]) => `${key}=${value}`).join(', ')}]`
+        : '';
+      const execution = nativeCluster
+        ? 'native direct host (runtime=none)'
+        : `container ${machine.container.runtime}:${machine.container.name}`;
+      const visibility = nativeCluster
+        ? `CUDA_VISIBLE_DEVICES=${machine.cudaVisibleDevices}, HIP_VISIBLE_DEVICES=${machine.hipVisibleDevices}`
+        : `CUDA_VISIBLE_DEVICES=${machine.cudaVisibleDevices}`;
+      return `- ${machine.machineId}${labels}: SSH ${machine.ssh.user}@${machine.ssh.host}, ${execution}, project dir ${machine.remoteWorktree}, ${visibility}`;
+    }),
     '',
-    'Worktree files are on shared NFS storage, so the same paths are visible inside the containers.',
+    ...(nativeCluster
+      ? ['These leased machines are configured for native direct execution (container.runtime=none); run commands on the host, not in a container.']
+      : []),
+    nativeCluster
+      ? 'Worktree files are on shared NFS storage, so the same paths are visible on every leased native host.'
+      : 'Worktree files are on shared NFS storage, so the same paths are visible inside the containers.',
     'Use ONLY the generated wrappers (they contain the lease; do not ssh to other machines):',
     ...(process.platform === 'win32'
       ? [
@@ -350,8 +443,12 @@ export async function prepareRemoteRun({ project, node, lease, cluster }) {
           '- All machines concurrently: `./.dshex-run/launch.sh \'<command using $DSHEX_* env>\'`',
         ]),
     '  Available env: DSHEX_MACHINE_ID, DSHEX_RANK, DSHEX_WORLD_SIZE, DSHEX_GPUS,',
-    '  DSHEX_MASTER_ADDR, DSHEX_MASTER_PORT, CUDA_VISIBLE_DEVICES.',
-    'Example multi-machine torchrun (single quotes keep the variables for the remote container):',
+    nativeCluster
+      ? '  DSHEX_MASTER_ADDR, DSHEX_MASTER_PORT, CUDA_VISIBLE_DEVICES, HIP_VISIBLE_DEVICES.'
+      : '  DSHEX_MASTER_ADDR, DSHEX_MASTER_PORT, CUDA_VISIBLE_DEVICES.',
+    nativeCluster
+      ? 'Example multi-machine torchrun (single quotes keep the variables for the remote host):'
+      : 'Example multi-machine torchrun (single quotes keep the variables for the remote container):',
     ...(process.platform === 'win32'
       ? ['  node .dshex-run/runner.mjs launch \'torchrun --nnodes=$DSHEX_WORLD_SIZE --node_rank=$DSHEX_RANK --nproc_per_node=$DSHEX_GPUS --master_addr=$DSHEX_MASTER_ADDR --master_port=$DSHEX_MASTER_PORT train.py\'']
       : ['  ./.dshex-run/launch.sh \'torchrun --nnodes=$DSHEX_WORLD_SIZE --node_rank=$DSHEX_RANK --nproc_per_node=$DSHEX_GPUS --master_addr=$DSHEX_MASTER_ADDR --master_port=$DSHEX_MASTER_PORT train.py\'']),

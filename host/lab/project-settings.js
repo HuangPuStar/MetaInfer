@@ -222,7 +222,7 @@ export function createProjectSettings({
     // marked retryable (currently STALE_NO_WRITE, a proven benign race) gets one
     // bounded retry here so even a caller that never re-invokes startNode does
     // not observe a transient `held`.
-    const first = await runtime.start(projectId, nodeId);
+    const first = await runtime.start(projectId, nodeId, { recheckPreflight: true });
     const outcome = first?.startOutcome ?? null;
     if (outcome?.status === 'held' && outcome?.retryable === true) {
       await new Promise((resolve) => setTimeout(resolve, 100));

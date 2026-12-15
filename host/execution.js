@@ -70,7 +70,7 @@ export function executionCapabilities(env = process.env) {
   const sandboxProfile = siteDefaultSandboxProfile(env);
   return {
     defaultMode: sandboxProfile ? 'opensandbox' : 'local', sandboxProfile,
-    devicePolicy: true,
+    devicePolicy: true, directDeviceExecution: true, requiredPythonModules: true,
     sandboxDeviceSelection: Boolean(sandboxProfile && getSandboxTarget(sandboxProfile).deviceSelection),
     sandboxMaxPerNode: SANDBOX_MAX_GPUS, sandboxMaxMinutes: SANDBOX_MAX_MINUTES,
     sandboxPool: sandboxProfile ? getSandboxTarget(sandboxProfile).devices.length : 0,
@@ -107,6 +107,9 @@ export function validateExecutionDemand(config, node) {
     throw new LabError('bad_request', 'Invalid GPU request: multiple machines require at least one GPU per machine.', 400);
   }
   if (mode === 'local' && machines > 1) throw new LabError('bad_request', 'Local execution cannot span multiple machines.', 400);
+  if (node.execution?.requiredPythonModules && !config?.devicePolicy) {
+    throw new LabError('bad_request', 'requiredPythonModules requires a devicePolicy for native execution.', 400);
+  }
   if (node.execution?.runner === 'container') {
     if (node.execution.driver !== 'dsh' || node.execution.sandboxProfile !== undefined || node.kind === 'merge') {
       throw new LabError('bad_request', 'Container execution requires a DSH experiment without a sandbox target.', 400);
@@ -119,6 +122,16 @@ export function validateExecutionDemand(config, node) {
     }
     if (typeof node.execution.containerImage !== 'string' || !node.execution.containerImage) {
       throw new LabError('bad_request', 'Container execution requires containerImage.', 400);
+    }
+  }
+  // Do not silently reinterpret a saved isolation requirement as permission
+  // to run arbitrary code directly on the host.
+  if (mode === 'local' || mode === 'cluster') {
+    if (node.execution?.runner || node.execution?.containerImage) {
+      throw new LabError('execution_mode_mismatch', 'Local 与 Cluster 直接使用机器资源。请移除旧运行器和镜像设置；需要隔离请另建 OpenSandbox 项目。', 409);
+    }
+    if (config.devicePolicy && ['read-only','workspace-write'].includes(config.workerSandboxMode)) {
+      throw new LabError('execution_mode_mismatch', '指定物理卡需要在机器上直接执行，不能覆盖已配置的文件沙箱。请检查项目运行权限。', 409);
     }
   }
   if (profile !== undefined) {
@@ -183,6 +196,12 @@ export function normalizeExecutionProfile(raw) {
       throw new LabError('bad_request', 'sandboxMode must be read-only, workspace-write, or danger-full-access for codex driver', 400);
     }
   }
+  const modules = raw.requiredPythonModules;
+  if (modules !== undefined && (driver !== 'dsh' || raw.sandboxProfile !== undefined || !Array.isArray(modules)
+    || modules.length < 1 || modules.length > 16 || new Set(modules).size !== modules.length
+    || [...modules].some(name => typeof name !== 'string' || !/^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(name)))) {
+    throw new LabError('bad_request', 'requiredPythonModules must list 1–16 distinct Python module names for a device-restricted DSH runner.', 400);
+  }
   if (runner && !['bwrap', 'container'].includes(runner)) {
     throw new LabError('bad_request', 'execution runner must be bwrap or container', 400);
   }
@@ -215,6 +234,7 @@ export function normalizeExecutionProfile(raw) {
     ...(codexPath ? { codexPath } : {}),
     ...(sandboxMode ? { sandboxMode } : {}),
     ...(runner ? { runner } : {}),
+    ...(modules ? { requiredPythonModules: [...modules] } : {}),
     ...(containerImage ? { containerImage } : {}),
     ...(containerRuntime ? { containerRuntime } : {}),
     ...(containerNetwork ? { containerNetwork } : {}),

@@ -177,7 +177,9 @@ function CreateProjectWizard({ t, onCreated, embedded = false, capabilities }) {
         baseBranch: values.baseBranch || repoInfo.defaultBranch,
       });
       payload.config.resourcePools = collected.value;
-      payload.config.devicePolicy = readDevicePolicy(values, capabilities).policy;
+      const { policy, execution } = readDevicePolicy(values, capabilities);
+      payload.config.devicePolicy = policy;
+      if (execution) payload.config.execution = execution;
       const response = await api.createProject(payload, controller.signal, t);
       const record = asObject(response);
       const project = record?.project !== null && typeof record?.project === 'object' ? record?.project : null;

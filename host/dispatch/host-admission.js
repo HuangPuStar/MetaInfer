@@ -1,3 +1,4 @@
+import { operationsUnresolved } from '../sandbox-reconciliation.js';
 import { reportFault } from '../observability/faults.js';
 /** Common manual/dispatch admission: logical Host budget, never physical GPU truth. */
 import { isDeepStrictEqual as equal } from 'node:util';
@@ -8,7 +9,7 @@ import { isRunnableNode } from '../kernel/runnable.js';
 import { checkLeaseSelection } from './device-policy.js';
 import { comparePriority } from '../kernel/priority.js';
 const copy=structuredClone;
-export function createHostAdmission({store,kernel,budget,brokersFor,start,cluster,deviceLedger,drainDevice,confirmRemoteCleanup,clock=Date.now}) {
+export function createHostAdmission({store,kernel,budget,brokersFor,start,cluster,deviceLedger,preflightDevice,drainDevice,confirmRemoteCleanup,clock=Date.now}) {
  const inflight=new Set(),effects=new Set();let pumping=false;
  const key=(p,n)=>p+'\0'+n;
  const read=(p,n)=>{const value=store.getNode(p,n);return value?copy(value):null;};
@@ -150,11 +151,8 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,cluste
   // admission/claim/lease/resourcesHeld are already cleared (only the durable
   // reservation remains), finalize directly via budget.release without ever
   // bypassing physical cleanup proof.
-  const sandboxOps = node.sandbox?.operations;
-  const sandboxOpsClean = sandboxOps === undefined || (sandboxOps !== null && typeof sandboxOps === 'object' && !Array.isArray(sandboxOps)
-    && Object.values(sandboxOps).every(op => op?.state === 'completed'));
   const physicalClean = node.sandbox?.verifiedClean === true && node.sandbox?.state === 'released'
-    && node.sandbox?.cancelRequested !== true && sandboxOpsClean;
+    && node.sandbox?.cancelRequested !== true && !operationsUnresolved(node);
   const hostClean = node.hostBudgetCleanup?.verifiedClean === true
     && node.hostBudgetCleanup.attempt === (node.currentAttempt ?? 0)
     && node.hostBudgetCleanup.sessionId === node.sessionId;
@@ -251,5 +249,5 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,cluste
    }
   } finally {pumping=false;}
  }
- return {request,verify,drainDevice,confirmRemoteCleanup,beforeEffects,release,finalize,canShrink,shrink,pumpLeases,cancelQueued,brokerIdFor};
+ return {request,verify,preflightDevice,drainDevice,confirmRemoteCleanup,beforeEffects,release,finalize,canShrink,shrink,pumpLeases,cancelQueued,brokerIdFor};
 }

@@ -211,7 +211,7 @@ function AutoStatusChip({ auto, project, pendingProposals, busy, onResume, onSto
     meta = t('ws.auto.cycles', { count: cycles, max: limits.maxCycles }) + (elapsed ? ' · ' + t('ws.auto.elapsed', { time: elapsed }) : '');
   } else if (status === 'paused') {
     label = t('ws.auto.paused');
-    meta = t(autoPauseLabelKeyOf(autoPauseReasonOf(auto)));
+    meta = [t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))), autoDecisionNoteOf(auto)].filter(Boolean).join(' · ');
   } else {
     label = t(autoWaitingLabelKeyOf(autoWaitingReasonOf(auto)));
     meta = t('ws.auto.viewPending') + ' ' + String(pendingProposals);

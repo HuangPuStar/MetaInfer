@@ -14,7 +14,14 @@ export function capacityOf(project, nodes, cluster = null) {
   const running = nodes.filter((node) => node.status === 'running');
   // Count a pending admission and a terminal cleanup hold once each, just as
   // the Host budget does. A display-only wait with no reservation is free.
-  const occupied = nodes.filter(n => holdsResources(n) || n.hostBudgetReservation || n.lease || n.admission || n.resourcesHeld);
+  const occupied = nodes.filter(n => {
+    if (holdsResources(n) || n.hostBudgetReservation || n.lease || n.resourcesHeld) return true;
+    // A preflight marker without a permit is not a reservation. Keep the
+    // gate itself (it still prevents dispatch), and count any actual owner.
+    if (n.status === 'planned' && n.sandboxGate && !n.claim && !n.sandbox
+      && n.admission?.broker === 'sandbox-admission' && !n.admission.leaseId && !n.admission.resources) return false;
+    return Boolean(n.admission);
+  });
   const held = {};
   for (const node of occupied) {
     for (const [key, amount] of Object.entries(node.resourcesHeld ?? node.hostBudgetReservation?.resources ?? node.admission?.resources ?? node.lease?.resources ?? node.needs ?? {})) {

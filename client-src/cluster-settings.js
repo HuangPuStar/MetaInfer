@@ -112,34 +112,14 @@ function ClusterConfigModal({ onClose, onApplied, t }) {
     setError('');
   };
   const addFleetMachine = () => {
-    fleetSeqRef.current += 1;
-    setState((previous) => ({
-      ...previous,
-      draft: Object.assign({}, previous.draft, {
-        fleet: Object.assign({}, previous.draft.fleet, {
-          machines: asArray(previous.draft.fleet.machines).concat([{
-            key: 'fleet-machine-' + fleetSeqRef.current,
-            machineId: 'gpu-node-' + String(asArray(previous.draft.fleet.machines).length + 1),
-            masterAddr: '',
-            sshHost: '',
-            sshUser: 'root',
-            sshPort: '22',
-            sshKeyPath: '',
-            sshOptions: '',
-            sshCommand: 'ssh',
-            containerRuntime: 'docker',
-            containerName: '',
-            containerWorkdir: '',
-            containerUser: '',
-            containerEnv: '',
-            devicesMode: 'auto',
-            devices: [],
-            pathMap: [],
-            advancedOpen: false,
-          }]),
-        }),
-      }),
-    }));
+    const sequence = ++fleetSeqRef.current;
+    setState((previous) => {
+      const fleet = previous.draft.fleet;
+      const machines = asArray(fleet.machines);
+      return { ...previous, draft: { ...previous.draft, fleet: {
+        ...fleet, machines: [...machines, newFleetMachineDraft(machines, sequence)],
+      } } };
+    });
     setError('');
     setSuccess('');
   };

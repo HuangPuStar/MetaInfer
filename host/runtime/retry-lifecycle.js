@@ -3,6 +3,7 @@ import { LabError } from '../git-engine.js';
 import { cleanModelRef, nextTierSelection } from '../models.js';
 import { isNonBlockingSuccessor } from '../kernel/runnable.js';
 import { sandboxAdmissionBlock } from '../sandbox-state.js';
+import { reviewedRelease } from '../sandbox-reconciliation.js';
 import { validateExecutionDemand } from '../execution.js';
 import { isAutoGenerationCurrent } from '../dispatch/project-request.js';
 import { reportFault } from '../observability/faults.js';
@@ -42,6 +43,18 @@ export function createRetryLifecycle({ store, kernel, requireProject, requireNod
       if (Number.isInteger(options.timeboxMs) && options.timeboxMs > 0) n.timeboxMs = options.timeboxMs;
       if (options.text) n.prompt = `${n.prompt ?? ''}\n\n# Additional instruction\n${options.text}`;
       validateExecutionDemand(project.config, n);
+      if (sandbox && n.sandboxCleanupReview) {
+        const last = n.attempts?.at(-1);
+        if (!reviewedRelease(n) || last.sandbox || last.sandboxCleanupReview || n.dispatchHold) {
+          throw new LabError('sandbox_held', 'Reviewed sandbox history changed; retry cannot overwrite it.', 409);
+        }
+        // Keep the original unknown results on the terminal attempt. The new
+        // attempt must not inherit either the binding or its review authority.
+        last.sandbox = n.sandbox;
+        last.sandboxCleanupReview = n.sandboxCleanupReview;
+        delete n.sandbox;
+        delete n.sandboxCleanupReview;
+      }
       n.status = 'planned'; n.report = null; n.deadlineAt = null;
       delete n.error; delete n.termination; delete n.executionThreadId; delete n.leaseTtlWarning; delete n.resourceWait;
       n.timestamps = { ...n.timestamps, lastActivityAt: Date.now(), completedAt: null };

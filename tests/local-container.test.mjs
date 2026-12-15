@@ -5,7 +5,6 @@ import {
   validateExecutionDemand,
   executionSnapshot,
   executionFingerprint,
-  resolveExecutionProfile,
 } from '../host/execution.js';
 import { normalizeConfig } from '../host/lab/config.js';
 import { containerCommand, containerRuntime } from '../host/dispatch/local-container.js';
@@ -63,11 +62,12 @@ test('container execution is part of the immutable execution fingerprint', () =>
   );
 });
 
-test('container demand requires one pinned DSH experiment with a GPU', () => {
+test('explicit Local and Cluster reject even valid container demands; snapshots remain readable', () => {
   const config = { executionMode: 'cluster', devicePolicy: POLICY };
   const node = { kind: 'experiment', needs: { gpu: 1 }, execution: PROFILE };
-  assert.doesNotThrow(() => validateExecutionDemand(config, node));
-  assert.doesNotThrow(() => validateExecutionDemand({ ...config, executionMode: 'local' }, node));
+  for (const executionMode of ['local','cluster']) {
+    assert.throws(() => validateExecutionDemand({ ...config, executionMode }, node), {code:'execution_mode_mismatch'});
+  }
   assert.throws(() => validateExecutionDemand({ executionMode: 'cluster' }, node), /device policy/);
   assert.throws(() => validateExecutionDemand(config, { ...node, needs: { gpu: 0 } }), /at least one GPU/);
   assert.throws(() => validateExecutionDemand(config, { ...node, needs: { gpu: 2 } }), /match|device/);
@@ -123,8 +123,8 @@ test('container command refuses ambiguous or unleased device mappings', () => {
   assert.throws(() => containerCommand('/data/worktree', [DCU], 'true', PROFILE, { name: 'bad name' }), /name/);
 });
 
-test('project config accepts and resolves a named container profile', () => {
-  const config = normalizeConfig({
+test('a container profile cannot silently turn into a native Cluster worker', () => {
+  assert.throws(() => normalizeConfig({
     executionMode: 'cluster',
     devicePolicy: POLICY,
     execution: {
@@ -139,17 +139,5 @@ test('project config accepts and resolves a named container profile', () => {
         },
       },
     },
-  });
-  assert.equal(config.execution.defaultProfile, 'local-container');
-  assert.equal(config.execution.profiles['local-container'].runner, 'container');
-  assert.equal(config.execution.profiles['local-container'].containerImage, IMAGE);
-  const resolved = resolveExecutionProfile({ config }, { executionProfile: 'local-container' });
-  assert.equal(resolved.profile, 'local-container');
-  assert.equal(resolved.runner, 'container');
-  assert.equal(resolved.containerImage, IMAGE);
-  assert.doesNotThrow(() => validateExecutionDemand(config, {
-    kind: 'experiment',
-    needs: { gpu: 1 },
-    execution: executionSnapshot(resolved),
-  }));
+  }), {code:'execution_mode_mismatch'});
 });

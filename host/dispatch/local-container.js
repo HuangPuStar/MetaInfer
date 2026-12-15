@@ -31,6 +31,22 @@ export function containerRuntime(execution, env = process.env) {
   return runtime;
 }
 
+// Use the binary and unguessable name from this call's original argv. A
+// revoked worker signal must not abort its own cleanup. --rm can win the race,
+// so an authoritative empty listing is required even if `rm` returned nonzero.
+export async function removeOwnedContainer(subprocess, runtime, name) {
+  check(RUNTIMES.has(runtime) && NAME_RE.test(name) && name.startsWith('metainfer-'), 'Invalid cleanup identity.');
+  const signal = AbortSignal.timeout(8000);
+  const spawn = args => subprocess.spawn({argv:[runtime,...args], signal, graceMs:500,
+    stdio:{stdin:'ignore',stdout:{maxBytes:4096},stderr:{maxBytes:4096}}});
+  await spawn(['rm','-f',name]).done;
+  const listing = spawn(['ps','-a','--filter',`name=${name}`,'--format','{{.Names}}']);
+  const status = await listing.done;
+  const out = listing.collected.stdout?.readFrom(0);
+  check(!signal.aborted && status.exitCode === 0 && out && !out.lossy && !out.truncated && out.text.trim() === '',
+    '无法确认容器已清理，保留设备租约。请检查容器服务并重试清理。');
+}
+
 /**
  * Build the argv for one containerised device command.
  *

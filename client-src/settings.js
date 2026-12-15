@@ -205,6 +205,10 @@ function SettingsModal({ project, projectId, cluster, catalogProviders, catalogO
       // any fields the user did not submit.
       if (config.resourcePools) setDraft(previous => ({ ...previous, poolsBaseline: { ...config.resourcePools } }));
       if (config.routing?.maxAttempts) setDraft(previous => ({ ...previous, attemptsBaseline: String(config.routing.maxAttempts) }));
+      if (config.execution) {
+        const saved = deviceModulesOf(config.execution);
+        setDraft(previous => ({ ...previous, requiredPythonModules: saved, modulesBaseline: saved, profileBaseline: config.execution.defaultProfile }));
+      }
       if (Object.prototype.hasOwnProperty.call(config, 'devicePolicy')) {
         const saved = devicePolicyDraft(config.devicePolicy);
         setDraft(previous => ({ ...previous, ...saved, devicePolicyBaseline: saved }));
@@ -652,7 +656,7 @@ function SettingsModal({ project, projectId, cluster, catalogProviders, catalogO
           ),
           h(DevicePolicyFields, {
             values: { ...draft, executionMode: projectConfig(project).executionMode },
-            capabilities: project?.executionModes, disabled: saving, t,
+            capabilities: project?.executionModes, existing: projectConfig(project).execution, disabled: saving, t,
             onChange: patch => { setDraft(previous => ({ ...previous, ...patch })); setError(''); },
           }),
           h('p', { className: 'rl-hint' }, t('ws.settings.pools.hint')),

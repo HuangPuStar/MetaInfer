@@ -241,16 +241,16 @@ function execText(command, args) {
 /** Parse `hy-smi --showproductname/--showmemavailable/--showid` output. */
 export function hySmiDevices(productText, memoryText, idText) {
   const models = new Map();
-  for (const match of String(productText).matchAll(/HCU\[(\d+)\]\s*:\s*Card Series:\s*([^\n]+)/g)) {
+  for (const match of String(productText).matchAll(/(?:HCU|GPU)\[(\d+)\]\s*:\s*Card Series:\s*([^\n]+)/g)) {
     models.set(Number(match[1]), match[2].trim());
   }
   const memories = new Map();
-  for (const match of String(memoryText).matchAll(/HCU\[(\d+)\]\s*:\s*Available memory size \(MiB\):\s*(\d+)/g)) {
+  for (const match of String(memoryText).matchAll(/(?:HCU|GPU)\[(\d+)\]\s*:\s*Available memory size \(MiB\):\s*(\d+)/g)) {
     memories.set(Number(match[1]), Number(match[2]));
   }
   const ids = new Set();
   for (const text of [productText, memoryText, idText]) {
-    for (const match of String(text).matchAll(/HCU\[(\d+)\]/g)) ids.add(Number(match[1]));
+    for (const match of String(text).matchAll(/(?:HCU|GPU)\[(\d+)\]/g)) ids.add(Number(match[1]));
   }
   return [...ids]
     .sort((left, right) => left - right)
@@ -262,18 +262,18 @@ export function hySmiDevices(productText, memoryText, idText) {
 }
 
 /** Detect Hygon DCU devices through hy-smi; empty when the driver is absent. */
-async function detectHySmiDevices(machineId) {
+export async function detectHySmiDevices(machineId, run = execText) {
   if (process.platform === 'win32') return [];
-  const [product, memory, ids] = await Promise.all([
-    execText('hy-smi', ['--showproductname']),
-    execText('hy-smi', ['--showmemavailable']),
-    execText('hy-smi', ['--showid']),
-  ]);
-  return hySmiDevices(product, memory, ids).map((device) => ({
-    id: `${machineId}:${device.index}`,
-    model: device.model,
-    memoryMiB: device.memoryMiB,
-  }));
+  // A service PATH often omits vendor directories. Use one inventory only:
+  // combining ordinals reported by two different tools can double-book a card.
+  for (const bin of ['hy-smi', '/opt/hyhal/bin/hy-smi', 'rocm-smi', '/opt/rocm/bin/rocm-smi']) {
+    const output = await Promise.all(['--showproductname','--showmemavailable','--showid'].map(flag => run(bin, [flag])));
+    const devices = hySmiDevices(...output);
+    if (devices.length) return devices.map(device => ({
+      id: `${machineId}:${device.index}`, model: device.model, memoryMiB: device.memoryMiB,
+    }));
+  }
+  return [];
 }
 
 /** Discover GPUs: explicit config, nvidia-smi, then Hygon hy-smi. */

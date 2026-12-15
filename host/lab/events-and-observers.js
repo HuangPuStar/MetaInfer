@@ -272,7 +272,7 @@ export function createEventsAndObservers({
     const snapshot = observerSnapshot(projectId);
     const project = requireProject(projectId);
     const intents = (Array.isArray(project.intents) ? project.intents : [])
-      .filter((intent) => intent.status === 'pending')
+      .filter((intent) => intent.status === 'pending' && !(Number.isFinite(intent.expiresAt) && intent.expiresAt <= snapshot.now))
       .slice(-20)
       .map((intent) => ({ id: intent.id, kind: intent.kind, actor: intent.actor ? { kind: intent.actor.kind, id: intent.actor.id } : null, claim: intent.claim ?? null, expiresAt: intent.expiresAt ?? null }));
     return publicView({ ...snapshot, pendingIntents: intents });
