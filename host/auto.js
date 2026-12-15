@@ -274,6 +274,18 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         quotaRemaining: Number.isFinite(persisted.quotaRemaining) ? persisted.quotaRemaining : null,
         quotaLimit: Number.isFinite(persisted.quotaLimit) ? persisted.quotaLimit : null,
       };
+      // Normal cycles already write cycle/finished, not an auto event. Recover
+      // only the missing delta for this generation, never manual or partial runs.
+      if (project?.mode === 'auto' && ['running', 'waiting'].includes(persisted.status) && state.startedAt != null) {
+        // Legacy maxCycles resumes reused startedAt, but retained lastCycleAt.
+        // Without that checkpoint, subtract the count already in the snapshot.
+        const finished = (store.listCycles?.(projectId, Infinity) ?? []).filter((cycle) =>
+          cycle.autoGeneration === state.startedAt && Number.isFinite(cycle.endedAt) && cycle.endedAt > state.lastCycleAt);
+        const missing = Math.max(0, finished.length - (state.lastCycleAt ? 0 : state.cycles));
+        state.cycles += missing;
+        state.cyclesTotal += missing;
+        for (const cycle of finished) state.lastCycleAt = Math.max(state.lastCycleAt, cycle.endedAt);
+      }
       states.set(projectId, state);
     }
     return state;
@@ -290,6 +302,15 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     const nodes = store.listNodes(projectId);
     const sum = nodes.reduce((total, node) => total + (node.costUsd ?? 0), 0);
     return Math.round(sum * 1e6) / 1e6;
+  }
+
+  function budgetPauseReason(project, state) {
+    const auto = project.config.auto ?? {};
+    if (state.cycles >= (auto.maxCycles ?? 50)) return 'maxCycles';
+    if (state.startedAt && Date.now() - state.startedAt >= (auto.maxWallClockMs ?? 6 * 60 * 60 * 1000)) return 'maxWallClock';
+    if (auto.maxTokens > 0 && tokensUsed(project.id) >= auto.maxTokens) return 'maxTokens';
+    if (auto.maxCostUsd > 0 && costUsed(project.id) >= auto.maxCostUsd) return 'maxCost';
+    return null;
   }
 
   function statusOf(projectId) {
@@ -413,102 +434,86 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     if (project) await saveEvent(project, 'auto/waiting', { reason });
   }
 
-  async function start(projectId) {
+  // Only an explicit start/resume from off or paused buys a new window.
+  // Waiting (including human approval) and automatic retries stay in the old one.
+  async function openWindow(projectId, action) {
     const project = projectOf(projectId);
-    const state = stateOf(projectId);
-    // #3: starting must not silently reset the experiment's bookkeeping: a
-    // 12h ablation window got its cycles and startedAt wiped on every
-    // auto_start, so "12h" reports were actually the sum of several windows
-    // (the j20r1n08 report's #3). Keep cumulative cycles and a restart record;
-    // the wall-clock window restarts, the ledger does not. (`cyclesTotal` is
-    // already incremented on every completed cycle, so do not add `cycles` again.)
-    state.cyclesTotal = Number.isFinite(state.cyclesTotal) ? state.cyclesTotal : (state.cycles ?? 0);
-    state.firstStartedAt = Number.isFinite(state.firstStartedAt) ? state.firstStartedAt : Date.now();
-    state.windowRestarts = [...(Array.isArray(state.windowRestarts) ? state.windowRestarts : []),
-      { at: Date.now(), reason: 'auto_start', cyclesBeforeReset: state.cycles ?? 0 }].slice(-20);
-    state.status = 'running';
-    state.pauseReason = null;
-    state.startedAt = Date.now();
-    state.cycles = 0;
-    state.idleStreak = 0;
-    state.errorStreak = 0;
-    state.lastCycleAt = 0;
-    state.pauseCounts = {};
-    state.blockedBy = [];
-    state.lastCommitError = null;
-    state.leadFailureStreak = 0;
-    state.leadBackoffUntil = 0;
-    state.lastLeadFailureAt = null;
-    state.lastLeadError = null;
-    state.lastLeadErrorCode = null;
-    state.lastLeadErrorDetail = null;
-    state.lastLeadRetryable = null;
-    state.throttledStreak = 0;
-    state.lastThrottle = null;
-    state.resumeAt = 0;
-    state.quotaResumeAt = 0;
-    state.quotaRemaining = null;
-    state.quotaLimit = null;
-    planners.delete(projectId);
-    project.mode = 'auto';
-    await saveEvent(project, 'auto/started', { at: state.startedAt });
-    tickOne(projectId).catch(fault => reportFault('auto.start:453', fault));
+    const previous = stateOf(projectId);
+    if (previous.stopping) {
+      await previous.stopping;
+      return openWindow(projectId, action);
+    }
+    if (previous.status === 'running' || previous.status === 'waiting') {
+      if (previous.opening) await previous.opening;
+      return statusOf(projectId);
+    }
+    const resuming = action === 'auto_resume' && previous.status !== 'off';
+    // startedAt is also the admission/retry generation. A fast stop/start can
+    // share a millisecond, but must never revalidate a ticket from the last run.
+    const startedAt = Math.max(Date.now(), (previous.startedAt ?? 0) + 1);
+    // Carry the audit ledger forward, not the old window's breakers, cooldowns
+    // or diagnostics. cyclesTotal already includes the completed cycles.
+    const state = {
+      status: 'running', pauseReason: null, startedAt,
+      cycles: 0, idleStreak: 0, errorStreak: 0, lastCycleAt: 0, lastPlanSkip: null,
+      cyclesTotal: previous.cyclesTotal,
+      firstStartedAt: previous.firstStartedAt ?? previous.startedAt ?? startedAt,
+      pauseCounts: { ...previous.pauseCounts },
+      dispatchStarted: previous.dispatchStarted ?? 0,
+      windowRestarts: [...previous.windowRestarts, {
+        at: startedAt, reason: resuming ? 'auto_resume' : 'auto_start', cyclesBeforeReset: previous.cycles,
+      }].slice(-20),
+    };
+    states.set(projectId, state);
+    state.opening = saveEvent({ ...project, mode: 'auto' }, resuming ? 'auto/resumed' : 'auto/started',
+      resuming ? { fromReason: previous.pauseReason, at: startedAt } : { at: startedAt });
+    try {
+      await state.opening;
+    } catch (error) {
+      if (states.get(projectId) === state && state.status === 'running') states.set(projectId, previous);
+      throw error;
+    } finally {
+      delete state.opening;
+    }
+    if (states.get(projectId) === state && state.status === 'running') {
+      planners.delete(projectId);
+      // A stopped generation may still be settling. Its token cannot clear a
+      // later busy slot, and admission independently checks the new startedAt.
+      busy.delete(projectId);
+      tickOne(projectId).catch(fault => reportFault('auto.openWindow', fault));
+    }
     return statusOf(projectId);
+  }
+
+  function start(projectId) {
+    return openWindow(projectId, 'auto_start');
+  }
+
+  function resume(projectId) {
+    return openWindow(projectId, 'auto_resume');
   }
 
   async function stop(projectId) {
     const project = projectOf(projectId);
     const state = stateOf(projectId);
+    if (state.stopping) return state.stopping;
     state.status = 'off';
     state.pauseReason = null;
-    project.mode = 'manual';
-    await saveEvent(project, 'auto/stopped', {});
+    // The cancellation is project-wide. Finish it before accepting a restart.
+    state.stopping = saveEvent({ ...project, mode: 'manual' }, 'auto/stopped', {}).then(async () => {
+      try {
+        await orchestrator?.cancelProjectRuns?.(projectId);
+      } catch (fault) {
+        reportFault('auto.stop:466', fault);
+        // Auto stop must still succeed if a run is already gone.
+      }
+      return statusOf(projectId);
+    });
     try {
-      await orchestrator?.cancelProjectRuns?.(projectId);
-    } catch (fault) {
-      reportFault('auto.stop:466', fault);
-      // Auto stop must still succeed if a run is already gone.
+      return await state.stopping;
+    } finally {
+      delete state.stopping;
     }
-    return statusOf(projectId);
-  }
-
-  async function resume(projectId) {
-    const project = projectOf(projectId);
-    const state = stateOf(projectId);
-    if (state.status === 'off') return start(projectId);
-    // Read the reason BEFORE clearing it: a maxWallClock pause means the window
-    // is used up, so resume must start a new window.
-    const fromReason = state.pauseReason;
-    const wasWallClock = state.pauseReason === 'maxWallClock';
-    const wasMaxCycles = state.pauseReason === 'maxCycles';
-    state.status = 'running';
-    state.pauseReason = null;
-    state.blockedBy = [];
-    state.lastCommitError = null;
-    // A manual resume is an explicit "try again", so it must clear the failure
-    // streak and idle streak: otherwise the very next tick pauses immediately.
-    state.idleStreak = 0;
-    state.errorStreak = 0;
-    state.leadFailureStreak = 0;
-    state.leadBackoffUntil = 0;
-    state.lastLeadFailureAt = null;
-    state.lastLeadError = null;
-    state.lastLeadErrorCode = null;
-    state.lastLeadErrorDetail = null;
-    state.lastLeadRetryable = null;
-    state.throttledStreak = 0;
-    state.lastThrottle = null;
-    state.resumeAt = 0;
-    state.quotaResumeAt = 0;
-    state.quotaRemaining = null;
-    state.quotaLimit = null;
-    if (wasMaxCycles) state.cycles = 0;
-    // A maxWallClock pause means the window is used up: resume must start a new
-    // window, otherwise the very next tick pauses again and resume looks broken.
-    if (wasWallClock || !state.startedAt) state.startedAt = Date.now();
-    await saveEvent(project, 'auto/resumed', { fromReason, at: Date.now() });
-    tickOne(projectId).catch(fault => reportFault('auto.resume:507', fault));
-    return statusOf(projectId);
   }
 
   /** Called after user actions (approve/reject/resume) to avoid waiting a full tick. */
@@ -542,9 +547,14 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
 
   async function tickOne(projectId) {
     if (disposed) return;
+    const state = stateOf(projectId);
+    const current = () => !disposed && states.get(projectId) === state && state.status === 'running';
+    if (state.opening) {
+      await state.opening;
+      if (!current()) return;
+    }
     const existing = busy.get(projectId);
     if (existing) return existing.promise;
-    const state = stateOf(projectId);
     if (state.status !== 'running') {
       // `waiting` is a throttle, not a terminal state — but nothing ever cleared
       // it. `notifyChange` (the documented way back to `running`) is wired only
@@ -570,6 +580,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     let startRun;
     const promise = new Promise((resolve) => { startRun = resolve; }).then(async () => {
       try {
+      if (!current()) return;
       const auto = project.config.auto ?? {};
       const nodes = store.listNodes(projectId);
       const nowAtStart = Date.now();
@@ -595,6 +606,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
         if (typeof dispatchOnce !== 'function') return 0;
         try {
           const round = await dispatchOnce(projectId, { maxStarts: 4, autoGeneration });
+          if (!current()) return 0;
           const started = Number(round?.started ?? 0);
           if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: Date.now() };
           if (started > 0) {
@@ -611,29 +623,18 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       };
 
       // --- breakers ----------------------------------------------------------
-      if (state.cycles >= (auto.maxCycles ?? 50)) return pause(projectId, 'maxCycles');
-      if (state.startedAt && Date.now() - state.startedAt >= (auto.maxWallClockMs ?? 6 * 60 * 60 * 1000)) {
-        return pause(projectId, 'maxWallClock');
-      }
+      const budget = budgetPauseReason(project, state);
+      if (budget) return pause(projectId, budget);
       const maxDeferred = project.config.maxDeferred ?? 20;
-      const capReached = nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred
-        || newNodeCount(nodes) >= (project.config.maxNodes ?? 1024);
-      if (capReached) {
-        // Drain first, then report the pause: a node cap forbids creating nodes,
-        // not running the ones already planned.
-        if (await drain() > 0) return undefined;
-        return pause(projectId, nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred ? 'maxDeferred' : 'maxNodes');
-      }
-      const tokenLimit = auto.maxTokens ?? 0;
-      if (tokenLimit > 0 && tokensUsed(projectId) >= tokenLimit) return pause(projectId, 'maxTokens');
-      const costLimit = auto.maxCostUsd ?? 0;
-      if (costLimit > 0 && costUsed(projectId) >= costLimit) return pause(projectId, 'maxCost');
-      if (state.errorStreak >= 3) return pause(projectId, 'errors');
+      const tooManyDeferred = nodes.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred;
+      const capReached = tooManyDeferred || newNodeCount(nodes) >= (project.config.maxNodes ?? 1024);
+      if (!capReached && state.errorStreak >= 3) return pause(projectId, 'errors');
 
-      // Deterministic fast path (B3/B10): fill free slots BEFORE evaluating
-      // cluster GPU saturation so CPU-only or sandbox runnable nodes can start
-      // immediately even when local cluster GPUs are saturated.
-      if (await drain() > 0) return undefined;
+      // A node cap forbids creation, not draining previously planned work.
+      // Dispatch before evaluating cluster GPU saturation so CPU-only and
+      // sandbox nodes can still start. Spending limits apply to both paths.
+      if (await drain() > 0 || !current()) return undefined;
+      if (capReached) return pause(projectId, tooManyDeferred ? 'maxDeferred' : 'maxNodes');
 
       const freshNodes = store.listNodes(projectId);
       const running = freshNodes.filter((node) => node.status === 'running');
@@ -725,13 +726,14 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
           stepPromise,
           new Promise((_, reject) => {
             const watchdogTimer = setTimeout(() => {
-              Promise.resolve(orchestrator?.cancelProjectRuns?.(projectId)).catch(fault => reportFault('auto.watchdogTimer:723', fault));
+              if (current()) Promise.resolve(orchestrator?.cancelProjectRuns?.(projectId)).catch(fault => reportFault('auto.watchdogTimer:723', fault));
               reject(new LabError('cycle_timeout', `auto cycle exceeded ${Math.round(stepTimeoutMs / 60000)} min and never settled; the tick was force-cleared`, 408));
             }, stepTimeoutMs);
             watchdogTimer.unref?.();
             stepPromise.then(() => clearTimeout(watchdogTimer), () => clearTimeout(watchdogTimer));
           }),
         ]);
+        if (!current()) return;
         state.cycles += 1;
         state.cyclesTotal = (state.cyclesTotal ?? 0) + 1;
         state.lastCycleAt = Date.now();
@@ -740,7 +742,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       const progress = result.created.length + result.started.length;
       const leadFailure = leadFailureInCycle(result.cycle);
       const lead = result.cycle?.lead;
-      if (!leadFailure && lead?.needUserDecision === true && state.status === 'running' && state.startedAt === autoGeneration) {
+      if (!leadFailure && lead?.needUserDecision === true) {
         // Re-read after planning/dispatch. A user decision must not stop work already in flight.
         const live = store.listNodes(projectId);
         if (!live.some(node => node.status === 'running') && !runnableQueue(live, Date.now()).length) {
@@ -909,6 +911,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
                 });
                 if (result.ok === true) restored.push(target.id);
               } catch (fault) { reportFault('auto.promise:896', fault); /* try the next blocker */ }
+              if (!current()) return;
             }
           }
           if (restored.length > 0) {
@@ -931,7 +934,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       return undefined;
       } catch (error) {
         if (planningStarted) { planner?.endPlanning({}); planningStarted = false; }
-        if (error instanceof LabError && error.code === 'cycle_busy') return undefined;
+        if (!current() || (error instanceof LabError && error.code === 'cycle_busy')) return undefined;
         const message = error instanceof Error ? error.message : String(error);
         const code = typeof error?.code === 'string' ? error.code : null;
         state.lastCommitError = {
@@ -948,6 +951,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
           message, code, at: Date.now(), streak: (state.errorStreak ?? 0) + 1,
           lastCycleAt: state.lastCycleAt ?? 0, cycles: state.cycles ?? 0,
         }).catch(fault => reportFault('auto.promise:935', fault));
+        if (!current()) return;
         if (quotaFailureOf(code, message)) {
           const resumeAt = nextLocalMidnight();
           state.resumeAt = resumeAt;
@@ -980,14 +984,17 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
     const now = Date.now();
     if (now - Number(state.lastCappedDrainAt ?? 0) < 30_000) return;
     const project = store.getProject(projectId);
-    if (!project) return;
+    if (!project || budgetPauseReason(project, state)) return;
     const autoGeneration = state.startedAt ?? 0;
+    const current = () => !disposed && states.get(projectId) === state && state.status === 'paused';
     const token = Symbol('drain');
     state.lastCappedDrainAt = now;
     let startDrain;
     const promise = new Promise((resolve) => { startDrain = resolve; }).then(async () => {
       try {
+        if (!current()) return;
         const round = await dispatchOnce(projectId, { maxStarts: 4, autoGeneration });
+        if (!current()) return;
         const started = Number(round?.started ?? 0);
         if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: now };
         if (started > 0) {
@@ -1006,7 +1013,8 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
   }
 
   async function tick() {
-    const projects = store.listProjects().filter((project) => project.mode === 'auto');
+    if (disposed) return;
+    const projects = store.listProjects().filter((project) => project.mode === 'auto' || states.get(project.id)?.opening);
     // Run projects concurrently so one slow planning cycle cannot starve other
     // projects on the timer, while per-project `busy` serializes same-project
     // ticks and lets `await auto.tick()` observe an in-flight cycle settling.
@@ -1020,8 +1028,13 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
           state.resumeAt = 0;
           state.quotaResumeAt = 0;
           state.lastPlanSkip = 'quota backoff elapsed; retrying automatically';
-          await saveEvent(project, 'auto/resumed', { reason: 'quota_backoff', at: Date.now() });
-          await tickOne(project.id);
+          state.opening = saveEvent(project, 'auto/resumed', { reason: 'quota_backoff', at: Date.now() });
+          try {
+            await state.opening;
+          } finally {
+            delete state.opening;
+          }
+          if (states.get(project.id) === state && state.status === 'running') await tickOne(project.id);
         }
         return;
       }

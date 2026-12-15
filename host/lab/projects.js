@@ -39,7 +39,9 @@ export function createProjects({
   /** Validate and, when needed, initialise or clone a repository. */
   async function prepareRepo(input) {
     const prepared = await git.prepareRepo(input);
-    try { await git.ensureRepoExcludes?.(prepared.repoRoot); } catch (fault) { reportFault('lab/projects.prepareRepo:41', fault); /* best effort */ }
+    if (!input?.preview && prepared.prepared !== 'existing') {
+      try { await git.ensureRepoExcludes?.(prepared.repoRoot); } catch (fault) { reportFault('lab/projects.prepareRepo:41', fault); /* best effort */ }
+    }
     return prepared;
   }
 
@@ -58,10 +60,7 @@ export function createProjects({
     const brief = text(input?.brief, 'brief', { required: true, max: 8000 });
     const repoPath = text(input?.repoPath, 'repoPath', { required: true, max: 4096 });
 
-    const repo = await git.validateRepo(repoPath);
-    try { await git.ensureRepoExcludes?.(repo.repoRoot); } catch (fault) { reportFault('lab/projects.createProject:61', fault); /* best effort: commits stay guarded anyway */ }
-    const baseBranch = text(input?.baseBranch, 'baseBranch', { max: 256 }) || repo.defaultBranch;
-    const baseCommit = await git.resolveBranch(repo.repoRoot, baseBranch);
+    const requestedBranch = text(input?.baseBranch, 'baseBranch', { max: 256 });
     const config = normalizeConfig(input?.config);
     const rootExecution = resolveExecutionProfile({ config }, {
       executionProfile: input?.executionProfile,
@@ -121,6 +120,15 @@ export function createProjects({
     for (const spec of rootSpecs) validateExecutionDemand(config, {
       execution: rootExecution, needs: spec.needs, timeboxMs: spec.timeboxMinutes * 60000,
     });
+    if (!kernel?.executor) throw new LabError('unavailable', 'lab service requires kernel.executor', 503);
+
+    // Only a valid create request may initialise a directory. A URL must go
+    // through the explicit clone flow first; never clone on project creation.
+    const repo = git.prepareRepo
+      ? await prepareRepo({ repoPath, baseBranch: requestedBranch, localOnly: true })
+      : await git.validateRepo(repoPath);
+    const baseBranch = requestedBranch || repo.defaultBranch;
+    const baseCommit = await git.resolveBranch(repo.repoRoot, baseBranch);
     const projectId = newProjectId();
     const now = Date.now();
     const worktreeRoot = store.worktreeRootFor(projectId);
@@ -172,7 +180,6 @@ export function createProjects({
       };
     });
 
-    if (!kernel?.executor) throw new LabError('unavailable', 'lab service requires kernel.executor', 503);
     const created = await kernel.executor.bootstrapProject(projectId, project, {
       actor: { kind: 'human', id: 'operator' },
       causeId: `project:${projectId}:created`,
@@ -201,7 +208,10 @@ export function createProjects({
     const storedProject = requireProject(projectId);
     const byId = new Map(store.listNodes(projectId).map((node) => [node.id, node]));
     const storedRoots = rootNodes.map((node) => byId.get(node.id)).filter(Boolean);
-    return { project: storedProject, rootNode: storedRoots[0], rootNodes: storedRoots, revision: storedProject.revision };
+    return {
+      project: storedProject, rootNode: storedRoots[0], rootNodes: storedRoots,
+      revision: storedProject.revision, skippedFiles: repo.skippedFiles ?? 0,
+    };
   }
 
   /**

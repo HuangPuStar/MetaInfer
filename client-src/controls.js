@@ -175,7 +175,7 @@ function StatusDot({ status }) {
 /** Host repo error codes the wizard renders with a fixed translation. */
 const REPO_ERROR_CODES = [
   'invalid_repo', 'not_git', 'bare', 'bad_path', 'no_commits',
-  'repo_not_found', 'repo_init_failed', 'remote_invalid', 'remote_clone_failed',
+  'repo_not_found', 'repo_not_root', 'repo_index_not_empty', 'repo_init_failed', 'remote_invalid', 'remote_clone_failed',
   'remote_cache_invalid', 'git_missing', 'git_failed',
   'git_install_unconfirmed', 'git_install_unsupported', 'git_install_failed',
 ];

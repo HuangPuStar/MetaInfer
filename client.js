@@ -568,9 +568,9 @@ window.__ModuleLoader__.load({
       "intake.help.initialPrompt": "根节点要执行的初始任务",
       "intake.help.name": "项目显示名称",
       "intake.help.pools": "GPU 数量，0 表示仅使用 CPU。以用户选择的资源配额为准。",
-      "intake.help.repoPath": "本地 git 仓库绝对路径",
+      "intake.help.repoPath": "本机已有目录的绝对路径，无需提前初始化 Git。",
       "intake.help.timeout": "节点默认执行时限（分钟）",
-      "intake.intro": "用对话描述项目。请核对右侧配置，确认创建后将启动根节点。",
+      "intake.intro": "请核对右侧配置和物理卡号。确认创建时，如有需要会在本地目录初始化 Git 并创建初始提交，然后启动根节点。",
       "intake.missing": "还需填写",
       "intake.pending": "项目「{name}」已创建，根节点尚未启动",
       "intake.placeholder": "例如：在 /data/project 优化算子，先验证正确性，再测量性能。",
@@ -707,7 +707,7 @@ window.__ModuleLoader__.load({
       "wizard.git.installing": "正在安装 Git…",
       "wizard.initialPrompt": "根节点提示词",
       "wizard.initialPrompt.placeholder": "描述根节点要执行的第一个实验、约束与要产出的报告。",
-      "wizard.intro": "绑定一个 Git 仓库，为根节点写好实验指令。",
+      "wizard.intro": "选择本地目录或远程仓库，填写根节点的实验指令。本地目录不需要提前初始化 Git。",
       "wizard.limits": "运行上限",
       "wizard.maxNodeTimeoutMinutes": "单节点时限上限",
       "wizard.maxNodes": "节点总数上限",
@@ -742,8 +742,10 @@ window.__ModuleLoader__.load({
       "wizard.repo.error.remote_cache_invalid": "本地缓存仓库已损坏",
       "wizard.repo.error.remote_clone_failed": "克隆远程仓库失败",
       "wizard.repo.error.remote_invalid": "无法识别的仓库地址",
+      "wizard.repo.error.repo_index_not_empty": "暂存区有待提交的文件，未自动提交。请先处理暂存区或选择其他目录。",
       "wizard.repo.error.repo_init_failed": "无法自动初始化仓库或创建初始提交",
       "wizard.repo.error.repo_not_found": "目录不存在",
+      "wizard.repo.error.repo_not_root": "此目录位于其他 Git 仓库内。请选择仓库根目录或独立目录。",
       "wizard.repo.gitDir": "Git 目录",
       "wizard.repo.hint.bad_path": "Windows 路径示例：D:\\work\\repo；远程仓库示例：https://github.com/owner/repo。",
       "wizard.repo.hint.bare": "请选择带工作区的普通仓库。",
@@ -753,13 +755,15 @@ window.__ModuleLoader__.load({
       "wizard.repo.hint.git_install_unsupported": "请手动安装：Windows 运行 winget install --id Git.Git -e；macOS 运行 brew install git；Linux 用系统包管理器安装。",
       "wizard.repo.hint.git_missing": "点击下方「自动安装 Git」，或从 git-scm.com 安装后重试。",
       "wizard.repo.hint.invalid_repo": "请填写本机已存在的目录，或可访问的仓库 URL。",
-      "wizard.repo.hint.no_commits": "请在该仓库完成一次提交后重试。",
-      "wizard.repo.hint.not_git": "请确认目录可写；也可以在该目录手动执行 git init 与首次提交后重试。",
+      "wizard.repo.hint.no_commits": "请检查分支和仓库状态，或选择一个独立的新目录。",
+      "wizard.repo.hint.not_git": "请确认这是可写的独立目录，然后重试。",
       "wizard.repo.hint.remote_cache_invalid": "删除提示中的缓存目录后重试。",
       "wizard.repo.hint.remote_clone_failed": "请检查地址、网络与访问权限；私有仓库需本机 Git 凭据。",
       "wizard.repo.hint.remote_invalid": "支持 https://、ssh://、git@host:owner/repo 与 file:// 形式。",
-      "wizard.repo.hint.repo_init_failed": "请检查目录权限，或手动执行 git init 与 git commit 后重试。",
+      "wizard.repo.hint.repo_init_failed": "请检查目录写入权限和可用空间后重试。",
       "wizard.repo.hint.repo_not_found": "请先创建该目录，或改用已有目录。",
+      "wizard.repo.initHint": "只在本地创建初始提交，纳入符合条件的源码和文本。忽略项及被过滤的文件不会进入节点工作区。",
+      "wizard.repo.pendingInit": "创建项目时自动初始化 Git",
       "wizard.repo.prepared.initialCommit": "已创建初始提交",
       "wizard.repo.prepared.localInit": "已自动初始化并提交",
       "wizard.repo.prepared.remoteCache": "已复用本地缓存",
@@ -819,7 +823,7 @@ window.__ModuleLoader__.load({
       "ws.audit.refresh": "刷新",
       "ws.audit.tail": "事件记录仅显示最近 1000 条。",
       "ws.audit.title": "审计 · 争议",
-      "ws.auto.budget.cycles": "最大 cycle 数：{count}",
+      "ws.auto.budget.cycles": "每次开启最多 {count} 轮",
       "ws.auto.budget.idle": "空转熔断：连续 {count} 轮无进展",
       "ws.auto.budget.nodes": "节点上限：{count}",
       "ws.auto.budget.wallClock": "最长运行时间：{hours} 小时",
@@ -828,8 +832,8 @@ window.__ModuleLoader__.load({
       "ws.auto.confirmIntro": "自动挡会持续调用模型并占用资源，达到任一预算上限后自动暂停。",
       "ws.auto.confirmTitle": "切换到自动挡？",
       "ws.auto.cost": "cost {used}/{max}",
-      "ws.auto.costHint": "这会持续消耗模型额度与资源。",
-      "ws.auto.cycles": "cycle {count}/{max}",
+      "ws.auto.costHint": "手动重开时，轮次和连续空转次数从零开始。项目节点、用量和费用上限仍然有效。",
+      "ws.auto.cycles": "本次 {count}/{max} 轮",
       "ws.auto.elapsed": "已运行 {time}",
       "ws.auto.error": "自动挡操作失败",
       "ws.auto.off": "手动",
@@ -838,7 +842,7 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.hostRestarted": "Host 重启后自动挡已停止，请确认后继续",
       "ws.auto.pause.idle": "空转熔断",
       "ws.auto.pause.maxCost": "已达成本预算",
-      "ws.auto.pause.maxCycles": "已达最大 cycle 数",
+      "ws.auto.pause.maxCycles": "本次轮次已用完",
       "ws.auto.pause.maxNodes": "已达节点上限",
       "ws.auto.pause.maxTokens": "已达 token 预算",
       "ws.auto.pause.maxWallClock": "已达最长运行时间",
@@ -847,13 +851,14 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.resourcesQueued": "集群资源排队中",
       "ws.auto.pause.unknown": "未知原因",
       "ws.auto.paused": "自动挡已暂停",
-      "ws.auto.resume": "继续",
+      "ws.auto.resume": "重新开启自动挡（轮次清零）",
       "ws.auto.running": "自动运行中",
       "ws.auto.start": "启动自动挡",
       "ws.auto.stepOnlyManual": "自动挡运行时不可手动 Step",
       "ws.auto.stop": "停止",
       "ws.auto.title": "自动挡",
       "ws.auto.tokens": "tokens {used}/{max}",
+      "ws.auto.totalCycles": "累计 {count} 轮",
       "ws.auto.viewPending": "查看待确认",
       "ws.auto.waiting": "等待人工确认",
       "ws.auto.waiting.awaitingConfirmation": "等待人工确认提案",
@@ -2489,9 +2494,9 @@ window.__ModuleLoader__.load({
       "intake.help.initialPrompt": "Initial task for the root node",
       "intake.help.name": "Project display name",
       "intake.help.pools": "GPU count. 0 means CPU only. Use the resource limits selected by the user.",
-      "intake.help.repoPath": "Absolute path to a local git repository",
+      "intake.help.repoPath": "Absolute path to an existing local directory. No Git setup required.",
       "intake.help.timeout": "Default node timebox in minutes",
-      "intake.intro": "Describe your project, then review the settings. Confirming creation starts the root node.",
+      "intake.intro": "Review the settings and physical GPU numbers. Confirming creates a local Git baseline if needed, then starts the root node.",
       "intake.missing": "Still required",
       "intake.pending": "Project “{name}” created. The root node has not started.",
       "intake.placeholder": "For example: optimize the operator in /data/project. Verify correctness before benchmarking.",
@@ -2628,7 +2633,7 @@ window.__ModuleLoader__.load({
       "wizard.git.installing": "Installing Git…",
       "wizard.initialPrompt": "Root node prompt",
       "wizard.initialPrompt.placeholder": "Describe the first experiment the root node should run, its constraints and the report it must produce.",
-      "wizard.intro": "Bind a Git repository and write the root node instruction.",
+      "wizard.intro": "Choose a local directory or remote repository and enter the root instructions. Local directories need no prior Git setup.",
       "wizard.limits": "Run limits",
       "wizard.maxNodeTimeoutMinutes": "Max node timebox",
       "wizard.maxNodes": "Max total nodes",
@@ -2663,8 +2668,10 @@ window.__ModuleLoader__.load({
       "wizard.repo.error.remote_cache_invalid": "The local cached clone is damaged",
       "wizard.repo.error.remote_clone_failed": "Could not clone the remote repository",
       "wizard.repo.error.remote_invalid": "Unrecognised repository address",
+      "wizard.repo.error.repo_index_not_empty": "Staged files were left untouched. Resolve the staged changes or choose another directory.",
       "wizard.repo.error.repo_init_failed": "Could not initialise the repository or create the initial commit",
       "wizard.repo.error.repo_not_found": "The directory does not exist",
+      "wizard.repo.error.repo_not_root": "This directory belongs to a parent Git repository. Choose its root or a standalone directory.",
       "wizard.repo.gitDir": "Git directory",
       "wizard.repo.hint.bad_path": "Windows example: D:\\work\\repo; remote example: https://github.com/owner/repo.",
       "wizard.repo.hint.bare": "Choose a normal repository with a working tree.",
@@ -2674,13 +2681,15 @@ window.__ModuleLoader__.load({
       "wizard.repo.hint.git_install_unsupported": "Install manually: run winget install --id Git.Git -e on Windows, brew install git on macOS, or use the system package manager on Linux.",
       "wizard.repo.hint.git_missing": "Click “Install Git automatically” below, or install Git from git-scm.com and retry.",
       "wizard.repo.hint.invalid_repo": "Enter an existing local directory or a reachable repository URL.",
-      "wizard.repo.hint.no_commits": "Create one commit in the repository, then retry.",
-      "wizard.repo.hint.not_git": "Check that the directory is writable, or run git init and a first commit there, then retry.",
+      "wizard.repo.hint.no_commits": "Check the branch and repository state or choose a new standalone directory.",
+      "wizard.repo.hint.not_git": "Choose a writable standalone directory and retry.",
       "wizard.repo.hint.remote_cache_invalid": "Delete the cache directory shown in the message, then retry.",
       "wizard.repo.hint.remote_clone_failed": "Check the address, network and access rights; private repositories need local Git credentials.",
       "wizard.repo.hint.remote_invalid": "Use https://, ssh://, git@host:owner/repo or file:// form.",
-      "wizard.repo.hint.repo_init_failed": "Check directory permissions, or run git init and git commit manually, then retry.",
+      "wizard.repo.hint.repo_init_failed": "Check write access and available disk space, then retry.",
       "wizard.repo.hint.repo_not_found": "Create the directory first, or choose an existing one.",
+      "wizard.repo.initHint": "The first local commit includes eligible source and text files. Ignored or filtered files stay outside node worktrees.",
+      "wizard.repo.pendingInit": "Git will be initialized when you create the project",
       "wizard.repo.prepared.initialCommit": "Initial commit created",
       "wizard.repo.prepared.localInit": "Initialised and committed automatically",
       "wizard.repo.prepared.remoteCache": "Reused the local cache",
@@ -2740,7 +2749,7 @@ window.__ModuleLoader__.load({
       "ws.audit.refresh": "Refresh",
       "ws.audit.tail": "Only the latest 1,000 events are shown.",
       "ws.audit.title": "Audit · disputes",
-      "ws.auto.budget.cycles": "Max cycles: {count}",
+      "ws.auto.budget.cycles": "Cycles per run: {count}",
       "ws.auto.budget.idle": "Idle fuse: {count} consecutive cycles without progress",
       "ws.auto.budget.nodes": "Max nodes: {count}",
       "ws.auto.budget.wallClock": "Max wall clock: {hours} h",
@@ -2749,8 +2758,8 @@ window.__ModuleLoader__.load({
       "ws.auto.confirmIntro": "Auto mode keeps calling models and using resources until any budget limit pauses it.",
       "ws.auto.confirmTitle": "Switch to auto mode?",
       "ws.auto.cost": "cost {used}/{max}",
-      "ws.auto.costHint": "This keeps consuming model quota and resources.",
-      "ws.auto.cycles": "cycle {count}/{max}",
+      "ws.auto.costHint": "Manual restarts reset cycle and idle counts. Project node, token and cost limits still apply.",
+      "ws.auto.cycles": "This run: {count}/{max} cycles",
       "ws.auto.elapsed": "elapsed {time}",
       "ws.auto.error": "Auto mode action failed",
       "ws.auto.off": "Manual",
@@ -2759,7 +2768,7 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.hostRestarted": "Auto mode stopped after the Host restarted; confirm to resume",
       "ws.auto.pause.idle": "Idle fuse tripped",
       "ws.auto.pause.maxCost": "Cost budget reached",
-      "ws.auto.pause.maxCycles": "Max cycles reached",
+      "ws.auto.pause.maxCycles": "Cycle limit reached for this run",
       "ws.auto.pause.maxNodes": "Max nodes reached",
       "ws.auto.pause.maxTokens": "Token budget reached",
       "ws.auto.pause.maxWallClock": "Max wall clock reached",
@@ -2768,13 +2777,14 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.resourcesQueued": "Queued for cluster resources",
       "ws.auto.pause.unknown": "Unknown reason",
       "ws.auto.paused": "Auto paused",
-      "ws.auto.resume": "Resume",
+      "ws.auto.resume": "Resume with a fresh cycle count",
       "ws.auto.running": "Auto running",
       "ws.auto.start": "Start auto mode",
       "ws.auto.stepOnlyManual": "Stop auto mode before stepping manually",
       "ws.auto.stop": "Stop",
       "ws.auto.title": "Auto mode",
       "ws.auto.tokens": "tokens {used}/{max}",
+      "ws.auto.totalCycles": "{count} cycles in total",
       "ws.auto.viewPending": "View pending proposals",
       "ws.auto.waiting": "Waiting for approval",
       "ws.auto.waiting.awaitingConfirmation": "Waiting for human confirmation",
@@ -5336,9 +5346,11 @@ window.__ModuleLoader__.load({
       inspectRepo(repoPath, signal, t) {
         return requestJson(ROUTES.repo + '?path=' + encodeURIComponent(repoPath), { signal }, t);
       },
-      /** Validate and prepare in one step: the Host initialises or clones as needed. */
+      /** Local checks are read-only. Only an explicit remote request may clone. */
       prepareRepo(repoPath, signal, t) {
-        return requestJson(ROUTES.repoPrepare, { method: 'POST', body: { repoPath }, signal }, t);
+        const preview = /^(?:[a-z]:[\\/]|[\\/])/i.test(repoPath);
+        const body = preview ? { repoPath, preview: true } : { repoPath };
+        return requestJson(ROUTES.repoPrepare, { method: 'POST', body, signal }, t);
       },
       gitStatus(signal, t) {
         return requestJson(ROUTES.git, { signal }, t);
@@ -7454,6 +7466,7 @@ window.__ModuleLoader__.load({
         dirty: record?.dirty === true,
         // `prepared` tells the wizard the Host did some work for this path.
         prepared: firstString(record?.prepared, 'existing'),
+        needsInit: record?.needsInit === true,
         initialized: record?.initialized === true,
         remote: firstString(record?.remote, ''),
       };
@@ -8656,7 +8669,7 @@ window.__ModuleLoader__.load({
     /** Host repo error codes the wizard renders with a fixed translation. */
     const REPO_ERROR_CODES = [
       'invalid_repo', 'not_git', 'bare', 'bad_path', 'no_commits',
-      'repo_not_found', 'repo_init_failed', 'remote_invalid', 'remote_clone_failed',
+      'repo_not_found', 'repo_not_root', 'repo_index_not_empty', 'repo_init_failed', 'remote_invalid', 'remote_clone_failed',
       'remote_cache_invalid', 'git_missing', 'git_failed',
       'git_install_unconfirmed', 'git_install_unsupported', 'git_install_failed',
     ];
@@ -10040,7 +10053,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Two-section wizard: validate the Git repository (GET /repo) and collect the
+     * Two-section wizard: preview a local directory or prepare a remote repository and collect the
      * research setup, then POST one project and open its workspace.
      */
     function CreateProjectWizard({ t, onCreated, embedded = false, capabilities }) {
@@ -10089,9 +10102,8 @@ window.__ModuleLoader__.load({
         setRepoNeedsCredential(false);
         setRepoInfo(null);
         try {
-          // One click: the Host initialises a plain directory or clones a URL,
-          // so the wizard never asks the user to run git themselves.
           const payload = await api.prepareRepo(path, controller.signal, t);
+          if (controller.signal.aborted) return;
           const info = normalizeRepoInfo(payload);
           if (!info.repoRoot && info.branches.length === 0) {
             throw new LabRequestError('invalid_repo', t('wizard.repo.error.invalid_repo'));
@@ -10332,6 +10344,7 @@ window.__ModuleLoader__.load({
                 placeholder: t('wizard.repoPath.placeholder'),
                 ariaLabel: t('wizard.repoPath'),
                 onChange: (event) => {
+                  repoAbortRef.current?.abort();
                   setValue('repoPath', event?.target.value);
                   if (repoPhase !== 'idle') setRepoPhase('idle');
                   if (repoInfo !== null) setRepoInfo(null);
@@ -10389,17 +10402,18 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'rl-repo-info-head' },
-                  h('span', { className: 'rl-chip' }, t('wizard.repo.valid')),
-                  h('span', { className: 'rl-chip' }, t('wizard.repo.branches', { count: repoInfo.branches.length })),
-                  h('span', { className: 'rl-chip' }, repoInfo.dirty ? t('wizard.repo.dirty') : t('wizard.repo.clean')),
-                  repoInfo.prepared === 'local-init' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.localInit')) : null,
+                  h('span', { className: 'rl-chip' }, t(repoInfo.needsInit ? 'wizard.repo.pendingInit' : 'wizard.repo.valid')),
+                  !repoInfo.needsInit ? h('span', { className: 'rl-chip' }, t('wizard.repo.branches', { count: repoInfo.branches.length })) : null,
+                  !repoInfo.needsInit ? h('span', { className: 'rl-chip' }, repoInfo.dirty ? t('wizard.repo.dirty') : t('wizard.repo.clean')) : null,
+                  !repoInfo.needsInit && repoInfo.prepared === 'local-init' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.localInit')) : null,
                   repoInfo.prepared === 'remote-clone' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.remoteClone')) : null,
                   repoInfo.prepared === 'remote-cache' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.remoteCache')) : null,
                   repoInfo.initialized ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.initialCommit')) : null,
                 ),
                 h(LabInfoRow, { label: t('wizard.repo.root'), value: repoInfo.repoRoot }),
                 repoInfo.gitDir ? h(LabInfoRow, { label: t('wizard.repo.gitDir'), value: repoInfo.gitDir, mono: true }) : null,
-                h(LabInfoRow, { label: t('wizard.repo.commit'), value: repoInfo.baseCommit, mono: true }),
+                repoInfo.needsInit ? h('p', { className: 'rl-hint' }, t('wizard.repo.initHint'))
+                  : h(LabInfoRow, { label: t('wizard.repo.commit'), value: repoInfo.baseCommit, mono: true }),
                 branchOptions.length > 0
                   ? h(
                       'div',
@@ -10616,7 +10630,7 @@ window.__ModuleLoader__.load({
           }
           onCreated(createdId);
         } catch (confirmError) {
-          setCreateError(describeError(confirmError, t));
+          setCreateError(localizedRepoError(confirmError, t));
           setCreating(false);
         }
       };
@@ -14272,6 +14286,9 @@ window.__ModuleLoader__.load({
       const maxNodes = Math.round(projectMaxNodes(project));
       const reason = status === 'paused' ? t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))) : '';
       const note = status === 'paused' ? autoDecisionNoteOf(auto) : '';
+      const cycles = status !== 'off' && Number.isSafeInteger(auto?.cycles)
+        ? t('ws.auto.cycles', { count: auto.cycles, max: autoLimitsOf(auto, project).maxCycles }) : '';
+      const total = cycles && Number.isSafeInteger(auto.cyclesTotal) ? t('ws.auto.totalCycles', { count: auto.cyclesTotal }) : '';
       const waitingText = t(autoWaitingLabelKeyOf(autoWaitingReasonOf(auto)));
       const statusText = status === 'off' ? t('ws.mode.manual')
         : status === 'running' ? t('ws.auto.running')
@@ -14286,7 +14303,7 @@ window.__ModuleLoader__.load({
           {
             type: 'button',
             className: 'rl-compact-status rl-compact-status-' + status,
-            title: [statusText, reason, note].filter(Boolean).join(' · '),
+            title: [statusText, reason, cycles, total, note].filter(Boolean).join(' · '),
             'aria-label': statusText + (reason === '' ? '' : ' · ' + reason),
             onClick: onOpen,
           },

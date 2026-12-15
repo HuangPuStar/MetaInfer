@@ -33,6 +33,9 @@ function CompactStatusCluster({ auto, project, nodeCount, runningCount, runningN
   const maxNodes = Math.round(projectMaxNodes(project));
   const reason = status === 'paused' ? t(autoPauseLabelKeyOf(autoPauseReasonOf(auto))) : '';
   const note = status === 'paused' ? autoDecisionNoteOf(auto) : '';
+  const cycles = status !== 'off' && Number.isSafeInteger(auto?.cycles)
+    ? t('ws.auto.cycles', { count: auto.cycles, max: autoLimitsOf(auto, project).maxCycles }) : '';
+  const total = cycles && Number.isSafeInteger(auto.cyclesTotal) ? t('ws.auto.totalCycles', { count: auto.cyclesTotal }) : '';
   const waitingText = t(autoWaitingLabelKeyOf(autoWaitingReasonOf(auto)));
   const statusText = status === 'off' ? t('ws.mode.manual')
     : status === 'running' ? t('ws.auto.running')
@@ -47,7 +50,7 @@ function CompactStatusCluster({ auto, project, nodeCount, runningCount, runningN
       {
         type: 'button',
         className: 'rl-compact-status rl-compact-status-' + status,
-        title: [statusText, reason, note].filter(Boolean).join(' · '),
+        title: [statusText, reason, cycles, total, note].filter(Boolean).join(' · '),
         'aria-label': statusText + (reason === '' ? '' : ' · ' + reason),
         onClick: onOpen,
       },

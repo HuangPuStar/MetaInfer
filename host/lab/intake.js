@@ -266,6 +266,7 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
       'Use metainfer_lab({action:"intake_patch", intakeId:"...", values:{fieldId:value}}) to fill fields.',
       'Use metainfer_lab({action:"intake_ready", intakeId:"..."}) only after the required fields are present and the human agrees.',
       'The human clicks the confirm button in the UI; never create the project yourself.',
+      'Ask for an existing absolute local directory, not a pre-initialized repository. The Host initializes Git and a local baseline when the human confirms.',
       'Ask only for missing or uncertain fields, use defaults for the rest, and keep replies short.',
       '',
       '# Form schema and current draft',
@@ -379,6 +380,7 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
       project: result.project,
       rootNode: result.rootNode,
       revision: result.revision,
+      skippedFiles: result.skippedFiles,
       started,
       startError,
     };

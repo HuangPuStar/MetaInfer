@@ -37,21 +37,37 @@ test('offline dependencies are explicit, validated and fingerprinted, not inferr
   assert.throws(() => normalizeExecutionProfile({...execution,sandboxProfile:'pclab19'}),/requiredPythonModules/);
 });
 
-function fixture({execution={driver:'dsh'}, exitCode=0, stdout='["0000:85:00.0"]', finish, truncated=false}={}) {
+function fixture({execution={driver:'dsh'}, exitCode=0, stdout='["0000:85:00.0"]', finish, truncated=false, states=['inactive']}={}) {
   const devicePolicy = {physicalDevices:[4]};
   const lease = {devicePolicy,leaseId:'lease',physicalDevices:[4]};
   const project = {id:'p',config:{executionMode:'local',devicePolicy}};
   const node = {id:'n-0001',projectId:'p',sessionId:'worker',currentAttempt:1,execution,status:'running',lease,
     deadlineAt:Date.now()+60000,needs:{gpu:1},git:{worktreePath:process.cwd()}};
-  const calls=[];
+  const calls=[], cleanup=[];
   const worker = createDeviceWorker({ctx:{on:()=>()=>{},subprocess:{spawn(options){
-    if (options.argv[0] === '/usr/bin/systemctl') return {done:Promise.resolve({exitCode:0}),collected:{stdout:{readFrom:()=>({text:'inactive\n'})}}};
+    if (options.argv[0] === '/usr/bin/systemctl') {
+      cleanup.push(options);
+      // Like the DSH provider, reject omitted cwd before launching anything.
+      if (!options.cwd?.startsWith('/')) throw new TypeError('Missing subprocess cwd');
+      const text = options.argv.includes('show') ? states.shift() : '';
+      return {done:Promise.resolve({exitCode:text == null ? 1 : 0}),collected:{stdout:{readFrom:()=>({text})}}};
+    }
     calls.push(options);
     return {done:Promise.resolve().then(async()=>{await finish?.(node,options);return {exitCode};}),
       collected:{stdout:{readFrom:()=>({text:stdout,truncated})}}};
   }}},ledger:{verify:()=>true,inventoryFor:()=>[dcu]},git:{verifyWorktree:async()=>process.cwd()},readOwner:()=>({node,project})});
-  return {calls,worker,run:()=>worker.preflight(structuredClone(node),new AbortController().signal)};
+  return {calls,cleanup,worker,run:()=>worker.preflight(structuredClone(node),new AbortController().signal)};
 }
+
+test('device cleanup uses explicit cwd and only accepts a confirmed inactive scope, even on recheck', async () => {
+  const f=fixture({states:['active',null,'inactive']});
+  await assert.rejects(f.run(), /无法确认设备进程已退出/);
+  assert.equal(f.cleanup.length,3);
+  const unit=f.calls[0].argv.find(v=>v.startsWith('--unit=')).slice('--unit='.length);
+  assert.deepEqual(await f.worker.drainDevice('worker'),{verifiedClean:true});
+  assert.deepEqual(f.cleanup.map(o=>o.argv[2]),['show','stop','show','show']);
+  assert.ok(f.cleanup.every(o=>o.cwd==='/' && o.argv.at(-1)===unit && !o.signal.aborted));
+});
 
 test('worker preflight probes inside the leased runner and rejects missing, wrong or truncated HIP evidence', async () => {
   const good=fixture();await good.run();

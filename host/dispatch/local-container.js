@@ -37,7 +37,7 @@ export function containerRuntime(execution, env = process.env) {
 export async function removeOwnedContainer(subprocess, runtime, name) {
   check(RUNTIMES.has(runtime) && NAME_RE.test(name) && name.startsWith('metainfer-'), 'Invalid cleanup identity.');
   const signal = AbortSignal.timeout(8000);
-  const spawn = args => subprocess.spawn({argv:[runtime,...args], signal, graceMs:500,
+  const spawn = args => subprocess.spawn({argv:[runtime,...args], cwd:'/', signal, graceMs:500,
     stdio:{stdin:'ignore',stdout:{maxBytes:4096},stderr:{maxBytes:4096}}});
   await spawn(['rm','-f',name]).done;
   const listing = spawn(['ps','-a','--filter',`name=${name}`,'--format','{{.Names}}']);

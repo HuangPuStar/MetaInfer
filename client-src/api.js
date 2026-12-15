@@ -341,9 +341,11 @@ const api = {
   inspectRepo(repoPath, signal, t) {
     return requestJson(ROUTES.repo + '?path=' + encodeURIComponent(repoPath), { signal }, t);
   },
-  /** Validate and prepare in one step: the Host initialises or clones as needed. */
+  /** Local checks are read-only. Only an explicit remote request may clone. */
   prepareRepo(repoPath, signal, t) {
-    return requestJson(ROUTES.repoPrepare, { method: 'POST', body: { repoPath }, signal }, t);
+    const preview = /^(?:[a-z]:[\\/]|[\\/])/i.test(repoPath);
+    const body = preview ? { repoPath, preview: true } : { repoPath };
+    return requestJson(ROUTES.repoPrepare, { method: 'POST', body, signal }, t);
   },
   gitStatus(signal, t) {
     return requestJson(ROUTES.git, { signal }, t);

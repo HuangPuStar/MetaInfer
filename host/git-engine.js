@@ -5,7 +5,7 @@ import { reportFault } from './observability/faults.js';
  * worker agents never run git write commands.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, mkdir, readFile, readlink, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, open, readFile, readlink, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { dshHome } from './store.js';
@@ -65,6 +65,53 @@ const GIT_INSTALL_TIMEOUT_MS = 15 * 60_000;
 const GIT_DOWNLOAD_URL = 'https://git-scm.com/downloads';
 const GIT_IDENTITY = Object.freeze({ name: 'MetaInfer Research Lab', email: 'metainfer@localhost' });
 const REPOS_SUBDIR = ['metainfer-research-lab', 'repos'];
+
+// Automatic bootstrap is narrower than an explicit user commit. Limit it to
+// small source/text files; never treat arbitrary data or local config as code.
+const INITIAL_SOURCE = /\.(?:py|pyi|js|jsx|cjs|mjs|ts|tsx|c|h|cc|cpp|cxx|hpp|cu|cuh|rs|go|java|kt|scala|cs|swift|m|mm|r|jl|rb|php|sh|bash|ps1|sql|html|css|scss|vue|svelte|md|rst|txt)$/i;
+const INITIAL_MANIFEST = /^(?:\.gitignore|Makefile|Dockerfile|LICENSE|README|package\.json|tsconfig\.json|pyproject\.toml|Cargo\.toml|go\.mod)$/i;
+const INITIAL_SKIP_DIR = /^(?:node_modules|venv|__pycache__|vendor|build|dist|target|out|cache|logs?|artifacts?|checkpoints?|raw|profile|profiler|traces)$/i;
+const SENSITIVE_PATH = /(?:^|[._-])(?:env|secrets?|credentials?|passwords?|passwd|tokens?|private|local|service[_-]?accounts?|api[_-]?keys?|access[_-]?keys?|id_(?:rsa|dsa|ed25519|ecdsa)|keys?|pem|p12|pfx)(?:[._-]|$)/i;
+const SENSITIVE_TEXT = [
+  /-----BEGIN [^-\n]*PRIVATE KEY-----/i,
+  /(?:password|passwd|secret|token|api[_-]?key|access[_-]?key(?:[_-]?id)?|private[_-]?key)["']?\s*[:=]\s*["'`]?[^\s"'`]{3,}/i,
+  /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/]+@/i,
+  /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[\w-]{12,}|\bBearer\s+[\w.-]{8,}/i,
+];
+const INITIAL_MAX_FILE_BYTES = 1024 * 1024;
+
+function assertProjectDirectory(repoRoot) {
+  if (repoRoot === path.parse(repoRoot).root || normalizePathForCompare(repoRoot) === normalizePathForCompare(homedir())) {
+    throw new LabError('bad_path', '请选用独立项目目录，不能在文件系统根目录或用户主目录中自动初始化 Git。', 400);
+  }
+}
+
+async function isInitialSource(repoRoot, relative, allowedDirs) {
+  if (CONTROL_CHAR_RE.test(relative) || relative.includes('\ufffd')) return false;
+  const parts = relative.split('/');
+  const file = parts.pop();
+  if (!file || (file.startsWith('.') && file !== '.gitignore') || SENSITIVE_PATH.test(file)) return false;
+  if (!INITIAL_SOURCE.test(file) && !INITIAL_MANIFEST.test(file)) return false;
+  let directory = repoRoot;
+  for (const part of parts) {
+    if (!part || part.startsWith('.') || INITIAL_SKIP_DIR.test(part) || SENSITIVE_PATH.test(part)) return false;
+    directory = path.join(directory, part);
+    // `ls-files --others` can descend into another repo if its .git is
+    // malformed. Do not harvest it or traverse a directory symlink.
+    if (!allowedDirs.has(directory)) {
+      let allowed = false;
+      if ((await lstat(directory)).isDirectory()) {
+        try { await lstat(path.join(directory, '.git')); } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          allowed = true;
+        }
+      }
+      allowedDirs.set(directory, allowed);
+    }
+    if (!allowedDirs.get(directory)) return false;
+  }
+  return true;
+}
 
 /** Installer executables, kept here so every host reports the same command. */
 function gitInstallSpec(platform) {
@@ -640,7 +687,7 @@ export function createGitEngine(ctx, options = {}) {
   async function requireGit() {
     const version = await detectGit();
     if (version === null) {
-      throw new LabError('git_missing', 'Git is not installed or not on PATH', 422);
+      throw new LabError('git_missing', '未找到 Git。请先在运行 MetaInfer 的机器上安装 Git，并确认 PATH 中可执行 git --version 后重试。', 422);
     }
     return version;
   }
@@ -737,7 +784,7 @@ export function createGitEngine(ctx, options = {}) {
     assertGitResult(head, 'rev-parse HEAD', { allowNonZero: true });
     if (head.code !== 0) throw new LabError('no_commits', 'repository has no commits yet', 422);
     const baseCommit = assertCommitHash(head.stdout, 'rev-parse HEAD');
-    const status = await runGit(['-C', repoRoot, 'status', '--porcelain'], { cwd: repoRoot });
+    const status = await runGit(['-C', repoRoot, '--no-optional-locks', 'status', '--porcelain'], { cwd: repoRoot });
     assertGitResult(status, 'status', { allowTruncated: false });
 
     return {
@@ -764,12 +811,7 @@ export function createGitEngine(ctx, options = {}) {
     if (/[\0\r\n]/.test(candidate)) throw new LabError('bad_path', 'invalid repoPath', 400);
     await requireGit();
 
-    const top = await runGit(['-C', candidate, 'rev-parse', '--show-toplevel'], { cwd: candidate });
-    assertGitResult(top, 'rev-parse --show-toplevel', { allowNonZero: true });
-    if (top.code !== 0) {
-      throw new LabError('not_git', redactUrl(top.stderr.trim()) || 'not a git repository', 422);
-    }
-    return describeRepo(stripTrailingEol(top.stdout), { prepared: 'existing' });
+    return prepareLocal(candidate, { preview: true, strict: true });
   }
 
   /** @returns {Promise<boolean>} whether HEAD resolves to a valid commit hash. */
@@ -784,51 +826,113 @@ export function createGitEngine(ctx, options = {}) {
     throw new LabError('git_failed', redactUrl(head.stderr.trim()) || `git rev-parse HEAD failed (exit ${head.code})`, 422);
   }
 
-  /**
-   * Give a freshly created (or freshly cloned, empty) repository an initial
-   * commit so the wizard has a base commit to branch from. User identity is
-   * never written to a global config: unset values become per-command flags.
-   * @param {string} repoRoot
-   * @returns {Promise<boolean>} whether a commit was created.
-   */
-  async function ensureInitialCommit(repoRoot) {
-    if (await hasCommit(repoRoot)) return false;
-
-    const status = await runGit(['-C', repoRoot, 'status', '--porcelain'], { cwd: repoRoot });
-    assertGitResult(status, 'status', { code: 'repo_init_failed', allowTruncated: false });
-    const staged = await runGit(['-C', repoRoot, 'diff', '--cached', '--name-only'], { cwd: repoRoot });
-    assertGitResult(staged, 'diff --cached', { code: 'repo_init_failed', allowTruncated: false });
-    const hasStaged = staged.stdout.trim() !== '';
-    // If the user already staged something, commit exactly that: a blanket
-    // `add -A` would pull unrelated work-in-progress into the first commit.
-    if (!hasStaged && status.stdout.trim() !== '') {
-      const add = await runGit(['-C', repoRoot, 'add', '-A'], { cwd: repoRoot, timeoutMs: 120_000 });
-      assertGitResult(add, 'add', { code: 'repo_init_failed', allowTruncated: true });
+  async function assertEmptyIndex(repoRoot) {
+    // Includes intent-to-add entries, which `diff --cached` can miss.
+    const staged = await runGit(['-C', repoRoot, 'ls-files', '--cached', '-z'], { cwd: repoRoot });
+    assertGitResult(staged, 'ls-files --cached', { code: 'repo_init_failed' });
+    if (staged.stdout) {
+      throw new LabError('repo_index_not_empty', '仓库还没有提交，但暂存区已有文件。请先自行提交或取消暂存，再创建项目。', 409);
     }
-
-    const identity = [];
-    const userName = await readOptionalGitConfig(['-C', repoRoot, 'config', '--get', 'user.name'], repoRoot, 'config user.name');
-    if (userName === '') identity.push('-c', `user.name=${GIT_IDENTITY.name}`);
-    const userEmail = await readOptionalGitConfig(['-C', repoRoot, 'config', '--get', 'user.email'], repoRoot, 'config user.email');
-    if (userEmail === '') identity.push('-c', `user.email=${GIT_IDENTITY.email}`);
-
-    const commit = await runGit(
-      [
-        '-C', repoRoot, ...identity, '-c', 'commit.gpgsign=false',
-        'commit', '--no-verify', '--allow-empty', '-m', 'Initialize MetaInfer project',
-      ],
-      { cwd: repoRoot, timeoutMs: 120_000 },
-    );
-    assertGitResult(commit, 'commit', { code: 'repo_init_failed', allowTruncated: true });
-    return true;
   }
 
-  /**
-   * Initialise a local directory in place (and commit its current files).
-   * @param {string} candidate absolute directory path.
-   * @returns {Promise<object>}
-   */
-  async function prepareLocal(candidate) {
+  function pendingRepo(repoRoot, defaultBranch, prepared) {
+    return {
+      repoRoot, gitDir: path.join(repoRoot, '.git'), prepared, remote: null,
+      needsInit: true, initialized: false, branches: [defaultBranch], defaultBranch, baseCommit: null, dirty: false,
+    };
+  }
+
+  // Git handles .gitignore, global excludes and embedded repositories. Never
+  // recursively add a directory, follow file symlinks, or submit a pathspec glob.
+  async function initialSources(repoRoot) {
+    const listed = await runGit(['-C', repoRoot, 'ls-files', '--others', '--exclude-standard', '-z'], { cwd: repoRoot, timeoutMs: 60_000 });
+    assertGitResult(listed, 'ls-files --others', { code: 'repo_init_failed' });
+    const paths = listed.stdout.split('\0').filter(Boolean);
+    const sources = new Map();
+    const allowedDirs = new Map();
+    const format = await gitText(['-C', repoRoot, 'rev-parse', '--show-object-format'], { cwd: repoRoot });
+    for (const relative of paths) {
+      if (!await isInitialSource(repoRoot, relative, allowedDirs)) continue;
+      const file = path.join(repoRoot, relative);
+      const info = await lstat(file);
+      if (!info.isFile() || info.size > INITIAL_MAX_FILE_BYTES) continue;
+      const contents = await readFile(file);
+      const text = decodeLosslessUtf8Path(contents);
+      if (contents.length > INITIAL_MAX_FILE_BYTES || text === null || SENSITIVE_TEXT.some((pattern) => pattern.test(text))) continue;
+      // Check the exact bytes Git staged below, not just the pathname we saw.
+      const sha = createHash(format).update(`blob ${contents.length}\0`).update(contents).digest('hex');
+      sources.set(relative, sha);
+    }
+    return { sources, skippedFiles: paths.length - sources.size };
+  }
+
+  /** Publish only a vetted initial tree. Do not let `git commit` consume a
+   * user's index or accidentally append to a concurrently created branch. */
+  async function ensureInitialCommit(repoRoot, { preview = false, baseBranch, includeSource = false } = {}) {
+    if (await hasCommit(repoRoot)) return { initialized: false, skippedFiles: 0 };
+    if (includeSource) assertProjectDirectory(repoRoot);
+    await assertEmptyIndex(repoRoot);
+    const cwd = { cwd: repoRoot };
+    const refs = await gitText(['-C', repoRoot, 'for-each-ref', '--count=1', '--format=%(refname)'], cwd);
+    const ref = await gitText(['-C', repoRoot, 'symbolic-ref', 'HEAD'], cwd);
+    if (refs || !ref.startsWith('refs/heads/')) {
+      throw new LabError('no_commits', '当前分支没有提交，但仓库已有其他引用。请切换到已有提交的分支后重试。', 422);
+    }
+    const branch = assertSafeBranch(ref.slice('refs/heads/'.length));
+    if (baseBranch && branch !== baseBranch) throw new LabError('bad_branch', `仓库尚无提交，请使用当前分支 ${branch}。`, 422);
+    const gitDir = path.join(repoRoot, '.git');
+    if (!(await lstat(gitDir)).isDirectory()) {
+      throw new LabError('repo_init_failed', '仅支持为普通本地仓库自动创建首次提交。请先手动提交后重试。', 422);
+    }
+    if (preview) return pendingRepo(repoRoot, branch, 'existing');
+
+    // Lock the real index before rechecking it. All staging uses a fresh index
+    // so failures cannot leave the user's files partially staged.
+    const index = path.join(gitDir, 'index');
+    const tempIndex = path.join(gitDir, `metainfer-index-${randomUUID()}`);
+    const pathspec = `${tempIndex}.paths`;
+    const lock = await open(`${index}.lock`, 'wx').catch((error) => {
+      throw new LabError('repo_init_failed', `无法锁定 Git 暂存区（${error.code}）。请检查目录权限或等待其他 Git 操作完成。`, 409);
+    });
+    try {
+      await assertEmptyIndex(repoRoot);
+      const { sources, skippedFiles } = includeSource ? await initialSources(repoRoot) : { sources: new Map(), skippedFiles: 0 };
+      const cmd = ['-C', repoRoot, '-c', `core.hooksPath=${tempIndex}.no-hooks`];
+      const opts = { cwd: repoRoot, env: { GIT_INDEX_FILE: tempIndex }, timeoutMs: 120_000 };
+      if (sources.size) {
+        await writeFile(pathspec, [...sources.keys()].join('\0') + '\0', { flag: 'wx', mode: 0o600 });
+        await gitText([...cmd, '-c', 'core.autocrlf=false', '--literal-pathspecs', 'add', `--pathspec-from-file=${pathspec}`, '--pathspec-file-nul'], opts);
+        const staged = await runGit([...cmd, 'ls-files', '--stage', '-z'], opts);
+        assertGitResult(staged, 'ls-files --stage', { code: 'repo_init_failed' });
+        const entries = staged.stdout.split('\0').filter(Boolean);
+        if (entries.length !== sources.size || entries.some((entry) => {
+          const match = /^100(?:644|755) ([0-9a-f]+) 0\t(.+)$/.exec(entry);
+          return !match || sources.get(match[2]) !== match[1];
+        })) throw new LabError('repo_init_failed', '文件在准备期间发生变化或被 Git 过滤器转换，未创建提交。请检查后重试。', 409);
+      } else {
+        await gitText([...cmd, 'read-tree', '--empty'], opts);
+      }
+      const identity = [];
+      for (const key of ['name', 'email']) {
+        const value = await readOptionalGitConfig(['-C', repoRoot, 'config', '--local', '--get', `user.${key}`], repoRoot, `config user.${key}`);
+        identity.push('-c', `user.${key}=${value || GIT_IDENTITY[key]}`);
+      }
+      const tree = assertCommitHash(await gitText([...cmd, 'write-tree'], opts), 'write-tree');
+      const commit = assertCommitHash(await gitText([
+        ...cmd, ...identity, '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', 'Initialize MetaInfer project',
+      ], opts), 'commit-tree');
+      // The all-zero expected object ID permits creation only, never overwrite.
+      await gitText([...cmd, 'update-ref', '--no-deref', ref, commit, '0'.repeat(commit.length)], opts);
+      await rename(tempIndex, index);
+      return { initialized: true, skippedFiles };
+    } finally {
+      await lock.close();
+      await Promise.all([`${index}.lock`, tempIndex, pathspec].map((file) => rm(file, { force: true })));
+    }
+  }
+
+  /** Inspect an existing local directory; only explicit preparation writes. */
+  async function prepareLocal(candidate, { preview = false, strict = false, baseBranch } = {}) {
     if (/[\0\r\n]/.test(candidate)) throw new LabError('bad_path', 'invalid repoPath', 400);
     let info = null;
     try { info = await stat(candidate); } catch (err) {
@@ -838,8 +942,12 @@ export function createGitEngine(ctx, options = {}) {
     if (info === null) throw new LabError('repo_not_found', `directory not found: ${candidate}`, 404);
     if (!info.isDirectory()) throw new LabError('bad_path', 'repoPath must be a directory', 400);
 
+    const repoRoot = await resolveExistingPathStrict(candidate, { requireDirectory: true });
+    const redirect = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE']
+      .find((key) => process.env[key] !== undefined);
+    if (redirect) throw new LabError('bad_path', `请先清除宿主进程的 ${redirect}，避免操作到其他仓库。`, 400);
     const probeEnv = { LC_ALL: 'C', LANG: 'C' };
-    const bare = await runGit(['-C', candidate, 'rev-parse', '--is-bare-repository'], { cwd: candidate, env: probeEnv });
+    const bare = await runGit(['-C', repoRoot, 'rev-parse', '--is-bare-repository'], { cwd: repoRoot, env: probeEnv });
     assertGitResult(bare, 'rev-parse --is-bare-repository', { allowNonZero: true });
     if (bare.code === 0 && bare.stdout.trim() === 'true') {
       throw new LabError('bare', 'bare repositories are not supported', 422);
@@ -849,7 +957,7 @@ export function createGitEngine(ctx, options = {}) {
       throw new LabError('git_failed', redactUrl(bare.stderr.trim()) || `git rev-parse --is-bare-repository failed (exit ${bare.code})`, 422);
     }
 
-    const top = await runGit(['-C', candidate, 'rev-parse', '--show-toplevel'], { cwd: candidate, env: probeEnv });
+    const top = await runGit(['-C', repoRoot, 'rev-parse', '--show-toplevel'], { cwd: repoRoot, env: probeEnv });
     assertGitResult(top, 'rev-parse --show-toplevel', { allowNonZero: true });
     let prepared = 'existing';
     if (top.code === 0) {
@@ -857,9 +965,8 @@ export function createGitEngine(ctx, options = {}) {
       // the parent repository. Compare real paths so symlinks to a valid repo
       // root are accepted while real subdirectories remain rejected.
       const topPath = stripTrailingEol(top.stdout);
-      const resolvedCandidate = normalizePathForCompare(await resolveExistingPathStrict(candidate));
       const resolvedTop = normalizePathForCompare(await resolveExistingPathStrict(topPath));
-      if (resolvedTop !== resolvedCandidate) {
+      if (resolvedTop !== normalizePathForCompare(repoRoot)) {
         throw new LabError(
           'repo_not_root',
           `${candidate} is a subdirectory of the repository at ${topPath}; select the repository root`,
@@ -871,10 +978,9 @@ export function createGitEngine(ctx, options = {}) {
       // dubious ownership, permission errors). Only run `git init` when Git
       // explicitly diagnoses "not a git repository" on both probes AND `.git`
       // does not exist in `candidate` (propagating any non-ENOENT lstat error).
-      const realCandidate = await resolveExistingPathStrict(candidate);
       let hasDotGit = false;
       try {
-        await lstat(path.join(realCandidate, '.git'));
+        await lstat(path.join(repoRoot, '.git'));
         hasDotGit = true;
       } catch (err) {
         if (err?.code !== 'ENOENT') {
@@ -885,13 +991,20 @@ export function createGitEngine(ctx, options = {}) {
       if (hasDotGit || !topNotRepo || !bareNotRepo) {
         throw new LabError('git_failed', redactUrl(top.stderr.trim()) || `git rev-parse --show-toplevel failed (exit ${top.code})`, 422);
       }
-      const init = await runGit(['init', '--', candidate], { cwd: candidate, timeoutMs: 60_000 });
+      if (strict) throw new LabError('not_git', 'not a git repository', 422);
+      assertProjectDirectory(repoRoot);
+      const branch = assertSafeBranch(baseBranch || 'main', 'baseBranch');
+      const checked = await runGit(['check-ref-format', '--branch', branch], { cwd: repoRoot });
+      assertGitResult(checked, 'check-ref-format', { code: 'bad_branch' });
+      if (preview) return pendingRepo(repoRoot, branch, 'local-init');
+      const init = await runGit(['init', '--template=', `--initial-branch=${branch}`, '--', repoRoot], { cwd: repoRoot, timeoutMs: 60_000 });
       assertGitResult(init, 'init', { code: 'repo_init_failed', allowTruncated: true });
       prepared = 'local-init';
     }
-    const repoRoot = await gitPathText(['-C', candidate, 'rev-parse', '--show-toplevel'], { cwd: candidate });
-    const initialized = await ensureInitialCommit(repoRoot);
-    return describeRepo(repoRoot, { prepared, initialized, remote: null });
+    if (strict) return describeRepo(repoRoot, { prepared });
+    const initial = await ensureInitialCommit(repoRoot, { preview, baseBranch, includeSource: true });
+    if (initial.needsInit) return initial;
+    return describeRepo(repoRoot, { prepared, ...initial, needsInit: false, remote: null });
   }
 
   /**
@@ -944,7 +1057,7 @@ export function createGitEngine(ctx, options = {}) {
     }
     if (presentLstat !== null) {
       await verifyCachedRemoteRepo(target, url);
-      const initialized = await ensureInitialCommit(target);
+      const { initialized } = await ensureInitialCommit(target);
       return describeRepo(target, { prepared: 'remote-cache', remote: redactUrl(url), initialized });
     }
 
@@ -976,7 +1089,7 @@ export function createGitEngine(ctx, options = {}) {
       await verifyCachedRemoteRepo(target, url);
       prepared = 'remote-cache';
     }
-    const initialized = await ensureInitialCommit(target);
+    const { initialized } = await ensureInitialCommit(target);
     return describeRepo(target, { prepared, remote: redactUrl(url), initialized });
   }
 
@@ -998,7 +1111,14 @@ export function createGitEngine(ctx, options = {}) {
     if (!candidate) throw new LabError('bad_path', 'repoPath is required', 400);
     await requireGit();
 
-    if (isRemoteUrl(candidate)) return prepareRemote(candidate);
+    if (input?.preview !== undefined && typeof input.preview !== 'boolean') {
+      throw new LabError('bad_request', 'preview must be a boolean', 400);
+    }
+    const preview = input?.preview === true;
+    if (isRemoteUrl(candidate)) {
+      if (preview || input?.localOnly) throw new LabError('bad_path', '请提供本地目录的绝对路径。远端仓库需先显式克隆。', 400);
+      return prepareRemote(candidate);
+    }
     if (!path.isAbsolute(candidate)) {
       // `github.com/owner/repo` is a common half-typed URL, not a local path.
       if (/^[^\s/\\]+(\.[^\s/\\]+)+[/\\]/.test(candidate)) {
@@ -1006,7 +1126,7 @@ export function createGitEngine(ctx, options = {}) {
       }
       throw new LabError('bad_path', 'repoPath must be an absolute path', 400);
     }
-    return prepareLocal(candidate);
+    return prepareLocal(candidate, { preview, baseBranch: input?.baseBranch });
   }
 
   /**

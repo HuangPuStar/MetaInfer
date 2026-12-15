@@ -1,5 +1,5 @@
 /**
- * Two-section wizard: validate the Git repository (GET /repo) and collect the
+ * Two-section wizard: preview a local directory or prepare a remote repository and collect the
  * research setup, then POST one project and open its workspace.
  */
 function CreateProjectWizard({ t, onCreated, embedded = false, capabilities }) {
@@ -48,9 +48,8 @@ function CreateProjectWizard({ t, onCreated, embedded = false, capabilities }) {
     setRepoNeedsCredential(false);
     setRepoInfo(null);
     try {
-      // One click: the Host initialises a plain directory or clones a URL,
-      // so the wizard never asks the user to run git themselves.
       const payload = await api.prepareRepo(path, controller.signal, t);
+      if (controller.signal.aborted) return;
       const info = normalizeRepoInfo(payload);
       if (!info.repoRoot && info.branches.length === 0) {
         throw new LabRequestError('invalid_repo', t('wizard.repo.error.invalid_repo'));
@@ -291,6 +290,7 @@ function CreateProjectWizard({ t, onCreated, embedded = false, capabilities }) {
             placeholder: t('wizard.repoPath.placeholder'),
             ariaLabel: t('wizard.repoPath'),
             onChange: (event) => {
+              repoAbortRef.current?.abort();
               setValue('repoPath', event?.target.value);
               if (repoPhase !== 'idle') setRepoPhase('idle');
               if (repoInfo !== null) setRepoInfo(null);
@@ -348,17 +348,18 @@ function CreateProjectWizard({ t, onCreated, embedded = false, capabilities }) {
             h(
               'div',
               { className: 'rl-repo-info-head' },
-              h('span', { className: 'rl-chip' }, t('wizard.repo.valid')),
-              h('span', { className: 'rl-chip' }, t('wizard.repo.branches', { count: repoInfo.branches.length })),
-              h('span', { className: 'rl-chip' }, repoInfo.dirty ? t('wizard.repo.dirty') : t('wizard.repo.clean')),
-              repoInfo.prepared === 'local-init' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.localInit')) : null,
+              h('span', { className: 'rl-chip' }, t(repoInfo.needsInit ? 'wizard.repo.pendingInit' : 'wizard.repo.valid')),
+              !repoInfo.needsInit ? h('span', { className: 'rl-chip' }, t('wizard.repo.branches', { count: repoInfo.branches.length })) : null,
+              !repoInfo.needsInit ? h('span', { className: 'rl-chip' }, repoInfo.dirty ? t('wizard.repo.dirty') : t('wizard.repo.clean')) : null,
+              !repoInfo.needsInit && repoInfo.prepared === 'local-init' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.localInit')) : null,
               repoInfo.prepared === 'remote-clone' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.remoteClone')) : null,
               repoInfo.prepared === 'remote-cache' ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.remoteCache')) : null,
               repoInfo.initialized ? h('span', { className: 'rl-chip' }, t('wizard.repo.prepared.initialCommit')) : null,
             ),
             h(LabInfoRow, { label: t('wizard.repo.root'), value: repoInfo.repoRoot }),
             repoInfo.gitDir ? h(LabInfoRow, { label: t('wizard.repo.gitDir'), value: repoInfo.gitDir, mono: true }) : null,
-            h(LabInfoRow, { label: t('wizard.repo.commit'), value: repoInfo.baseCommit, mono: true }),
+            repoInfo.needsInit ? h('p', { className: 'rl-hint' }, t('wizard.repo.initHint'))
+              : h(LabInfoRow, { label: t('wizard.repo.commit'), value: repoInfo.baseCommit, mono: true }),
             branchOptions.length > 0
               ? h(
                   'div',

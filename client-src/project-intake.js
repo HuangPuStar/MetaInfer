@@ -130,7 +130,7 @@ function IntakeConversation({ selection, capabilities, t, onClose, onCreated }) 
       }
       onCreated(createdId);
     } catch (confirmError) {
-      setCreateError(describeError(confirmError, t));
+      setCreateError(localizedRepoError(confirmError, t));
       setCreating(false);
     }
   };

@@ -57,7 +57,9 @@ export function deviceCommand(worktree, inventory, command, options = {}) {
 // this call, and never release its lease on a missing/ambiguous exit receipt.
 async function closeScope(subprocess, scope) {
   const signal = AbortSignal.timeout(8000);
-  const run = args => subprocess.spawn({argv:['/usr/bin/systemctl','--no-ask-password',...args,scope],signal,graceMs:500,
+  // DSH validates cwd even for absolute executables. Cleanup must also work
+  // after a worktree has disappeared or has become inaccessible.
+  const run = args => subprocess.spawn({argv:['/usr/bin/systemctl','--no-ask-password',...args,scope],cwd:'/',signal,graceMs:500,
     stdio:{stdin:'ignore',stdout:{maxBytes:1024},stderr:{maxBytes:1024}}});
   async function inactive() {
     const handle = run(['show','--property=ActiveState','--value']);

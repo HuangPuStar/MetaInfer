@@ -158,7 +158,7 @@ export const AGENT_TOOL_PARAMETERS = {
         verifiedEvidence: { type: 'array', description: 'chief raw-data evidence pointers for action=resolve_high_review', items: { type: 'object', additionalProperties: true } },
         evidenceChain: { type: 'array', description: 'evidence chain for action=resolve_high_review', items: { type: 'object', additionalProperties: true } },
         name: { type: 'string' },
-        repoPath: { type: 'string', description: 'absolute local git repository path' },
+        repoPath: { type: 'string', description: 'absolute local directory; creation initializes Git and a local baseline if needed' },
         brief: { type: 'string' },
         initialPrompt: { type: 'string' },
         initialNodes: {

@@ -328,6 +328,7 @@ function normalizeRepoInfo(data) {
     dirty: record?.dirty === true,
     // `prepared` tells the wizard the Host did some work for this path.
     prepared: firstString(record?.prepared, 'existing'),
+    needsInit: record?.needsInit === true,
     initialized: record?.initialized === true,
     remote: firstString(record?.remote, ''),
   };

@@ -511,13 +511,25 @@ export function createNodeActions({
     return result;
   }
 
+  // The controller stops planning first. Keep the service-level stop in flight
+  // until its queue withdrawals and node cancellations finish as well.
+  const stopping = new Map();
   async function autoStart(projectId) {
     if (!auto) throw new LabError('unavailable', 'auto controller is not wired', 503);
+    while (stopping.has(projectId)) await stopping.get(projectId);
     return auto.start(projectId);
   }
 
   async function autoStop(projectId, options = {}) {
     if (!auto) throw new LabError('unavailable', 'auto controller is not wired', 503);
+    if (stopping.has(projectId)) return stopping.get(projectId);
+    const pending = stopAndCancel(projectId, options);
+    stopping.set(projectId, pending);
+    try { return await pending; }
+    finally { stopping.delete(projectId); }
+  }
+
+  async function stopAndCancel(projectId, options) {
     const status = await auto.stop(projectId);
     // Withdraw only automatically enqueued work. Manual requests have a null
     // generation and remain valid even while the auto driver is off.
@@ -558,6 +570,7 @@ export function createNodeActions({
 
   async function autoResume(projectId) {
     if (!auto) throw new LabError('unavailable', 'auto controller is not wired', 503);
+    while (stopping.has(projectId)) await stopping.get(projectId);
     return auto.resume(projectId);
   }
 

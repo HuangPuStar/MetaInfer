@@ -60,7 +60,8 @@ function containerFixture(runtime, { failVerify = false, rejected = false, autoR
   const calls=[];
   const live = {...node,execution:{...execution,containerRuntime:runtime},currentAttempt:2,status:'running',sessionId:'session',
     deadlineAt:Date.now()+60000,git:{worktreePath:process.cwd()},lease:{devicePolicy,physicalDevices:[5],leaseId:'lease'}};
-  const worker = createDeviceWorker({ctx:{on(_,fn){created=fn;return ()=>{};},subprocess:{spawn({argv,signal}) {
+  const worker = createDeviceWorker({ctx:{on(_,fn){created=fn;return ()=>{};},subprocess:{spawn({argv,signal,cwd}) {
+    if (!cwd?.startsWith('/')) throw new TypeError('Missing subprocess cwd');
     calls.push({argv,signal});
     const done = argv[1] === 'run' ? new Promise((resolve,reject) => {
       if (rejected) reject(new Error('lost client'));

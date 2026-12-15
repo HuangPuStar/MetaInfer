@@ -57,14 +57,14 @@ export function createServer(service) {
     {
       title: 'Create MetaInfer Research Lab project',
       description:
-        'Write operation. Create one project bound to an existing git repository, with a root ' +
+        'Write operation. Create one project bound to a local directory, with a root ' +
         'experiment prompt and optional role prompt overrides. The project is created in manual ' +
         'mode and the root node is planned; this tool never starts an experiment.',
       inputSchema: z.object({
         name: z.string().min(1).max(120),
         brief: z.string().min(1).max(8000),
         initialPrompt: z.string().min(10).max(8000).describe('Prompt for the root DAG node'),
-        repoPath: z.string().min(1).max(4096).describe('Absolute path to an existing git repository'),
+        repoPath: z.string().min(1).max(4096).describe('Absolute local directory; initializes Git and a local baseline if needed'),
         baseBranch: z.string().min(1).max(256).optional(),
         needs: z.record(z.string(), z.number()).optional(),
         executionProfile: z.string().min(1).max(64).optional(),
