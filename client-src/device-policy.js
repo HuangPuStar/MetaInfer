@@ -103,6 +103,77 @@ function DevicePolicyFields({ values = {}, capabilities, onChange, disabled = fa
         onClick: () => onChange({ ...devicePolicyDraft(null), requiredPythonModules: '' }) }) : null);
 }
 
+function projectIdentity(name, id, t) {
+  return name && id && name !== id ? t('device.wait.identity', { name, id }) : name || id;
+}
+
+function isDeviceWait(wait) {
+  return ['physical_devices_busy', 'physical_devices_unavailable'].includes(wait?.code) && wait.waitingCount !== 0;
+}
+
+/** The Host describes the oldest waiting node, not a project-wide halt. */
+function deviceWaitView(wait, t, now = Date.now(), stale = false) {
+  if (!isDeviceWait(wait)) return null;
+  const ids = [...new Set(asArray(wait.physicalDevices).filter(id => Number.isSafeInteger(id) && id >= 0 && id <= 1023))];
+  const separator = t('device.wait.separator');
+  const devices = ids.join(separator);
+  const count = wait.gpuCount;
+  const choice = Number.isSafeInteger(count) && count > 0 && count < ids.length;
+  let label = !ids.length ? t('device.wait.generic')
+    : choice ? t('device.wait.choice', { count, devices })
+    : ids.length > 1 ? t('device.wait.all', { devices }) : t('device.wait.one', { devices });
+  const unavailable = wait.code === 'physical_devices_unavailable';
+  if (unavailable) label = t('device.wait.unavailable', { devices });
+  const node = firstString(wait.nodeId);
+  const multiple = Number.isSafeInteger(wait.waitingCount) && wait.waitingCount > 1;
+  if (node) label = t(multiple ? 'device.wait.oldest' : 'device.wait.node', { node, label });
+  if (stale) label = t('device.wait.stale', { label });
+
+  const minutes = Number.isFinite(wait.since) && wait.since > 0 && now >= wait.since
+    ? Math.floor((now - wait.since) / 60000) : null;
+  const elapsed = stale ? '' : minutes === null ? t('device.wait.unknownTime')
+    : minutes === 0 ? t('device.wait.recent') : t('device.wait.minutes', { minutes });
+  const details = [];
+  for (const owner of unavailable ? [] : asArray(wait.owners)) {
+    const id = firstString(owner?.projectId).trim();
+    const held = ids.filter(device => asArray(owner?.physicalDevices).includes(device));
+    if (!id || !held.length) continue;
+    const project = projectIdentity(firstString(owner.projectName).trim(), id, t);
+    const holder = ids.length === 1 ? t('device.wait.holder', { project })
+      : t('device.wait.cardHolder', { devices: held.join(separator), project });
+    const failed = owner.status === 'failed' && firstString(owner.nodeId)
+      ? t('device.wait.failedHolder', { node: owner.nodeId }) : '';
+    details.push(holder + failed);
+  }
+  if (!details.length) details.push(t(unavailable ? 'device.wait.check' : 'device.wait.unknownHolder'));
+  if (multiple) details.push(t('device.wait.count', { count: wait.waitingCount }));
+  if (Number.isSafeInteger(wait.runningCount) && wait.runningCount > 0) {
+    details.unshift(t('device.wait.running', { count: wait.runningCount }));
+  }
+  const detail = details.join(' · ');
+  return { label, elapsed, detail, text: [label, elapsed, detail].filter(Boolean).join(' · ') };
+}
+
+function queueDeviceWait(why, nodeId, wait, t, now = Date.now()) {
+  if (!isDeviceWait(why)) return null;
+  const owners = nodeId && nodeId === wait?.nodeId ? wait.owners : undefined;
+  return deviceWaitView({ ...why, owners }, t, now).text;
+}
+
+function DeviceWaitNotice({ view }) {
+  return h('span', { className: 'rl-device-wait' },
+    h('strong', null, view.label),
+    view.elapsed ? h('span', { 'aria-live': 'off' }, ' · ' + view.elapsed) : null,
+    ' · ' + view.detail);
+}
+
+function WorkspaceDeviceWait({ wait, paused, stale, t }) {
+  // Local minute display only; do not tick the whole DAG or poll the Host.
+  const now = useNow(!paused && !stale, 30000);
+  return h('div', { className: 'rl-workspace-device-wait', role: 'status', 'aria-atomic': false },
+    h(DeviceWaitNotice, { view: deviceWaitView(wait, t, now, paused || stale) }));
+}
+
 function DevicePolicySummary({ policy, execution, t }) {
   if (!policy) return null;
   const modules = deviceModulesOf(execution);

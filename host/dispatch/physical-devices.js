@@ -46,6 +46,39 @@ export function discoverPhysical(index) {
   }
   return null;
 }
+// These are the same durable claims used by reserve(), including archived
+// nodes and unresolved sandbox render mappings. Never read event bodies here.
+export function physicalOwners(store) {
+  const rows = [];
+  for (const project of store.listProjects()) {
+    for (const node of store.listNodes(project.id, {includeArchived:true})) {
+      const owner = {projectId:project.id, projectName:project.name, nodeId:node.id, status:node.status};
+      if (node.lease?.physicalDevices) {
+        rows.push({...owner, leaseId:node.lease.leaseId, physicalDevices:node.lease.physicalDevices});
+      }
+      if (node.sandbox && node.sandbox.verifiedClean !== true) {
+        const physicalDevices = (node.sandbox.renders ?? []).map(name => Number(name.match(/renderD(\d+)$/)?.[1]) - 128);
+        rows.push({...owner, physicalDevices});
+      }
+    }
+  }
+  return rows;
+}
+
+export function physicalBlockers(store, project, node, owners = () => physicalOwners(store)) {
+  const ids = candidates(project.config?.devicePolicy), count = node.needs?.gpu ?? 0;
+  if (!count || !ids.length || !store.listProjects) return [];
+  const busy = new Set(), blockers = [];
+  for (const row of owners()) {
+    const physicalDevices = row.physicalDevices.filter(id => ids.includes(id));
+    if (!physicalDevices.length) continue;
+    for (const id of physicalDevices) busy.add(id);
+    const {projectId, projectName, nodeId, status} = row;
+    blockers.push({projectId, projectName, nodeId, status, physicalDevices});
+  }
+  return ids.length - busy.size < count ? blockers : [];
+}
+
 export function createDeviceLedger({ inspect = discoverPhysical, available = requireDeviceRunner, readOwners = () => [] } = {}) {
   const held = new Map();
   function inventory(policy, count) {
@@ -89,6 +122,23 @@ export function createDeviceLedger({ inspect = discoverPhysical, available = req
     }
     return verify(lease);
   }
-  return { reserve, claim, verify, release: id => held.delete(id), inventory,
+  // A cold claim has no process-local authority. Match the complete persisted
+  // inventory again and reject *any* live reservation or duplicate owner, even
+  // one with a colliding lease ID. No device is acquired or released here.
+  function exclusiveColdOwner(lease) {
+    const ids = lease?.physicalDevices;
+    if (!ids?.length || !selectionMatches(lease.devicePolicy, ids, lease.resources?.gpu)
+      || held.has(lease.leaseId) || lease.physicalInventory?.length !== ids.length) return false;
+    for (const devices of held.values()) if (devices.some(d => ids.includes(d.index))) return false;
+    const matches = readOwners().filter(row => row.leaseId === lease.leaseId || row.physicalDevices?.some(id => ids.includes(id)));
+    const [owner] = matches;
+    if (matches.length !== 1 || owner.leaseId !== lease.leaseId || owner.projectId !== lease.projectId
+      || owner.nodeId !== lease.nodeId || !isDeepStrictEqual(owner.physicalDevices, ids)) return false;
+    available();
+    const devices = ids.map(inspect);
+    return devices.every((d,i) => d && d.index === ids[i] && Number.isSafeInteger(d.rdev))
+      && new Set(devices.map(d => d.rdev)).size === ids.length && isDeepStrictEqual(devices, lease.physicalInventory);
+  }
+  return { reserve, claim, verify, exclusiveColdOwner, release: id => held.delete(id), inventory,
     inventoryFor(lease) { if (!verify(lease)) unavailable('Device lease changed'); return structuredClone(held.get(lease.leaseId)); } };
 }

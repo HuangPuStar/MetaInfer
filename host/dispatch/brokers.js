@@ -68,6 +68,9 @@ export function createLocalPoolBroker({ limits, deviceLedger, clock = Date.now }
         const assigned = deviceLedger?.reserve(req,lease.leaseId);
         if (!assigned?.ok) return { status:assigned?.status ?? 'denied', reason:assigned?.reason ?? 'device_runner_missing' };
         Object.assign(lease,assigned.fields);
+        // Persisted with the lease before launch; identify this attempt's
+        // transient scopes across process restarts, not just the last command.
+        lease.deviceScopeId = randomUUID();
       }
       leases.set(lease.leaseId, lease);
       return { status: 'granted', lease };

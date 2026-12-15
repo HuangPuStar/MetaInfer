@@ -10,6 +10,7 @@
  * Everything is computed from records on demand; no caching, no LLM.
  */
 import { runnableQueue } from '../kernel/runnable.js';
+import { candidates } from '../dispatch/device-policy.js';
 import { blockingReason, capacityOf } from '../kernel/capacity.js';
 
 const MAX_RUNNING = 12;
@@ -65,6 +66,12 @@ export function whyNotStarting(node, { capacity, project, now } = {}) {
   }
   if (node.deferUntil && Number(node.deferUntil) > now) {
     return { code: 'deferred', message: `deferred until ${new Date(node.deferUntil).toISOString()}`, retryAt: node.deferUntil };
+  }
+  if (['physical_devices_busy','physical_devices_unavailable'].includes(node.resourceWait?.code)) {
+    const physicalDevices = [...candidates(project?.config?.devicePolicy)];
+    return {code:node.resourceWait.code, message:node.resourceWait.code === 'physical_devices_busy'
+      ? `waiting for physical GPU allocation (${physicalDevices.join(', ')})` : 'physical GPU unavailable; check device IDs and permissions',
+      physicalDevices, gpuCount:node.needs?.gpu, since:node.resourceWait.since, retryAt:node.resourceWait.retryAfter};
   }
   const blocking = capacity ? blockingReason(node, capacity, project) : null;
   if (blocking === 'max_running') return { code: 'max_running', message: `maxRunningNodes=${project?.config?.maxRunningNodes ?? 4} slots are busy` };

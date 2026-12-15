@@ -34,6 +34,8 @@ export function defaultBrokerIdFor(request) {
  * @param {object} deps.projection
  * @param {Map<string, object>} deps.brokers
  * @param {object} deps.launcher `{start(projectId, nodeId, opts)}`
+ * @param {object} [deps.hostAdmission]
+ * @param {number} [deps.autoGeneration] absent for explicit manual dispatch
  * @param {(request: object) => string} [deps.brokerIdFor]
  * @param {object} [deps.policy]
  * @param {() => number} [deps.clock]
@@ -47,6 +49,8 @@ export function createDispatchOnce({
   projection,
   brokers,
   launcher,
+  hostAdmission,
+  autoGeneration,
   brokerIdFor = defaultBrokerIdFor,
   policy = DISPATCH_POLICY,
   clock = Date.now,
@@ -68,7 +72,10 @@ export function createDispatchOnce({
     const startedAt = clock();
     const budget = Number.isFinite(options.maxStarts) ? Math.max(0, Math.floor(options.maxStarts)) : maxStarts;
     const candidateStart = clock();
-    const runnable = projection.runnable(projectId, candidateStart);
+    // A cooling p0 must not preempt a worker or crowd out ready backfill.
+    const deferred = autoGeneration != null && hostAdmission?.deferredDevices?.(projectId, autoGeneration, candidateStart);
+    const queue = projection.runnable(projectId, candidateStart);
+    const runnable = deferred ? queue.filter(node => !deferred(node)) : queue;
     const maxRunningNodes = options.maxRunningNodes ?? Infinity;
     const running = projection.listNodes(projectId).filter(holdsResources);
     // Project-local p0 preemption (5.3.2/Q3): if every slot is held by a
@@ -90,7 +97,7 @@ export function createDispatchOnce({
           enabled: options.preemption !== false,
         })
       : null;
-    if (victim) {
+    if (victim && !hostAdmission?.physicallyBlocked?.(projectId, p0Candidate)) {
       const p0 = p0Candidate;
       const decision = await envelope.submit(
         { kind: 'system', id: 'preemptor' },
@@ -135,6 +142,7 @@ export function createDispatchOnce({
         candidates,
         requestFor,
         brokerFor: (request) => brokers.get(brokerIdFor(request)),
+        acquire: hostAdmission?.acquireForDispatch,
         submit: (decision) => envelope.submit(actor, decision),
         maxStarts: budget,
         lastOutcome,

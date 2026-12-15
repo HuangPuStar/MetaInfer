@@ -7,6 +7,7 @@ import { reportFault } from './observability/faults.js';
 import { LabError } from './git-engine.js';
 import { isDeferredNode, isNonBlockingSuccessor, runnableQueue, runnableSummary } from './kernel/runnable.js';
 import { createLowWaterPlanner, planningConfigOf } from './dispatch/low-water.js';
+import { isDeviceWait } from './dispatch/host-admission.js';
 import { roleTimeoutMs } from './orchestrator.js';
 import { anyFits, capacityOf, nodeFits } from './kernel/capacity.js';
 
@@ -610,6 +611,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
           const started = Number(round?.started ?? 0);
           if (round) state.lastDispatch = { started, skipped: round.skipped?.length ?? 0, durationMs: round.durationMs ?? null, at: Date.now() };
           if (started > 0) {
+            if (['physical_devices_busy','physical_devices_unavailable'].includes(state.lastPlanSkip)) state.lastPlanSkip = null;
             state.dispatchStarted = (state.dispatchStarted ?? 0) + started;
             state.lastDispatchAt = Date.now();
             state.lastCycleAt = Date.now();
@@ -634,7 +636,6 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       // Dispatch before evaluating cluster GPU saturation so CPU-only and
       // sandbox nodes can still start. Spending limits apply to both paths.
       if (await drain() > 0 || !current()) return undefined;
-      if (capReached) return pause(projectId, tooManyDeferred ? 'maxDeferred' : 'maxNodes');
 
       const freshNodes = store.listNodes(projectId);
       const running = freshNodes.filter((node) => node.status === 'running');
@@ -643,6 +644,15 @@ export function createAutoController({ store, kernel, orchestrator, cluster, dis
       const runnable = runnableQueue(freshNodes);
       const proposed = freshNodes.filter((node) => node.status === 'proposed');
       const actionables = actionableLeaves(project, freshNodes);
+      // The dispatch just above can itself be the first to discover a conflict.
+      // The dispatcher applies class budgets and may only inspect a prefix of
+      // the queue. A cap must not strand that queue before devices become free.
+      const deviceWaits = runnable.filter(node => isDeviceWait(node, autoGeneration));
+      if (deviceWaits.length && (capReached || (deviceWaits.length === runnable.length && !actionables.length))) {
+        state.lastPlanSkip = deviceWaits[0].resourceWait.code;
+        return undefined;
+      }
+      if (capReached) return pause(projectId, tooManyDeferred ? 'maxDeferred' : 'maxNodes');
 
       // Cluster mode: park in `awaitingGpu` ONLY when queued/GPU-bound cluster
       // nodes are blocked and no non-GPU/sandbox runnable node remains ready.

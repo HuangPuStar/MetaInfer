@@ -290,6 +290,26 @@ window.__ModuleLoader__.load({
       "device.syntax": "输入 0–1023 的物理卡号，用逗号分隔。两项留空即不限制。CPU 任务不申请计算卡。",
       "device.title": "物理计算卡限制（可选）",
       "device.unsupported": "未获取到物理卡限制能力，暂时无法指定卡号。请检查 Host 版本及连接。",
+      "device.wait.all": "等待 GPU {devices}",
+      "device.wait.cardHolder": "GPU {devices} 被 {project}占用",
+      "device.wait.check": "请检查物理卡号和设备权限",
+      "device.wait.choice": "等待 GPU {devices} 中的 {count} 张",
+      "device.wait.count": "共 {count} 个节点等卡",
+      "device.wait.failedHolder": "（占用节点 {node} 已失败）",
+      "device.wait.generic": "等待 GPU",
+      "device.wait.holder": "被 {project}占用",
+      "device.wait.identity": "{name}（{id}）",
+      "device.wait.minutes": "已等 {minutes} 分钟",
+      "device.wait.node": "节点 {node}：{label}",
+      "device.wait.oldest": "最早排队的节点 {node}：{label}",
+      "device.wait.one": "等待 GPU {devices}",
+      "device.wait.recent": "已等不足 1 分钟",
+      "device.wait.running": "另有 {count} 个节点运行中",
+      "device.wait.separator": "、",
+      "device.wait.stale": "上次更新时：{label}",
+      "device.wait.unavailable": "GPU {devices} 不可用",
+      "device.wait.unknownHolder": "占用项目未知",
+      "device.wait.unknownTime": "等待时长未知",
       "error.code.appeal_window_required": "仍在申诉窗口期内，暂时不能执行",
       "error.code.chief_confirmation_required": "这项操作还需要 chief 确认",
       "error.code.claim_evidence_required": "这项操作需要更多已验证证据才能执行",
@@ -2216,6 +2236,26 @@ window.__ModuleLoader__.load({
       "device.syntax": "Enter comma-separated physical IDs from 0 to 1023, not GPU counts. Leave both fields empty for no restriction. CPU tasks request no devices.",
       "device.title": "Physical device restrictions (optional)",
       "device.unsupported": "Device restrictions are unavailable. Check the Host version and connection.",
+      "device.wait.all": "Waiting for GPUs {devices}",
+      "device.wait.cardHolder": "GPU {devices} held by {project}",
+      "device.wait.check": "Check the physical GPU IDs and device permissions",
+      "device.wait.choice": "Waiting for {count} of GPUs {devices}",
+      "device.wait.count": "Nodes waiting for GPUs: {count}",
+      "device.wait.failedHolder": " (holding node {node} failed)",
+      "device.wait.generic": "Waiting for a GPU",
+      "device.wait.holder": "Held by {project}",
+      "device.wait.identity": "{name} ({id})",
+      "device.wait.minutes": "Waited {minutes} min",
+      "device.wait.node": "Node {node}: {label}",
+      "device.wait.oldest": "Longest wait, node {node}: {label}",
+      "device.wait.one": "Waiting for GPU {devices}",
+      "device.wait.recent": "Waited < 1 min",
+      "device.wait.running": "Other nodes running: {count}",
+      "device.wait.separator": ", ",
+      "device.wait.stale": "At last update: {label}",
+      "device.wait.unavailable": "GPU {devices} unavailable",
+      "device.wait.unknownHolder": "Holding project unknown",
+      "device.wait.unknownTime": "Wait time unknown",
       "error.code.appeal_window_required": "The appeal window is still open; the action cannot run yet",
       "error.code.chief_confirmation_required": "This action still needs the chief confirmation",
       "error.code.claim_evidence_required": "This action needs more verified evidence before it can run",
@@ -4056,7 +4096,7 @@ window.__ModuleLoader__.load({
       '.rl-page-subtitle { margin: 0; max-width: 760px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
       '.rl-badge { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 18px; white-space: nowrap; flex: none; }',
       '.rl-badge-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--dsw-alias-brand-primary); flex: none; }',
-      '.rl-landing-list { width: 100%; max-width: 1280px; margin: 20px auto 0; }',
+      '.rl-landing-list { width: 100%; max-width: 1280px; margin: 20px auto 0; container: rl-project-list / inline-size; }',
       '.rl-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-left: auto; }',
       '.rl-card.rl-card-embedded { border: 0; background: transparent; padding: 0; }',
       '.rl-card { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }',
@@ -4188,7 +4228,15 @@ window.__ModuleLoader__.load({
       '.rl-project-row:hover { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l2); }',
       '.rl-project-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
       '.rl-project-main { display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-width: 0; }',
+      '.rl-project-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; }',
+      '.rl-project-id { display: block; color: var(--dsw-alias-label-secondary); font: 11px/15px ' + MONO + '; overflow-wrap: anywhere; }',
       '.rl-project-title { font-size: 13px; font-weight: 500; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-topbar-name, .rl-topbar-title .rl-project-id { display: block; overflow: hidden; text-overflow: ellipsis; }',
+      '.rl-device-wait { display: block; box-sizing: border-box; min-width: 0; padding: 5px 9px; border-inline-start: 3px solid var(--dsw-alias-state-warning-primary, var(--dsw-alias-brand-primary)); border-radius: 4px; background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-brand-primary)) 12%, transparent); color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }',
+      '.rl-device-wait strong { font-size: 13px; font-weight: 600; }',
+      '.rl-workspace-device-wait { flex: none; max-height: max(76px, 24vh); overflow: auto; margin: 6px 12px; }',
+      '.rl-queue-device-wait { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--dsw-alias-label-primary); }',
+      '@container rl-project-list (max-width: 560px) { .rl-project-row { flex-direction: column; align-items: stretch; gap: 6px; } .rl-project-row .rl-project-side { flex-direction: row; flex-wrap: wrap; justify-content: space-between; } }',
       '.rl-project-path { color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.rl-project-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }',
       '.rl-project-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
@@ -7868,6 +7916,7 @@ window.__ModuleLoader__.load({
         setState((previous) => ({
           ...previous,
           phase: previous.projects.length > 0 ? 'ready' : 'loading',
+          refreshing: true,
           error: null,
         }));
         (async () => {
@@ -7902,6 +7951,43 @@ window.__ModuleLoader__.load({
           controller.abort();
         };
       }, [attempt, t]);
+
+      // One visible-list refresh, not one request per waiting row. A manual retry
+      // or local deletion invalidates the captured list and cancels this request.
+      React.useEffect(() => {
+        if (state.refreshing || !state.projects.some(project => isDeviceWait(project.deviceWait))) return undefined;
+        const doc = typeof document === 'undefined' ? null : document;
+        const controller = new AbortController();
+        const nextAt = Date.now() + 60000;
+        let timer = null;
+        let inFlight = false;
+        const refreshWaits = async () => {
+          if (controller.signal.aborted || doc?.hidden || inFlight) return;
+          inFlight = true;
+          let patch;
+          try {
+            const payload = await api.listProjects(controller.signal, t);
+            patch = { phase: 'ready', projects: normalizeProjects(payload), error: null };
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            patch = { phase: 'error', error: describeError(error, t) };
+          }
+          if (!controller.signal.aborted) {
+            setState(previous => previous === state ? { ...previous, ...patch } : previous);
+          }
+        };
+        const schedule = () => {
+          clearTimeout(timer);
+          if (!doc?.hidden && !inFlight) timer = setTimeout(refreshWaits, Math.max(0, nextAt - Date.now()));
+        };
+        schedule();
+        doc?.addEventListener('visibilitychange', schedule);
+        return () => {
+          clearTimeout(timer);
+          controller.abort();
+          doc?.removeEventListener('visibilitychange', schedule);
+        };
+      }, [state, attempt, t]);
       const retry = React.useCallback(() => {
         setAttempt((value) => value + 1);
       }, []);
@@ -7913,6 +7999,14 @@ window.__ModuleLoader__.load({
         }));
       }, []);
       return { state, retry, removeProject };
+    }
+
+    // Cross-project owner changes do not increment the waiting project's revision.
+    function withDeviceWait(snapshot, delta) {
+      if (!snapshot?.project || !delta || !Object.hasOwn(delta, 'deviceWait')) return snapshot;
+      const old = snapshot.project.deviceWait ?? null, next = delta.deviceWait ?? null;
+      if (old === next || JSON.stringify(old) === JSON.stringify(next)) return snapshot;
+      return { ...snapshot, project: { ...snapshot.project, deviceWait: next } };
     }
 
     /**
@@ -8016,13 +8110,14 @@ window.__ModuleLoader__.load({
           const delay = backoffDelay(counterRef);
           counterRef.current = Math.min(counterRef.current + 1, BACKOFF_MS.length - 1);
           const message = describeError(error, t);
-          setOffline({ message, delay });
+          setOffline({ message, delay, stateFailed: failing.state });
           setSnapshot((previous) => (previous.phase === 'ready' ? previous : { ...previous, phase: 'error', error: message }));
           schedule(name, delay, nextRun);
         };
         const clearFailure = (name) => {
           failing[name] = false;
           if (!failing.state && !failing.events) setOffline(null);
+          else if (name === 'state') setOffline(prev => prev?.stateFailed ? { ...prev, stateFailed: false } : prev);
         };
 
         const pollState = async () => {
@@ -8044,6 +8139,7 @@ window.__ModuleLoader__.load({
               flights.state = null;
               if (delta !== null && typeof delta === 'object' && delta.unchanged === true) {
                 revisionRef.current = finiteNumber(delta.revision) ?? revisionRef.current;
+                setSnapshot(previous => withDeviceWait(previous, delta));
                 stateBackoffRef.current = 0;
                 clearFailure('state');
                 schedule('state', POLL_STATE_MS, pollState);
@@ -8053,7 +8149,7 @@ window.__ModuleLoader__.load({
               if (merged !== null) {
                 const revision = finiteNumber(delta.revision);
                 if (revision !== null) revisionRef.current = revision;
-                setSnapshot({ ...merged, revision: revision ?? merged.revision, error: null });
+                setSnapshot({ ...withDeviceWait(merged, delta), revision: revision ?? merged.revision, error: null });
                 stateBackoffRef.current = 0;
                 clearFailure('state');
                 schedule('state', POLL_STATE_MS, pollState);
@@ -8314,7 +8410,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Wall-clock ticker (1s) for running-node countdowns; only active while needed. */
-    function useNow(active) {
+    function useNow(active, intervalMs = 1000) {
       const [now, setNow] = React.useState(() => Date.now());
       React.useEffect(() => {
         if (!active) return undefined;
@@ -8323,15 +8419,15 @@ window.__ModuleLoader__.load({
         const tick = () => {
           if (!alive) return;
           setNow(Date.now());
-          timer = setTimeout(tick, 1000);
+          timer = setTimeout(tick, intervalMs);
         };
         setNow(Date.now());
-        timer = setTimeout(tick, 1000);
+        timer = setTimeout(tick, intervalMs);
         return () => {
           alive = false;
           if (timer !== null) clearTimeout(timer);
         };
-      }, [active]);
+      }, [active, intervalMs]);
       return now;
     }
 
@@ -9650,7 +9746,7 @@ window.__ModuleLoader__.load({
           ? h(DeleteProjectDialog, {
               canClean: supportsExecutionModes(state.health?.executionModes),
               checkingHost: state.phase === 'loading' && !state.health,
-              projectName: projectNameOf(deleteTarget) || projectIdOf(deleteTarget) || t('common.unknown'),
+              projectName: projectIdentity(projectNameOf(deleteTarget), projectIdOf(deleteTarget), t) || t('common.unknown'),
               busy: deleteBusy,
               error: deleteError,
               onConfirm: confirmDelete,
@@ -9685,6 +9781,7 @@ window.__ModuleLoader__.load({
             h(ProjectRow, {
               key: projectIdOf(project) || 'project-' + index,
               project,
+              stale: state.phase === 'error',
               onOpen,
               onDelete,
               t,
@@ -9709,6 +9806,7 @@ window.__ModuleLoader__.load({
           { className: 'rl-card-head' },
           h('h2', { className: 'rl-card-title' }, t('landing.projects.title')),
           h('span', { className: 'rl-card-meta' }, t('landing.projects.count', { count: projects.length })),
+          h(LabButton, { label: t('common.refresh'), variant: 'ghost', disabled: state.refreshing, onClick: onRetry }),
         ),
         hostChip !== null ? h('div', { className: 'rl-project-chips' }, hostChip) : null,
         state.phase === 'error' && projects.length > 0
@@ -9719,10 +9817,12 @@ window.__ModuleLoader__.load({
     }
 
     /** One clickable project summary row with a separate delete action. */
-    function ProjectRow({ project, onOpen, onDelete, t }) {
+    function ProjectRow({ project, stale, onOpen, onDelete, t }) {
       const record = asObject(project);
       const id = projectIdOf(record);
       const name = projectNameOf(record) || id || t('common.unknown');
+      const identity = projectIdentity(name, id, t);
+      const wait = deviceWaitView(record.deviceWait, t, Date.now(), stale);
       const repoPath = projectRepoPath(record);
       const branch = projectBranch(record);
       const commit = shortCommit(projectBaseCommit(record));
@@ -9730,30 +9830,33 @@ window.__ModuleLoader__.load({
       const count = finiteNumber(record?.nodeCount);
       return h(
         'div',
-        { className: 'rl-project-row-wrap' },
+        { className: 'rl-project-row-wrap', role: 'listitem' },
         h(
           'button',
           {
             type: 'button',
             className: 'rl-project-row',
             onClick: () => onOpen(id),
-            'aria-label': t('landing.projects.title') + ': ' + name,
+            'aria-label': t('landing.projects.open') + ': ' + identity + (wait ? ' · ' + wait.text : ''),
           },
           h(
             'span',
             { className: 'rl-project-main' },
-          h('span', { className: 'rl-project-title' }, name),
-          repoPath ? h('span', { className: 'rl-project-path', title: repoPath }, repoPath) : null,
-          h(
-            'span',
-            { className: 'rl-project-chips' },
-            branch || commit
-              ? h('span', { className: 'rl-chip rl-chip-mono' }, [branch, commit].filter((part) => part !== '').join('@'))
-              : null,
-            h('span', { className: 'rl-chip' }, mode === 'auto' ? t('landing.projects.mode.auto') : t('landing.projects.mode.manual')),
-            count !== null ? h('span', { className: 'rl-chip' }, t('landing.projects.nodes', { count })) : null,
+            h('span', { className: 'rl-project-heading' },
+              h('span', { className: 'rl-project-title', title: identity }, name),
+              id && id !== name ? h('span', { className: 'rl-project-id' }, id) : null),
+            wait ? h(DeviceWaitNotice, { view: wait }) : null,
+            repoPath ? h('span', { className: 'rl-project-path', title: repoPath }, repoPath) : null,
+            h(
+              'span',
+              { className: 'rl-project-chips' },
+              branch || commit
+                ? h('span', { className: 'rl-chip rl-chip-mono' }, [branch, commit].filter((part) => part !== '').join('@'))
+                : null,
+              h('span', { className: 'rl-chip' }, mode === 'auto' ? t('landing.projects.mode.auto') : t('landing.projects.mode.manual')),
+              count !== null ? h('span', { className: 'rl-chip' }, t('landing.projects.nodes', { count })) : null,
+            ),
           ),
-        ),
           h(
             'span',
             { className: 'rl-project-side' },
@@ -9767,7 +9870,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'rl-project-delete',
             title: t('landing.delete'),
-            'aria-label': t('landing.delete') + ': ' + name,
+            'aria-label': t('landing.delete') + ': ' + identity,
             onClick: (event) => {
               event?.stopPropagation();
               if (typeof onDelete === 'function') onDelete(project);
@@ -9882,6 +9985,77 @@ window.__ModuleLoader__.load({
         (hasInput || values.requiredPythonModules) && EXECUTION_MODES.includes(values.executionMode) && capabilities?.devicePolicy === true
           ? h(LabButton, { label: t(values.requiredPythonModules ? 'device.clearWithModules' : 'device.clear'), variant: 'ghost', disabled,
             onClick: () => onChange({ ...devicePolicyDraft(null), requiredPythonModules: '' }) }) : null);
+    }
+
+    function projectIdentity(name, id, t) {
+      return name && id && name !== id ? t('device.wait.identity', { name, id }) : name || id;
+    }
+
+    function isDeviceWait(wait) {
+      return ['physical_devices_busy', 'physical_devices_unavailable'].includes(wait?.code) && wait.waitingCount !== 0;
+    }
+
+    /** The Host describes the oldest waiting node, not a project-wide halt. */
+    function deviceWaitView(wait, t, now = Date.now(), stale = false) {
+      if (!isDeviceWait(wait)) return null;
+      const ids = [...new Set(asArray(wait.physicalDevices).filter(id => Number.isSafeInteger(id) && id >= 0 && id <= 1023))];
+      const separator = t('device.wait.separator');
+      const devices = ids.join(separator);
+      const count = wait.gpuCount;
+      const choice = Number.isSafeInteger(count) && count > 0 && count < ids.length;
+      let label = !ids.length ? t('device.wait.generic')
+        : choice ? t('device.wait.choice', { count, devices })
+        : ids.length > 1 ? t('device.wait.all', { devices }) : t('device.wait.one', { devices });
+      const unavailable = wait.code === 'physical_devices_unavailable';
+      if (unavailable) label = t('device.wait.unavailable', { devices });
+      const node = firstString(wait.nodeId);
+      const multiple = Number.isSafeInteger(wait.waitingCount) && wait.waitingCount > 1;
+      if (node) label = t(multiple ? 'device.wait.oldest' : 'device.wait.node', { node, label });
+      if (stale) label = t('device.wait.stale', { label });
+
+      const minutes = Number.isFinite(wait.since) && wait.since > 0 && now >= wait.since
+        ? Math.floor((now - wait.since) / 60000) : null;
+      const elapsed = stale ? '' : minutes === null ? t('device.wait.unknownTime')
+        : minutes === 0 ? t('device.wait.recent') : t('device.wait.minutes', { minutes });
+      const details = [];
+      for (const owner of unavailable ? [] : asArray(wait.owners)) {
+        const id = firstString(owner?.projectId).trim();
+        const held = ids.filter(device => asArray(owner?.physicalDevices).includes(device));
+        if (!id || !held.length) continue;
+        const project = projectIdentity(firstString(owner.projectName).trim(), id, t);
+        const holder = ids.length === 1 ? t('device.wait.holder', { project })
+          : t('device.wait.cardHolder', { devices: held.join(separator), project });
+        const failed = owner.status === 'failed' && firstString(owner.nodeId)
+          ? t('device.wait.failedHolder', { node: owner.nodeId }) : '';
+        details.push(holder + failed);
+      }
+      if (!details.length) details.push(t(unavailable ? 'device.wait.check' : 'device.wait.unknownHolder'));
+      if (multiple) details.push(t('device.wait.count', { count: wait.waitingCount }));
+      if (Number.isSafeInteger(wait.runningCount) && wait.runningCount > 0) {
+        details.unshift(t('device.wait.running', { count: wait.runningCount }));
+      }
+      const detail = details.join(' · ');
+      return { label, elapsed, detail, text: [label, elapsed, detail].filter(Boolean).join(' · ') };
+    }
+
+    function queueDeviceWait(why, nodeId, wait, t, now = Date.now()) {
+      if (!isDeviceWait(why)) return null;
+      const owners = nodeId && nodeId === wait?.nodeId ? wait.owners : undefined;
+      return deviceWaitView({ ...why, owners }, t, now).text;
+    }
+
+    function DeviceWaitNotice({ view }) {
+      return h('span', { className: 'rl-device-wait' },
+        h('strong', null, view.label),
+        view.elapsed ? h('span', { 'aria-live': 'off' }, ' · ' + view.elapsed) : null,
+        ' · ' + view.detail);
+    }
+
+    function WorkspaceDeviceWait({ wait, paused, stale, t }) {
+      // Local minute display only; do not tick the whole DAG or poll the Host.
+      const now = useNow(!paused && !stale, 30000);
+      return h('div', { className: 'rl-workspace-device-wait', role: 'status', 'aria-atomic': false },
+        h(DeviceWaitNotice, { view: deviceWaitView(wait, t, now, paused || stale) }));
     }
 
     function DevicePolicySummary({ policy, execution, t }) {
@@ -13681,6 +13855,9 @@ window.__ModuleLoader__.load({
           t,
         }),
         offline !== null ? h(PollBanner, { offline, onRetry: retry, t }) : null,
+        isDeviceWait(project?.deviceWait)
+          ? h(WorkspaceDeviceWait, { wait: project.deviceWait, paused: copilotOpen, stale: offline?.stateFailed === true, t })
+          : null,
         snapshot?.nextCursor
           ? h(
               'div',
@@ -14391,14 +14568,15 @@ window.__ModuleLoader__.load({
       t,
     }) {
       const autoStatus = autoStatusOf(auto);
-      const name = projectNameOf(project) || t('ws.project.unknown');
+      const id = projectIdOf(project);
+      const name = projectNameOf(project) || id || t('ws.project.unknown');
       const branch = projectBranch(project);
       const commit = shortCommit(projectBaseCommit(project));
       const repoPath = projectRepoPath(project);
       const dirty = projectGitDirty(project);
       const chips = resourceChips(resources, projectConfig(project));
       const resourceText = chips.map((chip) => t('ws.resourceChip', { key: chip.key, free: chip.free, total: chip.total })).join(' · ');
-      const projectTitle = [name, repoPath, branch ? branch + '@' + commit : '', dirty ? t('ws.dirty') : '', resourceText, t('ws.revision', { revision })]
+      const projectTitle = [projectIdentity(name, id, t), repoPath, branch ? branch + '@' + commit : '', dirty ? t('ws.dirty') : '', resourceText, t('ws.revision', { revision })]
         .filter((part) => part !== '' && part !== null && part !== undefined)
         .join(' · ');
       const autoActions = [];
@@ -14421,7 +14599,9 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'rl-topbar-project' },
-            h('h1', { className: 'rl-topbar-title', title: projectTitle }, name),
+            h('h1', { className: 'rl-topbar-title', title: projectTitle },
+              h('span', { className: 'rl-topbar-name' }, name),
+              id && id !== name ? h('span', { className: 'rl-project-id' }, id) : null),
             branch || commit
               ? h('span', { className: 'rl-chip rl-chip-mono rl-topbar-branch', title: projectTitle },
                   [branch, commit].filter((part) => part !== '').join('@') + (dirty ? ' *' : ''))
@@ -22240,7 +22420,8 @@ window.__ModuleLoader__.load({
               const nextRow = nextToStart.find((row) => (row?.nodeId ?? row?.id) === node?.id);
               const nextWhy = asObject(nextRow?.why);
               const rowWhy = firstString(why.message) || firstString(why.code) ? why : nextWhy;
-              const whyText = firstString(rowWhy.message) || firstString(rowWhy.code);
+              const waitText = queueDeviceWait(rowWhy, node?.id, snapshot.state?.project?.deviceWait, t);
+              const whyText = waitText || firstString(rowWhy.message) || firstString(rowWhy.code);
               const reason = whyText
                 || firstString(asObject(node?.resourceWait).reason)
                 || firstString(asObject(node?.claim).status)
@@ -22249,7 +22430,8 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'rl-mono' }, '#' + String(position)),
                 h('span', { className: 'rl-mono' }, observerNodeClass(node)),
                 h('span', { className: 'rl-mono' }, firstString(node?.id)),
-                h('span', null, firstString(node?.title) + (reason ? ' · ' + reason : '') + (node?.resourceWait ? ' · resource wait' : '')));
+                h('span', waitText ? { className: 'rl-queue-device-wait' } : null,
+                  firstString(node?.title) + (reason ? ' · ' + reason : '') + (node?.resourceWait && !waitText ? ' · resource wait' : '')));
             }),
         showDeferred && deferredNodes.length > 0
           ? h('div', { 'data-testid': 'deferred-list' },

@@ -15,6 +15,7 @@ import { reportFault } from '../observability/faults.js';
  * @param {Array<object>} deps.candidates ordered runnable nodes
  * @param {(projectId: string, node: object) => object} deps.requestFor
  * @param {(request: object) => object|undefined} deps.brokerFor
+ * @param {(broker: object, request: object) => Promise<object>} [deps.acquire] Host admission, if wired
  * @param {(decision: object) => Promise<{ok: boolean, code?: string}>} deps.submit
  * @param {number} [deps.maxStarts]
  * @param {() => boolean} [deps.shouldStop]
@@ -26,6 +27,7 @@ export async function dispatchRound({
   candidates,
   requestFor,
   brokerFor,
+  acquire = (broker, request) => broker.acquire(request),
   submit,
   maxStarts = 32,
   shouldStop = () => false,
@@ -57,7 +59,7 @@ export async function dispatchRound({
     }
     let result;
     try {
-      result = await broker.acquire(request);
+      result = await acquire(broker, request);
     } catch (error) {
       const outcome = { status: 'error', message: String(error?.message ?? error) };
       lastOutcome?.set(node.id, outcome);
@@ -76,7 +78,8 @@ export async function dispatchRound({
         capacityHeld = capacityHeld ?? node;
         break;
       }
-      if (!capacityHeld && result.status === 'queued') capacityHeld = node;
+      // A timed wait is not eligible for this round's second chance.
+      if (!capacityHeld && result.status === 'queued' && result.retryAfter == null) capacityHeld = node;
       skipped.push({ nodeId: node.id, status: result.status, reason: result.reason ?? null, position: result.position ?? null });
       continue;
     }
@@ -109,7 +112,7 @@ export async function dispatchRound({
     if (broker) {
       let retry = null;
       try {
-        retry = await broker.acquire(request);
+        retry = await acquire(broker, request);
       } catch (error) {
         retry = { status: 'error', message: String(error?.message ?? error) };
       }

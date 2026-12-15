@@ -9,6 +9,7 @@ function useProjectsData(t) {
     setState((previous) => ({
       ...previous,
       phase: previous.projects.length > 0 ? 'ready' : 'loading',
+      refreshing: true,
       error: null,
     }));
     (async () => {
@@ -43,6 +44,43 @@ function useProjectsData(t) {
       controller.abort();
     };
   }, [attempt, t]);
+
+  // One visible-list refresh, not one request per waiting row. A manual retry
+  // or local deletion invalidates the captured list and cancels this request.
+  React.useEffect(() => {
+    if (state.refreshing || !state.projects.some(project => isDeviceWait(project.deviceWait))) return undefined;
+    const doc = typeof document === 'undefined' ? null : document;
+    const controller = new AbortController();
+    const nextAt = Date.now() + 60000;
+    let timer = null;
+    let inFlight = false;
+    const refreshWaits = async () => {
+      if (controller.signal.aborted || doc?.hidden || inFlight) return;
+      inFlight = true;
+      let patch;
+      try {
+        const payload = await api.listProjects(controller.signal, t);
+        patch = { phase: 'ready', projects: normalizeProjects(payload), error: null };
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        patch = { phase: 'error', error: describeError(error, t) };
+      }
+      if (!controller.signal.aborted) {
+        setState(previous => previous === state ? { ...previous, ...patch } : previous);
+      }
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      if (!doc?.hidden && !inFlight) timer = setTimeout(refreshWaits, Math.max(0, nextAt - Date.now()));
+    };
+    schedule();
+    doc?.addEventListener('visibilitychange', schedule);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      doc?.removeEventListener('visibilitychange', schedule);
+    };
+  }, [state, attempt, t]);
   const retry = React.useCallback(() => {
     setAttempt((value) => value + 1);
   }, []);
@@ -54,6 +92,14 @@ function useProjectsData(t) {
     }));
   }, []);
   return { state, retry, removeProject };
+}
+
+// Cross-project owner changes do not increment the waiting project's revision.
+function withDeviceWait(snapshot, delta) {
+  if (!snapshot?.project || !delta || !Object.hasOwn(delta, 'deviceWait')) return snapshot;
+  const old = snapshot.project.deviceWait ?? null, next = delta.deviceWait ?? null;
+  if (old === next || JSON.stringify(old) === JSON.stringify(next)) return snapshot;
+  return { ...snapshot, project: { ...snapshot.project, deviceWait: next } };
 }
 
 /**
@@ -157,13 +203,14 @@ function useProjectWorkspace(projectId, t, options = undefined) {
       const delay = backoffDelay(counterRef);
       counterRef.current = Math.min(counterRef.current + 1, BACKOFF_MS.length - 1);
       const message = describeError(error, t);
-      setOffline({ message, delay });
+      setOffline({ message, delay, stateFailed: failing.state });
       setSnapshot((previous) => (previous.phase === 'ready' ? previous : { ...previous, phase: 'error', error: message }));
       schedule(name, delay, nextRun);
     };
     const clearFailure = (name) => {
       failing[name] = false;
       if (!failing.state && !failing.events) setOffline(null);
+      else if (name === 'state') setOffline(prev => prev?.stateFailed ? { ...prev, stateFailed: false } : prev);
     };
 
     const pollState = async () => {
@@ -185,6 +232,7 @@ function useProjectWorkspace(projectId, t, options = undefined) {
           flights.state = null;
           if (delta !== null && typeof delta === 'object' && delta.unchanged === true) {
             revisionRef.current = finiteNumber(delta.revision) ?? revisionRef.current;
+            setSnapshot(previous => withDeviceWait(previous, delta));
             stateBackoffRef.current = 0;
             clearFailure('state');
             schedule('state', POLL_STATE_MS, pollState);
@@ -194,7 +242,7 @@ function useProjectWorkspace(projectId, t, options = undefined) {
           if (merged !== null) {
             const revision = finiteNumber(delta.revision);
             if (revision !== null) revisionRef.current = revision;
-            setSnapshot({ ...merged, revision: revision ?? merged.revision, error: null });
+            setSnapshot({ ...withDeviceWait(merged, delta), revision: revision ?? merged.revision, error: null });
             stateBackoffRef.current = 0;
             clearFailure('state');
             schedule('state', POLL_STATE_MS, pollState);
@@ -455,7 +503,7 @@ function useProjectWorkspace(projectId, t, options = undefined) {
 }
 
 /** Wall-clock ticker (1s) for running-node countdowns; only active while needed. */
-function useNow(active) {
+function useNow(active, intervalMs = 1000) {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
     if (!active) return undefined;
@@ -464,15 +512,15 @@ function useNow(active) {
     const tick = () => {
       if (!alive) return;
       setNow(Date.now());
-      timer = setTimeout(tick, 1000);
+      timer = setTimeout(tick, intervalMs);
     };
     setNow(Date.now());
-    timer = setTimeout(tick, 1000);
+    timer = setTimeout(tick, intervalMs);
     return () => {
       alive = false;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [active]);
+  }, [active, intervalMs]);
   return now;
 }
 

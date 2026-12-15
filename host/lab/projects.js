@@ -1,6 +1,8 @@
 import { reportFault } from '../observability/faults.js';
 import path from 'node:path';
 import { capacityOf } from '../kernel/capacity.js';
+import { candidates } from '../dispatch/device-policy.js';
+import { physicalBlockers, physicalOwners } from '../dispatch/physical-devices.js';
 import { LabError } from '../git-engine.js';
 import { validateExecutionDemand, executionSnapshot, resolveExecutionProfile } from '../execution.js';
 import { newProjectId, newSessionId } from '../store.js';
@@ -16,20 +18,45 @@ export function createProjects({
   }) {
 
 
+  // A project can have running work and blocked siblings at the same time.
+  // Only the oldest waiting node is expanded; never expose the owner's lease.
+  function deviceWait(project, nodes, owners) {
+    const physicalDevices = candidates(project.config?.devicePolicy);
+    if (!physicalDevices.length) return null;
+    let oldest, waitingCount = 0, runningCount = 0;
+    for (const node of nodes ?? store.listNodes(project.id)) {
+      if (node.status === 'running') runningCount++;
+      if (node.status !== 'planned' || !['physical_devices_busy','physical_devices_unavailable'].includes(node.resourceWait?.code)) continue;
+      waitingCount++;
+      if (!oldest || node.resourceWait.since < oldest.resourceWait.since) oldest = node;
+    }
+    if (!oldest) return null;
+    const {code, since, retryAfter} = oldest.resourceWait;
+    return {nodeId:oldest.id, code, since, retryAfter, physicalDevices:[...physicalDevices],
+      gpuCount:oldest.needs?.gpu, waitingCount, runningCount,
+      owners:code === 'physical_devices_busy' ? physicalBlockers(store, project, oldest, owners).slice(0, 64) : []};
+  }
+
   async function listProjects() {
-    return store.listProjects().map((project) => ({
-      id: project.id,
-      name: project.name,
-      repoPath: project.repo?.path,
-      baseBranch: project.repo?.baseBranch,
-      baseCommit: project.repo?.baseCommit,
-      mode: project.mode,
-      executionMode: project.config?.executionMode ?? null,
-      nodeCount: project.counters?.nodes ?? 0,
-      createdAt: project.createdAt,
-      updatedAt: project.updatedAt,
-      revision: project.revision,
-    }));
+    let owners;
+    const readOwners = () => owners ??= physicalOwners(store);
+    return store.listProjects().map((project) => {
+      const wait = deviceWait(project, null, readOwners);
+      return {
+        ...(wait ? {deviceWait:wait} : {}),
+        id: project.id,
+        name: project.name,
+        repoPath: project.repo?.path,
+        baseBranch: project.repo?.baseBranch,
+        baseCommit: project.repo?.baseCommit,
+        mode: project.mode,
+        executionMode: project.config?.executionMode ?? null,
+        nodeCount: project.counters?.nodes ?? 0,
+        createdAt: project.createdAt,
+        updatedAt: project.updatedAt,
+        revision: project.revision,
+      };
+    });
   }
 
   async function validateRepo(repoPath) {
@@ -296,8 +323,9 @@ export function createProjects({
       ? project
       : { ...project, intents: boundedIntents, _intentsTruncated: (Array.isArray(project.intents) ? project.intents.length : 0) - boundedIntents.length };
 
+    const wait = deviceWait(project, allRaw);
     return publicView({
-      project: projectView,
+      project: wait ? {...projectView, deviceWait:wait} : projectView,
       nodes,
       edges,
       resources: { pools, held, free },
@@ -354,10 +382,9 @@ export function createProjects({
 
   /** Delta read (S10): node ids changed since a revision, or `full` when unknowable. */
   function changesSince(projectId, sinceRevision) {
-    requireProject(projectId);
-    // Raw event data may contain an actor key on a dispute resolution row;
-    // every read surface strips keys before returning it.
-    return publicView(store.changesSince(projectId, sinceRevision));
+    const project = requireProject(projectId);
+    // The owner may release a device without changing the waiter's revision.
+    return publicView({...store.changesSince(projectId, sinceRevision), deviceWait:deviceWait(project)});
   }
 
   /**

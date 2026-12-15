@@ -1065,6 +1065,9 @@ function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeCha
       t,
     }),
     offline !== null ? h(PollBanner, { offline, onRetry: retry, t }) : null,
+    isDeviceWait(project?.deviceWait)
+      ? h(WorkspaceDeviceWait, { wait: project.deviceWait, paused: copilotOpen, stale: offline?.stateFailed === true, t })
+      : null,
     snapshot?.nextCursor
       ? h(
           'div',

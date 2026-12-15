@@ -138,14 +138,15 @@ function WorkspaceTopBar({
   t,
 }) {
   const autoStatus = autoStatusOf(auto);
-  const name = projectNameOf(project) || t('ws.project.unknown');
+  const id = projectIdOf(project);
+  const name = projectNameOf(project) || id || t('ws.project.unknown');
   const branch = projectBranch(project);
   const commit = shortCommit(projectBaseCommit(project));
   const repoPath = projectRepoPath(project);
   const dirty = projectGitDirty(project);
   const chips = resourceChips(resources, projectConfig(project));
   const resourceText = chips.map((chip) => t('ws.resourceChip', { key: chip.key, free: chip.free, total: chip.total })).join(' · ');
-  const projectTitle = [name, repoPath, branch ? branch + '@' + commit : '', dirty ? t('ws.dirty') : '', resourceText, t('ws.revision', { revision })]
+  const projectTitle = [projectIdentity(name, id, t), repoPath, branch ? branch + '@' + commit : '', dirty ? t('ws.dirty') : '', resourceText, t('ws.revision', { revision })]
     .filter((part) => part !== '' && part !== null && part !== undefined)
     .join(' · ');
   const autoActions = [];
@@ -168,7 +169,9 @@ function WorkspaceTopBar({
       h(
         'div',
         { className: 'rl-topbar-project' },
-        h('h1', { className: 'rl-topbar-title', title: projectTitle }, name),
+        h('h1', { className: 'rl-topbar-title', title: projectTitle },
+          h('span', { className: 'rl-topbar-name' }, name),
+          id && id !== name ? h('span', { className: 'rl-project-id' }, id) : null),
         branch || commit
           ? h('span', { className: 'rl-chip rl-chip-mono rl-topbar-branch', title: projectTitle },
               [branch, commit].filter((part) => part !== '').join('@') + (dirty ? ' *' : ''))

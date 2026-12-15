@@ -7,6 +7,7 @@ import { isSandboxNode } from '../gc.js';
 import { attemptKey, closeAttempt, scopeOf, sameOwner, settleAttempt, lifecycleFault,
   releaseConfirmed, isTerminal, notifyTerminal } from './attempt-lifecycle.js';
 import { verifyHostCleanup } from './host-cleanup.js';
+import { inspectLocalDevice, localRecoveryCandidate } from './local-device-recovery.js';
 
 const minute = 60000;
 const minutes = (n, fallback) => (Number.isFinite(n) && n > 0 ? n : fallback) * minute;
@@ -44,7 +45,10 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
       || ((external || protectedDevice) && ids.length > 1)) return false;
     if (planned && (!record || record.effectStarted !== false || !['reserved', 'bound'].includes(record.state))) return false;
     if (receipt && (receipt.sessionId !== initial.sessionId || (receipt.attempt ?? 0) !== (initial.currentAttempt ?? 0))) return false;
-    if (initial.termination?.reconciledAfterRestart && initial.termination.verifiedClean !== true && (external || protectedDevice)) return false;
+    const coldCandidate = !external && protectedDevice && isTerminal(initial.status) && raw?.broker === 'local-pool';
+    const restartHeld = initial.termination?.reconciledAfterRestart && initial.termination.verifiedClean !== true;
+    if (restartHeld && (external || (protectedDevice && !coldCandidate))) return false;
+    let coldGuard;
     if (external && !planned && !['cleanup-pending', 'release-pending'].includes(receipt?.phase) && receipt?.verifiedClean !== true) return false;
     const own = released => {
       const n = store.getNode(projectId, nodeId);
@@ -58,6 +62,19 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
       if (planned || (receipt?.verifiedClean === true && !raw && !initial.claim && initial.resourcesHeld === undefined)) {
         return { verifiedClean: true, at: now, leftover: [] };
       }
+      if (coldCandidate && hostAdmission.coldDeviceGuard) {
+        coldGuard = await hostAdmission.coldDeviceGuard(initial);
+        own(false);
+        if (coldGuard !== null) {
+          if (!coldGuard || !localRecoveryCandidate(initial) || !coldGuard()
+            || !initial.git?.worktreePath || await git.verifyWorktree(store.getProject(projectId), initial) !== initial.git.worktreePath) {
+            held('Local device owner or worktree could not be verified.');
+          }
+          own(false);
+          return inspectLocalDevice(ctx, initial);
+        }
+      }
+      if (restartHeld && protectedDevice) held('Restarted device owner requires an independent physical check.');
       if (initial.cleanup?.verifiedClean && receipt?.phase === 'release-pending'
           && (!initial.remote || initial.cleanup.remoteLeaseId === raw?.leaseId)) return structuredClone(initial.cleanup);
       // A path stored in a journal is not by itself authorization to reap.
@@ -70,7 +87,12 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
       own(false);
       return verifyHostCleanup({ ctx, hostAdmission, node: initial, lease: raw, owner: () => own(false), previous: initial.cleanup });
     };
-    const release = async () => {
+    const release = async proof => {
+      if (coldGuard) {
+        // No raw local token survived this boot. The durable lease remains
+        // exclusive until the node CAS; never re-register it for execution.
+        return {released:proof.deviceRecovery?.leaseId === raw.leaseId && coldGuard()};
+      }
       if (!raw && !initial.claim && receipt?.verifiedClean) return { released: true };
       const result = await hostAdmission.release(projectId, nodeId, structuredClone(raw), scope);
       if (releaseConfirmed(result)) return result;
@@ -85,6 +107,9 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
       await store.withProjectLock(projectId, async () => {
         await kernel.executor.ensureRecoveredLocked?.(projectId);
         const project = store.getProject(projectId), node = structuredClone(own(false));
+        if (coldGuard && (!localRecoveryCandidate(node) || node.rev !== initial.rev || !coldGuard())) {
+          held('Local device ownership changed while confirming cleanup.');
+        }
         if (Number.isInteger(expectedRevision) && project.revision !== expectedRevision) throw new LabError('stale_basis', 'Cancellation revision changed.', 409);
         if (ghost) {
           const cancel = action === 'cancel';
@@ -99,6 +124,10 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
         node.cleanup = proof;
         node.hostBudgetCleanup = { attempt: owner.currentAttempt, sessionId: owner.sessionId, verifiedClean: true, at: now };
         if (node.termination) node.termination = { ...node.termination, ...proof, verifiedClean: true };
+        if (coldGuard && node.termination) {
+          if (node.termination.code === initial.cleanup?.code) delete node.termination.code;
+          node.termination.proofScope = 'local-device-recovered';
+        }
         const result = await store.withWritePermit(() => kernel.executor.commitLocked(projectId, {
           actor: { kind: 'system', id: 'reaper' }, expectedProjectRevision: project.revision, basis: node.rev ?? 0,
           mutations: [{ op: 'node.put', nodeId, node, eventType: action === 'cancel' ? 'node/cancelled'
@@ -113,7 +142,7 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
         finalize: () => record ? hostAdmission.finalize(projectId, nodeId) : { released: true } });
       if (!clean.released) return false;
       const node = store.getNode(projectId, nodeId);
-      if (isTerminal(node?.status)) {
+      if (isTerminal(node?.status) && !node.cleanup?.deviceRecovery) {
         notifyTerminal(store, entry, onTerminated);
         if (node.status === 'failed' && !ghost && !node.hostBudgetReservation) await hostAutoUpgrade(entry, node.error?.stage ?? 'run');
       }

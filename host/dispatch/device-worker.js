@@ -11,7 +11,12 @@ export const DEVICE_PRESET = 'lab-device-worker';
 const TOOL = 'metainfer_device_exec';
 const allowed = new Set([TOOL, 'structured_output', 'run_code']);
 function check(ok, message) { if (!ok) throw Object.assign(new Error(message), { code:'device_isolation_unavailable' }); }
-const scopeName = () => `metainfer-${randomUUID()}.scope`;
+export function deviceScopePattern(id) {
+  if (id === undefined) return 'metainfer-*.scope'; // legacy: require every worker scope to be gone
+  check(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id), 'Invalid device scope identity.');
+  return `metainfer-${id}-*.scope`;
+}
+const scopeName = id => deviceScopePattern(id).replace('*',randomUUID());
 export function deviceCommand(worktree, inventory, command, options = {}) {
   // Keep the old explicitly isolated profile readable for legacy sessions.
   // Never downgrade an isolated profile to a native shell (or vice versa).
@@ -115,7 +120,7 @@ export function createDeviceWorker({ctx, git, ledger, readOwner}) {
       const containerName = execution?.runner === 'container'
         ? `metainfer-${live.node.id}-${live.node.currentAttempt ?? 0}-${randomUUID()}`
         : null;
-      const scope = containerName ? null : scopeName();
+      const scope = containerName ? null : scopeName(lease.deviceScopeId);
       const argv = deviceCommand(cwd,ledger.inventoryFor(lease),args.command,
         {execution, mode:live.project.config.executionMode, name:containerName, scope});
       signal.throwIfAborted();

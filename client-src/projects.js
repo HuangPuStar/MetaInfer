@@ -190,7 +190,7 @@ function LandingScreen({ t, onOpenProject, onCleanup }) {
       ? h(DeleteProjectDialog, {
           canClean: supportsExecutionModes(state.health?.executionModes),
           checkingHost: state.phase === 'loading' && !state.health,
-          projectName: projectNameOf(deleteTarget) || projectIdOf(deleteTarget) || t('common.unknown'),
+          projectName: projectIdentity(projectNameOf(deleteTarget), projectIdOf(deleteTarget), t) || t('common.unknown'),
           busy: deleteBusy,
           error: deleteError,
           onConfirm: confirmDelete,
@@ -225,6 +225,7 @@ function ProjectsPanel({ state, onRetry, onOpen, onDelete, t }) {
         h(ProjectRow, {
           key: projectIdOf(project) || 'project-' + index,
           project,
+          stale: state.phase === 'error',
           onOpen,
           onDelete,
           t,
@@ -249,6 +250,7 @@ function ProjectsPanel({ state, onRetry, onOpen, onDelete, t }) {
       { className: 'rl-card-head' },
       h('h2', { className: 'rl-card-title' }, t('landing.projects.title')),
       h('span', { className: 'rl-card-meta' }, t('landing.projects.count', { count: projects.length })),
+      h(LabButton, { label: t('common.refresh'), variant: 'ghost', disabled: state.refreshing, onClick: onRetry }),
     ),
     hostChip !== null ? h('div', { className: 'rl-project-chips' }, hostChip) : null,
     state.phase === 'error' && projects.length > 0
@@ -259,10 +261,12 @@ function ProjectsPanel({ state, onRetry, onOpen, onDelete, t }) {
 }
 
 /** One clickable project summary row with a separate delete action. */
-function ProjectRow({ project, onOpen, onDelete, t }) {
+function ProjectRow({ project, stale, onOpen, onDelete, t }) {
   const record = asObject(project);
   const id = projectIdOf(record);
   const name = projectNameOf(record) || id || t('common.unknown');
+  const identity = projectIdentity(name, id, t);
+  const wait = deviceWaitView(record.deviceWait, t, Date.now(), stale);
   const repoPath = projectRepoPath(record);
   const branch = projectBranch(record);
   const commit = shortCommit(projectBaseCommit(record));
@@ -270,30 +274,33 @@ function ProjectRow({ project, onOpen, onDelete, t }) {
   const count = finiteNumber(record?.nodeCount);
   return h(
     'div',
-    { className: 'rl-project-row-wrap' },
+    { className: 'rl-project-row-wrap', role: 'listitem' },
     h(
       'button',
       {
         type: 'button',
         className: 'rl-project-row',
         onClick: () => onOpen(id),
-        'aria-label': t('landing.projects.title') + ': ' + name,
+        'aria-label': t('landing.projects.open') + ': ' + identity + (wait ? ' · ' + wait.text : ''),
       },
       h(
         'span',
         { className: 'rl-project-main' },
-      h('span', { className: 'rl-project-title' }, name),
-      repoPath ? h('span', { className: 'rl-project-path', title: repoPath }, repoPath) : null,
-      h(
-        'span',
-        { className: 'rl-project-chips' },
-        branch || commit
-          ? h('span', { className: 'rl-chip rl-chip-mono' }, [branch, commit].filter((part) => part !== '').join('@'))
-          : null,
-        h('span', { className: 'rl-chip' }, mode === 'auto' ? t('landing.projects.mode.auto') : t('landing.projects.mode.manual')),
-        count !== null ? h('span', { className: 'rl-chip' }, t('landing.projects.nodes', { count })) : null,
+        h('span', { className: 'rl-project-heading' },
+          h('span', { className: 'rl-project-title', title: identity }, name),
+          id && id !== name ? h('span', { className: 'rl-project-id' }, id) : null),
+        wait ? h(DeviceWaitNotice, { view: wait }) : null,
+        repoPath ? h('span', { className: 'rl-project-path', title: repoPath }, repoPath) : null,
+        h(
+          'span',
+          { className: 'rl-project-chips' },
+          branch || commit
+            ? h('span', { className: 'rl-chip rl-chip-mono' }, [branch, commit].filter((part) => part !== '').join('@'))
+            : null,
+          h('span', { className: 'rl-chip' }, mode === 'auto' ? t('landing.projects.mode.auto') : t('landing.projects.mode.manual')),
+          count !== null ? h('span', { className: 'rl-chip' }, t('landing.projects.nodes', { count })) : null,
+        ),
       ),
-    ),
       h(
         'span',
         { className: 'rl-project-side' },
@@ -307,7 +314,7 @@ function ProjectRow({ project, onOpen, onDelete, t }) {
         type: 'button',
         className: 'rl-project-delete',
         title: t('landing.delete'),
-        'aria-label': t('landing.delete') + ': ' + name,
+        'aria-label': t('landing.delete') + ': ' + identity,
         onClick: (event) => {
           event?.stopPropagation();
           if (typeof onDelete === 'function') onDelete(project);

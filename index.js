@@ -33,7 +33,7 @@ import { usageBySourceOf } from './host/kernel/priority.js';
 import { createOperatorAuthority } from './host/operator-token.js';
 import { createLocalPoolBroker, createClusterBroker, createSandboxAdmissionBroker } from './host/dispatch/brokers.js';
 import { createFleetVerifier } from './host/fleet-cleanup.js';
-import { createDeviceLedger } from './host/dispatch/physical-devices.js';
+import { createDeviceLedger, physicalOwners } from './host/dispatch/physical-devices.js';
 import { createDeviceWorker, DEVICE_PRESET } from './host/dispatch/device-worker.js';
 import { installFaultLogger, reportFault } from './host/observability/faults.js';
 import { createHostBudget } from './host/dispatch/host-budget.js';
@@ -150,13 +150,7 @@ export async function apply(ctx, config = {}) {
   const readNode = (projectId, nodeId) => {
     const node = store.getNode(projectId, nodeId); return node ? structuredClone(node) : null;
   };
-  const deviceLedger = createDeviceLedger({ readOwners: () => store.listProjects().flatMap(project =>
-    store.listNodes(project.id, {includeArchived:true}).flatMap(node => {
-      if (node.lease?.physicalDevices) return [node.lease];
-      if (!node.sandbox || node.sandbox.verifiedClean === true) return [];
-      const physicalDevices = (node.sandbox.renders ?? []).map(name => Number(name.match(/renderD(\d+)$/)?.[1]) - 128);
-      return [{physicalDevices}];
-    })) });
+  const deviceLedger = createDeviceLedger({ readOwners: () => physicalOwners(store) });
   const deviceWorker = createDeviceWorker({ctx, git, ledger:deviceLedger, readOwner: sessionId => {
     const owners = store.listProjects().flatMap(project => store.listNodes(project.id)
       .filter(node => node.sessionId === sessionId && node.lease?.devicePolicy)
@@ -247,7 +241,7 @@ export async function apply(ctx, config = {}) {
     const brokers = await brokersFor(projectId);
     for (const broker of brokers.values()) await broker.releaseOrphans?.(store.listNodes(projectId));
     const dispatcher = createDispatchOnce({
-      projectId,
+      projectId, hostAdmission, autoGeneration: options.autoGeneration,
       executor: kernel.executor,
       projection: kernel.projection,
       brokers,

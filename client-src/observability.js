@@ -242,7 +242,8 @@ function DispatchQueuePanel({ projectId, active = true, t }) {
           const nextRow = nextToStart.find((row) => (row?.nodeId ?? row?.id) === node?.id);
           const nextWhy = asObject(nextRow?.why);
           const rowWhy = firstString(why.message) || firstString(why.code) ? why : nextWhy;
-          const whyText = firstString(rowWhy.message) || firstString(rowWhy.code);
+          const waitText = queueDeviceWait(rowWhy, node?.id, snapshot.state?.project?.deviceWait, t);
+          const whyText = waitText || firstString(rowWhy.message) || firstString(rowWhy.code);
           const reason = whyText
             || firstString(asObject(node?.resourceWait).reason)
             || firstString(asObject(node?.claim).status)
@@ -251,7 +252,8 @@ function DispatchQueuePanel({ projectId, active = true, t }) {
             h('span', { className: 'rl-mono' }, '#' + String(position)),
             h('span', { className: 'rl-mono' }, observerNodeClass(node)),
             h('span', { className: 'rl-mono' }, firstString(node?.id)),
-            h('span', null, firstString(node?.title) + (reason ? ' · ' + reason : '') + (node?.resourceWait ? ' · resource wait' : '')));
+            h('span', waitText ? { className: 'rl-queue-device-wait' } : null,
+              firstString(node?.title) + (reason ? ' · ' + reason : '') + (node?.resourceWait && !waitText ? ' · resource wait' : '')));
         }),
     showDeferred && deferredNodes.length > 0
       ? h('div', { 'data-testid': 'deferred-list' },

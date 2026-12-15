@@ -8,7 +8,25 @@ import { sandboxAdmissionBlock } from '../sandbox-state.js';
 import { isRunnableNode } from '../kernel/runnable.js';
 import { checkLeaseSelection } from './device-policy.js';
 import { comparePriority } from '../kernel/priority.js';
+import { physicalBlockers, physicalOwners } from './physical-devices.js';
 const copy=structuredClone;
+const WAIT_BASE_MS=5_000, DEVICE_WAIT_MAX_MS=300_000;
+const DEVICE_BUSY='physical_devices_busy', DEVICE_UNAVAILABLE='physical_devices_unavailable';
+const deviceWaitCode = code => code===DEVICE_BUSY || code===DEVICE_UNAVAILABLE;
+
+// Manual waits survive auto switches. A new auto window must not inherit an
+// old generation's cooldown, and an unknown (e.g. in-memory) owner is not a
+// positive unlock signal. Share one lazy durable-owner snapshot per pass.
+export function isDeviceWait(node, generation) {
+ const w=node.resourceWait;
+ return w?.backend==='host-budget' && deviceWaitCode(w.code) && (w.autoGeneration==null || w.autoGeneration===generation);
+}
+export function deviceWaitFilter(store, project, generation, now) {
+ let owners;
+ return node=>isDeviceWait(node,generation) && node.resourceWait.retryAfter>now
+   && (!node.resourceWait.durableBlocker || physicalBlockers(store,project,node,()=>owners??=physicalOwners(store)).length>0);
+}
+
 export function createHostAdmission({store,kernel,budget,brokersFor,start,cluster,deviceLedger,preflightDevice,drainDevice,confirmRemoteCleanup,clock=Date.now}) {
  const inflight=new Set(),effects=new Set();let pumping=false;
  const key=(p,n)=>p+'\0'+n;
@@ -29,26 +47,72 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,cluste
     if (node.resourceWait?.backend==='cluster' && node.resourceWait.requestId===req.requestId
       && (node.resourceWait.autoGeneration??null)===(req.autoGeneration??null)) return;
    } else if (res || answer.hostBudgetHeld) return;
+   const now=clock(),previous=node.resourceWait,device=!queued && deviceWaitCode(code);
+   const priorDevice=deviceWaitCode(previous?.code);
+   const continuing=device && previous?.code===code && isDeviceWait(node,req.autoGeneration);
+   const backoffMs=continuing ? Math.min(DEVICE_WAIT_MAX_MS,2*Math.max(WAIT_BASE_MS,Number(previous.backoffMs)||0)) : WAIT_BASE_MS;
    const resourceWait={backend:queued?'cluster':'host-budget',code:queued?'CLUSTER_QUEUED':code,
-    since:node.resourceWait?.since??clock(),retryAfter:clock()+5000,autoGeneration:req.autoGeneration??null,
+    since:(device || priorDevice) && !continuing ? now : previous?.since??now,
+    retryAfter:now+backoffMs,
+    // A manual wait is not cancelled just because auto also tried it.
+    autoGeneration:priorDevice && previous.autoGeneration==null && !queued ? null : req.autoGeneration??null,
+    ...(device?{backoffMs,durableBlocker:answer.durableBlocker===true}:{}),
     ...(queued?{requestId:req.requestId,position:answer.position??null,reason:answer.reason??'waiting-for-gpu'}: {})};
    await store.withWritePermit(()=>kernel.executor.commitLocked(p,{actor:{kind:'system',id:'host-admission'},expectedProjectRevision:pr.revision,
     mutations:[{op:'node.update',nodeId:n,basis:node.rev??0,set:{resourceWait},eventType:queued?'node/resource_wait':'node/host_budget_wait'}]}));
   });
  }
- async function request(p,n,opts={},resume=null){
+ const localDevice=(broker,req)=>broker.id==='local-pool' && req.amount>0 && req.devicePolicy;
+ function acquire(broker,req,node,pr){
+  // A durable conflict can rule out a grant; absence of one never grants a
+  // device. The real broker still verifies inventory, quota and live leases.
+  if(localDevice(broker,req) && physicalBlockers(store,pr,node).length){
+   return {status:'queued',code:DEVICE_BUSY,reason:DEVICE_BUSY,durableBlocker:true};
+  }
+  return broker.acquire(req);
+ }
+ function physicallyBlocked(p,node){
+  const pr=store.getProject(p);
+  return pr?.config?.executionMode==='local' && physicalBlockers(store,pr,node).length>0;
+ }
+ function deferredDevices(p,generation,now){
+  return deviceWaitFilter(store,store.getProject(p),generation,now);
+ }
+ async function acquireForDispatch(broker,req){
+  if(!localDevice(broker,req))return broker.acquire(req);
+  const {projectId:p,nodeId:n,autoGeneration:generation}=req,id=key(p,n);
+  if(inflight.has(id))return {status:'contested',reason:'ADMISSION_IN_PROGRESS'};
+  const node=read(p,n),pr=project(p);
+  if(node?.status!=='planned'||!isAutoGenerationCurrent(pr,generation))return {status:'denied',reason:'START_REVOKED'};
+  if(generation!=null && deviceWaitFilter(store,pr,generation,clock())(node)){
+   return {status:'queued',reason:DEVICE_BUSY,retryAfter:node.resourceWait.retryAfter};
+  }
+  inflight.add(id);
+  try{
+   const answer=await acquire(broker,req,node,pr),code=answer.code??answer.reason;
+   if((answer.status==='queued' && (code===DEVICE_BUSY || deviceWaitCode(node.resourceWait?.code)))
+     || (code===DEVICE_UNAVAILABLE && deviceWaitCode(node.resourceWait?.code))){
+    await wait(p,n,code??'HOST_QUOTA',req,answer);
+    return {...answer,retryAfter:read(p,n)?.resourceWait?.retryAfter};
+   }
+   return answer;
+  }finally{inflight.delete(id);}
+ }
+ async function request(p,n,opts={},resume=null,retryWait=null){
   const id=key(p,n);if(inflight.has(id))return outcome(p,n,'ADMISSION_IN_PROGRESS');inflight.add(id);
   try{
    const node=read(p,n);if(!node||node.status!=='planned')return outcome(p,n,'NODE_NOT_PLANNED');
+   if(retryWait && !equal(node.resourceWait,retryWait))return outcome(p,n,'START_REVOKED');
    kernel.load(p); // Idempotent: projects created after apply are not yet projected.
    const brokers=await brokersFor(p);
    const req=requestForProject(project(p),node,cluster,opts),broker=brokers.get(brokerIdFor(req));
    if(!broker)return outcome(p,n,'BROKER_UNAVAILABLE');
+   if(!resume && req.autoGeneration!=null && deferredDevices(p,req.autoGeneration,clock())(node))return outcome(p,n,DEVICE_BUSY);
    // A clean reservation can belong to another lane after a conservative CAS hold.
    for (const candidate of brokers.values()) await candidate.releaseOrphans?.();
    if (!isAutoGenerationCurrent(project(p),req.autoGeneration) || read(p,n)?.status!=='planned') return outcome(p,n,'START_REVOKED');
    if (resume && (broker.id!=='cluster' || !broker.resumeQueued)) return outcome(p,n,'CLUSTER_QUEUE_UNAVAILABLE');
-   let answer=resume ? await broker.resumeQueued(resume,req) : await broker.acquire(req);
+   let answer=resume ? await broker.resumeQueued(resume,req) : await acquire(broker,req,node,store.getProject(p));
    // STALE_NO_WRITE is a benign transient race: the reservation CAS saw a stale
    // basis with a fresh no-write proof (a concurrent committer won). Retrying
    // immediately is safe — the reservation was provably absent. One bounded
@@ -64,7 +128,7 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,cluste
     answer=await broker.acquire(req);
    }
    if(answer.status!=='granted'){
-    if(!resume && answer.status==='queued')await wait(p,n,answer.code??answer.reason??'HOST_QUOTA',req,answer);
+    if(!resume && (answer.status==='queued' || (answerCode()===DEVICE_UNAVAILABLE && deviceWaitCode(node.resourceWait?.code))))await wait(p,n,answer.code??answer.reason??'HOST_QUOTA',req,answer);
     const code=answer.code??answer.reason??'HOST_BUDGET_HELD';
     const out=outcome(p,n,code);
     if (answer.status==='queued' && answer.hostBudgetHeld && broker.queuedFor?.(out.node?.hostBudgetReservation)) {
@@ -132,6 +196,30 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,cluste
    if(curLeaseId!==expectedOwner.expectedLeaseId)return false;
   }
   return true;
+ }
+ // null: live local broker (normal release); false: ambiguous; function: a
+ // recheckable, release-only cold owner. Never adopt it as a runnable lease.
+ async function coldDeviceGuard(node){
+  const {lease,hostBudgetReservation:record,projectId:p,id:n}=node;
+  if(lease?.broker!=='local-pool'||lease.projectId!==p||lease.nodeId!==n||!lease.leaseId)return false;
+  const broker=(await brokersFor(p)).get('local-pool');
+  if(!broker?.tokenFor)return false;
+  const token=broker.tokenFor(lease.leaseId);
+  if(token)return record && token.reservationId===record.reservationId ? null : false;
+  if(!record || record.brokerId!=='local-pool'||record.projectId!==p||record.nodeId!==n
+    ||record.requestId!==lease.requestId||record.forAttempt!==node.currentAttempt||record.effectStarted!==true
+    ||record.state!=='external-pending'||!equal(record.resources,lease.resources)||!equal(node.resourcesHeld,lease.resources)
+    ||record.bound?.brokerId!==lease.broker||record.bound.leaseId!==lease.leaseId
+    ||record.bound.attempt!==node.currentAttempt||record.bound.sessionId!==node.sessionId
+    ||record.bound.launchGeneration!==lease.launchGeneration||effects.has(record.reservationId))return false;
+  const verified=await budget.verify(record);
+  if(!verified?.ok||verified.state!==record.state||!equal(verified.bound,record.bound))return false;
+  return ()=>{
+   const pr=store.getProject(p),current=store.getNode(p,n);
+   return pr?.config?.executionMode==='local' && !broker.tokenFor(lease.leaseId) && !effects.has(record.reservationId)
+     && equal(current?.hostBudgetReservation,record) && equal(current.lease,lease) && equal(current.resourcesHeld,lease.resources)
+     && checkLeaseSelection(pr.config,current,lease) && deviceLedger?.exclusiveColdOwner(lease)===true;
+  };
  }
  async function release(p,n,lease,expectedOwner){
   const own=await owner(p,n,lease);
@@ -238,16 +326,19 @@ export function createHostAdmission({store,kernel,budget,brokersFor,start,cluste
       }
      } catch (fault) { reportFault('dispatch/host-admission.pumpLeases:250', fault); /* conservative: keep held until next tick */ }
     }
+    const deferred=deviceWaitFilter(store,pr,pr.autoState?.startedAt??0,now);
     const candidates=store.listNodes(pr.id).filter(node=>
-     isRunnableNode(node,now)&&node.resourceWait?.backend==='host-budget'&&!(node.resourceWait.retryAfter>now)
+     isRunnableNode(node,now)&&node.resourceWait?.backend==='host-budget'
      &&isAutoGenerationCurrent(pr,node.resourceWait.autoGeneration)
      &&!node.hostBudgetReservation&&!node.claim&&!node.admission&&!sandboxAdmissionBlock(node)
+     // Auto-owned waits must go through dispatchOnce (priority, caps, and reservations).
+     &&(deviceWaitCode(node.resourceWait.code) ? node.resourceWait.autoGeneration==null && !deferred(node) : !(node.resourceWait.retryAfter>now))
     ).sort(comparePriority);
     for (const node of candidates) {
-     await request(pr.id,node.id,{autoGeneration:node.resourceWait.autoGeneration}).catch(fault => reportFault('dispatch/host-admission.pumpLeases:258', fault));
+     await request(pr.id,node.id,{autoGeneration:node.resourceWait.autoGeneration},null,node.resourceWait).catch(fault => reportFault('dispatch/host-admission.pumpLeases:258', fault));
     }
    }
   } finally {pumping=false;}
  }
- return {request,verify,preflightDevice,drainDevice,confirmRemoteCleanup,beforeEffects,release,finalize,canShrink,shrink,pumpLeases,cancelQueued,brokerIdFor};
+ return {request,acquireForDispatch,deferredDevices,physicallyBlocked,coldDeviceGuard,verify,preflightDevice,drainDevice,confirmRemoteCleanup,beforeEffects,release,finalize,canShrink,shrink,pumpLeases,cancelQueued,brokerIdFor};
 }
