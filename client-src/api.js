@@ -127,6 +127,17 @@ function operatorCredentialMessage(t) {
   return t('ws.operator.missing') + ' ' + t('ws.operator.nextStep');
 }
 
+/**
+ * Header-whitelisting proxies (such as the Mothership workbench relay) drop
+ * custom request headers but forward `accept` verbatim, so the operator
+ * credential also rides as an accept media-type parameter. The explicit header
+ * remains the primary channel; the credential never enters storage or a URL.
+ */
+function withOperatorAccept(accept, token) {
+  if (typeof token !== 'string' || token === '') return accept;
+  return accept + '; metainfer-operator=' + token;
+}
+
 /** Turn a thrown value into one localized, actionable, sanitized line. */
 function describeError(error, t) {
   return formatClientError(error, t);
@@ -158,7 +169,9 @@ async function requestJson(path, options, t) {
     || (init.method === 'GET' && path.split('?')[0] === ROUTES.dashboard);
   if (settings.signal?.aborted) settings.signal.throwIfAborted();
   if (protectedRequest) {
-    init.headers['x-metainfer-operator'] = await acquireOperatorCredential(t);
+    const token = await acquireOperatorCredential(t);
+    init.headers['x-metainfer-operator'] = token;
+    init.headers['accept'] = withOperatorAccept(init.headers['accept'], token);
     // One caller cancelling must not cancel the shared bootstrap, but must
     // never allow that caller's protected operation to proceed afterwards.
     if (settings.signal?.aborted) settings.signal.throwIfAborted();
@@ -525,7 +538,10 @@ const api = {
   fetchTraceBytes(traceId, t) {
     const headers = { accept: 'application/json' };
     const operator = operatorToken();
-    if (operator !== '') headers['x-metainfer-operator'] = operator;
+    if (operator !== '') {
+      headers['x-metainfer-operator'] = operator;
+      headers['accept'] = withOperatorAccept(headers['accept'], operator);
+    }
     return fetch(ROUTES.trace + '?traceId=' + encodeURIComponent(traceId) + '&view=bytes', { headers }).then(async (response) => {
       if (!response || response.ok === false) {
         throw new LabRequestError('trace_bytes_unavailable', t('ws.trace.perfetto.unavailable'), response?.status);

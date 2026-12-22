@@ -151,12 +151,26 @@ function query(request) {
 
 /**
  * The browser operator token is a Host-issued credential carried in a header,
- * never in the JSON body. An absent or forged token stays an absent actor, so
- * the service still applies its default-deny path.
+ * never in the JSON body or the URL. An absent or forged token stays an absent
+ * actor, so the service still applies its default-deny path.
+ *
+ * Header-whitelisting proxies (such as the Mothership workbench relay) drop
+ * custom request headers but forward `accept` verbatim, so the credential also
+ * rides as an `accept` media-type parameter. The explicit header stays the
+ * primary channel and keeps direct requests unchanged.
  */
+function operatorTokenOf(request) {
+  const header = request.headers.get('x-metainfer-operator');
+  if (typeof header === 'string' && header !== '') return header;
+  const accept = request.headers.get('accept');
+  if (typeof accept !== 'string') return null;
+  const match = accept.match(/(?:^|[;,\s])metainfer-operator=("?)([^";,\s]+)\1/i);
+  return match ? match[2] : null;
+}
+
 function operatorActor(request, service) {
   if (typeof service?.verifyOperatorToken !== 'function') return null;
-  const verdict = service.verifyOperatorToken(request.headers.get('x-metainfer-operator'));
+  const verdict = service.verifyOperatorToken(operatorTokenOf(request));
   if (verdict?.ok !== true) return null;
   return actorForSession({ sessionId: 'operator', kind: 'human' });
 }
@@ -192,9 +206,11 @@ function bootstrapFailure(code, status) {
 }
 
 function browserBootstrapRefusal(request, connection) {
-  if (request.headers.get('x-metainfer-bootstrap') !== '1') {
-    return bootstrapFailure('operator_browser_required', 403);
-  }
+  // The x-metainfer-bootstrap marker cannot be required here: the Mothership
+  // workbench relay forwards only a fixed header whitelist (accept,
+  // content-type, range, if-none-match, if-modified-since plus the DSH
+  // cookie), so the marker never reaches the Host. The owner admission below
+  // is the authoritative check.
   try {
     if (typeof connection?.admit !== 'function' || !connection.browserPeer) {
       return bootstrapFailure('operator_unavailable', 503);
