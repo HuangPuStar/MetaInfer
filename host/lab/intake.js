@@ -32,7 +32,7 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
 
   function evictIntakeDrafts(now = Date.now()) {
     for (const [id, draft] of intakeDrafts) {
-      if (draft.confirming) continue;
+      if (draft.confirming || draft.pending) continue;
       const lastTouched = Number(draft.updatedAt || draft.createdAt || 0);
       if (now - lastTouched > INTAKE_DRAFT_TTL_MS) {
         intakeDrafts.delete(id);
@@ -42,7 +42,7 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
       let victimId = null;
       let victimAt = Infinity;
       for (const [id, draft] of intakeDrafts) {
-        if (draft.confirming) continue;
+        if (draft.confirming || draft.pending) continue;
         const touched = Number(draft.updatedAt || draft.createdAt || 0);
         if (touched < victimAt) {
           victimAt = touched;
@@ -180,6 +180,8 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
       ready: draft.ready,
       projectId: draft.projectId ?? null,
       messages: draft.messages,
+      pending: Boolean(draft.pending),
+      ...(draft.pendingError ? { error: draft.pendingError } : {}),
       createdAt: draft.createdAt,
       updatedAt: draft.updatedAt,
     };
@@ -345,26 +347,22 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
     ].join('\n');
   }
 
-  async function messageIntake(intakeId, rawText) {
-    const draft = requireIntake(intakeId);
-    const userText = typeof rawText === 'string' ? rawText.trim() : '';
-    if (!userText) throw new LabError('bad_request', 'message text is required', 400);
-    if (userText.length > 8000) throw new LabError('bad_request', 'message text is too long', 400);
-    draft.messages.push({ role: 'user', text: userText, at: Date.now() });
-    const anchor = await ensureIntakeAnchor();
-    const model = resolveModelSelection(ctx, null, null, 'controller');
-    const agentOptions = model && typeof model === 'object'
-      ? {
-          ...(model.provider ? { provider: model.provider } : {}),
-          ...(model.model ? { model: model.model } : {}),
-          ...(model.reasoningEffort ? { reasoningEffort: model.reasoningEffort } : {}),
-        }
-      : {};
+  async function runIntakeTurn(draft, userText) {
     const controller = new AbortController();
+    draft.pendingAbort = controller;
     const timer = setTimeout(() => controller.abort(new Error('intake turn timed out')), 120_000);
     timer.unref?.();
     let activation;
     try {
+      const anchor = await ensureIntakeAnchor();
+      const model = resolveModelSelection(ctx, null, null, 'controller');
+      const agentOptions = model && typeof model === 'object'
+        ? {
+            ...(model.provider ? { provider: model.provider } : {}),
+            ...(model.model ? { model: model.model } : {}),
+            ...(model.reasoningEffort ? { reasoningEffort: model.reasoningEffort } : {}),
+          }
+        : {};
       activation = await startActivation(ctx, {
         provider: 'spawn',
         label: `mirl-intake/${draft.intakeId}`,
@@ -387,9 +385,12 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
       draft.messages.push({ role: 'assistant', text: reply || '(no reply)', at: Date.now() });
       draft.updatedAt = Date.now();
       if (draft.messages.length > 60) draft.messages = draft.messages.slice(-60);
-      return { ...intakeSummary(draft), reply: reply || '' };
+    } catch (error) {
+      draft.pendingError = error instanceof Error ? error.message : String(error);
+      draft.updatedAt = Date.now();
     } finally {
       clearTimeout(timer);
+      if (draft.pendingAbort === controller) draft.pendingAbort = null;
       if (activation) {
         try {
           await activation.dispose();
@@ -401,8 +402,34 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
     }
   }
 
+  /**
+   * Starts one intake turn in the background and returns the draft immediately.
+   * The Client polls project.intake_get / intake_read while `pending` is true,
+   * so long model turns never rely on a single HTTP request outliving gateway
+   * timeouts (for example the Mothership workbench relay's response timeout).
+   */
+  function messageIntake(intakeId, rawText) {
+    const draft = requireIntake(intakeId);
+    const userText = typeof rawText === 'string' ? rawText.trim() : '';
+    if (!userText) throw new LabError('bad_request', 'message text is required', 400);
+    if (userText.length > 8000) throw new LabError('bad_request', 'message text is too long', 400);
+    if (draft.pending) throw new LabError('intake_busy', 'the intake assistant is still replying', 409);
+    draft.messages.push({ role: 'user', text: userText, at: Date.now() });
+    draft.updatedAt = Date.now();
+    draft.pendingError = null;
+    const task = runIntakeTurn(draft, userText);
+    draft.pending = task;
+    void task.finally(() => {
+      if (draft.pending === task) draft.pending = null;
+    });
+    return intakeSummary(draft);
+  }
+
   async function confirmIntake(intakeId, options = {}) {
     const draft = requireIntake(intakeId);
+    if (draft.pending) {
+      throw new LabError('intake_busy', 'the intake assistant is still replying; wait for the reply before confirming', 409);
+    }
     const missing = intakeMissing(draft.schema, draft.values);
     if (missing.length > 0) {
       throw new LabError('intake_incomplete', `missing required fields: ${missing.map((field) => field.label).join(', ')}`, 400);
@@ -503,12 +530,16 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
 
   function discardIntake(intakeId) {
     const draft = requireIntake(intakeId);
+    try { draft.pendingAbort?.abort?.(new Error('intake discarded')); } catch { /* abort is best-effort */ }
     intakeDrafts.delete(draft.intakeId);
     return { intakeId: draft.intakeId, discarded: true };
   }
 
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
+      for (const draft of intakeDrafts.values()) {
+        try { draft.pendingAbort?.abort?.(new Error('intake disposed')); } catch { /* abort is best-effort */ }
+      }
       intakeDrafts.clear();
       try {
         intakeAnchorHandle?.dispose?.();

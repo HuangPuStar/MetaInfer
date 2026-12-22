@@ -12576,6 +12576,15 @@ window.__ModuleLoader__.load({
         return () => document.removeEventListener('keydown', onKeyDown);
       }, [close]);
 
+      const applyConversation = (data) => {
+        if (!aliveRef.current) return null;
+        const record = asObject(data);
+        if (Array.isArray(record?.messages)) setMessages(asArray(record?.messages));
+        setValues(asObject(record?.values));
+        setMissing(asArray(record?.missing));
+        return record;
+      };
+
       const send = async () => {
         const message = text.trim();
         if (message === '' || busy || intakeId === '' || creating) return;
@@ -12584,12 +12593,27 @@ window.__ModuleLoader__.load({
         setText('');
         setMessages((previous) => previous.concat([{ role: 'user', text: message, at: Date.now() }]));
         try {
-          const data = await api.command({ type: 'project.intake_message', intakeId, text: message }, undefined, t);
+          // The Host starts the intake turn in the background and answers
+          // immediately with pending=true, so one long model turn never depends on
+          // a single HTTP response outliving gateway/relay timeouts.
+          let record = applyConversation(await api.command({ type: 'project.intake_message', intakeId, text: message }, undefined, t));
+          const deadline = Date.now() + 180000;
+          while (record?.pending === true && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            if (!aliveRef.current) return;
+            try {
+              const polled = await api.command({ type: 'project.intake_get', intakeId }, undefined, t);
+              if (!aliveRef.current) return;
+              record = applyConversation(polled);
+            } catch (pollError) {
+              const code = String(pollError?.code ?? '').toUpperCase();
+              if (code === 'HTTP_504' || Number(pollError?.status) === 504) continue;
+              throw pollError;
+            }
+          }
           if (!aliveRef.current) return;
-          const record = asObject(data);
-          if (Array.isArray(record?.messages)) setMessages(asArray(record?.messages));
-          setValues(asObject(record?.values));
-          setMissing(asArray(record?.missing));
+          if (record?.pending === true) throw new Error('intake assistant is still replying; please retry in a moment');
+          if (typeof record?.error === 'string' && record.error !== '') setError(record.error);
         } catch (sendError) {
           if (!aliveRef.current) return;
           setError(describeError(sendError, t));

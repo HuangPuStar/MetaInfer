@@ -148,7 +148,7 @@ const GIT_CANDIDATES = Object.freeze({
     path.join(homedir(), 'AppData', 'Local', 'Programs', 'Git', 'cmd', 'git.exe'),
   ],
   darwin: ['/opt/homebrew/bin/git', '/usr/local/bin/git', '/usr/bin/git'],
-  linux: ['/usr/bin/git', '/usr/local/bin/git', '/bin/git'],
+  linux: ['/usr/bin/git', '/usr/local/bin/git', '/bin/git', path.join(homedir(), '.local', 'bin', 'git')],
 });
 
 /** @returns {string} last non-empty stderr/stdout line, for compact messages. */

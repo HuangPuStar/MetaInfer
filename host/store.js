@@ -93,6 +93,12 @@ export function dshHome() {
 
 /** Absolute worktree root for one project (M2 creates the actual worktrees). */
 export function worktreeRootFor(projectId) {
+  // Git for Windows aborts `git worktree add` with `fatal: '$GIT_DIR' too big`
+  // when the worktree path is too long; Mothership's DSH_HOME is deep enough
+  // to hit that limit, so Windows uses a short per-user root instead.
+  if (process.platform === 'win32') {
+    return path.join(os.homedir(), '.metainfer-worktrees', projectId);
+  }
   return path.join(dshHome(), 'metainfer-research-lab', 'worktrees', projectId);
 }
 
