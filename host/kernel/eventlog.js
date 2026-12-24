@@ -1,3 +1,4 @@
+import { reportFault } from '../observability/faults.js';
 /**
  * Cold event segments (P1.2/S12).
  *
@@ -156,7 +157,8 @@ export function createEventArchive({ root, hotEvents = 50_000, segmentSize = 10_
     try {
       const head = ordered.slice(0, 1_000).map((event) => JSON.stringify(event)).join('\n') + '\n';
       await fs.writeFile(`${file}.head.json`, head);
-    } catch {
+    } catch (fault) {
+      reportFault('kernel/eventlog.writeSegment:159', fault);
       // The segment itself is already durable; losing the head only costs latency.
     }
     return { file, from, to, count: ordered.length, checksum: digest };
@@ -228,7 +230,8 @@ export function createEventArchive({ root, hotEvents = 50_000, segmentSize = 10_
     let text;
     try {
       text = fsSync.readFileSync(`${descriptor.file}.head.json`, 'utf8');
-    } catch {
+    } catch (fault) {
+      reportFault('kernel/eventlog.readHeadSync:231', fault);
       return null;
     }
     const events = [];
@@ -239,7 +242,8 @@ export function createEventArchive({ root, hotEvents = 50_000, segmentSize = 10_
         if (!Number.isInteger(event?.seq) || event.seq < descriptor.from || event.seq > descriptor.to) return null;
         events.push(event);
       }
-    } catch {
+    } catch (fault) {
+      reportFault('kernel/eventlog.readHeadSync:242', fault);
       return null;
     }
     return events.length > 0 ? events : null;

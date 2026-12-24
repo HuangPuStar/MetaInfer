@@ -57,7 +57,7 @@
 | `advisor.maxPendingProposals` | `20` | 待确认提案上限；达到后 advisor pass 暂停产新提案 |
 | `advisor.ancestorDepth` | `2` | 专家组可回看祖先的层数 |
 | `auto.maxCycles` | `50` | 自动挡最大 cycle 数 |
-| `auto.maxWallClockMs` | `6h` | 自动挡最长运行时间 |
+| `auto.maxWallClockMs` | `72h` | 自动挡最长运行时间 |
 | `auto.idleCycleLimit` | `3` | 连续无进展熔断阈值 |
 | `auto.debounceMs` / `cooldownMs` | `1500` / `5000` | 事件去抖 / 专家组冷却 |
 | DSH `maxActiveSubagents` | `8`（DSH 默认，Settings → Subagent 可调） | **每棵 activation 树**的子代理容量；本设计 worker 各挂 node anchor、advisor/scheduler 挂 controller，因此通常不是瓶颈 |
@@ -279,7 +279,7 @@
 | 1 | **命名** | 插件/仓库命名 **`dsh-metainfer-research-lab`**；面板标题「MetaInfer Research Lab · 科研实验台」；Host 服务 `ctx.metainferLab`；HTTP 前缀 `/api/metainfer-research-lab`；storage domain `metainfer_research_lab` |
 | 2 | **多父汇合** | MVP 保持**单父**；但**融合是必然方向**：v2 支持一个节点多个父节点，对应底层 git branch 的 merge。落地路径：先做**交互式 merge Agent（人在环路）手工合并**（冲突/取舍由人确认），再逐步自动化。见 01 §12 |
 | 3 | **专家组对抗评审** | MVP 单 advisor；v2 支持多 reviewer 对抗，**每个 reviewer 可配置不同 provider/model 与不同视角**，避免单一模型盲区；Host 汇总去重后落地 |
-| 4 | **自动挡预算 + 人工确认档** | 预算 50 cycle / 6h / 60 节点确认；**新增「新节点人工确认」档**（`advisor.acceptMode='confirm'`），且**等待人工确认的节点不阻塞其他已建立节点的执行**（人反馈慢，不能卡住流水线） |
+| 4 | **自动挡预算 + 人工确认档** | 预算 50 cycle / 72h / 60 节点确认；**新增「新节点人工确认」档**（`advisor.acceptMode='confirm'`），且**等待人工确认的节点不阻塞其他已建立节点的执行**（人反馈慢，不能卡住流水线） |
 | 5 | **worker 联网** | 允许 `web_search`/`web_fetch`（preset 里保留 tool-web）；项目级 v2 可关 |
 | 6 | **演示/验收仓库** | 新建一个最小 ML 实验仓库：`<workspace>/metainfer-demo-repo/`（纯 stdlib 的线性回归/SGD 小实验，支持 lr/ridge/seed 扫参；已 `git init` + 初始 commit），不污染 `battle-city` |
 | 7 | **超时与资源回收** | 默认硬超时 **10 分钟**；创建节点时可选 5/10/30/60/自定义分钟（上限 4h）。**超时杀死由 Host 脚本确定性执行，不经过 Agent**：cancel/dispose Agent 树 → kill 会话 jobs → `/proc` 回收 worktree 下进程 → `nvidia-smi` 验证 GPU → `finally` 释放资源 → 验证无残留。杀完后异步 **lab-gc 善后 Agent** 做 postmortem / 请求确定性清理；专家组看到 timeout 失败后自行决定拆小、延时、换路或放弃 |

@@ -1,3 +1,4 @@
+import { reportFault } from './observability/faults.js';
 /**
  * Lifecycle owner for the local MetaInfer trajectory backend.
  *
@@ -32,7 +33,8 @@ async function firstNode(root) {
   try {
     const entries = await readdir(path.join(root, 'nodes'));
     return entries.filter((entry) => !entry.startsWith('.')).sort()[0] || '';
-  } catch {
+  } catch (fault) {
+    reportFault('trajectory-backend.firstNode:35', fault);
     return '';
   }
 }
@@ -74,12 +76,12 @@ export async function ensureTrajectoryBackend(logger) {
   child.on('error', (err) => {
     try {
       logger?.warn?.(`[trajectory-backend] spawn failed: ${err?.message ?? err}`);
-    } catch { /* diagnostics only */ }
+    } catch (fault) { reportFault('trajectory-backend.ensureTrajectoryBackend:77', fault); /* diagnostics only */ }
   });
   child.on('exit', (code, signal) => {
     try {
       logger?.info?.(`[trajectory-backend] exited code=${code} signal=${signal}`);
-    } catch { /* diagnostics only */ }
+    } catch (fault) { reportFault('trajectory-backend.ensureTrajectoryBackend:82', fault); /* diagnostics only */ }
   });
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {

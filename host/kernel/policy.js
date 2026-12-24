@@ -59,6 +59,7 @@ export const ACTION_CATALOG = Object.freeze({
   review_claims: 'read',
   observe: 'read',
   disputes: 'read',
+  retention_plan: 'read',
   dispute_open: 'write',
   arbitrate: 'control',
   // project / node writes
@@ -71,6 +72,7 @@ export const ACTION_CATALOG = Object.freeze({
   approve_node: 'write',
   reject_node: 'write',
   push_project: 'write',
+  gpu_job_run: 'write',
   compile_placement: 'write',
   chat: 'write',
   clear_chat: 'write',
@@ -106,6 +108,8 @@ export const ACTION_CATALOG = Object.freeze({
   auto_stop: 'control',
   auto_resume: 'control',
   advance_migration: 'control',
+  deliver_to_main: 'control',
+  notify_test: 'control',
   dashboard_update: 'control',
   dashboard_refresh: 'control',
   dashboard_chat: 'control',
@@ -175,8 +179,23 @@ export const DEFAULT_PRESET_ACTIONS = Object.freeze([
 export const PRESET_POLICIES = Object.freeze({
   'lab-worker': Object.freeze({
     kind: 'worker',
-    allowed: Object.freeze([...READ, ...DAG]),
-    note: 'workers read state and navigate the DAG; they never change the lab',
+    allowed: Object.freeze([...READ, ...DAG, 'gpu_job_run']),
+    note: 'workers read state, navigate the DAG, and run on-demand short GPU jobs without holding GPUs while thinking',
+  }),
+  'lab-device-worker': Object.freeze({
+    kind: 'worker',
+    allowed: Object.freeze(['gpu_job_run']),
+    note: 'native device worker uses metainfer_device_exec (and gpu_job_run only when on_demand mode is enabled)',
+  }),
+  'lab-sandbox-worker-v2': Object.freeze({
+    kind: 'worker',
+    allowed: Object.freeze(['gpu_job_run']),
+    note: 'remote sandbox worker uses metainfer_sandbox (and gpu_job_run only when on_demand mode is enabled)',
+  }),
+  'lab-unknown-subagent': Object.freeze({
+    kind: 'worker',
+    allowed: Object.freeze([]),
+    note: 'fail-closed sentinel for subagents whose trusted preset is missing or conflicting',
   }),
   'lab-advisor': Object.freeze({
     kind: 'expert',
@@ -236,9 +255,9 @@ export const PRESET_POLICIES = Object.freeze({
     note: 'post-mortem reads only',
   }),
   'lab-intake': Object.freeze({
-    kind: 'system',
-    allowed: Object.freeze(['projects', 'intake_read', 'intake_patch', 'intake_ready', 'intake_start', 'intake_message', 'intake_confirm', 'intake_discard', 'dag_map', 'dag_query']),
-    note: 'the intake session may only edit its own draft',
+    kind: 'worker',
+    allowed: Object.freeze(['projects', 'intake_read', 'intake_patch', 'intake_ready', 'dag_map', 'dag_query']),
+    note: 'the intake session may only edit its own draft and never create or start a project',
   }),
   'lab-controller': Object.freeze({
     kind: 'system',
@@ -292,10 +311,11 @@ export const ACTOR_KIND = Object.freeze({
 export function actorForSession(input = {}) {
   const preset = typeof input.agentPreset === 'string' && input.agentPreset ? input.agentPreset : null;
   const policy = preset ? PRESET_POLICIES[preset] : null;
-  // An unlisted preset is untrusted model output, not the human operator: it is
-  // actor kind LEGACY so the dispatch authorization paths deny it too.
+  // Only trusted in-process Host callers (passing `input.kind`) may be SYSTEM;
+  // model-driven presets (workers/schedulers/GC/intake/unlisted) never receive
+  // SYSTEM kernel privileges.
   const fallbackKind = preset ? ACTOR_KIND.LEGACY : ACTOR_KIND.HUMAN;
-  const kind = input.kind ?? (policy?.kind === 'expert' ? ACTOR_KIND.EXPERT : (policy ? ACTOR_KIND.SYSTEM : fallbackKind));
+  const kind = input.kind ?? (policy?.kind === 'expert' ? ACTOR_KIND.EXPERT : fallbackKind);
   const rawId = typeof input.sessionId === 'string' && input.sessionId ? input.sessionId : (preset ?? 'human');
   const session = input.session && typeof input.session === 'object' ? input.session : null;
   const actorKey = issueActorKeyForRegistration({
@@ -318,7 +338,10 @@ export function actorForSession(input = {}) {
  */
 export function actorFromToolExecution(exec) {
   const session = exec?.agent?.session;
-  const meta = session?.header?.meta ?? session?.meta ?? null;
+  const header = session?.header && typeof session.header === 'object' ? session.header : null;
+  const headerMeta = header?.meta && typeof header.meta === 'object' ? header.meta : null;
+  const sessionMeta = session?.meta && typeof session.meta === 'object' ? session.meta : null;
+  const meta = headerMeta || sessionMeta ? { ...(sessionMeta ?? {}), ...(headerMeta ?? {}) } : null;
   const explicitKind = typeof exec?.kind === 'string' && exec.kind ? exec.kind : null;
   // Internal Host callers may pass a bare `{ kind, id }` execution descriptor
   // instead of a DSH agent session. Honor that identity: treating it as a
@@ -337,12 +360,44 @@ export function actorFromToolExecution(exec) {
       meta: exec.meta,
     });
   }
+  // Read each trusted session field independently across `header`, `header.meta`,
+  // `session.meta`, and `session` so an empty `header.meta = {}` never masks
+  // `session.meta`. If any trusted source marks the session as a subagent or
+  // names a restricted preset, fail closed: a `'standard'` marker must never
+  // override a restricted preset or escalate a subagent to HUMAN.
+  const trustedSources = [header, headerMeta, sessionMeta, session].filter((src) => src && typeof src === 'object');
+  const distinctPresets = [...new Set(
+    trustedSources
+      .map((src) => (typeof src.agentPreset === 'string' ? src.agentPreset.trim() : ''))
+      .filter(Boolean),
+  )];
+  const isSubagent = trustedSources.some((src) => (
+    src.origin === 'subagent'
+    || (typeof src.parentSessionId === 'string' && src.parentSessionId.trim().length > 0)
+    || (Number.isFinite(Number(src.delegationDepth)) && Number(src.delegationDepth) > 0)
+  ));
+  const restrictedPresets = distinctPresets.filter((preset) => preset !== 'standard');
+  let agentPreset;
+  if (restrictedPresets.length > 1) {
+    // Conflicting restricted presets across trusted headers: fail closed.
+    agentPreset = 'lab-unknown-subagent';
+  } else if (restrictedPresets.length === 1) {
+    // A restricted preset always wins even if another layer says 'standard'.
+    agentPreset = restrictedPresets[0];
+  } else if (distinctPresets.includes('standard')) {
+    agentPreset = isSubagent ? 'lab-unknown-subagent' : undefined;
+  } else {
+    agentPreset = session && isSubagent ? 'lab-unknown-subagent' : undefined;
+  }
+  const actorKey = trustedSources
+    .map((src) => (typeof src.actorKey === 'string' ? src.actorKey.trim() : ''))
+    .find(Boolean);
   return actorForSession({
     ...(explicitKind ? { kind: explicitKind } : {}),
-    agentPreset: meta?.agentPreset,
+    agentPreset,
     sessionId: typeof session?.id === 'string' ? session.id : undefined,
     session,
-    actorKey: meta?.actorKey ?? session?.actorKey,
+    actorKey,
     meta,
   });
 }

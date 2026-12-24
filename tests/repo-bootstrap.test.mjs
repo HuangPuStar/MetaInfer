@@ -465,3 +465,43 @@ test('a Host that throws on spawn reports git_missing instead of raw ENOENT', as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('a direct git operation resolves a candidate when git is not on PATH', async () => {
+  // Regression: worktree creation and post-restart cleanup call runGit without
+  // an earlier gitInfo/prepareRepo probe. A Host whose PATH lacks git (a
+  // user-local install under ~/.local/bin) must still resolve a candidate
+  // instead of failing the operation with git_missing.
+  const root = await mkdtemp(path.join(tmpdir(), 'metainfer-repo-'));
+  const collected = (text, rejected) => ({
+    control: undefined,
+    collected: {
+      stdout: { readFrom: () => ({ text, nextOffset: text.length, lossy: false }) },
+      stderr: { readFrom: () => ({ text: '', nextOffset: 0, lossy: false }) },
+    },
+    done: rejected ? Promise.reject(new Error('spawn git ENOENT')) : Promise.resolve({ exitCode: 0 }),
+    terminate() {},
+    waitForExit: async () => true,
+  });
+  const subprocess = {
+    spawn(spec) {
+      const executable = spec.argv[0];
+      if (executable === 'git') return collected('', true);
+      if (/git(\.exe)?$/i.test(executable) && path.isAbsolute(executable)) {
+        return collected('git version 9.9.9-test\n', false);
+      }
+      return collected('', true);
+    },
+  };
+  const engine = createGitEngine({ subprocess }, {
+    platform: 'linux',
+    reposRoot: path.join(root, 'repos'),
+    gitExecutable: 'git',
+  });
+  try {
+    const result = await engine.runGit(['--version']);
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /git version/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

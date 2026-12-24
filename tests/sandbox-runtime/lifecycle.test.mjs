@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from '../dsh/cases.mjs';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createSandboxRuntime } from '../../host/sandbox-runtime.js';
@@ -466,4 +466,29 @@ test('orphan sweep honors the grace window and backs off on failing releases', a
   const f2 = fixture({ node: base(), release(x) { releaseCalls++; return { verifiedClean: true, binding: { ...clone(x.node.sandbox), state: 'released', verifiedClean: true } }; } });
   await f2.runtime.sweepOrphanBindings(200000);
   assert.equal(releaseCalls, 3); assert.equal(f2.runtime.orphanBindings().length, 0); assert.equal(f2.node.sandbox.verifiedClean, true);
+});
+
+test('manual cancel retires a clean queued sandbox even without a live handle', async () => {
+  const f = fixture({ async prepare(f) { return {status:'queued', binding:await f.bind({state:'released', verifiedClean:true})}; } });
+  await f.runtime.start('p','n');
+  await f.runtime.terminate('p','n','cancel');
+  assert.equal(f.node.status,'cancelled');
+  assert.equal(f.node.resourceWait,undefined);
+  f.advance(6000); await f.runtime.pumpLeases();
+  assert.equal(f.calls.filter(c => c === 'request').length,1);
+});
+test('automatic sandbox capacity retry is fenced by stop and later generations', async () => {
+  const f = fixture({ async prepare(f) { return {status:'queued', binding:await f.bind({state:'released', verifiedClean:true})}; } });
+  const project = f.store.getProject('p'); project.mode='auto'; project.autoState={startedAt:123,status:'running'};
+  await f.runtime.start('p','n',{autoGeneration:123});
+  assert.equal(f.node.resourceWait.autoGeneration,123);
+  f.advance(6000); project.mode='manual'; await f.runtime.pumpLeases();
+  project.mode='auto'; project.autoState.startedAt=234; await f.runtime.pumpLeases();
+  assert.equal(f.calls.filter(c => c === 'request').length,1);
+});
+test('selection failure before acquire releases unused permit, not a fictitious remote binding', async () => {
+  const f = fixture({invalidModel:true});
+  await f.runtime.start('p','n');
+  assert.equal(f.node.status,'failed'); assert.equal(f.node.admission,undefined); assert.equal(f.node.claim,undefined);
+  assert.equal(f.node.hostBudgetCleanup.phase,'before-acquire'); assert.ok(!f.calls.includes('release'));
 });

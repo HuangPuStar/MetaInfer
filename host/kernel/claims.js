@@ -70,13 +70,16 @@ function invalid(predicate, reason, claim) {
   return fail(predicate, `invalid_claim:${reason}`, claim);
 }
 
+const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function findMetric(node, name) {
+  if (typeof name !== 'string' || FORBIDDEN_PATH_SEGMENTS.has(name)) return undefined;
   const metrics = node?.report?.metrics ?? node?.metrics;
   if (Array.isArray(metrics)) {
     const hit = metrics.find((row) => row && (row.name === name || row.metric === name || row.key === name));
     return hit ? (hit.value ?? hit.target ?? hit.actual) : undefined;
   }
-  if (metrics && typeof metrics === 'object') return metrics[name];
+  if (metrics && typeof metrics === 'object' && Object.hasOwn(metrics, name)) return metrics[name];
   return undefined;
 }
 
@@ -84,10 +87,38 @@ function fieldValue(node, field) {
   const parts = String(field).split('.');
   let value = node;
   for (const part of parts) {
-    if (value === undefined || value === null) return undefined;
+    if (!part || FORBIDDEN_PATH_SEGMENTS.has(part)) return undefined;
+    if (value === undefined || value === null || typeof value !== 'object') return undefined;
+    if (!Object.hasOwn(value, part)) return undefined;
     value = value[part];
   }
   return value;
+}
+
+function claimCanonicalKey(claim) {
+  if (!claim || typeof claim !== 'object') return null;
+  const predicate = typeof claim.predicate === 'string' ? claim.predicate : '';
+  switch (predicate) {
+    case 'nodeExists':
+      return `nodeExists:${String(claim.nodeId ?? '')}`;
+    case 'statusIs':
+      return `statusIs:${String(claim.nodeId ?? '')}:${String(claim.status ?? '')}`;
+    case 'parentOf':
+      return `parentOf:${String(claim.parentId ?? '')}:${String(claim.nodeId ?? '')}`;
+    case 'metricIs': {
+      let serializedVal;
+      try { serializedVal = JSON.stringify(claim.value); } catch { serializedVal = String(claim.value); }
+      return `metricIs:${String(claim.nodeId ?? '')}:${String(claim.metric ?? '')}:${serializedVal}`;
+    }
+    case 'textContains':
+      return `textContains:${String(claim.nodeId ?? '')}:${typeof claim.field === 'string' ? claim.field : 'title'}:${String(claim.text ?? '')}`;
+    case 'countWhere':
+      return `countWhere:${typeof claim.status === 'string' ? claim.status : '*'}:${String(claim.count ?? '')}`;
+    case 'reviewedBy':
+      return `reviewedBy:${String(claim.nodeId ?? '')}:${String(claim.reviewer ?? '')}`;
+    default:
+      return null;
+  }
 }
 
 function reviewedBy(node, reviewer) {
@@ -170,10 +201,37 @@ export function verifyClaims(claims, nodes) {
     return { ok: false, total: claims.length, failed: claims.length, rate: 1, tier: 'nominate', results: [], failures: [], code: 'evidence_too_large' };
   }
   const map = nodes instanceof Map ? nodes : asMap(nodes);
-  const results = claims.map((claim) => verifyClaim(claim, map));
+  // Deduplicate identical claim predicates so an actor cannot submit the same
+  // trivial predicate repeatedly to farm evidence count or Wilson history.
+  const seenKeys = new Set();
+  const uniqueClaims = [];
+  for (const claim of claims) {
+    const key = claimCanonicalKey(claim);
+    if (key !== null) {
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+    }
+    uniqueClaims.push(claim);
+  }
+  const results = uniqueClaims.map((claim) => verifyClaim(claim, map));
   const failures = results.filter((row) => !row.ok);
-  const total = results.length;
+  // Prevent single-call farming of 20 atoms via 20 different `textContains`
+  // substrings of one node field: verify every predicate (so failures always
+  // count), but credit at most one passing `textContains` atom per (nodeId, field).
+  const creditedTextTargets = new Set();
+  let passed = 0;
+  for (const row of results) {
+    if (!row.ok) continue;
+    if (row.predicate === 'textContains') {
+      const field = typeof row.claim?.field === 'string' ? row.claim.field : 'title';
+      const targetKey = `${String(row.claim?.nodeId ?? '')}:${field}`;
+      if (creditedTextTargets.has(targetKey)) continue;
+      creditedTextTargets.add(targetKey);
+    }
+    passed += 1;
+  }
   const failed = failures.length;
+  const total = passed + failed;
   const rate = citationErrorRate(failed, total);
   return {
     ok: failed === 0,
@@ -276,7 +334,12 @@ export function gateClaimAction(action, stats = {}, context = {}) {
   }
   // A resolved appeal for another target or action is not a wildcard
   // authorization. Do not silently fall back to a boolean or a stale window.
-  if (context.appealTargetMismatch === true && IRREVERSIBLE_ACTIONS.includes(action)) {
+  // A verified human operator confirming directly (humanDirect) is not relying
+  // on an unrelated appeal record and must not be permanently locked out by one.
+  const isVerifiedHumanDirect = context.humanDirect === true
+    && context.humanConfirmed === true
+    && actor?.kind === 'human';
+  if (context.appealTargetMismatch === true && !isVerifiedHumanDirect && IRREVERSIBLE_ACTIONS.includes(action)) {
     return { ...base, code: 'appeal_target_mismatch' };
   }
   if (requirement.humanOnly && actor?.kind !== 'human') {
@@ -295,7 +358,7 @@ export function gateClaimAction(action, stats = {}, context = {}) {
   // project at all (there is no second human to resolve an appeal). The service
   // only sets humanDirect for an operator-token request whose resolved actor is
   // human, so an agent tool call can never reach this branch.
-  if (context.humanDirect === true && IRREVERSIBLE_ACTIONS.includes(action)) {
+  if (isVerifiedHumanDirect && context.humanDirect === true && IRREVERSIBLE_ACTIONS.includes(action)) {
     // A verified human operator who confirmed in the UI is the authority for any
     // irreversible action; the evidence/chief/appeal requirements exist to stop
     // agents from talking their way into one.

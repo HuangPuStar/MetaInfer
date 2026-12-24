@@ -38,7 +38,7 @@ test('the createMergeNode synthesize branch defines its prompt (w38 live crash)'
   // The HTTP path (node.merge) reached buildSynthesizedMerge with `prompt`
   // never defined -> ReferenceError surfaced as internal_error. The fix
   // derives a prompt from input or a parents-derived default.
-  const src = (await import('node:fs')).readFileSync(new URL('../host/orchestrator.js', import.meta.url), 'utf8');
+  const src = (await import('node:fs')).readFileSync(new URL('../host/experts/branches.js', import.meta.url), 'utf8');
   const m = src.match(/joinMode === 'synthesize'[\s\S]{0,900}?const prompt = typeof input\?\.prompt === 'string' && input\.prompt\.trim\(\)\s*\? input\.prompt\.trim\(\)\.slice\(0, 4000\)\s*: `Join \$\{ids\.join\(' \+ '\)\}/);
   assert.ok(m, 'the synthesize branch must define prompt before buildSynthesizedMerge');
 });

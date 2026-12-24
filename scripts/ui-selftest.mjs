@@ -72,17 +72,23 @@ await test('a changes_since delta mutates the index without a full state fetch',
       { id: 'c', status: 'planned', title: 'gamma', rev: 1, timestamps: { updatedAt: 1 } },
     ],
   };
+  const statusChange = applyChangeDelta(snapshot, {
+    revision: 11,
+    changed: [{ id: 'a', kind: 'updated', status: 'running', rev: 3, title: 'alpha', updatedAt: 5 }],
+    removed: [],
+  });
+  assert.equal(statusChange, null);
   const merged = applyChangeDelta(snapshot, {
     revision: 11,
     changed: [
-      { id: 'a', kind: 'updated', status: 'running', rev: 3, title: 'alpha', updatedAt: 5 },
+      { id: 'a', kind: 'updated', status: 'planned', rev: 3, title: 'alpha-renamed', updatedAt: 5 },
       { id: 'd', kind: 'created', status: 'proposed', rev: 1, title: 'delta', updatedAt: 6 },
     ],
     removed: ['b'],
   });
   assert.ok(merged);
   assert.equal(merged.nodes.length, 3);
-  assert.equal(merged.nodes.find((node) => node.id === 'a').status, 'running');
+  assert.equal(merged.nodes.find((node) => node.id === 'a').title, 'alpha-renamed');
   assert.equal(merged.nodes.find((node) => node.id === 'a').timestamps.updatedAt, 5);
   assert.equal(merged.nodes.some((node) => node.id === 'b'), false);
   assert.equal(merged.nodes.find((node) => node.id === 'd').status, 'proposed');

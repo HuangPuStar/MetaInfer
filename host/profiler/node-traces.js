@@ -1,3 +1,4 @@
+import { reportFault } from '../observability/faults.js';
 /**
  * Discover profiling traces that live inside a node's worktree.
  *
@@ -18,7 +19,8 @@
  *  - resolving a path back (for `trace.open`) re-checks containment, so a
  *    crafted `../../etc/passwd` is a named bad_request rather than a read.
  */
-import { open, readdir, stat } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { TRACE_LIMITS } from './trace.js';
@@ -61,17 +63,21 @@ export async function listNodeTraces(root, options = {}) {
   let scanned = 0;
   let truncated = false;
   const queue = [{ dir: base, depth: 0 }];
-  while (queue.length > 0 && scanned < maxFiles) {
+  while (queue.length > 0) {
     if (stopAfter > 0 && candidates.length >= stopAfter) { truncated = true; break; }
+    if (scanned >= maxFiles) { truncated = true; break; }
     const { dir, depth } = queue.shift();
     let entries;
     try {
       entries = await readdir(dir, { withFileTypes: true });
-    } catch {
+    } catch (fault) {
+      reportFault('profiler/node-traces.listNodeTraces:71', fault);
       continue;
     }
     for (const entry of entries) {
-      if (scanned >= maxFiles) break;
+      if (stopAfter > 0 && candidates.length >= stopAfter) { truncated = true; break; }
+      if (scanned >= maxFiles) { truncated = true; break; }
+      scanned += 1;
       if (entry.isSymbolicLink()) continue;
       const absolute = path.join(dir, entry.name);
       if (entry.isDirectory()) {
@@ -80,9 +86,8 @@ export async function listNodeTraces(root, options = {}) {
         continue;
       }
       if (!entry.isFile() || !CANDIDATE_EXT.test(entry.name)) continue;
-      scanned += 1;
       let info;
-      try { info = await stat(absolute); } catch { continue; }
+      try { info = await stat(absolute); } catch (fault) { reportFault('profiler/node-traces.listNodeTraces:86', fault); continue; }
       // Size is the only content-level filter: an oversized candidate is skipped
       // because opening it would exceed the trace budget anyway.
       if (!info.isFile() || info.size === 0 || info.size > TRACE_LIMITS.maxBytes) continue;
@@ -101,6 +106,10 @@ export async function listNodeTraces(root, options = {}) {
   return { worktree: base, scanned, candidates: candidates.slice(0, limit), total: candidates.length, truncated };
 }
 
+function isInsideReal(rootReal, targetReal) {
+  return targetReal !== rootReal && targetReal.startsWith(rootReal + path.sep);
+}
+
 /**
  * Resolve a client-supplied relative path inside the worktree.
  * @param {string} root absolute worktree path
@@ -116,6 +125,43 @@ export function resolveNodeTracePath(root, relPath) {
   const absolute = path.resolve(base, raw);
   if (absolute === base || !absolute.startsWith(base + path.sep)) {
     throw fail(`relPath escapes the node worktree: ${raw}`);
+  }
+  const realpathNative = realpathSync.native ?? realpathSync;
+  let realBase = base;
+  try {
+    realBase = realpathNative(base);
+  } catch (fault) {
+    reportFault('profiler/node-traces.resolveNodeTracePath:129', fault);
+    // Worktree root may not exist on disk yet; lexical check already ran.
+    return absolute;
+  }
+  try {
+    const realTarget = realpathNative(absolute);
+    if (!isInsideReal(realBase, realTarget)) {
+      throw fail(`relPath escapes the node worktree via symlink: ${raw}`);
+    }
+    return realTarget;
+  } catch (error) {
+    if (error?.code === 'bad_request') throw error;
+    if (error?.code !== 'ENOENT') throw fail(`relPath cannot be verified inside worktree: ${raw}`);
+    // Walk up to the nearest existing ancestor so a symlinked directory escape
+    // is caught even before the leaf file exists.
+    let probe = path.dirname(absolute);
+    while (probe && probe !== base && probe.startsWith(base + path.sep)) {
+      try {
+        const realAncestor = realpathNative(probe);
+        if (realAncestor !== realBase && !isInsideReal(realBase, realAncestor)) {
+          throw fail(`relPath escapes the node worktree via symlink: ${raw}`);
+        }
+        break;
+      } catch (ancError) {
+        if (ancError?.code === 'bad_request') throw ancError;
+        if (ancError?.code !== 'ENOENT') throw fail(`relPath cannot be verified inside worktree: ${raw}`);
+        const parent = path.dirname(probe);
+        if (parent === probe) break;
+        probe = parent;
+      }
+    }
   }
   return absolute;
 }

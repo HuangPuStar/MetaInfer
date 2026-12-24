@@ -11,6 +11,7 @@
  * path uses the projection indexes). The scan is O(n) once per query.
  */
 import { createHash } from 'node:crypto';
+import { comparePriority } from '../kernel/priority.js';
 
 export const DEFAULT_QUERY_LIMIT = 50;
 export const MAX_QUERY_LIMIT = 200;
@@ -20,7 +21,7 @@ export const DAG_MAP_MAX_BYTES = 6 * 1024;
 export const DAG_WALK_MAX_BYTES = 24 * 1024;
 const DIFF_HISTORY = 16;
 
-const ROW_FIELDS = ['id', 'title', 'status', 'priority', 'parentIds', 'rev', 'needs', 'timestamps', 'git', 'error', 'review', 'attempt', 'lease', 'dispatchHold', 'source', 'cancelReason', 'cancelReasonText', 'cancelledBy', 'cancelledAt', 'highReview'];
+const ROW_FIELDS = ['id', 'kind', 'title', 'status', 'priority', 'parentIds', 'rev', 'needs', 'requestedGpu', 'cpuOnly', 'resourcesHeld', 'gpuJob', 'timestamps', 'git', 'error', 'review', 'attempt', 'lease', 'dispatchHold', 'source', 'cancelReason', 'cancelReasonText', 'cancelledBy', 'cancelledAt', 'highReview'];
 const DEFAULT_SELECT = ['id', 'title', 'status', 'priority', 'parentIds', 'rev', 'cancelReason'];
 
 function parentsOf(node) {
@@ -73,13 +74,27 @@ function compactCancelReason(reason) {
   };
 }
 
+function errorTextOf(error) {
+  if (typeof error === 'string') return error;
+  if (!error || typeof error !== 'object') return '';
+  const parts = [];
+  if (typeof error.code === 'string' && error.code) parts.push(error.code);
+  if (typeof error.message === 'string' && error.message) parts.push(error.message);
+  if (parts.length > 0) return parts.join(': ');
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return '';
+  }
+}
+
 /** Project a node to the selected fields (compact, no undefined keys). */
 export function projectRow(node, select = DEFAULT_SELECT) {
   const row = {};
   for (const field of select) {
     if (field === 'parentIds') row.parentIds = parentsOf(node);
     else if (field === 'title') row.title = typeof node.title === 'string' ? node.title.slice(0, 300) : '';
-    else if (field === 'error') row.error = typeof node.error === 'string' ? node.error.slice(0, 500) : (node.error ?? '');
+    else if (field === 'error') row.error = typeof node.error === 'string' ? node.error.slice(0, 500) : (node.error && typeof node.error === 'object' ? errorTextOf(node.error).slice(0, 500) : (node.error ?? ''));
     else if (field === 'cancelReason') row.cancelReason = compactCancelReason(node.cancelReason);
     else if (field === 'cancelReasonText') row.cancelReasonText = typeof node.cancelReasonText === 'string' ? node.cancelReasonText.slice(0, 800) : (node.cancelReasonText ?? null);
     else if (node[field] !== undefined) row[field] = node[field];
@@ -107,14 +122,27 @@ export function queryDag({ nodes, filter = {}, select, limit = DEFAULT_QUERY_LIM
   const byId = new Map(nodes.map((node) => [node.id, node]));
 
   let pool = nodes;
-  if (Array.isArray(filter.status) && filter.status.length > 0) {
-    const allowed = new Set(filter.status);
+  const statuses = typeof filter.status === 'string' ? [filter.status] : filter.status;
+  if (Array.isArray(statuses) && statuses.length > 0) {
+    const allowed = new Set(statuses);
     pool = pool.filter((node) => allowed.has(node.status));
   }
   if (filter.parentId) pool = pool.filter((node) => parentsOf(node).includes(filter.parentId));
   if (filter.text) {
     const needle = String(filter.text).toLowerCase();
-    pool = pool.filter((node) => `${node.title ?? ''}\n${node.prompt ?? ''}\n${node.error ?? ''}`.toLowerCase().includes(needle));
+    pool = pool.filter((node) => {
+      let errorText = '';
+      if (typeof node.error === 'string') {
+        errorText = node.error;
+      } else if (node.error && typeof node.error === 'object') {
+        let rawJson = '';
+        try { rawJson = JSON.stringify(node.error); } catch { rawJson = ''; }
+        errorText = `${errorTextOf(node.error)}\n${rawJson}`;
+      } else if (node.error !== undefined && node.error !== null) {
+        errorText = String(node.error);
+      }
+      return `${node.title ?? ''}\n${node.prompt ?? ''}\n${errorText}`.toLowerCase().includes(needle);
+    });
   }
   if (Number.isFinite(filter.since)) pool = pool.filter((node) => (node.timestamps?.updatedAt ?? node.timestamps?.createdAt ?? 0) >= filter.since);
   if (filter.subtreeOf) {
@@ -157,9 +185,7 @@ export function queryDag({ nodes, filter = {}, select, limit = DEFAULT_QUERY_LIM
   const sorted = [...pool];
   if (order === 'recent') sorted.sort((a, b) => (b.timestamps?.createdAt ?? 0) - (a.timestamps?.createdAt ?? 0) || a.id.localeCompare(b.id));
   else if (order === 'priority') {
-    sorted.sort((a, b) => String(a.priority?.class ?? 'p2').localeCompare(String(b.priority?.class ?? 'p2'))
-      || Number(b.priority?.score ?? 0) - Number(a.priority?.score ?? 0)
-      || (a.timestamps?.createdAt ?? 0) - (b.timestamps?.createdAt ?? 0));
+    sorted.sort(comparePriority);
   } else sorted.sort((a, b) => (a.timestamps?.createdAt ?? 0) - (b.timestamps?.createdAt ?? 0) || a.id.localeCompare(b.id));
 
   const start = offset?.o ?? 0;
@@ -390,7 +416,8 @@ export function walkDag({ nodes, from, direction = 'down', depth = 3, limit = MA
     frontier = next;
     level += 1;
   }
-  if (frontier.length > 0) capped = true;
+  // Reaching the requested depth is not a discovery-limit failure.
+  // Only report truncation when a node or a byte budget really cut the result.
   const rows = [...seen].map((id) => projectRow(byId.get(id)));
   const reachable = Math.max(0, rows.length - 1);
   const boundedRows = rows.slice(0, maxNodes);
@@ -534,17 +561,24 @@ export function createDiffCache({ maxProjects = 16, maxCachedNodes = 100_000, cl
     const snapshot = snapshotOf(nodes, revision);
     entry.history.push(snapshot);
     if (entry.history.length > DIFF_HISTORY) entry.history.splice(0, entry.history.length - DIFF_HISTORY);
+    cache.delete(projectId);
+    if (cache.size >= maxProjects) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) cache.delete(oldestKey);
+    }
+    cache.set(projectId, entry);
     // Global memory budget: evict the oldest snapshots across projects rather
-    // than letting 16x32 full byId maps stay resident forever.
+    // than letting 16x32 full byId maps stay resident forever. Never evict the
+    // newly inserted snapshot itself.
     let cachedNodes = 0;
     for (const candidate of cache.values()) {
       for (const item of candidate.history) cachedNodes += item.byId.size;
     }
-    cachedNodes += snapshot.byId.size;
     while (cachedNodes > maxCachedNodes) {
       let oldestProject = null;
       for (const [id, candidate] of cache) {
         if (candidate.history.length === 0) continue;
+        if (id === projectId && candidate.history.length === 1 && candidate.history[0] === snapshot) continue;
         if (oldestProject === null || candidate.history[0].revision < cache.get(oldestProject).history[0].revision) oldestProject = id;
       }
       if (oldestProject === null) break;
@@ -553,9 +587,6 @@ export function createDiffCache({ maxProjects = 16, maxCachedNodes = 100_000, cl
       cachedNodes -= removed.byId.size;
       if (candidate.history.length === 0) cache.delete(oldestProject);
     }
-    cache.delete(projectId);
-    if (cache.size >= maxProjects) cache.delete(cache.keys().next().value);
-    cache.set(projectId, entry);
     return { ...result, sinceRevision: since ?? before?.revision ?? null, coldStart: before === null };
   }
   return { diff, reset: (projectId) => cache.delete(projectId) };

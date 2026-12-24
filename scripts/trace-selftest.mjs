@@ -12,6 +12,7 @@ import { openStore } from '../host/store.js';
 import { createKernel } from '../host/kernel/instance.js';
 import { createExplainer } from '../host/observability/explain.js';
 import { createRuntime } from '../host/runtime.js';
+import { createHostAdmission } from '../host/dispatch/host-admission.js';
 import { normalizeNodeReport, REPORT_LIMITS } from '../host/runtime.js';
 import { reconcileRunningNodes } from '../host/reconcile.js';
 import { createGcRunner } from '../host/gc.js';
@@ -85,7 +86,8 @@ await executor.commit('p', {
   actor: human,
   mutations: [{ op: 'node.create', node: { id: 'n2', title: 'cancel me', status: 'planned', timestamps: { createdAt: 2 } } }],
 });
-const runtime = createRuntime({ ctx: {}, store, git: null, onTerminated: () => {}, cluster: null, kernel });
+const hostAdmission = createHostAdmission({ store, kernel, brokersFor: () => new Map() });
+const runtime = createRuntime({ hostAdmission, ctx: {}, store, git: null, onTerminated: () => {}, cluster: null, kernel });
 await runtime.cancel('p', 'n2');
 const cancelled = store.listEvents('p', 0).filter((event) => event.nodeId === 'n2' && event.type === 'node/cancelled');
 check('planned cancel emits an event', cancelled.length === 1, JSON.stringify(cancelled));

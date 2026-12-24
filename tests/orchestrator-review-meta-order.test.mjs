@@ -14,7 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // class cannot silently return via refactors of the proposal-
 // materialization block, independent of the local variable's name.
 test('orchestrator proposal path: warning meta is computed after reviewMeta exists', () => {
-  const src = readFileSync(join(root, 'host/orchestrator.js'), 'utf8');
+  const src = readFileSync(join(root, 'host/experts/proposals.js'), 'utf8');
   const decl = src.indexOf('const reviewMeta = {');
   const warningMatch = src.match(/const (?:reviewMetaWithWarning|metaWithWarning) =/);
   assert.ok(decl !== -1, 'reviewMeta declaration not found');

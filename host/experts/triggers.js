@@ -49,7 +49,10 @@ export function queueOverloadState(nodes, freeSlotsValue) {
 
 function confidenceOf(node) {
   const value = node?.confidence ?? node?.report?.confidence ?? node?.proposal?.confidence;
-  return Number.isFinite(Number(value)) ? Number(value) : null;
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
 }
 
 function hypothesisKey(node) {
@@ -140,20 +143,52 @@ export function evaluateEscalationTriggers(input = {}) {
     triggers.push({ code: 'low_confidence', detail: { nodeIds: low.map((node) => node.id).slice(0, 20), minConfidence: Math.min(...low.map((node) => confidenceOf(node))), threshold: 0.6 } });
   }
 
-  // ledger_conflict: two ledger claims on one target disagree.
-  const ledger = Array.isArray(input.ledger) ? input.ledger : Array.isArray(project?.ledger) ? project.ledger : [];
+  // ledger_conflict: two ledger claims on one target disagree, or the same
+  // hypothesis is simultaneously confirmed and ruled out in a ledgerView.
+  const rawLedger = input.ledger ?? project?.ledger ?? null;
+  const ledger = (() => {
+    if (Array.isArray(rawLedger)) return rawLedger;
+    if (!rawLedger || typeof rawLedger !== 'object') return [];
+    const rows = [];
+    const pushBucket = (list, state) => {
+      if (!Array.isArray(list)) return;
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        rows.push({ ...item, state: item.state ?? state });
+      }
+    };
+    pushBucket(rawLedger.open, 'open');
+    pushBucket(rawLedger.confirmed, 'confirmed');
+    pushBucket(rawLedger.ruledOut, 'ruled_out');
+    if (Array.isArray(rawLedger.entries)) pushBucket(rawLedger.entries, null);
+    return rows;
+  })();
   const byTarget = new Map();
+  const byHypothesisState = new Map();
   for (const entry of ledger) {
-    const target = entry?.target ?? entry?.nodeId ?? entry?.id;
-    if (typeof target !== 'string' || !target) continue;
-    const value = JSON.stringify(entry?.value ?? entry?.claim ?? entry?.hypothesis ?? null);
-    if (!byTarget.has(target)) byTarget.set(target, new Map());
-    if (!byTarget.get(target).has(value)) byTarget.get(target).set(value, []);
-    byTarget.get(target).get(value).push(entry.id ?? null);
+    const target = entry?.target ?? entry?.nodeId ?? (entry?.state ? null : entry?.id);
+    if (typeof target === 'string' && target) {
+      const value = entry?.state
+        ? JSON.stringify({ state: entry.state, value: entry?.value ?? entry?.claim ?? entry?.hypothesis ?? null })
+        : JSON.stringify(entry?.value ?? entry?.claim ?? entry?.hypothesis ?? null);
+      if (!byTarget.has(target)) byTarget.set(target, new Map());
+      if (!byTarget.get(target).has(value)) byTarget.get(target).set(value, []);
+      byTarget.get(target).get(value).push(entry.id ?? null);
+    }
+    const hyp = typeof entry?.hypothesis === 'string' && entry.hypothesis.trim()
+      ? entry.hypothesis.trim().toLowerCase()
+      : null;
+    if (hyp && (entry?.state === 'confirmed' || entry?.state === 'ruled_out')) {
+      if (!byHypothesisState.has(hyp)) byHypothesisState.set(hyp, new Set());
+      byHypothesisState.get(hyp).add(entry.state);
+    }
   }
-  const conflictTargets = [...byTarget.entries()].filter(([, values]) => values.size > 1).map(([target]) => target);
+  const conflictTargets = [
+    ...[...byTarget.entries()].filter(([, values]) => values.size > 1).map(([target]) => target),
+    ...[...byHypothesisState.entries()].filter(([, states]) => states.size > 1).map(([hyp]) => hyp),
+  ];
   if (conflictTargets.length > 0) {
-    triggers.push({ code: 'ledger_conflict', detail: { targets: conflictTargets.slice(0, 20) } });
+    triggers.push({ code: 'ledger_conflict', detail: { targets: [...new Set(conflictTargets)].slice(0, 20) } });
   }
 
   return triggers;
@@ -199,7 +234,7 @@ export function evaluateThresholdTriggers(input = {}) {
   }
 
   const stalled = nodes.filter((node) => {
-    if (node?.archivedAt) return false;
+    if (node?.archivedAt || node?.kind === 'gpu_job') return false;
     const status = node?.status;
     const at = Number(node?.timestamps?.lastActivityAt ?? node?.timestamps?.startedAt ?? 0);
     const idle = at > 0 ? now - at : 0;
@@ -230,11 +265,22 @@ export function evaluateThresholdTriggers(input = {}) {
   // The same expert rejected five times (across intents/runs).
   const rejectedByExpert = new Map();
   for (const item of [...runs, ...(Array.isArray(input.intents) ? input.intents : [])]) {
-    const expertId = item?.expertId ?? item?.agent?.session?.id ?? item?.createdBy;
+    const expertId = item?.expertId
+      ?? item?.actor?.id
+      ?? item?.agent?.session?.id
+      ?? item?.createdBy
+      ?? (item?.role === 'lead' ? 'lab-lead' : item?.role === 'advisor' ? 'advisor' : null);
     if (typeof expertId !== 'string' || !expertId) continue;
-    if (!rejectedByExpert.has(expertId)) rejectedByExpert.set(expertId, 0);
-    if (item?.status === 'rejected' || item?.outcome === 'rejected' || item?.rejected === true) {
-      rejectedByExpert.set(expertId, rejectedByExpert.get(expertId) + 1);
+    let delta = 0;
+    if (Array.isArray(item?.rejected) && item.rejected.length > 0) {
+      delta = item.rejected.length;
+    } else if (Number.isFinite(Number(item?.outcome?.rejected)) && Number(item.outcome.rejected) > 0) {
+      delta = Number(item.outcome.rejected);
+    } else if (item?.status === 'rejected' || item?.outcome === 'rejected' || item?.rejected === true) {
+      delta = 1;
+    }
+    if (delta > 0) {
+      rejectedByExpert.set(expertId, (rejectedByExpert.get(expertId) ?? 0) + delta);
     }
   }
   for (const [expertId, count] of rejectedByExpert) {
@@ -257,6 +303,7 @@ export function evaluateThresholdTriggers(input = {}) {
   // Three failed nodes on one hypothesis: the direction has converged.
   const failedByHypothesis = new Map();
   for (const node of nodes) {
+    if (node?.archivedAt || node?.kind === 'gpu_job') continue;
     const hypothesis = hypothesisKey(node);
     if (!hypothesis || node.status !== 'failed') continue;
     if (!failedByHypothesis.has(hypothesis)) failedByHypothesis.set(hypothesis, []);

@@ -10,6 +10,7 @@
  * Everything is computed from records on demand; no caching, no LLM.
  */
 import { runnableQueue } from '../kernel/runnable.js';
+import { candidates } from '../dispatch/device-policy.js';
 import { blockingReason, capacityOf } from '../kernel/capacity.js';
 
 const MAX_RUNNING = 12;
@@ -31,7 +32,7 @@ function elapsed(now, at) {
 /** @returns {object[]} running nodes, oldest first, bounded. */
 export function runningFacts(nodes, now, limit = MAX_RUNNING) {
   return nodes
-    .filter((node) => node.status === 'running')
+    .filter((node) => node.kind !== 'gpu_job' && node.status === 'running')
     .sort((a, b) => (a.timestamps?.startedAt ?? 0) - (b.timestamps?.startedAt ?? 0))
     .slice(0, limit)
     .map((node) => {
@@ -40,7 +41,7 @@ export function runningFacts(nodes, now, limit = MAX_RUNNING) {
       return {
         nodeId: node.id,
         title: node.title ?? '',
-        attempt: node.attempt ?? 0,
+        attempt: node.currentAttempt ?? node.attempt ?? node.attempts?.length ?? 0,
         startedAt,
         elapsedMs: elapsed(now, startedAt),
         lastActivityMs: elapsed(now, lastActivityAt),
@@ -63,8 +64,17 @@ export function whyNotStarting(node, { capacity, project, now } = {}) {
       retryAt: node.dispatchHold.untilMs,
     };
   }
-  if (node.deferUntil && Number(node.deferUntil) > now) {
-    return { code: 'deferred', message: `deferred until ${new Date(node.deferUntil).toISOString()}`, retryAt: node.deferUntil };
+  const deferMs = Number(node.deferUntil);
+  if (node.deferUntil !== null && node.deferUntil !== undefined && node.deferUntil !== '' && Number.isFinite(deferMs) && deferMs > now) {
+    const deferDate = new Date(deferMs);
+    const untilLabel = Number.isNaN(deferDate.getTime()) ? String(deferMs) : deferDate.toISOString();
+    return { code: 'deferred', message: `deferred until ${untilLabel}`, retryAt: deferMs };
+  }
+  if (['physical_devices_busy','physical_devices_unavailable'].includes(node.resourceWait?.code)) {
+    const physicalDevices = [...candidates(project?.config?.devicePolicy)];
+    return {code:node.resourceWait.code, message:node.resourceWait.code === 'physical_devices_busy'
+      ? `waiting for physical GPU allocation (${physicalDevices.join(', ')})` : 'physical GPU unavailable; check device IDs and permissions',
+      physicalDevices, gpuCount:node.needs?.gpu, since:node.resourceWait.since, retryAt:node.resourceWait.retryAfter};
   }
   const blocking = capacity ? blockingReason(node, capacity, project) : null;
   if (blocking === 'max_running') return { code: 'max_running', message: `maxRunningNodes=${project?.config?.maxRunningNodes ?? 4} slots are busy` };
@@ -87,8 +97,9 @@ export function whyNotStarting(node, { capacity, project, now } = {}) {
  * @param {object} [input.dispatch] last dispatchOnce result
  */
 export function buildStatusFacts({ project, nodes = [], auto = null, cluster = null, now = Date.now(), dispatch = null }) {
+  const experimentNodes = nodes.filter((node) => node?.kind !== 'gpu_job');
   const counts = {};
-  for (const node of nodes) counts[node.status] = (counts[node.status] ?? 0) + 1;
+  for (const node of experimentNodes) counts[node.status] = (counts[node.status] ?? 0) + 1;
   const capacity = capacityOf(project ?? {}, nodes, cluster);
   const queue = runnableQueue(nodes, now);
   const next = queue.slice(0, MAX_NEXT).map((node) => ({
@@ -99,18 +110,18 @@ export function buildStatusFacts({ project, nodes = [], auto = null, cluster = n
     why: whyNotStarting(node, { capacity, project, now }),
     parentIds: parentsOf(node),
   }));
-  const failures = nodes
+  const failures = experimentNodes
     .filter((node) => node.status === 'failed')
-    .sort((a, b) => (b.timestamps?.finishedAt ?? b.finishedAt ?? 0) - (a.timestamps?.finishedAt ?? a.finishedAt ?? 0))
+    .sort((a, b) => (b.timestamps?.completedAt ?? b.timestamps?.finishedAt ?? b.finishedAt ?? 0) - (a.timestamps?.completedAt ?? a.timestamps?.finishedAt ?? a.finishedAt ?? 0))
     .slice(0, MAX_FAILURES)
     .map((node) => ({
       nodeId: node.id,
       title: node.title ?? '',
       error: typeof node.error === 'string' ? node.error.slice(0, 500) : (node.error?.message ?? ''),
-      errorCode: node.errorCode ?? node.failure?.code ?? null,
+      errorCode: node.error?.code ?? node.errorCode ?? node.failure?.code ?? null,
       causeId: node.lastCauseId ?? node.causeId ?? node.failure?.causeId ?? null,
-      finishedAt: node.timestamps?.finishedAt ?? node.finishedAt ?? null,
-      attempts: node.attempt ?? 0,
+      finishedAt: node.timestamps?.completedAt ?? node.timestamps?.finishedAt ?? node.finishedAt ?? null,
+      attempts: node.currentAttempt ?? node.attempt ?? node.attempts?.length ?? 0,
       nextStep: node.nextStep ?? 'Open the node, read trace_explain, then retry or propose a different approach.',
     }));
   const proposed = counts.proposed ?? 0;
@@ -126,7 +137,7 @@ export function buildStatusFacts({ project, nodes = [], auto = null, cluster = n
     revision: project?.revision ?? 0,
     generatedAt: now,
     headline,
-    counts: { ...counts, total: nodes.length },
+    counts: { ...counts, total: experimentNodes.length },
     resources: {
       pools: project?.config?.resourcePools ?? {},
       free: capacity.free,

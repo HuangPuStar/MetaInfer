@@ -192,7 +192,7 @@ interface ProjectConfig {
   advisor: { maxProposalsPerPass: number; ancestorDepth: number;
               acceptMode: 'auto' | 'confirm'; maxPendingProposals: number }; // 默认 3 / 2 / 'auto' / 20
   auto: { maxCycles: number; maxWallClockMs: number; idleCycleLimit: number;
-          debounceMs: number; cooldownMs: number };                        // 默认 50/6h/3/1500/5000
+          debounceMs: number; cooldownMs: number };                        // 默认 50/72h/3/1500/5000
   git: { authorName: string; authorEmail: string };                        // commit 兜底身份
 }
 

@@ -35,6 +35,7 @@ export const RUNNABLE_BLOCK = Object.freeze({
  */
 export function runnableBlockReason(node, now = Date.now()) {
   if (!node || node.archivedAt) return RUNNABLE_BLOCK.ARCHIVED;
+  if (node.kind === 'gpu_job') return RUNNABLE_BLOCK.NOT_PLANNED;
   if (node.status !== 'planned') return RUNNABLE_BLOCK.NOT_PLANNED;
   if (node.claim) return RUNNABLE_BLOCK.CLAIMED;
   if (sandboxAdmissionBlock(node)) return RUNNABLE_BLOCK.HELD;
@@ -61,6 +62,7 @@ export function runnableBlockReason(node, now = Date.now()) {
  */
 export function isNonBlockingSuccessor(node) {
   if (!node || node.archivedAt) return true;
+  if (node.kind === 'gpu_job') return true;
   if (node.status === 'cancelled') return true;
   return normalizePriority(node.priority).class === 'deferred';
 }
@@ -139,7 +141,7 @@ export function runnableSummary(nodes, options = {}) {
   const all = [];
   const runnable = [];
   for (const node of nodes) {
-    if (node?.archivedAt) continue;
+    if (node?.archivedAt || node?.kind === 'gpu_job') continue;
     all.push(node);
     if (isRunnableNode(node, now)) runnable.push(node);
   }

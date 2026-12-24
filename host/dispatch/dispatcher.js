@@ -1,3 +1,4 @@
+import { reportFault } from '../observability/faults.js';
 /**
  * Dispatcher host (WP P3.5 in the plan's Phase 3): runs one active strategy per
  * project, an optional shadow strategy, and falls back to a deterministic
@@ -116,7 +117,7 @@ export function createDispatcher({
     const previous = current;
     const fallback = makeFallback();
     current = fallback;
-    await previous.stop({ drain: true }).catch(() => {});
+    await previous.stop({ drain: true }).catch(fault => reportFault('dispatch/dispatcher.checkFallback:119', fault));
     await executor.commit(projectId, {
       actor: { kind: 'system', id: 'dispatcher' },
       mutations: [{ op: 'event.record', type: 'dispatch/fallback', data: { from: previous.id, to: fallback.id, idleMs: now - lastProgressAt } }],

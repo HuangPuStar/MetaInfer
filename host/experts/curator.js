@@ -80,6 +80,8 @@ export function createCurator({
   }
 
   function reset() {
+    decided = 0;
+    falseCloses = 0;
     circuitOpen = false;
     circuitReason = null;
     return status();

@@ -148,7 +148,8 @@ test('fresh actual index and actual Wizard prepare local and remote inputs witho
     assert.equal(typeof Wizard, 'function');
     root = createRoot(dom.window.document.getElementById('root'));
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-    await React.act(async () => { root.render(React.createElement(Wizard, { t, onCreated() {} })); await wait(20); });
+    const capabilities = (await host.service.health()).executionModes;
+    await React.act(async () => { root.render(React.createElement(Wizard, { t, capabilities, onCreated() {} })); await wait(20); });
     const input = () => dom.window.document.querySelector('input[aria-label="' + t('wizard.repoPath') + '"]');
     const setValue = value => { Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input(), value); input().dispatchEvent(new dom.window.Event('input', { bubbles: true })); input().dispatchEvent(new dom.window.Event('change', { bubbles: true })); };
     const values = ['D:\\inert-new-directory', 'https://github.com/example/inert-empty-repo'];

@@ -12,6 +12,8 @@
  * run without a Host.
  */
 
+import { createHash } from 'node:crypto';
+
 /** Hard caps so a hostile or accidental 4 GB trace cannot wedge the Host. */
 export const TRACE_LIMITS = Object.freeze({
   /** Largest accepted trace document (bytes of JSON text). */
@@ -51,6 +53,8 @@ const STACK_CATS = new Set([
 ]);
 
 function finite(value) {
+  if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'object') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
   const number = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -59,6 +63,20 @@ function trimmed(value, limit) {
   const text = typeof value === 'string' ? value : '';
   if (text.length <= limit) return text;
   return `${text.slice(0, limit - 1)}…`;
+}
+
+function kernelNameIdentity(value, limit = TRACE_LIMITS.maxNameChars) {
+  const text = typeof value === 'string' ? value : '';
+  if (text.length <= limit) {
+    return { name: text, nameKey: `s:${text}` };
+  }
+  const digest = createHash('sha256').update(text).digest('hex');
+  const suffix = `…#${digest.slice(0, 12)}`;
+  const prefixLen = Math.max(0, limit - suffix.length);
+  return {
+    name: `${text.slice(0, prefixLen)}${suffix}`,
+    nameKey: `h:${text.length}:${digest}`,
+  };
 }
 
 /**
@@ -160,15 +178,25 @@ function readNumbers(args, keys) {
   return null;
 }
 
+function normalizeId(value) {
+  const number = finite(value);
+  if (number !== null) return number;
+  if (typeof value === 'string') {
+    const clean = value.trim();
+    if (clean !== '') return clean.slice(0, 80);
+  }
+  return null;
+}
+
 /** Lane label lookup from `ph: "M"` process/thread metadata. */
 function readMetadata(event, processes, threads) {
   if (event?.ph !== 'M' || typeof event?.name !== 'string') return;
-  const pid = finite(event.pid);
+  const pid = normalizeId(event.pid);
   if (pid === null) return;
   const args = event.args && typeof event.args === 'object' ? event.args : {};
   if (event.name === 'process_name' && typeof args.name === 'string') processes.set(pid, trimmed(args.name, 80));
   if (event.name === 'thread_name' && typeof args.name === 'string') {
-    const tid = finite(event.tid);
+    const tid = normalizeId(event.tid);
     if (tid !== null) threads.set(`${pid}:${tid}`, trimmed(args.name, 80));
   }
 }
@@ -228,8 +256,8 @@ export function buildTraceIndex(input) {
     const cat = typeof event.cat === 'string' ? event.cat : '';
     const name = typeof event.name === 'string' ? event.name : '';
     const end = ts + dur;
-    const pid = finite(event.pid);
-    const tid = finite(event.tid);
+    const pid = normalizeId(event.pid);
+    const tid = normalizeId(event.tid);
     const args = event.args && typeof event.args === 'object' ? event.args : null;
 
     if (KERNEL_CATS.has(cat) || (cat === '' && /_kernel|gemm|conv|elementwise/i.test(name))) {
@@ -258,9 +286,11 @@ export function buildTraceIndex(input) {
       const lane = laneByKey.get(laneKey);
       lane.kernelCount += 1;
       lane.totalDurUs += dur;
+      const identity = kernelNameIdentity(name, TRACE_LIMITS.maxNameChars);
       kernels.push({
         index: kernels.length,
-        name: trimmed(name, TRACE_LIMITS.maxNameChars),
+        name: identity.name,
+        nameKey: identity.nameKey,
         shortName: shortKernelName(name),
         family: kernelFamily(name),
         ts,
@@ -272,6 +302,7 @@ export function buildTraceIndex(input) {
         pid,
         tid,
         correlation: readCorrelation(args),
+        externalId: readExternalId(args),
         grid: readGrid(args),
         block: readBlock(args),
         registers: readNumbers(args, ['registers per thread', 'registers', 'Registers Per Thread']),
@@ -297,6 +328,7 @@ export function buildTraceIndex(input) {
         continue;
       }
       const externalId = readExternalId(args);
+      const correlation = RUNTIME_CATS.has(cat) ? finite(args?.correlation) : null;
       ops.push({
         index: ops.length,
         name: trimmed(name === '' ? cat : name, TRACE_LIMITS.maxNameChars),
@@ -307,6 +339,7 @@ export function buildTraceIndex(input) {
         pid,
         tid,
         externalId,
+        correlation,
         inputs: readInputs(args),
         source: readSource(args),
         parentIndex: null,
@@ -342,15 +375,49 @@ export function buildTraceIndex(input) {
     }
   }
 
-  // Kernel -> launching CPU op through the correlation/External id pair.
+  // Kernel -> launching CPU op:
+  // 1) In real torch.profiler/Kineto traces, GPU kernels carry PyTorch's
+  //    `External id` alongside CUPTI's `correlation`, while `cpu_op` spans carry
+  //    `External id` and `cuda_runtime` spans bridge `correlation` <-> `External id`.
+  //    Prefer direct `externalId`, then `cuda_runtime` correlation bridge, and
+  //    finally fall back to `correlation` in `opByExternalId` for synthetic traces.
   const opByExternalId = new Map();
+  const runtimeByCorrelation = new Map();
   for (const op of ops) {
+    if (op.correlation !== null && RUNTIME_CATS.has(op.category) && !runtimeByCorrelation.has(op.correlation)) {
+      runtimeByCorrelation.set(op.correlation, op);
+    }
     if (op.externalId === null) continue;
-    if (!opByExternalId.has(op.externalId)) opByExternalId.set(op.externalId, op);
+    const existing = opByExternalId.get(op.externalId);
+    // Prefer a real `cpu_op` over a `cuda_runtime` wrapper when both share an External id.
+    if (!existing || (RUNTIME_CATS.has(existing.category) && !RUNTIME_CATS.has(op.category))) {
+      opByExternalId.set(op.externalId, op);
+    }
   }
+  const enclosingCpuOp = (runtimeOp) => {
+    let cursor = runtimeOp;
+    let guard = 0;
+    while (cursor && guard < 32) {
+      guard += 1;
+      if (!RUNTIME_CATS.has(cursor.category)) return cursor;
+      cursor = cursor.parentIndex === null ? null : ops[cursor.parentIndex];
+    }
+    return runtimeOp;
+  };
   for (const kernel of kernels) {
-    if (kernel.correlation === null) continue;
-    const op = opByExternalId.get(kernel.correlation);
+    let op = null;
+    if (kernel.externalId !== null) {
+      op = opByExternalId.get(kernel.externalId) ?? null;
+    }
+    if (!op && kernel.correlation !== null) {
+      const rt = runtimeByCorrelation.get(kernel.correlation) ?? null;
+      if (rt) {
+        op = (rt.externalId !== null ? opByExternalId.get(rt.externalId) : null) ?? enclosingCpuOp(rt);
+      }
+    }
+    if (!op && kernel.correlation !== null && kernel.externalId === null) {
+      op = opByExternalId.get(kernel.correlation) ?? null;
+    }
     if (!op) continue;
     kernel.opIndex = op.index;
     kernel.opName = op.name;
@@ -405,6 +472,19 @@ export function buildTraceIndex(input) {
 }
 
 /** Parse the JSON document text and hand it to `buildTraceIndex`. */
+const CHROME_TRACE_PHASES = new Set([
+  'B', 'E', 'X', 'x', 'i', 'I', 'C', 'b', 'n', 'e', 's', 't', 'f', 'P', 'N', 'O', 'D', 'M', 'V', 'v', 'R', 'c', '(', ')',
+]);
+
+function isChromeTraceEvent(event) {
+  if (!event || typeof event !== 'object' || Array.isArray(event)) return false;
+  if (typeof event.ph !== 'string' || !CHROME_TRACE_PHASES.has(event.ph)) return false;
+  if (event.ph === 'M') {
+    return typeof event.name === 'string' && event.pid !== undefined;
+  }
+  return typeof event.name === 'string' || finite(event.ts) !== null || event.pid !== undefined;
+}
+
 export function parseTraceDocument(text, meta) {
   if (typeof text !== 'string' || text.trim() === '') {
     throw Object.assign(new Error('trace file is empty'), { code: 'trace_empty' });
@@ -415,9 +495,25 @@ export function parseTraceDocument(text, meta) {
   } catch (error) {
     throw Object.assign(new Error(`trace is not valid JSON: ${error instanceof Error ? error.message : String(error)}`), { code: 'trace_invalid_json' });
   }
-  const events = Array.isArray(parsed) ? parsed : parsed?.traceEvents;
+  const isBareArray = Array.isArray(parsed);
+  const events = isBareArray ? parsed : parsed?.traceEvents;
   if (!Array.isArray(events)) {
     throw Object.assign(new Error('trace JSON has no traceEvents array'), { code: 'trace_invalid_json' });
+  }
+  if (isBareArray) {
+    if (events.length === 0) {
+      throw Object.assign(new Error('trace JSON array is empty; expected Chrome trace events'), { code: 'trace_invalid_json' });
+    }
+    const sample = events.slice(0, 64);
+    const validCount = sample.filter(isChromeTraceEvent).length;
+    if (validCount === 0 || validCount < Math.ceil(sample.length / 2)) {
+      throw Object.assign(new Error('JSON array does not match Chrome trace event structure'), { code: 'trace_invalid_json' });
+    }
+  } else if (events.length > 0) {
+    const sample = events.slice(0, 64);
+    if (!sample.some(isChromeTraceEvent)) {
+      throw Object.assign(new Error('traceEvents entries do not match Chrome trace event structure'), { code: 'trace_invalid_json' });
+    }
   }
   return buildTraceIndex({
     traceId: meta.traceId,
@@ -455,8 +551,9 @@ export function aggregateKernels(index) {
   const byFamily = new Map();
   const byName = new Map();
   for (const kernel of index.kernels) {
-    if (!byName.has(kernel.name)) byName.set(kernel.name, { name: kernel.name, shortName: kernel.shortName, family: kernel.family, durations: [], devices: new Set(), streams: new Set(), kernels: [] });
-    const row = byName.get(kernel.name);
+    const nameKey = kernel.nameKey ?? kernel.name;
+    if (!byName.has(nameKey)) byName.set(nameKey, { name: kernel.name, nameKey, shortName: kernel.shortName, family: kernel.family, durations: [], devices: new Set(), streams: new Set(), kernels: [] });
+    const row = byName.get(nameKey);
     row.durations.push(kernel.dur);
     row.devices.add(kernel.device);
     row.streams.add(kernel.stream);
@@ -464,12 +561,13 @@ export function aggregateKernels(index) {
     if (!byFamily.has(kernel.family)) byFamily.set(kernel.family, { family: kernel.family, durations: [], names: new Set() });
     const family = byFamily.get(kernel.family);
     family.durations.push(kernel.dur);
-    family.names.add(kernel.name);
+    family.names.add(nameKey);
   }
   const rows = [...byName.values()].map((row) => {
     const stats = durationStats(row.durations);
     return {
       name: row.name,
+      nameKey: row.nameKey,
       shortName: row.shortName,
       family: row.family,
       count: stats.count,
@@ -497,7 +595,9 @@ export function aggregateKernels(index) {
     };
   });
   const totalKernelUs = index.kernels.reduce((sum, kernel) => sum + kernel.dur, 0);
-  const aggregates = { rows, families, totalKernelUs };
+  const byNameMap = new Map(rows.map((row) => [row.name, row]));
+  const byKeyMap = new Map(rows.map((row) => [row.nameKey ?? row.name, row]));
+  const aggregates = { rows, byName: byNameMap, byKey: byKeyMap, families, totalKernelUs };
   index.__aggregates = aggregates;
   return aggregates;
 }
@@ -609,9 +709,7 @@ function neighbourhood(index, kernel) {
   const next = after.map(shape);
   for (let i = 0; i < prev.length; i += 1) {
     const neighbour = lane[position - 1 - i];
-    const farther = i + 1 < before.length ? lane[position - 2 - i] : null;
-    prev[i].gapUs = kernel.ts - (neighbour.ts + neighbour.dur);
-    if (farther) prev[i].gapUs = Math.max(0, prev[i].gapUs);
+    prev[i].gapUs = Math.max(0, kernel.ts - (neighbour.ts + neighbour.dur));
   }
   for (let i = 0; i < next.length; i += 1) {
     const neighbour = lane[position + 1 + i];
@@ -625,8 +723,9 @@ export function kernelDetail(index, kernelIndex) {
   const numeric = Number(kernelIndex);
   const kernel = Number.isInteger(numeric) && numeric >= 0 ? index.kernels[numeric] : null;
   if (!kernel) return null;
-  const { rows } = aggregateKernels(index);
-  const aggregate = rows.find((row) => row.name === kernel.name) ?? null;
+  const { rows, byKey, byName } = aggregateKernels(index);
+  const nameKey = kernel.nameKey ?? kernel.name;
+  const aggregate = byKey?.get(nameKey) ?? byName?.get(kernel.name) ?? rows.find((row) => (row.nameKey ?? row.name) === nameKey) ?? null;
   const op = kernel.opIndex === null ? null : index.ops[kernel.opIndex];
   const stack = op ? opChain(index, op) : [];
   const inputs = op?.inputs ?? stack.map((entry) => entry.inputs).filter(Boolean).pop() ?? null;

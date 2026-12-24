@@ -53,7 +53,9 @@ function identityLabel(hex) {
 const target = freeze({ ...record, ...config, targetIdentity, identityLabel: identityLabel(targetIdentity),
   configSha256: '6bdd182622353250a8d150e2892fb3072af360e7aff4f43adf4bfc7d43bc7f56',
   codeSha256: {
-    'bridge.py': '5cfed6d84a7e2ddfa071eac6c91965c8e655e23760c6c8110b0ee1e0d9104176',
+    // Station 19 r4 excludes .git during collection. All other code pins and
+    // the catalog (including historical ownership) remain unchanged.
+    'bridge.py': 'c5b2db75787ef3eef876473fa574e02fa2e2c782c1cf36e1d708c21b55d31fc8',
     'adapter/dcu_adapter.py': '915841e1218269f855c715dc83164de11a6c0cebf6fbd85eda4e2d14d5e7301f',
     'adapter/launch.py': 'b3f0b0890a3aae9c6ef2e5d95f686ed046811261f92c075482b1d785d38fd55a',
     'remote-runtime/target_config.py': 'f49a43317106ccae7a32cb2844c185105cb7c3a63cec326d098431a3ea4e2612',
@@ -61,7 +63,7 @@ const target = freeze({ ...record, ...config, targetIdentity, identityLabel: ide
 });
 // Second site. The 19 catalog above is immutable: its bytes are the reviewed authority for the
 // existing bindings/decisions, so 27 gets an independent catalog with its own pinned SHA.
-export const CATALOG27_SHA256 = '9faf3c63e69f9fef393dd2b362b25dc57cc7e92f0b3b48c61784ea18d224ae3f';
+export const CATALOG27_SHA256 = 'fa5e67540990ccb00227d1ae0f0c8c06fa8a1e05a31ec18945a3a034cce05906';
 const catalog27Path = fileURLToPath(new URL('./sandbox-targets-pclab27.json', import.meta.url));
 const info27 = lstatSync(catalog27Path);
 sandboxAssert(info27.isFile() && !info27.isSymbolicLink() && info27.nlink === 1 && info27.size <= 65536, 'SANDBOX_CATALOG', '27 catalog is not a bounded regular file');
@@ -69,12 +71,13 @@ const bytes27 = readFileSync(catalog27Path);
 sandboxAssert(sha256(bytes27) === CATALOG27_SHA256, 'SANDBOX_CATALOG', '27 catalog bytes do not match the reviewed authority');
 const catalog27 = JSON.parse(bytes27);
 const record27 = catalog27.profiles.pclab27;
+const allowed27 = [128, 129, 132, 133, 134, 135];
 sandboxAssert(catalog27.schemaVersion === 1 && Object.keys(catalog27.profiles).length === 1 && record27.sshAlias === 'pclab'
   && record27.remoteRoot === '/data/opensandbox-cluster-metainfer-20261111'
   && record27.python === record27.remoteRoot + '/venv/bin/python'
-  && record27.devices.length === 4
-  && record27.devices.every((d, i) => d.render === '/dev/dri/renderD' + (132 + i) && /^0000:[0-9a-f]{2}:00\.0$/.test(d.bdf))
-  && new Set(record27.devices.map(d => d.bdf)).size === 4, 'SANDBOX_CATALOG', '27 catalog target violates the 4-7 only policy');
+  && record27.devices.length === allowed27.length
+  && record27.devices.every((d, i) => d.render === '/dev/dri/renderD' + allowed27[i] && /^0000:[0-9a-f]{2}:00\.0$/.test(d.bdf))
+  && new Set(record27.devices.map(d => d.bdf)).size === allowed27.length, 'SANDBOX_CATALOG', '27 catalog target violates the 0-1,4-7 only policy');
 const config27 = {
   schemaVersion: 1, profile: 'pclab27', catalogSha256: CATALOG27_SHA256,
   poolId: 'pclab27-dcu-0-3', serverId: 'pclab27-safe-dcu', owner: 'metainfer-pclab27',
@@ -82,13 +85,22 @@ const config27 = {
   mount: { target: '/data', uuid: '4768d52c-06ef-4f19-9286-c4e352502a52' },
 };
 const targetIdentity27 = sha256(canonicalJson(config27));
-const target27 = freeze({ ...record27, ...config27, targetIdentity: targetIdentity27, identityLabel: identityLabel(targetIdentity27),
+// Optional, separately deployed station revision. This switch selects a
+// second *pinned* hash set, never an arbitrary script or an unchecked mode.
+const pinned27 = process.env.METAINFER_PCLAB27_DEVICE_POLICY === '1';
+const target27 = freeze({
+  deviceSelection: pinned27, ...record27, ...config27, targetIdentity: targetIdentity27, identityLabel: identityLabel(targetIdentity27),
   configSha256: sha256(canonicalJson(config27)),
   codeSha256: {
     'bridge.py': '5cfed6d84a7e2ddfa071eac6c91965c8e655e23760c6c8110b0ee1e0d9104176',
-    'adapter/dcu_adapter.py': '8031f6216c6aedaf555cfb6fc1f6928c7803cd36e82aafc01992f147015c07fe',
+    'adapter/dcu_adapter.py': 'a56540b5a4fa5422e247aa022e6bc4d39c4deeff918bb0cb84b6b0b3b03efcae',
     'adapter/launch.py': '3948d127d5b5dac7439279d048eb5f1ef458ed6dee65ef28dc478db0f3122ce8',
-    'remote-runtime/target_config.py': '0653c27a622218c9804f13cb9ed66b3ccccc939ab6f4d4af1f68ab6402a2d2b8',
+    'remote-runtime/target_config.py': 'd2bab8436e2ce22a9cdbe8a4e70d0e0189130334f7c0292f3a0317fe441bee32',
+    ...(pinned27 ? {
+      'bridge.py': 'd08f290d03bae20e71b6f9f8b83851a4da63b3667c7e017661cee575cd0515f1',
+      'adapter/dcu_adapter.py': '316989203c14ade35777cde7385caaecaf28a19b0fbf009b672a3ff2f0874872',
+      'adapter/launch.py': '72dec85571c143838252197bb963e38448dd64f439c461d9095bf27dcc4bbb6a',
+    } : {}),
   },
 });
 const targets = Object.freeze({ pclab19: target, pclab27: target27 });

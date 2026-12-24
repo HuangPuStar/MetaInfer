@@ -69,6 +69,7 @@ export const EXPERT_TEMPLATE_IDS = Object.freeze(EXPERT_TEMPLATE_CATALOG.map((te
 function freezeDescriptor(input) {
   return Object.freeze({
     id: input.id,
+    template: input.template ?? null,
     persona: input.persona,
     model: input.model ? Object.freeze({ ...input.model }) : null,
     tools: Object.freeze([...input.tools]),
@@ -88,6 +89,7 @@ function freezeDescriptor(input) {
 export const EXPERT_DESCRIPTORS = Object.freeze([
   freezeDescriptor({
     id: 'lab-advisor',
+    template: 'proposer',
     persona: 'Exploration lead: proposes the next experiment and states expected information gain.',
     model: null, // inherit the project/default model: provider ids differ per install (relays)
     tools: READ_TOOLS,
@@ -101,6 +103,7 @@ export const EXPERT_DESCRIPTORS = Object.freeze([
   }),
   freezeDescriptor({
     id: 'lab-reviewer',
+    template: 'reviewer',
     persona: 'Reviewer: checks claims against evidence and proposes accept/reject decisions.',
     model: null, // inherit the project/default model: provider ids differ per install (relays)
     tools: READ_TOOLS,
@@ -114,6 +117,7 @@ export const EXPERT_DESCRIPTORS = Object.freeze([
   }),
   freezeDescriptor({
     id: 'lab-curator',
+    template: 'curator',
     persona: 'Duplicate curator: judges deterministically recalled candidate pairs. Never closes a node.',
     model: null, // inherit the project/default model: provider ids differ per install (relays)
     tools: Object.freeze(['dag_map', 'dag_walk', 'dag_get', 'dag_query']),
@@ -126,6 +130,7 @@ export const EXPERT_DESCRIPTORS = Object.freeze([
   }),
   freezeDescriptor({
     id: 'lab-chief',
+    template: 'chief',
     persona: 'Arbitrator: resolves escalations routed by deterministic codes.',
     model: null, // inherit the project/default model: provider ids differ per install (relays)
     tools: READ_TOOLS,
@@ -141,6 +146,7 @@ export const EXPERT_DESCRIPTORS = Object.freeze([
   }),
   freezeDescriptor({
     id: 'lab-branch',
+    template: 'branch',
     persona: 'Branch reviewer: compresses exactly one subtree into a BranchReport; may never create a node.',
     model: null, // inherit the project/default model: provider ids differ per install (relays)
     tools: Object.freeze(['dag_map', 'dag_walk', 'dag_get', 'dag_query']),
@@ -154,6 +160,7 @@ export const EXPERT_DESCRIPTORS = Object.freeze([
   }),
   freezeDescriptor({
     id: 'lab-lead',
+    template: 'proposer',
     persona: 'Direction lead: owns branch reports and materializes the next nodes; escalates exceptions to the chief.',
     model: null, // inherit the project/default model: provider ids differ per install (relays)
     tools: READ_TOOLS,

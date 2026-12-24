@@ -657,7 +657,7 @@ const noParityId = 'migration-no-parity-p';
 await store.saveProject({ id: noParityId, revision: 0, counters: { eventSeq: 0 }, config: { migration: { phase: 1 } }, repo: { path: process.cwd() }, createdAt: 0, updatedAt: 0 });
 kernel.load(noParityId);
 const noParityHttp = await callHttp('POST', '/api/metainfer-research-lab/migration/advance', { projectId: noParityId, phase: 2, parity: { ok: false } });
-check('C14 surface: phase 2 without parity is refused through HTTP', noParityHttp.data?.ok === false && noParityHttp.data?.error?.code === 'parity_required' && service.migrationStatus(noParityId).phase === 1, JSON.stringify(noParityHttp));
+check('C14 surface: phase 2 without parity is refused through HTTP', noParityHttp.ok === false && noParityHttp.error?.code === 'parity_required' && service.migrationStatus(noParityId).phase === 1, JSON.stringify(noParityHttp));
 
 const toolAdvanceId = 'migration-tool-p';
 await store.saveProject({ id: toolAdvanceId, revision: 0, counters: { eventSeq: 0 }, config: { migration: { phase: 1 } }, repo: { path: process.cwd() }, createdAt: 0, updatedAt: 0 });

@@ -1,0 +1,163 @@
+/** Host-only materialization of a reserved autonomous recovery action. */
+import { LabError } from '../git-engine.js';
+import { isAutonomousRunCurrent } from '../dispatch/project-request.js';
+import { executionSnapshot, resolveExecutionProfile, validateExecutionDemand } from '../execution.js';
+import { parentIdsOf } from '../kernel/mutations.js';
+import { isDeferredNode } from '../kernel/runnable.js';
+import { hasActiveLogicHold } from '../reconcile.js';
+import { hostUnresolved } from '../runtime/retry-lifecycle.js';
+import { sandboxAdmissionBlock } from '../sandbox-state.js';
+import { promptHash } from '../snapshot.js';
+import { clampNodeTitle } from '../titles.js';
+import { nodeTimeboxBounds } from './planning.js';
+import { isModelInAllowlist } from '../models.js';
+import { resolveNodeGpuDemand } from '../resource-needs.js';
+
+const commitId = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value);
+const eligible = node => node.kind !== 'gpu_job' && !node.archivedAt && !node.pendingHighReview
+  && node.priority?.class !== 'deferred' && !(node.deferUntil > Date.now())
+  && !hostUnresolved(node) && !hasActiveLogicHold(node) && !sandboxAdmissionBlock(node)
+  && node.termination?.verifiedClean !== false
+  && (!node.sandbox || (node.sandbox.verifiedClean === true && ['released', 'noCapacity'].includes(node.sandbox.state)));
+
+// A failed attempt can supply context, never a working tree or result commit.
+// Breadth-first traversal also covers a failed merge with multiple parents.
+function closestResult(source, byId) {
+  const seen = new Set([source.id]);
+  const queue = [source];
+  for (const node of queue) {
+    if (node.status === 'completed' && node.report?.success !== false
+        && commitId(node.git?.headCommit) && eligible(node)) return node;
+    for (const id of parentIdsOf(node)) {
+      const parent = byId.get(id);
+      if (parent && !seen.has(id)) {
+        seen.add(id);
+        queue.push(parent);
+      }
+    }
+  }
+  return null;
+}
+
+function recoverySpec(project, source, input, normalizeNeeds) {
+  const title = clampNodeTitle(input.title);
+  const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
+  if (!title || prompt.length < 10 || prompt.length > 8000) {
+    throw new LabError('bad_request', 'Recovery requires a title and a prompt of 10..8000 characters.', 400);
+  }
+  // Preserve the original driver and isolation snapshot, even if the project
+  // default or named profile has changed since the failed attempt.
+  const execution = executionSnapshot(source.execution ?? resolveExecutionProfile(project));
+  const raw = { ...source.needs };
+  const gpu = Math.max(raw.gpu ?? 0, source.requestedGpu ?? 0);
+  if (gpu > 0) raw.gpu = gpu;
+  const override = input.needs;
+  if (override != null) {
+    const ask = override.gpu;
+    if (!Number.isSafeInteger(ask) || ask < 0 || ask > gpu || Object.keys(override).some(key => key !== 'gpu')
+        || (ask !== gpu && (project.config.devicePolicy || execution.sandboxProfile))) {
+      throw new LabError('invalid_needs', 'Recovery may only reduce unpinned, non-sandbox GPU demand.', 400);
+    }
+    raw.gpu = ask;
+  }
+  if (raw.gpu === 0 && !Object.hasOwn(project.config.resourcePools ?? {}, 'gpu')) delete raw.gpu;
+  const checked = normalizeNeeds(raw, project);
+  if (checked.error) throw new LabError(checked.code, checked.error, 400);
+  const cpuOnly = source.cpuOnly === true || override?.gpu === 0
+    || (!checked.needs.gpu && project.config.gpuMode !== 'on_demand');
+  const demand = resolveNodeGpuDemand(project, {
+    needs: checked.needs,
+    cpuOnly,
+    execution,
+    kind: 'experiment',
+  });
+  const bounds = nodeTimeboxBounds(project);
+  const timeboxMinutes = Math.min(bounds.max, Math.max(bounds.min, Math.ceil(source.timeboxMs / 60000) || bounds.default));
+  validateExecutionDemand(project.config, {
+    kind: 'experiment',
+    cpuOnly: demand.cpuOnly,
+    execution,
+    needs: demand.needs,
+    requestedGpu: demand.requestedGpu,
+    timeboxMs: timeboxMinutes * 60000,
+  });
+  const model = source.model && isModelInAllowlist(project, source.model) ? source.model : null;
+  return {
+    title,
+    prompt,
+    needs: demand.needs,
+    ...(demand.requestedGpu > 0 ? { requestedGpu: demand.requestedGpu } : {}),
+    cpuOnly: demand.cpuOnly,
+    timeboxMinutes,
+    execution: { ...execution, taskType: source.taskType ?? '' },
+    successCriteria: source.successCriteria ?? '',
+    model,
+  };
+}
+
+export function recoveryNodeCreator({ store, kernel, git, requireProject, normalizeNeeds, createChild }) {
+  return async function createRecoveryNode(projectId, input) {
+    const { generation, attempt, sourceId, kind, isCurrent } = input ?? {};
+    if (!Number.isSafeInteger(attempt) || attempt < 1 || !Number.isSafeInteger(generation)
+        || !['diagnose', 'repair', 'alternative', 'verify'].includes(kind) || typeof isCurrent !== 'function') {
+      throw new LabError('bad_request', 'Invalid recovery action.', 400);
+    }
+    if (!kernel?.executor) throw new LabError('unavailable', 'Recovery requires the project kernel.', 503);
+    return store.withProjectLock(projectId, async () => {
+      await kernel.executor.ensureRecoveredLocked(projectId);
+      const project = requireProject(projectId);
+      const checkCurrent = () => {
+        const current = requireProject(projectId);
+        if (!isAutonomousRunCurrent(current, generation) || isCurrent() !== true || current.revision !== project.revision) {
+          throw new LabError('auto_stopped', 'Autonomous recovery is no longer current.', 409);
+        }
+      };
+      checkCurrent();
+      const nodes = store.listNodes(projectId, { includeArchived: true });
+      const prior = nodes.find(node => node.recovery?.generation === generation && node.recovery.attempt === attempt);
+      if (prior) return { node: prior, created: false };
+      const policy = project.autoState.autonomy;
+      if (policy?.recoveries !== attempt || attempt > (policy.maxRecoveries ?? 6)) {
+        throw new LabError('recovery_exhausted', 'Recovery slot was not reserved or has expired.', 409);
+      }
+      const hot = nodes.filter(node => !node.archivedAt && node.kind !== 'gpu_job');
+      const deferred = hot.filter(node => isDeferredNode(node)).length;
+      if (deferred > (project.config.maxDeferred ?? 20) || hot.length - deferred >= (project.config.maxNodes ?? 1024)) {
+        throw new LabError('max_nodes', 'No capacity for another recovery node.', 409);
+      }
+      const byId = new Map(nodes.map(node => [node.id, node]));
+      const source = byId.get(sourceId);
+      if (input.sourceRevision !== undefined && source?.rev !== input.sourceRevision) {
+        throw new LabError('stale_basis', 'Source changed after recovery review.', 409);
+      }
+      if (!source || !['completed', 'failed'].includes(source.status) || !eligible(source)) {
+        throw new LabError('recovery_blocked', 'Recovery requires a settled source with no outstanding holds.', 409);
+      }
+      const spec = recoverySpec(project, source, input, normalizeNeeds);
+      const parent = closestResult(source, byId);
+      if (kind === 'verify' && parent !== source) {
+        throw new LabError('recovery_blocked', 'Verification requires the successful source commit.', 409);
+      }
+      let baseCommit = parent?.git.headCommit ?? project.repo?.baseCommit;
+      if (!commitId(baseCommit)) {
+        const base = source.git?.baseCommit;
+        if (!commitId(base) || typeof git?.resolveBranch !== 'function'
+            || await git.resolveBranch(project.repo.path, base) !== base) {
+          throw new LabError('recovery_blocked', 'No trusted commit for recovery.', 409);
+        }
+        baseCommit = base;
+        checkCurrent();
+      }
+      const hash = promptHash(spec.prompt);
+      const duplicate = hot.find(node => node.recovery?.generation === generation
+        && node.recovery.sourceId === sourceId && node.recovery.kind === kind && promptHash(node.prompt) === hash);
+      if (duplicate) return { node: duplicate, created: false };
+
+      const recovery = { sourceId, generation, kind, attempt, baseCommit, reason: String(input.reason ?? '').slice(0, 500) };
+      const node = await createChild(project, parent, spec, {
+        createdBy: 'lab-recovery', runId: input.runId ?? null, recovery, checkCurrent,
+      });
+      return { node, created: true };
+    });
+  };
+}

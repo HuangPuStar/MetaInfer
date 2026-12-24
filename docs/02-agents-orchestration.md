@@ -649,7 +649,7 @@ cycle 结束时显式调用 `maybeScheduleNext()`：若还有 planned 节点且�
 | reason | 条件 |
 |---|---|
 | `maxCycles` | 自动 cycle 数 ≥ `auto.maxCycles`（默认 50） |
-| `maxWallClock` | 从自动启动起 ≥ `auto.maxWallClockMs`（默认 6h） |
+| `maxWallClock` | 从自动启动起 ≥ `auto.maxWallClockMs`（默认 72h） |
 | `maxNodes` | 项目节点数 ≥ `config.maxNodes`（默认 60） |
 | `noProgress` | 连续 `auto.idleCycleLimit`（默认 3）个 cycle 既没创建也没启动节点 |
 | `idle` | 没有 planned、没有 running、没有 actionable leaf（无事可做） |
@@ -799,7 +799,7 @@ deadline 到（Watchdog 每秒墙钟扫描；不是只靠 setTimeout）
 - **agent 会话数**：每节点 = 1 个 anchor 会话 + 1 个 worker 子会话（都隐藏），项目 = 1 个 controller 会话；
   60 个节点 ≈ 121 个会话。它们不显示在 DSH 侧栏，但会在会话存储中占很小空间。
 - **成本**：每个自动 cycle 约 2 次决策 LLM 调用（advisor + scheduler，只有在有活可干时才发生）+ 节点执行调用。
-  默认预算 `maxCycles=50`、`maxWallClock=6h`、`maxNodes=60`，UI 在切自动挡时展示这些数字并要求确认。
+  默认预算 `maxCycles=50`、`maxWallClock=72h`、`maxNodes=60`，UI 在切自动挡时展示这些数字并要求确认。
 - **不做 token 级预算（MVP）**：DSH 会话日志里有 token 计量，但跨子会话聚合与定价映射留 v2；
   先用 cycle/节点/时间三重预算兜底。
 

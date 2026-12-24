@@ -83,17 +83,14 @@ for attempt in 1 2; do
       code=$(curl -s -c /tmp/dsh-cj "http://10.8.160.18:3081/?token=$cand" -o /dev/null -w '%{http_code}')
       if [ "$code" = "303" ] || [ "$code" = "302" ] || [ "$code" = "200" ]; then TOK="$cand"; break; fi
     done
-    # The plugin API authenticates with the operator token the Host injects into
-    # index.html; the cookie alone answers 401. Read it from the page we just
-    # authenticated with, then send it as a header on every API call below.
+    # The plugin API issues the operator token via GET /operator/credential
+    # (no longer injected into index.html). Fetch it with the bootstrap header.
     OPTOK=""
-    # The plugin registers its index-inject handler asynchronously, so the token can
-    # be absent for a few seconds after boot. Retry instead of failing the resume.
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-      OPTOK=$(curl -s -b /tmp/dsh-cj "http://10.8.160.18:3081/" \
+      OPTOK=$(curl -s -b /tmp/dsh-cj -H "x-metainfer-bootstrap: 1" "http://10.8.160.18:3081/api/metainfer-research-lab/operator/credential" \
         | grep -o 'mir-operator\.[A-Za-z0-9._-]*' | head -1)
       [ -n "$OPTOK" ] && break
-      sleep 3
+      sleep 2
     done
     log "operator token ${OPTOK:0:16}..."
     PLUG=$(curl -s -b /tmp/dsh-cj -H "x-metainfer-operator: $OPTOK" -o /dev/null -w '%{http_code}' "http://10.8.160.18:3081/api/metainfer-research-lab/health")

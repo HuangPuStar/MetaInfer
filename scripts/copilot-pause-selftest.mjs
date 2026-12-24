@@ -40,6 +40,6 @@ check('event polling honours the pause ref', /const pollEvents = async \(\) => \
 check('workspace hook accepts a pause ref', /function useProjectWorkspace\(projectId, t, options = undefined\)/.test(source) && /pausedRef/.test(source));
 check('workspace passes its pause ref into the poller', /useProjectWorkspace\(projectId, t, \{ pausedRef: copilotPauseRef \}\)/.test(source));
 check('copilotOpen drives the pause ref and resumes on close', /copilotPauseRef\.current = copilotOpen;[\s\S]{0,120}?refresh\(\)/.test(source));
-check('countdown clock pauses while the drawer is open', /useNow\(!copilotPauseRef\.current && \(runningCount > 0 \|\| autoStatus === 'running'\)\)/.test(source));
+check('countdown clock pauses while the drawer is open', /useNow\(!copilotPauseRef\.current && \((?:runningCount > 0|anyNodeRunning) \|\| autoStatus === 'running'\)\)/.test(source));
 
 console.log(`\ncopilot-pause-selftest: ${checks} checks passed`);

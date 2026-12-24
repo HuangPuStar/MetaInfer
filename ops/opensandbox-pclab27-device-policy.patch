@@ -1,0 +1,79 @@
+--- a/bridge.py
++++ b/bridge.py
+@@ -292,4 +292,5 @@
+         require(len(paths) == len(set(paths)) and set(paths) == expected
+                 and len(renders) == binding['gpuCount'] and set(renders) <= set(BDF)
++                and ('allowedPhysicalDevices' not in binding or all(minor - 128 in binding['allowedPhysicalDevices'] for minor in renders))
+                 and all(d['PathOnHost'] == d['PathInContainer'] and d['CgroupPermissions'] == 'rw' for d in devices),
+                 'UNSAFE_CONTAINER', 'Unexpected physical device access')
+@@ -544,5 +545,5 @@
+         action = request.get('action');require(action in ACTIONS)
+         allowed = {'profile', 'operationId', 'bindingId', 'action'} | {
+-            'acquire': {'projectId', 'nodeId', 'attempt', 'gpuCount', 'leaseSeconds'},
++            'acquire': {'projectId', 'nodeId', 'attempt', 'gpuCount', 'leaseSeconds', 'allowedPhysicalDevices'},
+             'exec': {'command', 'timeoutMs', 'cwd'}, 'write': {'path', 'contentBase64', 'mode'},
+             'read': {'path', 'maxBytes'}, 'collect': {'maxBytes'}, 'status': set(), 'release': set()}[action]
+@@ -553,4 +554,9 @@
+             integer(request.get('attempt'), 1, 1000000);integer(request.get('gpuCount'), 0, 4)
+             integer(request.get('leaseSeconds'), 60, 7200)
++            if 'allowedPhysicalDevices' in request:
++                cards = request['allowedPhysicalDevices']
++                require(type(cards) is list and 0 < request['gpuCount'] <= len(cards) <= len(BDF)
++                        and all(type(i) is int and i + 128 in BDF for i in cards)
++                        and cards == sorted(set(cards)), 'INVALID_REQUEST', 'Invalid card allowlist')
+         elif action == 'exec':
+             command = request.get('command')
+@@ -652,4 +658,6 @@
+                 require(all(binding.get(k) == request[k] for k in ('projectId', 'nodeId', 'attempt', 'gpuCount', 'leaseSeconds')),
+                         'BINDING_CONFLICT', 'Binding cannot be reused for another request')
++                require(binding.get('allowedPhysicalDevices') == request.get('allowedPhysicalDevices'),
++                        'BINDING_CONFLICT', 'Physical device request changed')
+                 if binding['state'] == 'ready':
+                     self.ensure_live(binding)
+@@ -666,4 +674,9 @@
+                     raise BridgeError('ADMISSION_BLOCKED', 'An interrupted create requires operator reconciliation')
+             binding = {k: request[k] for k in ('bindingId', 'projectId', 'nodeId', 'attempt', 'gpuCount', 'leaseSeconds')}
++            if 'allowedPhysicalDevices' in request:
++                code, capability = self.api_json('/v1/metainfer-device-policy', node=True)
++                require(code == 200 and capability == {'version': 1, 'owner': OWNER},
++                        'ADMISSION_BLOCKED', 'Native card selection unavailable')
++                binding['allowedPhysicalDevices'] = request['allowedPhysicalDevices']
+             binding.update(profile=self.target.profile, targetIdentity=self.target.identity, managedId='mi-' + bid, providerId=None, containerId=None, state='creating',
+                            expiresAt=None, renders=[], bdfs=[], verifiedClean=False, createUncertain=True)
+@@ -672,4 +685,5 @@
+                       'metainfer.node_id': request['nodeId'], 'metainfer.attempt': str(request['attempt']),
+                       'metainfer.profile': self.target.profile, 'metainfer.target_id': self.target.identity_label}
++            labels['metainfer.card_policy'] = ','.join(map(str, request['allowedPhysicalDevices'])) if 'allowedPhysicalDevices' in request else 'auto'
+             body = {'sandbox_id': binding['managedId'], 'lease_seconds': request['leaseSeconds'],
+                     'resources': {'cpu': 1, 'memoryMb': 16384, 'diskGb': 1, 'gpuCount': request['gpuCount'], 'environment': {}},
+--- a/adapter/dcu_adapter.py
++++ b/adapter/dcu_adapter.py
+@@ -188,5 +188,16 @@
+         require(exposed_ports == ["44772", "8080"], "invalid exposed ports")
+         with inventory_lock(self.docker_client) as (used, file):
+-            free = sorted(set(DCU_IDS) - used)
++            # Resolve under the existing cross-process allocation lock. Never
++            # allocate unrelated GPUs to make a requested ordinal appear free.
++            encoded = labels.get('metainfer.card_policy') if isinstance(labels, dict) else None
++            eligible = set(DCU_IDS)
++            if count:
++                require(type(encoded) is str and 0 < len(encoded) <= 128, 'missing card selection protocol')
++                if encoded != 'auto':
++                    parts = encoded.split(',')
++                    require(all(s in {str(i) for i in DCU_IDS} for s in parts), 'unknown card')
++                    eligible = set(map(int, parts))
++                    require(len(eligible) == len(parts) and count <= len(eligible), 'invalid card count')
++            free = sorted(eligible - used)
+             require(len(free) >= count, "allowed DCU capacity exhausted", 503)
+             ids = free[:count]
+--- a/adapter/launch.py
++++ b/adapter/launch.py
+@@ -12,4 +12,8 @@
+     install()
+     from opensandbox_server.main import app
++    @app.get('/v1/metainfer-device-policy')
++    async def metainfer_device_policy():
++        from dcu_adapter import OWNER
++        return {'version': 1, 'owner': OWNER}
+     import uvicorn
+     uvicorn.run(app, host="127.0.0.1", port=18090, workers=1, reload=False)

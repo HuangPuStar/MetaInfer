@@ -8,7 +8,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((r, j)
 function freeze(v) { if (v && typeof v === 'object') { for (const x of Object.values(v)) freeze(x); Object.freeze(v); } return v; }
 function fixture(opts = {}) {
   let n = freeze({ id: 'n', projectId: 'p', rev: 1, status: 'planned', currentAttempt: 0, sessionId: 'child-0', anchorSessionId: 'anchor-0', title: 'inert', prompt: 'inert', execution: { driver: 'dsh' }, git: { worktreePath: '/inert/host-budget-n', branch: 'b', baseCommit: 'base' }, needs: { gpu: 1 }, timeboxMs: 60000, ...opts.node });
-  let p = freeze({ id: 'p', revision: 1, brief: 'inert', config: { maxRunningNodes: 4, resourcePools: { gpu: 8 }, nodeTimeoutMinutes: 1, routing: opts.routing ?? {} } });
+  let p = freeze({ id: 'p', revision: 1, brief: 'inert', config: { maxRunningNodes: 4, resourcePools: { gpu: 8 }, nodeTimeoutMinutes: 1, modelOptions: opts.modelOptions ?? [{ id: 'low', provider: 'fake', model: 'inert', pricePerMTokIn: 1 }, { id: 'high', provider: 'fake', model: 'strong', pricePerMTokIn: 3 }], routing: opts.routing ?? {} } });
   const calls = [], commits = [], signals = new Map(), als = new AsyncLocalStorage(); let tail = Promise.resolve(), permit = false, rt;
   const raw = { leaseId: 'raw-1', broker: 'local-soft', projectId: 'p', nodeId: 'n', grantedAt: 1, hardEndAt: Date.now() + 60000, marker: { unchanged: true } };
   const signal = name => { if (!signals.has(name)) signals.set(name, deferred()); return signals.get(name); };
@@ -424,6 +424,26 @@ test('autoUpgrade cannot erase a reservation held after finalize', async () => {
 test('explicit escalation carries upgrade intent through common request', async () => {
   let requested; const f = fixture({ node: { status: 'failed' }, request(f, options) { requested = options; return { routed: true }; } });
   assert.equal((await f.runtime.escalate('p', 'n')).routed, true); assert.equal(requested.upgrade, true); assert.ok(!f.calls.includes('model'));
+});
+test('escalation and autoUpgrade refuse when no priced modelOptions tiers exist', async () => {
+  const f1 = fixture({ modelOptions: [], node: { status: 'failed' } });
+  await assert.rejects(() => f1.runtime.escalate('p', 'n'), { code: 'no_upgrade' });
+  assert.equal(f1.node.status, 'failed');
+  assert.ok(!f1.calls.includes('request'));
+  const f2 = fixture({
+    modelOptions: [],
+    routing: { autoUpgrade: true, maxAttempts: 2 },
+    async finalize(f) {
+      await f.kernel.executor.commit('p', { mutations: [{ op: 'node.update', nodeId: 'n', unset: ['hostBudgetReservation'] }] });
+      return { released: true };
+    },
+  });
+  await f2.grant();
+  f2.result.resolve({ stopReason: 'error' });
+  await f2.wait('finalize');
+  await f2.runtime.dispose();
+  assert.equal(f2.node.status, 'failed');
+  assert.ok(!f2.calls.includes('request'));
 });
 
 

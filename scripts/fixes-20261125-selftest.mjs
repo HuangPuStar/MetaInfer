@@ -34,7 +34,7 @@ check('a timeout commits a final checkpoint', /details\.stage === 'timeout'[\s\S
 check('successor uses node_not_completed_source', /node_not_completed_source/.test(orch) && !/node_not_sealed_source/.test(orch));
 check('agent tool exposes prompt for successor', /prompt: \{ type: 'string', description: 'for successor/.test(tool));
 check('retry surfaces the structural candidate block', /blocked: \$\{relevant\.code\} - \$\{relevant\.reason\}/.test(service));
-check('auto resume starts a new wall-clock window', /const wasWallClock = state\.pauseReason === 'maxWallClock';/.test(auto) && /if \(wasWallClock \|\| !state\.startedAt\) state\.startedAt = Date\.now\(\);/.test(auto));
+check('auto resume starts a new wall-clock window', /return openWindow\(projectId, 'auto_resume'\)/.test(auto) && /const startedAt = Math\.max\(Date\.now\(\), \(previous\.startedAt \?\? 0\) \+ 1\)/.test(auto));
 check('nodes_page is compact unless full is requested', /const nodes = input\?\.full === true \? page : page\.map/.test(service));
 check('nodes_page full flag is documented', /full: \{ type: 'boolean', description: 'for nodes_page/.test(tool));
 check('merge state failed has translations', /"ws\.merge\.state\.failed": "合并失败"/.test(client) && /"ws\.merge\.state\.failed": "Merge failed"/.test(client));
@@ -86,7 +86,7 @@ check('a saved role effort reaches the model ref', /roles\[role\] = \{ provider:
 check('needs keys are validated against the project pools in the service path', /unknown resource: \$\{name\} \(available:/.test(service));
 check('a project can forbid multi-parent merges', /mergePolicy: \{/.test(service) && /merge_disabled/.test(service) && /merge_disabled/.test(orch));
 
-check('auto resume reads wasWallClock before clearing the reason', /const wasWallClock = state\.pauseReason === 'maxWallClock';/.test(read('host/auto.js')) && /if \(wasWallClock \|\| !state\.startedAt\) state\.startedAt = Date\.now\(\);/.test(read('host/auto.js')));
+check('auto resume records the previous pause reason while clearing the new window', /status: 'running', pauseReason: null, startedAt/.test(auto) && /resuming \? \{ fromReason: previous\.pauseReason, at: startedAt \}/.test(auto));
 check('needs.machines without a fleet fails fast', /fleet_unavailable/.test(service) && /no fleet inventory is registered/.test(service));
 
 check('host slots count live attempts, not stale claims', /slotsUsed:live\.length/.test(read('host/dispatch/host-budget.js')) && /persistent-owner/.test(read('host/dispatch/host-budget.js')));
