@@ -510,7 +510,7 @@ export function createExperts({
       byParent.get(parentId).push(node);
     }
     for (const [parentId, children] of byParent) {
-      if (children.length < 2 || children.length > 4) continue;
+      if (children.length < 2) continue;
       if (new Set(children.map((node) => node.git.headCommit)).size < 2) continue;
       const ids = children.map((node) => node.id).sort();
       if (existing.has(ids.join(','))) continue;

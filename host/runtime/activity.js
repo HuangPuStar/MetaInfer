@@ -81,6 +81,9 @@ export function experimentAttemptStalled({ kind, phase, lastActivityAt, now = Da
   return last > 0 && now - last >= threshold;
 }
 
+const LIVELOCK_IGNORED_TYPES = new Set(['turn/start', 'turn/end', 'step/start', 'step/end', 'reasoning/message']);
+const LIVELOCK_EDIT_TOOLS = new Set(['write', 'edit', 'apply_patch', 'write_file', 'edit_file']);
+
 function normalizeLivelockText(value) {
   return String(value ?? '')
     .toLowerCase()
@@ -88,38 +91,89 @@ function normalizeLivelockText(value) {
     .replace(/\d+(?:\.\d+)?/g, '#')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 120);
+    .slice(0, 140);
+}
+
+function extractPayloadText(raw) {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw)) {
+    const text = blocksText(raw);
+    if (text) return text;
+    try { return JSON.stringify(raw).slice(0, 240); } catch { return ''; }
+  }
+  if (raw && typeof raw === 'object') {
+    if (typeof raw.command === 'string' && raw.command) return raw.command;
+    if (typeof raw.path === 'string' && raw.path) return raw.path;
+    if (typeof raw.text === 'string' && raw.text) return raw.text;
+    if (typeof raw.message === 'string' && raw.message) return raw.message;
+    if (typeof raw.content === 'string' && raw.content) return raw.content;
+    if (Array.isArray(raw.content)) {
+      const text = blocksText(raw.content);
+      if (text) return text;
+    }
+    if (Array.isArray(raw.blocks)) {
+      const text = blocksText(raw.blocks);
+      if (text) return text;
+    }
+    try {
+      const serialized = JSON.stringify(raw);
+      return serialized && serialized !== '{}' ? serialized.slice(0, 240) : '';
+    } catch { return ''; }
+  }
+  return '';
 }
 
 /**
- * Compute a compact structural signature for a session activity event so
- * spinning progress bars, repeated identical commands, or repeated identical
- * errors collapse to the same signature while genuine multi-step progress
- * produces high diversity.
+ * Compute a compact structural signature for a substantive session activity
+ * event so spinning progress bars, repeated identical commands, or repeated
+ * identical errors collapse to the same signature while genuine multi-file /
+ * multi-step work produces high diversity. Returns `null` for bare framing
+ * events (`step/start`, `step/end`, `turn/start`, `reasoning/message`) or
+ * empty payloads so they can never cause false-positive livelock kills.
  */
 export function activityEventSignature(event) {
-  const type = typeof event?.type === 'string' ? event.type : 'event';
+  const type = typeof event?.type === 'string' ? event.type : '';
+  if (!type || LIVELOCK_IGNORED_TYPES.has(type)) return null;
   const data = event?.data && typeof event.data === 'object' ? event.data : {};
   const tool = typeof data.name === 'string' ? data.name
-    : (typeof data.toolName === 'string' ? data.toolName : '');
-  const rawDetail = data.command
-    ?? data.args?.command
-    ?? data.input?.command
-    ?? data.error
-    ?? data.message
-    ?? data.text
-    ?? data.content
-    ?? data.output
-    ?? '';
-  const detail = typeof rawDetail === 'string'
-    ? normalizeLivelockText(rawDetail)
-    : (Array.isArray(rawDetail) ? normalizeLivelockText(blocksText(rawDetail)) : '');
+    : (typeof data.toolName === 'string' ? data.toolName
+      : (typeof data.tool === 'string' ? data.tool : ''));
+  const candidates = [
+    data.command,
+    data.args?.command,
+    data.input?.command,
+    data.arguments?.command,
+    data.path,
+    data.args?.path,
+    data.input?.path,
+    data.arguments?.path,
+    data.error,
+    data.output,
+    data.result,
+    data.text,
+    data.content,
+    data.blocks,
+    data.message,
+    data.args,
+    data.input,
+    data.arguments,
+  ];
+  let detail = '';
+  for (const candidate of candidates) {
+    const extracted = extractPayloadText(candidate);
+    if (extracted) {
+      detail = normalizeLivelockText(extracted);
+      if (detail) break;
+    }
+  }
+  if (!detail) return null;
   return `${type}|${tool}|${detail}`;
 }
 
 /**
  * Sliding-window livelock ("fake-alive") detector for a running experiment node.
- * Resets immediately whenever real progress occurs (e.g. a new WIP git commit).
+ * Resets immediately whenever real progress occurs (e.g. a new WIP git commit
+ * or a distinct successful file edit).
  */
 export function createLivelockDetector({
   windowMs = DEFAULT_LIVELOCK_WINDOW_MS,
@@ -130,10 +184,22 @@ export function createLivelockDetector({
 } = {}) {
   const events = [];
   let lastProgressAt = 0;
+  let lastEditedPath = null;
 
   function observe(event, now = Date.now()) {
     if (!Number.isFinite(windowMs) || windowMs <= 0) return;
+    const data = event?.data && typeof event.data === 'object' ? event.data : {};
+    const tool = typeof data.name === 'string' ? data.name : (typeof data.toolName === 'string' ? data.toolName : '');
+    const targetPath = data.path ?? data.args?.path ?? data.input?.path ?? data.arguments?.path ?? null;
+    if (event?.type === 'tool/result' && LIVELOCK_EDIT_TOOLS.has(tool) && !data.isError && !data.error) {
+      if (!targetPath || targetPath !== lastEditedPath) {
+        lastEditedPath = targetPath ?? null;
+        markProgress(now);
+        return;
+      }
+    }
     const sig = activityEventSignature(event);
+    if (!sig) return;
     events.push({ at: now, sig });
     if (events.length > maxWindowSize) {
       events.splice(0, events.length - maxWindowSize);

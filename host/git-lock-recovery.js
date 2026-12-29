@@ -120,9 +120,13 @@ export async function reclaimStaleGitLock({
     if (commonDir && !allowedDirs.includes(commonDir)) allowedDirs.push(commonDir);
   } catch { /* regular repo without commondir */ }
 
+  const resolvedLockPath = path.isAbsolute(lockPath)
+    ? lockPath
+    : path.resolve(repoOrWorktreePath, lockPath);
+
   let linfo;
   try {
-    linfo = await lstat(lockPath);
+    linfo = await lstat(resolvedLockPath);
   } catch {
     return { reclaimed: false, reason: 'missing' };
   }
@@ -131,7 +135,7 @@ export async function reclaimStaleGitLock({
   }
   let lockReal;
   try {
-    lockReal = await realpath(lockPath);
+    lockReal = await realpath(resolvedLockPath);
   } catch {
     return { reclaimed: false, reason: 'unresolvable_lock' };
   }

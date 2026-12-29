@@ -1321,6 +1321,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       state.windowWallTracked = true;
       state.waitingSince = 0;
       state.deviceWaitSince = 0;
+      state.postmortem = null;
     }
     state.needsRunningSync = true;
   }

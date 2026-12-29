@@ -329,8 +329,8 @@ export function createBranches({
       const ids = Array.isArray(input?.parentIds)
         ? [...new Set(input.parentIds.filter((id) => typeof id === 'string'))]
         : [];
-      if (ids.length < 2 || ids.length > 4) {
-        throw new LabError('bad_request', 'parentIds must contain 2..4 unique node ids', 400);
+      if (ids.length < 2) {
+        throw new LabError('bad_request', 'parentIds must contain at least 2 unique node ids', 400);
       }
       const nodes = store.listNodes(projectId);
       const parents = ids.map((id) => nodes.find((node) => node.id === id));

@@ -1805,13 +1805,13 @@ window.__ModuleLoader__.load({
       "ws.merge.finishTitle": "完成合并",
       "ws.merge.finishing": "正在提交…",
       "ws.merge.headCommit": "合并提交",
-      "ws.merge.intro": "选择 2–4 个已完成节点作为父节点；创建后父节点将封存。",
+      "ws.merge.intro": "选择至少 2 个已完成节点作为父节点；创建后父节点将封存。",
       "ws.merge.lastReport": "最近报告",
       "ws.merge.parentCount": "{count} 父节点",
-      "ws.merge.parents": "父节点（2–4 个）",
+      "ws.merge.parents": "父节点（≥2 个）",
       "ws.merge.parentsTitle": "父节点",
       "ws.merge.prepared": "父节点基线",
-      "ws.merge.required.parents": "请选择 2–4 个父节点",
+      "ws.merge.required.parents": "请至少选择 2 个父节点",
       "ws.merge.required.title": "请填写标题",
       "ws.merge.selected": "已选 {count}/{max}",
       "ws.merge.state.clean": "无冲突",
@@ -4030,13 +4030,13 @@ window.__ModuleLoader__.load({
       "ws.merge.finishTitle": "Finish merge",
       "ws.merge.finishing": "Committing…",
       "ws.merge.headCommit": "Merge commit",
-      "ws.merge.intro": "Pick 2–4 completed nodes as parents; creating the merge seals the parents.",
+      "ws.merge.intro": "Pick 2 or more completed nodes as parents; creating the merge seals the parents.",
       "ws.merge.lastReport": "Latest report",
       "ws.merge.parentCount": "{count} parents",
-      "ws.merge.parents": "Parents (2–4)",
+      "ws.merge.parents": "Parents (2+)",
       "ws.merge.parentsTitle": "Parents",
       "ws.merge.prepared": "Parent baselines",
-      "ws.merge.required.parents": "Select 2–4 parents",
+      "ws.merge.required.parents": "Select at least 2 parents",
       "ws.merge.required.title": "Enter a title",
       "ws.merge.selected": "Selected {count}/{max}",
       "ws.merge.state.clean": "Clean",
@@ -21183,7 +21183,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /** Create a merge node from 2..4 completed parents. */
+    /** Create a merge node from 2 or more completed parents. */
     function MergeCreateModal({ project, nodes, initialNodeId, onClose, onSubmit, modelOptions, modelProviders, t }) {
       const completed = asArray(nodes).filter((node) => nodeStatusOf(node) === 'completed' && !nodeIsMergeOf(node) && !nodeIsGpuJobOf(node));
       const [selected, setSelected] = React.useState(
@@ -21207,13 +21207,12 @@ window.__ModuleLoader__.load({
         setError('');
         setSelected((previous) => {
           if (previous.indexOf(id) >= 0) return previous.filter((entry) => entry !== id);
-          if (previous.length >= 4) return previous;
           return previous.concat([id]);
         });
       };
       const submit = async () => {
         if (submitting) return;
-        if (selected?.length < 2 || selected?.length > 4) {
+        if (selected?.length < 2) {
           setError(t('ws.merge.required.parents'));
           return;
         }
@@ -21259,7 +21258,7 @@ window.__ModuleLoader__.load({
               h(
                 'span',
                 { className: 'rl-label' },
-                t('ws.merge.parents') + ' · ' + t('ws.merge.selected', { count: selected?.length, max: 4 }),
+                t('ws.merge.parents') + ' · ' + t('ws.merge.selected', { count: selected?.length, max: completed.length }),
               ),
               completed.length === 0
                 ? h('p', { className: 'rl-hint' }, t('ws.merge.required.parents'))

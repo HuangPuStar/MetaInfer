@@ -91,7 +91,7 @@ export function canAutoApprove(project, node, nodes) {
     && Array.isArray(node.parentIds)
     && uniqueParentIds.length === node.parentIds.length
     && uniqueParentIds.length >= 2
-    && uniqueParentIds.length <= 4;
+    && (!node.parentId || uniqueParentIds.includes(node.parentId));
   if (!isSafeMultiParentMerge && ((node.kind && node.kind !== 'experiment') || node.parentIds?.length > 1)) return false;
   if (!builtInRoles.has(node.createdBy)
     && !resolveRoster(project).some((expert) => expert.id === node.createdBy && expertProposes(expert))) return false;

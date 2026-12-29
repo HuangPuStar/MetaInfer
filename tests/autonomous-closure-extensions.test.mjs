@@ -48,7 +48,7 @@ async function makeStore(t) {
   return { root, store, kernel };
 }
 
-test('S1: safe 3-parent DSH merge auto-approves & seals all 3 parents, expired disputes sweep cleanly, active redlines stay gated with triage brief', async (t) => {
+test('S1: arbitrary N-parent (6-parent) DSH merge auto-approves & seals all parents, expired disputes sweep cleanly, active redlines stay gated with triage brief', async (t) => {
   const { root, store, kernel } = await makeStore(t);
   const now = Date.now();
   const generation = now - 1000;
@@ -57,40 +57,52 @@ test('S1: safe 3-parent DSH merge auto-approves & seals all 3 parents, expired d
     autoState: { strategy: 'autonomous', startedAt: generation, status: 'running', segmentStartedAt: generation },
     config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 }, advisor: { acceptMode: 'confirm' } }),
     repo: { path: root, worktreeRoot: root, baseCommit: BASE_COMMIT },
-    counters: { nodes: 4, nextNodeSeq: 5, eventSeq: 0 },
+    counters: { nodes: 7, nextNodeSeq: 8, eventSeq: 0 },
     disputes: [
-      { id: 'd-expired', status: 'pending', deadlineAt: now - 5_000, target: { nodeId: 'n-0004' } },
+      { id: 'd-expired', status: 'pending', deadlineAt: now - 5_000, target: { nodeId: 'n-0007' } },
       { id: 'd-active', status: 'pending', deadlineAt: now + 60_000, target: { nodeId: 'n-0099' } },
     ],
     intents: [
-      { id: 'i-expired', kind: 'appeal', status: 'pending', expiresAt: now - 5_000, target: { nodeId: 'n-0004' } },
+      { id: 'i-expired', kind: 'appeal', status: 'pending', expiresAt: now - 5_000, target: { nodeId: 'n-0007' } },
     ],
   });
   await store.saveRun('p-s1', { id: 'r-lead', projectId: 'p-s1', role: 'lead', status: 'completed', startedAt: generation });
-  for (const [id, commit] of [['n-0001', COMMIT_1], ['n-0002', COMMIT_2], ['n-0003', COMMIT_3]]) {
+  const parentEntries = [
+    ['n-0001', COMMIT_1],
+    ['n-0002', COMMIT_2],
+    ['n-0003', COMMIT_3],
+    ['n-0004', 'e'.repeat(40)],
+    ['n-0005', 'f'.repeat(40)],
+    ['n-0006', '1'.repeat(40)],
+  ];
+  for (const [id, commit] of parentEntries) {
     await store.saveNode('p-s1', {
       id, projectId: 'p-s1', status: 'completed', rev: 1, title: `Branch ${id}`, prompt: `run ${id}`,
       execution: DEFAULT_EXEC, needs: {}, git: { branch: `dshex/p-s1/${id}`, headCommit: commit },
       report: { success: true, summary: `${id} ok` }, timestamps: { createdAt: 1, completedAt: 2 },
     });
   }
-  const merge3 = {
-    id: 'n-0004', projectId: 'p-s1', kind: 'merge', status: 'proposed', rev: 1,
-    parentId: 'n-0001', parentIds: ['n-0001', 'n-0002', 'n-0003'],
-    title: 'Merge 3 branches', prompt: 'Combine A, B, and C cleanly.',
+  const allParentIds = parentEntries.map(([id]) => id);
+  const merge6 = {
+    id: 'n-0007', projectId: 'p-s1', kind: 'merge', status: 'proposed', rev: 1,
+    parentId: 'n-0001', parentIds: allParentIds,
+    title: 'Merge 6 branches', prompt: 'Combine all 6 branches cleanly.',
     createdBy: 'lab-lead', createdByRunId: 'r-lead', proposal: { runId: 'r-lead' },
     execution: DEFAULT_EXEC, needs: {}, cpuOnly: true, timeboxMs: 10 * 60_000,
-    git: { branch: 'dshex/p-s1/n-0004', baseCommit: COMMIT_1 }, timestamps: { createdAt: 4 },
+    git: { branch: 'dshex/p-s1/n-0007', baseCommit: COMMIT_1 }, timestamps: { createdAt: 4 },
   };
-  await store.saveNode('p-s1', merge3);
+  await store.saveNode('p-s1', merge6);
   kernel.load('p-s1');
 
-  // Expired dispute/appeal do not block canAutoApprove; 3-parent non-sandbox DSH merge passes, 5-parent fails.
+  // Expired dispute/appeal do not block canAutoApprove; 6-parent non-sandbox DSH merge passes;
+  // missing parent, mismatched parentId, duplicate parentId, or high risk still fails.
   const project = store.getProject('p-s1');
   const nodes = store.listNodes('p-s1');
-  assert.equal(canAutoApprove(project, merge3, nodes), true);
-  assert.equal(canAutoApprove(project, { ...merge3, parentIds: ['n-0001', 'n-0002', 'n-0003', 'n-x', 'n-y'] }, nodes), false);
-  assert.equal(canAutoApprove(project, { ...merge3, risk: 'high' }, nodes), false);
+  assert.equal(canAutoApprove(project, merge6, nodes), true);
+  assert.equal(canAutoApprove(project, { ...merge6, parentIds: [...allParentIds, 'n-missing'] }, nodes), false);
+  assert.equal(canAutoApprove(project, { ...merge6, parentIds: ['n-0001', 'n-0001'] }, nodes), false);
+  assert.equal(canAutoApprove(project, { ...merge6, parentId: 'n-0001', parentIds: ['n-0002', 'n-0003'] }, nodes), false);
+  assert.equal(canAutoApprove(project, { ...merge6, risk: 'high' }, nodes), false);
 
   // sweepExpiredGovernanceGates settles expired dispute + intent while preserving active dispute.
   const swept = await sweepExpiredGovernanceGates({ kernel, project, now });
@@ -103,7 +115,7 @@ test('S1: safe 3-parent DSH merge auto-approves & seals all 3 parents, expired d
   assert.equal(refreshed.disputes.find((d) => d.id === 'd-active').status, 'pending');
   assert.equal(refreshed.intents.find((i) => i.id === 'i-expired').status, 'expired');
 
-  // approveProposal seals all 3 parents cleanly.
+  // approveProposal seals all 6 parents cleanly, and createMergeNode also allows >= 5 parents.
   const tagged = [];
   const deps = {
     store, kernel, requireProject: () => store.getProject('p-s1'), persistEvent: async () => {},
@@ -115,34 +127,44 @@ test('S1: safe 3-parent DSH merge auto-approves & seals all 3 parents, expired d
     })),
   };
   const branches = createBranches({ ...deps, ...createProposals(deps) });
-  await branches.approveProposal('p-s1', 'n-0004', { generation, isCurrent: () => true });
-  assert.equal(store.getNode('p-s1', 'n-0004').status, 'planned');
-  assert.equal(tagged.length, 3, 'all 3 merge parents must be sealed');
+  await branches.approveProposal('p-s1', 'n-0007', { generation, isCurrent: () => true });
+  assert.equal(store.getNode('p-s1', 'n-0007').status, 'planned');
+  assert.equal(tagged.length, 6, 'all 6 merge parents must be sealed');
+  const created5 = await branches.createMergeNode('p-s1', { parentIds: allParentIds.slice(0, 5), title: 'Join 5 branches', cpuOnly: true });
+  assert.equal(created5.node.parentIds.length, 5);
 
   // Policy-forbidden merge proposal (mergePolicy.allowed=false) is recognized as drifted & archived cleanly.
-  const forbiddenMerge = { ...merge3, id: 'n-0005', status: 'proposed', rev: 1 };
+  const forbiddenMerge = { ...merge6, id: 'n-0009', status: 'proposed', rev: 1 };
   await store.saveNode('p-s1', forbiddenMerge);
   const pForbid = { ...store.getProject('p-s1'), config: { ...store.getProject('p-s1').config, mergePolicy: { allowed: false } } };
   await store.saveProject(pForbid);
   kernel.load('p-s1');
-  assert.equal(isConfigDriftedProposal(store.getProject('p-s1'), store.getNode('p-s1', 'n-0005'), store.listNodes('p-s1')), true);
+  assert.equal(isConfigDriftedProposal(store.getProject('p-s1'), store.getNode('p-s1', 'n-0009'), store.listNodes('p-s1')), true);
   const archived = await archiveConfigDriftedProposals({ kernel, project: store.getProject('p-s1'), nodes: store.listNodes('p-s1') });
-  assert.deepEqual(archived, ['n-0005']);
+  assert.deepEqual(archived, ['n-0009']);
 
-  // Active high-risk proposal still triggers awaitingConfirmation with read-only triage brief naming the gate.
-  for (const id of ['n-0001', 'n-0002', 'n-0003']) {
+  // Active high-risk proposal still triggers awaitingConfirmation with read-only triage brief naming the gate,
+  // and notifyChange clears the stale waiting postmortem on wake.
+  for (const [id] of parentEntries) {
     const row = store.getNode('p-s1', id);
     await store.saveNode('p-s1', { ...row, review: { reviewedHeadCommit: row.git.headCommit } });
   }
   await store.saveNode('p-s1', {
-    ...store.getNode('p-s1', 'n-0004'),
+    ...store.getNode('p-s1', 'n-0007'),
     status: 'completed',
     git: { headCommit: COMMIT_3 },
     review: { reviewedHeadCommit: COMMIT_3 },
     report: { success: true },
   });
   await store.saveNode('p-s1', {
-    id: 'n-0006', projectId: 'p-s1', status: 'proposed', rev: 1, parentId: 'n-0004',
+    ...store.getNode('p-s1', created5.node.id),
+    status: 'completed',
+    git: { headCommit: COMMIT_2 },
+    review: { reviewedHeadCommit: COMMIT_2 },
+    report: { success: true },
+  });
+  await store.saveNode('p-s1', {
+    id: 'n-0010', projectId: 'p-s1', status: 'proposed', rev: 1, parentId: 'n-0007',
     title: 'High risk edit', prompt: 'Dangerous change', risk: 'high',
     createdBy: 'lab-lead', createdByRunId: 'r-lead', proposal: { runId: 'r-lead', risk: 'high' },
     execution: DEFAULT_EXEC, needs: {}, cpuOnly: true, timeboxMs: 600_000, git: { baseCommit: COMMIT_3 },
@@ -157,7 +179,7 @@ test('S1: safe 3-parent DSH merge auto-approves & seals all 3 parents, expired d
     dispatchOnce: async () => ({ started: 0, skipped: [] }),
     orchestrator: {
       step: async () => ({ created: [], started: [], errors: [] }),
-      autonomousReview: async () => ({ action: 'continue', sourceId: 'n-0004', reason: 'keep going', runId: 'r1' }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: 'n-0007', reason: 'keep going', runId: 'r1' }),
     },
   });
   t.after(() => auto.dispose());
@@ -165,8 +187,10 @@ test('S1: safe 3-parent DSH merge auto-approves & seals all 3 parents, expired d
   await auto.tick();
   assert.equal(auto.statusOf('p-s1').status, 'waiting');
   assert.equal(auto.statusOf('p-s1').pauseReason, 'awaitingConfirmation');
-  assert.match(auto.statusOf('p-s1').postmortem?.briefText ?? '', /n-0006\[high-risk\]/);
-  assert.ok(notices.some((n) => n.ev === 'auto/waiting' && /n-0006\[high-risk\]/.test(n.d?.note ?? '')));
+  assert.match(auto.statusOf('p-s1').postmortem?.briefText ?? '', /n-0010\[high-risk\]/);
+  assert.ok(notices.some((n) => n.ev === 'auto/waiting' && /n-0010\[high-risk\]/.test(n.d?.note ?? '')));
+  auto.notifyChange('p-s1');
+  assert.equal(auto.statusOf('p-s1').postmortem, null, 'non-probe wake clears stale waiting postmortem');
 });
 
 test('S2: container cold recovery reclaims labeled orphan containers and verifies clean, plus remote orphan partition tracker', async (t) => {
@@ -448,9 +472,14 @@ test('S3: merge conflict decomposition anchors to bestNodeId, opt-in artifact pr
   const symLock = join(repoDir, '.git', 'HEAD.lock');
   await symlink(outsideLock, symLock);
   assert.equal((await reclaimStaleGitLock({ lockPath: symLock, repoOrWorktreePath: repoDir, staleMs: 120_000, now: nowMs, hasLiveGitProcess: async () => false })).reason, 'not_regular_file');
-  // Genuine stale regular .git/index.lock with no live git process -> reclaimed!
+  // Genuine stale regular .git/index.lock with no live git process -> reclaimed (both absolute & relative lockPath)!
   const okReclaim = await reclaimStaleGitLock({ lockPath: lockFile, repoOrWorktreePath: repoDir, staleMs: 120_000, now: nowMs, hasLiveGitProcess: async () => false });
   assert.equal(okReclaim.reclaimed, true);
+  await assert.rejects(() => access(lockFile));
+  await writeFile(lockFile, '');
+  await utimes(lockFile, oldDate, oldDate);
+  const okRel = await reclaimStaleGitLock({ lockPath: '.git/index.lock', repoOrWorktreePath: repoDir, staleMs: 120_000, now: nowMs, hasLiveGitProcess: async () => false });
+  assert.equal(okRel.reclaimed, true);
   await assert.rejects(() => access(lockFile));
 });
 
@@ -492,6 +521,17 @@ test('S4: livelock detector catches repetitive fake-alive loops, resets on WIP c
     detector.observe(diverse[i], t0 + i * 60_000);
   }
   assert.equal(detector.check(t0 + diverse.length * 60_000).livelocked, false);
+
+  // Framing events (step/start, step/end, reasoning/message) & multi-file read/edit args without `command`
+  // must NEVER cause false-positive livelock kills.
+  const framingDetector = createLivelockDetector({ windowMs: 10 * 60_000, minEvents: 12 });
+  const tFrame = start + 40 * 60_000;
+  for (let i = 0; i < 20; i += 1) {
+    framingDetector.observe({ type: 'step/start', data: {} }, tFrame + i * 40_000);
+    framingDetector.observe({ type: 'tool/call', data: { name: 'read', args: { path: `src/file_${String.fromCharCode(97 + (i % 10))}.py` } } }, tFrame + i * 40_000 + 1000);
+    framingDetector.observe({ type: 'step/end', data: {} }, tFrame + i * 40_000 + 2000);
+  }
+  assert.equal(framingDetector.check(tFrame + 20 * 40_000).livelocked, false);
 
   // windowMs: 0 disables detection completely.
   const disabled = createLivelockDetector({ windowMs: 0 });

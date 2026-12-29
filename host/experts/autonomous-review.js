@@ -134,8 +134,8 @@ function buildSnapshot(project, store, input) {
       parentIds: Array.isArray(source.parentIds) ? [...source.parentIds] : [],
       conflictFiles: list(source.merge?.conflictSummary?.conflictFiles ?? source.merge?.conflictFiles, 20).map((f) => text(f, 200)),
       conflictedParent: source.merge?.conflictSummary?.conflictedParent ?? source.merge?.conflictedParent ?? null,
-      mergedParents: list(source.merge?.conflictSummary?.mergedParents ?? source.merge?.mergedParents, 8),
-      missingParents: list(source.merge?.conflictSummary?.missingParents ?? source.merge?.missingParents, 8),
+      mergedParents: list(source.merge?.conflictSummary?.mergedParents ?? source.merge?.mergedParents, 32),
+      missingParents: list(source.merge?.conflictSummary?.missingParents ?? source.merge?.missingParents, 32),
       parents: (Array.isArray(source.parentIds) ? source.parentIds : []).map((pid) => {
         const p = store.getNode(project.id, pid);
         if (!p) return { id: pid };

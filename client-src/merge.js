@@ -153,7 +153,7 @@ function MergeSection({ node, nodes, busy, onFinish, t }) {
   );
 }
 
-/** Create a merge node from 2..4 completed parents. */
+/** Create a merge node from 2 or more completed parents. */
 function MergeCreateModal({ project, nodes, initialNodeId, onClose, onSubmit, modelOptions, modelProviders, t }) {
   const completed = asArray(nodes).filter((node) => nodeStatusOf(node) === 'completed' && !nodeIsMergeOf(node) && !nodeIsGpuJobOf(node));
   const [selected, setSelected] = React.useState(
@@ -177,13 +177,12 @@ function MergeCreateModal({ project, nodes, initialNodeId, onClose, onSubmit, mo
     setError('');
     setSelected((previous) => {
       if (previous.indexOf(id) >= 0) return previous.filter((entry) => entry !== id);
-      if (previous.length >= 4) return previous;
       return previous.concat([id]);
     });
   };
   const submit = async () => {
     if (submitting) return;
-    if (selected?.length < 2 || selected?.length > 4) {
+    if (selected?.length < 2) {
       setError(t('ws.merge.required.parents'));
       return;
     }
@@ -229,7 +228,7 @@ function MergeCreateModal({ project, nodes, initialNodeId, onClose, onSubmit, mo
           h(
             'span',
             { className: 'rl-label' },
-            t('ws.merge.parents') + ' · ' + t('ws.merge.selected', { count: selected?.length, max: 4 }),
+            t('ws.merge.parents') + ' · ' + t('ws.merge.selected', { count: selected?.length, max: completed.length }),
           ),
           completed.length === 0
             ? h('p', { className: 'rl-hint' }, t('ws.merge.required.parents'))

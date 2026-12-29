@@ -220,7 +220,7 @@ export const AGENT_TOOL_PARAMETERS = {
           ],
           description: 'node resource needs as {"gpu":2,"machines":2} or [{"key":"gpu","amount":2}]',
         },
-        parentIds: { type: 'array', items: { type: 'string' }, description: 'for create_merge: 2..4 completed parent node ids' },
+        parentIds: { type: 'array', items: { type: 'string' }, description: 'for create_merge: 2 or more completed parent node ids' },
         summary: { type: 'string', description: 'for finish_merge: merge summary' },
         remote: { type: 'string', description: 'for push_project: remote name, default origin' },
         command: { type: 'string', description: 'for gpu_job_run: deterministic GPU shell command to run inside the node worktree' },

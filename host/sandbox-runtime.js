@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { attemptKey as keyOf, applyUsage, closeAttempt, deadlinePassed, isTerminal, lifecycleFault,
   notifyTerminal, openAttempt, sameOwner, scopeOf, settleAttempt, stopStatus } from './runtime/attempt-lifecycle.js';
-import { ACTIVITY_WRITE_INTERVAL_MS, DEFAULT_EXPERIMENT_STALL_MS, experimentAttemptStalled, isTurnActivityEvent, turnIdOf } from './runtime/activity.js';
+import { ACTIVITY_WRITE_INTERVAL_MS, DEFAULT_EXPERIMENT_STALL_MS, DEFAULT_LIVELOCK_WINDOW_MS, createLivelockDetector, experimentAttemptStalled, isTurnActivityEvent, turnIdOf } from './runtime/activity.js';
 import { isDeepStrictEqual } from 'node:util';
 import { sandboxAdmissionBlock, unusedSandboxPermit } from './sandbox-state.js';
 import { cleanupCandidate, reviewedRelease } from './sandbox-reconciliation.js';
@@ -555,6 +555,16 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       entry.anchor = anchor; entry.anchorNode = clone(current.node);
       current = running(entry);
       entry.workerStarted = true;
+      const rawLivelockMs = current.project?.config?.auto?.livelockWindowMs;
+      const isAutoProject = current.project?.mode === 'auto' && current.project?.autoState?.strategy === 'autonomous';
+      const livelockWindowMs = rawLivelockMs === 0
+        ? 0
+        : (Number.isFinite(Number(rawLivelockMs)) && Number(rawLivelockMs) > 0
+          ? Number(rawLivelockMs)
+          : (isAutoProject ? DEFAULT_LIVELOCK_WINDOW_MS : 0));
+      if (livelockWindowMs > 0) {
+        entry.livelock = createLivelockDetector({ windowMs: livelockWindowMs });
+      }
       const sandboxOnDemand = supportsOnDemandGpu(current.project?.config, current.node?.execution, current.node?.kind ?? 'experiment')
         && current.node?.cpuOnly !== true
         && Number(current.node?.sandbox?.gpuCount ?? 0) === 0;
@@ -701,6 +711,7 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
   }
   async function recordActivity(entry, event, now = clock()) {
     if (disposed || entry.phase !== 'running') return false;
+    entry.livelock?.observe(event, now);
     // Update activity in memory ONLY while the sandbox is running. Writing
     // node/activity increments node.rev outside sandbox-backend's serialized RPC
     // lanes and trips SANDBOX_CAS on in-flight status/exec/read/write RPCs.
@@ -791,6 +802,17 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
           Number(current.node.timestamps?.startedAt ?? 0),
           Number(entry.lastActivityAt ?? 0),
         ) || (current.node.timestamps?.lastActivityAt ?? current.node.timestamps?.startedAt);
+        if (entry.phase === 'running' && !hasPendingOp && entry.livelock) {
+          const liveCheck = entry.livelock.check(clock());
+          if (liveCheck.livelocked) {
+            const spanMinutes = Math.max(1, Math.round((liveCheck.spanMs ?? DEFAULT_LIVELOCK_WINDOW_MS) / 60_000));
+            pendingKills.push(terminateEntry(entry, 'timeout', {
+              code: 'worker_livelocked',
+              message: `sandbox worker repeated the same no-progress pattern for ${spanMinutes} min (${liveCheck.count} events, ${liveCheck.unique} distinct signature(s), ratio=${liveCheck.ratio}) and was terminated`,
+            }).catch((error) => lifecycleFault('sandbox-livelock', error, entry)));
+            continue;
+          }
+        }
         if (stallMs > 0 && entry.phase === 'running' && !hasPendingOp && experimentAttemptStalled({
           kind: current.node.kind,
           phase: entry.phase,
