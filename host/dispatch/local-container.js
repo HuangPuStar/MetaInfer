@@ -35,9 +35,10 @@ export function containerRuntime(execution, env = process.env) {
 // Use the binary and unguessable name from this call's original argv. A
 // revoked worker signal must not abort its own cleanup. --rm can win the race,
 // so an authoritative empty listing is required even if `rm` returned nonzero.
-export async function removeOwnedContainer(subprocess, runtime, name) {
+export async function removeOwnedContainer(subprocess, runtime, name, { timeoutMs = 15_000 } = {}) {
   check(RUNTIMES.has(runtime) && NAME_RE.test(name) && name.startsWith('metainfer-'), 'Invalid cleanup identity.');
-  const signal = AbortSignal.timeout(8000);
+  const safeTimeout = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Math.round(Number(timeoutMs)) : 15_000;
+  const signal = AbortSignal.timeout(safeTimeout);
   const spawn = args => subprocess.spawn({argv:[runtime,...args], cwd:'/', signal, graceMs:500,
     stdio:{stdin:'ignore',stdout:{maxBytes:4096},stderr:{maxBytes:4096}}});
   await spawn(['rm','-f',name]).done;

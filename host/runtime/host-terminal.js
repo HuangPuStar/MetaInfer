@@ -8,6 +8,7 @@ import { probeMergeCommit as probeMergeCommitWithGit, verifyCommittedFilesNoConf
 import { applyUsage, closeAttempt, isTerminal, lifecycleFault, notifyTerminal, settleAttempt, stopStatus } from './attempt-lifecycle.js';
 import { verifyHostCleanup } from './host-cleanup.js';
 import { parentAttemptGpuJobBlockers } from './gpu-job-node.js';
+import { DEFAULT_GPU_JOB_SETTLE_WAIT_MS } from './gpu-job-exec.js';
 
 const hostCopy = structuredClone;
 export function createHostTerminal({ ctx, store, kernel, lifetime, git, hostAdmission, onTerminated, hostNode, hostLive, hostChange,
@@ -48,7 +49,8 @@ export function createHostTerminal({ ctx, store, kernel, lifetime, git, hostAdmi
         }
         if (typeof runner.waitNodeJobsSettled === 'function') {
           try {
-            const waitRes = await runner.waitNodeJobsSettled(entry.projectId, entry.nodeId, 3_500);
+            const waitBudgetMs = Math.max(DEFAULT_GPU_JOB_SETTLE_WAIT_MS, Number(runner.settleWaitMs) || 0);
+            const waitRes = await runner.waitNodeJobsSettled(entry.projectId, entry.nodeId, waitBudgetMs);
             if (waitRes?.settled !== true) {
               gpuLeftover.push('on-demand GPU child job did not finish settling within cleanup timeout');
             }

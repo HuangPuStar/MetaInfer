@@ -16,6 +16,7 @@ import { ACTIVITY_EVENT_TYPES, ACTIVITY_WRITE_INTERVAL_MS, DEFAULT_EXPERIMENT_ST
 import { attemptKey as keyOf, scopeOf as hostScope, sameOwner, deadlinePassed, lifecycleFault } from './runtime/attempt-lifecycle.js';
 import { createHostLaunch } from './runtime/launch-lifecycle.js';
 import { createHostTerminal } from './runtime/host-terminal.js';
+import { DEFAULT_GPU_JOB_SETTLE_WAIT_MS } from './runtime/gpu-job-exec.js';
 import { createMergeLifecycle } from './runtime/merge-lifecycle.js';
 import { createReservationLifecycle } from './runtime/reservation-lifecycle.js';
 import { createRetryLifecycle } from './runtime/retry-lifecycle.js';
@@ -271,7 +272,8 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     }
     const activation = entry.activation;
     if (activation?.dispose) {
-      const res = await boundedCall(() => activation.dispose(), 'dispose-activation', entry, 5_000);
+      const disposeBudgetMs = Math.max(DEFAULT_GPU_JOB_SETTLE_WAIT_MS, Number(gpuJobRunner?.settleWaitMs) || 0);
+      const res = await boundedCall(() => activation.dispose(), 'dispose-activation', entry, disposeBudgetMs);
       if (!res.ok && !entry.activationSettled) {
         // Yield once so a synchronous activation.result settlement emitted right before dispose() threw is observed.
         await new Promise((resolve) => setImmediate(resolve));

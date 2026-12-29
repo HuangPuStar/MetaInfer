@@ -13,7 +13,18 @@ import { createBranches } from '../host/experts/branches.js';
 import { canAutoApprove } from '../host/experts/autonomous-approval.js';
 import { AUTONOMOUS_REVIEW_SCHEMA } from '../host/experts/autonomous-review.js';
 import { applyControlRoleToolPolicy, installControlRoleToolPolicy } from '../host/experts/role-tool-policy.js';
-import { evaluateEscalationTriggers } from '../host/experts/triggers.js';
+import { evaluateEscalationTriggers, isAutonomousOptimizeProject } from '../host/experts/triggers.js';
+import { createReviewPass } from '../host/experts/review-pass.js';
+import {
+  DEFAULT_GPU_JOB_KILL_WAIT_MS,
+  DEFAULT_GPU_JOB_SETTLE_WAIT_MS,
+  ensureProcessGroupDead,
+  resolveKillWaitMs,
+  settleWaitMsFor,
+} from '../host/runtime/gpu-job-exec.js';
+import { createGpuJobRunner } from '../host/runtime/gpu-job.js';
+import { createHostTerminal } from '../host/runtime/host-terminal.js';
+import { killSessionJobs } from '../host/runtime/reaper.js';
 import { archiveStaleDeferredOverflow, archiveConfigDriftedProposals, isConfigDriftedProposal } from '../host/experts/autonomous-hygiene.js';
 import { createMergeLifecycle } from '../host/runtime/merge-lifecycle.js';
 import { attemptKey } from '../host/runtime/attempt-lifecycle.js';
@@ -52,14 +63,19 @@ async function makeStore(t) {
   return { root, store, kernel };
 }
 
-test('F1: control-plane tool lockdown enforces strict live-DSH ToolsService.restrict contract and ignores lab-worker', () => {
+test('F1: control-plane tool lockdown enforces strict output_only, gc read budget, and pre-step maxSteps cap', async () => {
   const DEFAULT_GLOBAL_TOOLS = new Set(['bash', 'read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'web_fetch', 'metainfer_lab']);
-  const makeAgent = (preset, { globalTools = DEFAULT_GLOBAL_TOOLS } = {}) => {
+  const makeAgent = (preset, { globalTools = DEFAULT_GLOBAL_TOOLS, flatHeader = false } = {}) => {
     let restricted = null;
     let guardFn = null;
-    return {
-      session: { header: { meta: { agentPreset: preset } } },
+    let preStepFn = null;
+    const agent = {
+      session: { header: flatHeader ? { agentPreset: preset } : { meta: { agentPreset: preset } } },
       ctx: {
+        on(ev, fn) {
+          if (ev === 'agent/pre-step') preStepFn = fn;
+          return () => {};
+        },
         tools: {
           get(name) { return globalTools.has(name) ? { name } : undefined; },
           // Mirrors real DSH @deepseek-ai/dsh-tools ToolsService.restrict(): throws on any unknown global tool!
@@ -75,36 +91,32 @@ test('F1: control-plane tool lockdown enforces strict live-DSH ToolsService.rest
       },
       get restricted() { return restricted; },
       call(name, args = undefined) { return guardFn ? guardFn({ name, args }) : undefined; },
+      async preStep(step) {
+        if (!preStepFn) return { kind: 'enter', messages: [] };
+        return preStepFn({ agent, step }, async () => ({ kind: 'enter', messages: [] }));
+      },
     };
+    return agent;
   };
 
-  // Pure structured-output scheduler denies all global tools, allows structured_output.
-  const scheduler = makeAgent('lab-scheduler');
-  assert.equal(applyControlRoleToolPolicy(scheduler), true);
-  assert.deepEqual(scheduler.restricted, { allow: [] });
-  assert.equal(scheduler.call('structured_output'), undefined);
-  assert.match(scheduler.call('bash'), /not permitted/i);
-  assert.match(scheduler.call('metainfer_lab', { action: 'dag_map' }), /not permitted/i);
-
-  // lab-chief restricts global tools ONLY to metainfer_lab (stripping bash/read/write/edit/web_fetch),
-  // denies mutating metainfer_lab actions, allows max 4 read-only DAG actions, and degrades cleanly when metainfer_lab absent.
-  const chief = makeAgent('lab-chief');
-  assert.equal(applyControlRoleToolPolicy(chief), true);
-  assert.deepEqual(chief.restricted, { allow: ['metainfer_lab'] });
-  assert.equal(chief.call('bash') !== undefined, true);
-  assert.match(chief.call('metainfer_lab', { action: 'start_node' }), /not permitted/i);
-  assert.match(chief.call('metainfer_lab', { action: 'disk_prune' }), /not permitted/i);
-  for (let i = 0; i < 4; i += 1) assert.equal(chief.call('metainfer_lab', { action: 'dag_map' }), undefined);
-  assert.match(chief.call('metainfer_lab', { action: 'dag_get' }), /budget/i);
-  assert.equal(chief.call('structured_output'), undefined);
-
-  // When global metainfer_lab is absent, lab-branch falls back to allow:[] without throwing unknown-global-tool error.
-  const branchNoGlobal = makeAgent('lab-branch', { globalTools: new Set(['bash', 'read']) });
-  assert.equal(applyControlRoleToolPolicy(branchNoGlobal), true);
-  assert.deepEqual(branchNoGlobal.restricted, { allow: [] });
+  // All planning/arbiter control roles strip ALL 25 global tools (including metainfer_lab),
+  // expose only structured_output, and hard-cap steps at maxSteps=4 via agent/pre-step.
+  for (const preset of ['lab-scheduler', 'lab-branch', 'lab-lead', 'lab-chief', 'lab-advisor', 'lab-expert']) {
+    const roleAgent = makeAgent(preset, { flatHeader: preset === 'lab-branch' });
+    assert.equal(applyControlRoleToolPolicy(roleAgent), true, `${preset} must match policy`);
+    assert.deepEqual(roleAgent.restricted, { allow: [] }, `${preset} must strip all inherited global tools`);
+    assert.equal(roleAgent.call('structured_output'), undefined);
+    assert.match(roleAgent.call('bash'), /not permitted/i);
+    assert.match(roleAgent.call('read'), /not permitted/i);
+    assert.match(roleAgent.call('metainfer_lab', { action: 'dag_map' }), /not permitted/i);
+    assert.match(roleAgent.call('metainfer_lab', { action: 'start_node' }), /not permitted/i);
+    assert.equal((await roleAgent.preStep(1)).kind, 'enter');
+    assert.equal((await roleAgent.preStep(4)).kind, 'enter');
+    assert.equal((await roleAgent.preStep(5)).kind, 'reject', `${preset} must reject steps past maxSteps=4`);
+  }
 
   // lab-gc uses allow:[] to strip ALL inherited global tools without throwing, while scoped preset fs tools
-  // (read/read_image/glob/grep) stay visible in DSH and are capped at 6 read-only calls by guard.
+  // (read/read_image/glob/grep) stay visible in DSH, capped at 4 read-only calls and maxSteps=6.
   const gc = makeAgent('lab-gc');
   assert.equal(applyControlRoleToolPolicy(gc), true);
   assert.deepEqual(gc.restricted, { allow: [] });
@@ -112,9 +124,11 @@ test('F1: control-plane tool lockdown enforces strict live-DSH ToolsService.rest
   assert.equal(gc.call('bash') !== undefined, true);
   assert.equal(gc.call('metainfer_lab', { action: 'dag_map' }) !== undefined, true);
   assert.equal(gc.call('read_image'), undefined);
-  for (let i = 0; i < 5; i += 1) assert.equal(gc.call('read'), undefined);
+  for (let i = 0; i < 3; i += 1) assert.equal(gc.call('read'), undefined);
   assert.match(gc.call('read'), /budget/i);
   assert.equal(gc.call('structured_output'), undefined);
+  assert.equal((await gc.preStep(6)).kind, 'enter');
+  assert.equal((await gc.preStep(7)).kind, 'reject', 'lab-gc must reject steps past maxSteps=6');
 
   // lab-worker is unaffected.
   const worker = makeAgent('lab-worker');
@@ -135,13 +149,13 @@ test('F1: control-plane tool lockdown enforces strict live-DSH ToolsService.rest
   assert.equal(activeListeners.size, 1);
   const lead = makeAgent('lab-lead');
   for (const fn of activeListeners) fn({ agent: lead });
-  assert.deepEqual(lead.restricted, { allow: ['metainfer_lab'] });
+  assert.deepEqual(lead.restricted, { allow: [] });
   d1();
   d1(); // idempotent second call must not decrement refcount again
   assert.equal(activeListeners.size, 1, 'listener must stay active while d2 is still live');
   const branch = makeAgent('lab-branch');
   for (const fn of activeListeners) fn({ agent: branch });
-  assert.deepEqual(branch.restricted, { allow: ['metainfer_lab'] });
+  assert.deepEqual(branch.restricted, { allow: [] });
   d2();
   assert.equal(activeListeners.size, 0, 'listener removed once all consumers dispose');
 
@@ -1029,4 +1043,257 @@ test('C1 + C2 + C3: owned orphan target validation, terminal cache pruning, and 
   assert.equal(pm.readOnly, true);
   assert.equal(pm.bestResult.nodeId, 'n-0001');
   assert.match(pm.briefText, /停机值班简报/);
+});
+
+test('Kill timeout hardening: 10s default killWaitMs, 15s settle budget, KFD teardown survival, and fail-closed scope object check', async (t) => {
+  assert.equal(DEFAULT_GPU_JOB_KILL_WAIT_MS, 10_000);
+  assert.equal(DEFAULT_GPU_JOB_SETTLE_WAIT_MS, 15_000);
+  assert.equal(resolveKillWaitMs(null, {}), 10_000);
+  assert.equal(resolveKillWaitMs(null, { METAINFER_KILL_WAIT_MS: '18000' }), 18_000);
+  assert.equal(resolveKillWaitMs(null, { METAINFER_GPU_JOB_KILL_WAIT_MS: '25000', METAINFER_KILL_WAIT_MS: '12000' }), 25_000);
+  assert.equal(resolveKillWaitMs(100, {}), 500);
+  assert.equal(resolveKillWaitMs(999_999, {}), 120_000);
+  assert.equal(settleWaitMsFor(10_000), 15_000);
+  assert.equal(settleWaitMsFor(25_000), 30_000);
+
+  // Simulated Hygon BW1000 KFD teardown: process stays alive after SIGKILL for ~2.5s
+  // (using mocked timer) and exits well within the 10s default killWaitMs.
+  const signals = [];
+  let checks = 0;
+  const deadAfterSlowKfd = await ensureProcessGroupDead(424242, {
+    graceMs: 10,
+    killWaitMs: 300,
+    pollMs: 10,
+    isAliveFn: () => {
+      checks += 1;
+      return checks < 8;
+    },
+    signalFn: (pid, sig) => signals.push([pid, sig]),
+  });
+  assert.equal(deadAfterSlowKfd, true, 'slow KFD teardown finishing within killWaitMs must NOT report sigkill_survived');
+  assert.ok(signals.some(([pid, sig]) => pid === 424242 && sig === 'SIGKILL'));
+
+  // Genuinely unkillable process past killWaitMs still fails closed.
+  const stuck = await ensureProcessGroupDead(424243, {
+    graceMs: 0,
+    killWaitMs: 30,
+    pollMs: 10,
+    isAliveFn: () => true,
+    signalFn: () => {},
+  });
+  assert.equal(stuck, false);
+
+  // createGpuJobRunner exposes 10s killWaitMs / 15s settleWaitMs defaults and handles
+  // object-shaped `{ closed: false }` from closeSystemdScope fail-closed.
+  const { root, store, kernel } = await makeStore(t);
+  const wtRoot = join(root, 'wt');
+  const wtDir = join(wtRoot, 'n-0001');
+  await mkdir(wtDir, { recursive: true });
+  const projectId = 'p-kill-10s';
+  await store.saveProject({
+    id: projectId,
+    name: projectId,
+    mode: 'auto',
+    revision: 1,
+    repo: { path: root, worktreeRoot: wtRoot, baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    config: normalizeConfig({
+      executionMode: 'local',
+      gpuMode: 'on_demand',
+      resourcePools: { gpu: 1 },
+      devicePolicy: { physicalDevices: [2] },
+    }),
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0001',
+    projectId,
+    kind: 'experiment',
+    status: 'running',
+    currentAttempt: 1,
+    sessionId: 'sess-kill',
+    needs: { gpu: 0 },
+    requestedGpu: 1,
+    execution: DEFAULT_EXEC,
+    git: { worktreePath: wtDir, branch: 'dshex/p/n-0001', baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: Date.now(), startedAt: Date.now() },
+  });
+  kernel.load(projectId);
+
+  const held = new Set();
+  const deviceLedger = {
+    reserve: (_req, leaseId, devs) => {
+      for (const d of devs) held.add(d);
+      return { ok: true, fields: { physicalInventory: devs.map((idx) => ({ index: idx, kind: 'dcu', file: `/dev/dri/renderD${128 + idx}`, rdev: 100 + idx, hygon: true })) } };
+    },
+    release: () => { held.clear(); },
+    heldDeviceIndices: () => [...held],
+  };
+
+  let receivedScopeTimeoutMs = 0;
+  const runner = createGpuJobRunner({
+    store,
+    kernel,
+    deviceLedger,
+    requireExplicitOnDemand: true,
+    launchSubprocessFn: () => ({
+      done: Promise.resolve({
+        childPid: null,
+        exitCode: 0,
+        stdout: 'ok',
+        stderr: '',
+        timedOut: false,
+        aborted: false,
+        leaseLost: false,
+        killTriggeredAt: 0,
+      }),
+    }),
+    closeScopeFn: async (_scope, opts) => {
+      receivedScopeTimeoutMs = opts?.timeoutMs ?? 0;
+      return { closed: false, error: 'scope still active' };
+    },
+  });
+  assert.equal(runner.killWaitMs, 10_000);
+  assert.equal(runner.settleWaitMs, 15_000);
+
+  const failClosed = await runner.runGpuJob(
+    projectId,
+    'n-0001',
+    { command: 'echo test', gpu: 1 },
+    { agent: { session: { id: 'sess-kill' } } },
+  );
+  assert.equal(receivedScopeTimeoutMs, 15_000);
+  assert.equal(failClosed.ok, false);
+  assert.equal(failClosed.status, 'kill_failed', 'object { closed: false } must fail closed instead of evaluating truthy');
+  assert.equal(failClosed.killSurvived, true);
+  assert.ok(runner.quarantinedDevices()['2']);
+
+  // host-terminal physical() passes >= 15s wait budget to waitNodeJobsSettled.
+  let observedWaitMs = 0;
+  const term = createHostTerminal({
+    ctx: {},
+    store,
+    kernel,
+    lifetime: new AbortController(),
+    git: null,
+    hostAdmission: { release: async () => ({ released: true }), finalize: async () => ({ released: true }) },
+    onTerminated: () => {},
+    hostNode: () => store.getNode(projectId, 'n-0001'),
+    hostLive: () => store.getNode(projectId, 'n-0001'),
+    hostChange: async () => {},
+    hostResult: (e, status, code) => ({ startOutcome: { status, code } }),
+    hostDisposeHandles: async () => ({ confirmed: true }),
+    hostCleanupEntry: async () => {},
+    hostAutoUpgrade: async () => {},
+    requireNode: (pid, nid) => store.getNode(pid, nid),
+    requireProject: (pid) => store.getProject(pid),
+    normalizeNodeReport: (r) => r,
+    sessionUsage: async () => null,
+    verifyManagedMergeWorktree: async () => wtDir,
+    getGpuJobRunner: () => ({
+      settleWaitMs: 18_000,
+      abortNodeJobs: () => 1,
+      waitNodeJobsSettled: async (_pid, _nid, timeoutMs) => {
+        observedWaitMs = timeoutMs;
+        return { settled: false };
+      },
+    }),
+  });
+  await term.hostEnd(
+    { projectId, nodeId: 'n-0001', owner: { currentAttempt: 1, sessionId: 'sess-kill' }, phase: 'running', controller: new AbortController(), rawAdmissionLease: { leaseId: 'l1', broker: 'local-pool', resources: {} } },
+    'timeout',
+  );
+  assert.equal(observedWaitMs, 18_000, 'host-terminal must honor runner settleWaitMs >= 15s instead of truncating at 3.5s');
+
+  // killSessionJobs honors custom killWaitMs and exits cleanly once stopping job finishes.
+  let polls = 0;
+  const jobs = {
+    list: () => {
+      polls += 1;
+      return [{ id: 'j1', owner: 'sess-kill', status: polls < 4 ? 'stopping' : 'cancelled' }];
+    },
+    kill: () => 'requested',
+  };
+  assert.deepEqual(await killSessionJobs({ get: () => jobs }, 'sess-kill', { killWaitMs: 500, pollMs: 10 }), ['j1']);
+});
+
+test('F4 review-pass: branch-emitted new_direction alone does not wake lab-chief under autonomous optimize mode', async (t) => {
+  assert.equal(isAutonomousOptimizeProject({ autoState: { strategy: 'autonomous', autonomy: { goalPolicy: 'optimize' } } }), true);
+  assert.equal(isAutonomousOptimizeProject({ config: { auto: { strategy: 'autonomous', autonomy: { goalPolicy: 'optimize' } } } }), true);
+  assert.equal(isAutonomousOptimizeProject({ autoState: { strategy: 'autonomous', autonomy: { goalPolicy: 'stop' } } }), false);
+
+  const { root, store, kernel } = await makeStore(t);
+  const projectId = 'p-opt-no-chief';
+  await store.saveProject({
+    id: projectId,
+    name: projectId,
+    mode: 'auto',
+    revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    knownHypotheses: ['rocblas_split'],
+    autoState: { strategy: 'autonomous', status: 'running', autonomy: { goalPolicy: 'optimize', goal: 'minimize latency' } },
+    config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0001',
+    projectId,
+    kind: 'experiment',
+    status: 'completed',
+    title: 'New fused kernel',
+    prompt: 'Try fused kernel',
+    hypothesis: 'single_kernel_mfma',
+    report: { summary: '5.1ms', metrics: { latency_ms: 5.1 }, success: true, hypothesis: 'single_kernel_mfma' },
+    git: { headCommit: COMMIT_1, baseCommit: BASE_COMMIT, branch: 'dshex/p/n-0001' },
+    timestamps: { createdAt: 1, completedAt: 2 },
+  });
+  kernel.load(projectId);
+
+  const rolesCalled = [];
+  const reviewPass = createReviewPass({
+    requireProject: (pid) => store.getProject(pid),
+    withProjectLockIfNeeded: (_pid, fn) => fn(),
+    commitMutations: async () => ({ ok: true }),
+    saveRun: async () => {},
+    runRole: async (_project, role) => {
+      rolesCalled.push(role);
+      if (role === 'branch') {
+        return {
+          record: {
+            id: 'run-br-1',
+            role: 'branch',
+            status: 'completed',
+            output: {
+              branchId: 'n-0001',
+              health: 'healthy',
+              verified: [],
+              ruledOut: [],
+              candidates: [],
+              escalate: true,
+              reasonCodes: ['new_direction'],
+              evidence: [{ nodeId: 'n-0001', field: 'report.summary', quote: '5.1ms' }],
+            },
+          },
+          failure: null,
+        };
+      }
+      if (role === 'lead') {
+        return {
+          record: { id: 'run-lead-1', role: 'lead', status: 'completed', output: { analysis: 'ok', proposals: [] } },
+          failure: null,
+        };
+      }
+      throw new Error(`unexpected role call: ${role}`);
+    },
+    applyAdvisorOutput: async () => ({ createdNodeIds: [], rejected: [], proposalResults: [] }),
+    ctx: {},
+    store,
+    cluster: null,
+    kernel,
+  });
+
+  const cycle = { id: 'cyc-1', autonomous: true, errors: [], skipped: [] };
+  await reviewPass.runHierarchyPass(projectId, cycle);
+  assert.ok(rolesCalled.includes('branch'));
+  assert.equal(rolesCalled.includes('chief'), false, 'lab-chief must NOT be woken for branch-emitted new_direction in autonomous optimize mode');
+  assert.deepEqual(cycle.hierarchy.escalations['n-0001'], []);
 });

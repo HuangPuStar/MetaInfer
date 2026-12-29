@@ -8,6 +8,7 @@
 import { readFile, readdir, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { sleep } from './activity.js';
+import { resolveKillWaitMs } from './gpu-job-exec.js';
 import { reportFault } from '../observability/faults.js';
 
 export function isAlive(pid) {
@@ -94,7 +95,7 @@ export async function terminatePids(pids) {
   }
 }
 
-export async function killSessionJobs(ctx, sessionId) {
+export async function killSessionJobs(ctx, sessionId, { killWaitMs = resolveKillWaitMs(), pollMs = 100 } = {}) {
   const jobs = ctx?.get?.('jobs');
   if (!jobs || typeof jobs.list !== 'function') return [];
   // DSH also returns unowned jobs to a scoped list(). Never cancel them.
@@ -108,23 +109,37 @@ export async function killSessionJobs(ctx, sessionId) {
       reportFault('runtime.kill-job', error);
     }
   }
-  // kill() only requests cancellation. A stopping producer still consumes a slot.
-  for (let i = 0; i < 20 && owned().length; i++) await sleep(100);
+  // kill() only requests cancellation. A stopping GPU producer (e.g. KFD
+  // VRAM teardown) can take several seconds before its process exits.
+  const safePollMs = Math.max(10, Number(pollMs) || 100);
+  const deadline = Date.now() + Math.max(0, killWaitMs);
+  while (owned().length && Date.now() < deadline) {
+    await sleep(Math.min(safePollMs, Math.max(1, deadline - Date.now())));
+  }
   if (owned().length) throw new Error('DSH job cancellation not yet confirmed');
   return killed;
 }
 
-export async function reapWorktree(worktreePath) {
+export async function reapWorktree(worktreePath, { killWaitMs = resolveKillWaitMs(), pollMs = 150 } = {}) {
   const reaper = reaperPlatform();
   const pids = await scanWorktreePids(worktreePath);
   await terminatePids(pids);
   if (pids.length > 0) {
-    // SIGKILL is asynchronous. Poll briefly instead of declaring a leftover
-    // that disappears a few seconds later (observed with a killed sglang
-    // process tree in the cancel path).
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      if (pids.every((pid) => !isAlive(pid))) break;
-      await sleep(150);
+    // SIGKILL is asynchronous; GPU/KFD teardown can take several seconds.
+    // Poll until every PID has exited or become a zombie instead of declaring
+    // a false leftover prematurely.
+    const safePollMs = Math.max(15, Number(pollMs) || 150);
+    const deadline = Date.now() + Math.max(0, killWaitMs);
+    while (Date.now() < deadline) {
+      let anyLive = false;
+      for (const pid of pids) {
+        if (isAlive(pid) && !(await isZombie(pid))) {
+          anyLive = true;
+          break;
+        }
+      }
+      if (!anyLive) break;
+      await sleep(Math.min(safePollMs, Math.max(1, deadline - Date.now())));
     }
   }
   const leftover = [];

@@ -78,8 +78,9 @@ export function deviceCommand(worktree, inventory, command, options = {}) {
 
 // A shell can exit before its children. Query only the random unit created by
 // this call, and never release its lease on a missing/ambiguous exit receipt.
-export async function closeScope(subprocess, scope) {
-  const signal = AbortSignal.timeout(8000);
+export async function closeScope(subprocess, scope, { timeoutMs = 15_000 } = {}) {
+  const safeTimeout = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Math.round(Number(timeoutMs)) : 15_000;
+  const signal = AbortSignal.timeout(safeTimeout);
   // DSH validates cwd even for absolute executables. Cleanup must also work
   // after a worktree has disappeared or has become inaccessible.
   const run = args => subprocess.spawn({argv:['/usr/bin/systemctl','--no-ask-password',...args,scope],cwd:'/',signal,graceMs:500,

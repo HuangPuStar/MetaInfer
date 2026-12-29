@@ -51,7 +51,7 @@ export function ownedOrphanTargetOf(node) {
   };
 }
 
-async function runQuick(subprocess, argv, timeoutMs = 8_000) {
+async function runQuick(subprocess, argv, timeoutMs = 15_000) {
   if (typeof subprocess?.spawn !== 'function') return { exitCode: -1, stdout: '', stderr: '' };
   const signal = AbortSignal.timeout(timeoutMs);
   const handle = subprocess.spawn({

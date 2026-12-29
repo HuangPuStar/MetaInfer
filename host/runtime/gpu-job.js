@@ -17,6 +17,7 @@ import { isAutoGenerationCurrent } from '../dispatch/project-request.js';
 import { isSandboxNode } from '../gc.js';
 import { deviceCommand } from '../dispatch/device-worker.js';
 import {
+  DEFAULT_GPU_JOB_GRACE_MS,
   buildChildEnv,
   closeSystemdScope,
   detectHardcodedGpuVisibility,
@@ -24,9 +25,11 @@ import {
   launchGpuSubprocess,
   pathWithin,
   processGroupAlive,
+  resolveKillWaitMs,
   scanCommandAndScripts,
   scrubJobSummary,
   scrubJobText,
+  settleWaitMsFor,
 } from './gpu-job-exec.js';
 import { createGpuJobLeaseManager, resolveGpuOrdinal } from './gpu-job-lease.js';
 import {
@@ -225,9 +228,15 @@ export function createGpuJobRunner({
   requireVerifiedWorktree = false,
   requireExplicitOnDemand = false,
   enforceDevicePolicyCgroup = Boolean(deviceLedger || requireExplicitOnDemand),
+  killWaitMs = null,
+  settleWaitMs = null,
   launchSubprocessFn = launchGpuSubprocess,
   closeScopeFn = closeSystemdScope,
 } = {}) {
+  const effectiveKillWaitMs = resolveKillWaitMs(killWaitMs);
+  const effectiveSettleWaitMs = Number.isFinite(Number(settleWaitMs)) && Number(settleWaitMs) > 0
+    ? Math.max(effectiveKillWaitMs + 1_000, Math.round(Number(settleWaitMs)))
+    : settleWaitMsFor(effectiveKillWaitMs);
   // Active abort & completion tracking keyed by `${projectId}::${parentNodeId}` -> Set<entry>
   const activeJobs = new Map();
   // Active GPU child nodes keyed by `${projectId}::${gpuNodeId}` -> entry
@@ -289,7 +298,7 @@ export function createGpuJobRunner({
    * Wait for all currently active GPU jobs belonging to `nodeId` to finish
    * terminating their process groups and releasing leases (bounded by `timeoutMs`).
    */
-  async function waitNodeJobsSettled(projectId, nodeId, timeoutMs = 4_000) {
+  async function waitNodeJobsSettled(projectId, nodeId, timeoutMs = effectiveSettleWaitMs) {
     const key = nodeKey(projectId, nodeId);
     const set = activeJobs.get(key);
     if (!set || set.size === 0) return { settled: true };
@@ -348,7 +357,7 @@ export function createGpuJobRunner({
     if (entry.settledPromise) {
       await Promise.race([
         entry.settledPromise.catch(() => {}),
-        new Promise((resolve) => { const t = setTimeout(resolve, 4_000); t.unref?.(); }),
+        new Promise((resolve) => { const t = setTimeout(resolve, effectiveSettleWaitMs); t.unref?.(); }),
       ]);
     }
     const after = store?.getNode?.(projectId, gpuNodeId) ?? null;
@@ -824,16 +833,25 @@ export function createGpuJobRunner({
       let processGroupDead = true;
       if (childPid) {
         if (timedOut || abortedByNode || leaseLost) {
-          const remainingGraceMs = killTriggeredAt ? Math.max(0, 400 - (Date.now() - killTriggeredAt)) : 400;
-          processGroupDead = await ensureProcessGroupDead(childPid, { graceMs: remainingGraceMs, killWaitMs: 1500 });
+          const remainingGraceMs = killTriggeredAt
+            ? Math.max(0, DEFAULT_GPU_JOB_GRACE_MS - (Date.now() - killTriggeredAt))
+            : DEFAULT_GPU_JOB_GRACE_MS;
+          processGroupDead = await ensureProcessGroupDead(childPid, {
+            graceMs: remainingGraceMs,
+            killWaitMs: effectiveKillWaitMs,
+          });
         } else if (processGroupAlive(childPid)) {
           try { process.kill(-childPid, 'SIGTERM'); } catch { /* already gone */ }
-          processGroupDead = await ensureProcessGroupDead(childPid, { graceMs: 200, killWaitMs: 1000 });
+          processGroupDead = await ensureProcessGroupDead(childPid, {
+            graceMs: 200,
+            killWaitMs: effectiveKillWaitMs,
+          });
         }
       }
       if (systemdScope && spawned) {
-        const scopeClosed = await closeScopeFn(systemdScope, { subprocess });
-        if (!scopeClosed) processGroupDead = false;
+        const scopeClosed = await closeScopeFn(systemdScope, { subprocess, timeoutMs: effectiveSettleWaitMs });
+        const scopeOk = typeof scopeClosed === 'boolean' ? scopeClosed : scopeClosed?.closed === true;
+        if (!scopeOk) processGroupDead = false;
       }
 
       if (activeGpuJobSet) {
@@ -1027,6 +1045,8 @@ export function createGpuJobRunner({
     waitNodeJobsSettled,
     hasActiveNodeJobs,
     abortAll,
+    killWaitMs: effectiveKillWaitMs,
+    settleWaitMs: effectiveSettleWaitMs,
     notifyDeviceAvailable: leaseManager.notifyDeviceAvailable,
     busyDevices: leaseManager.busyDevices,
     busyDeviceIndices: leaseManager.busyDeviceIndices,

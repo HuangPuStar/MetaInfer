@@ -67,6 +67,17 @@ function rate(used, limit) {
 }
 
 /**
+ * True when a project is running (or configured) in autonomous optimize mode,
+ * where exploring new optimization directions is expected progress rather than
+ * an escalation anomaly.
+ */
+export function isAutonomousOptimizeProject(project) {
+  const strategy = project?.autoState?.strategy ?? project?.config?.auto?.strategy ?? null;
+  const goalPolicy = project?.autoState?.autonomy?.goalPolicy ?? project?.config?.auto?.autonomy?.goalPolicy ?? null;
+  return strategy === 'autonomous' && goalPolicy === 'optimize';
+}
+
+/**
  * B13: the six escalation reasons. Inputs are explicit so tests do not have to
  * mutate a collector or infer a trigger from the emitted code list.
  *
@@ -120,8 +131,7 @@ export function evaluateEscalationTriggers(input = {}) {
   // In autonomous optimization (`goalPolicy === 'optimize'`), exploring new
   // optimization hypotheses is normal progress rather than an anomaly; waking
   // lab-chief on every new direction creates severe control-plane friction.
-  const suppressNewDirection = input.suppressNewDirection === true
-    || (project?.autoState?.strategy === 'autonomous' && project?.autoState?.autonomy?.goalPolicy === 'optimize');
+  const suppressNewDirection = input.suppressNewDirection === true || isAutonomousOptimizeProject(project);
   if (!suppressNewDirection) {
     const known = new Set((Array.isArray(input.knownHypotheses) ? input.knownHypotheses : [])
       .filter((value) => typeof value === 'string' && value.trim()).map((value) => value.trim()));

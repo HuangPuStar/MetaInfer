@@ -2,6 +2,7 @@ import { reportFault } from '../observability/faults.js';
 import { registeredProviderIds } from '../models.js';
 import { buildAdvisorSnapshot } from '../snapshot.js';
 import { BRANCH_REPORT_SCHEMA, EVIDENCE_FIELDS, branchIdOf, buildHierarchyReview, escalationQuota, validateChiefDecision } from './hierarchy.js';
+import { isAutonomousOptimizeProject } from './triggers.js';
 import { EXPERT_ACTIVATION_CAP, buildExpertPrompt, expertProposes, expertSchemaFor, firedTriggers, resolveRoster, selectActivations } from './activation.js';
 import { buildBranchCandidateQueue, candidateSkipReason, candidateStats, LEAD_DECLINE_PERSIST_CODES, leadDeclineStructureKey, MAX_DECLINES } from './candidates.js';
 import { buildActiveDedupRegistry } from './dedup.js';
@@ -224,11 +225,14 @@ export function createReviewPass({
   // cannot mutate a completed node. Reserve the same epoch quota before waking
   // Chief; replaying a stored report must not spend a second activation.
   async function notifyBranchExceptions(projectId, cycle, branchRuns) {
+    const initialProject = requireProject(projectId);
+    const suppressNewDirection = isAutonomousOptimizeProject(initialProject);
     for (const run of branchRuns) {
       if (run.stored || !run.runId) continue;
       const {branchId, runId} = run;
       const report = cycle.hierarchy.reports.find(row => row.branchId === branchId);
-      const codes = cycle.hierarchy.escalations[branchId] ?? [];
+      const rawCodes = cycle.hierarchy.escalations[branchId] ?? [];
+      const codes = suppressNewDirection ? rawCodes.filter((code) => code !== 'new_direction') : rawCodes;
       if (!report?.escalate || !codes.length) continue;
       const escalation = await withProjectLockIfNeeded(projectId, async () => {
         const project = requireProject(projectId);
@@ -291,15 +295,21 @@ export function createReviewPass({
     const events = Array.isArray(review.branchEvents) ? review.branchEvents : [];
     cycle.chiefRunIds = [];
     const summaries = new Map(cycle.hierarchy.reports.map(row => [row.branchId, row]));
+    const suppressNewDirection = isAutonomousOptimizeProject(project);
     const mergeReport = ({branchId, output}) => {
       const summary = summaries.get(branchId);
       if (!summary || !output) return;
       if (['healthy', 'watch', 'dead'].includes(output.health)) summary.health = output.health;
-      const codes = Array.isArray(output.reasonCodes) ? output.reasonCodes.filter(code => typeof code === 'string' && code) : [];
+      const rawOutputCodes = Array.isArray(output.reasonCodes) ? output.reasonCodes.filter(code => typeof code === 'string' && code) : [];
+      const codes = suppressNewDirection ? rawOutputCodes.filter(code => code !== 'new_direction') : rawOutputCodes;
       if (summary.health === 'dead') codes.push('branch_death');
       summary.reasonCodes = [...new Set(codes)];
-      summary.escalate = output.escalate === true || summary.reasonCodes.length > 0;
-      cycle.hierarchy.escalations[branchId] = [...new Set([...(review.escalations[branchId] ?? []), ...summary.reasonCodes])];
+      const onlySuppressedNewDirection = suppressNewDirection && rawOutputCodes.length > 0 && codes.length === 0;
+      summary.escalate = (!onlySuppressedNewDirection && output.escalate === true) || summary.reasonCodes.length > 0;
+      const reviewCodes = suppressNewDirection
+        ? (review.escalations[branchId] ?? []).filter(code => code !== 'new_direction')
+        : (review.escalations[branchId] ?? []);
+      cycle.hierarchy.escalations[branchId] = [...new Set([...reviewCodes, ...summary.reasonCodes])];
     };
     const recordCandidates = (queue, options = {}) => {
       const stats = candidateStats(queue, { events, ...options });

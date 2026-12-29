@@ -13,6 +13,7 @@ import { startActivation } from './subagent-compat.js';
 import { supportsOnDemandGpu } from './execution.js';
 import { buildDecoupledGpuInstructions, DEFAULT_WORKER_PREFIX, WORKER_RULES } from './prompts.js';
 import { parentAttemptGpuJobBlockers } from './runtime/gpu-job-node.js';
+import { DEFAULT_GPU_JOB_SETTLE_WAIT_MS } from './runtime/gpu-job-exec.js';
 import { isTransientRemoteError } from './runtime/remote-orphan-tracker.js';
 
 const clone = value => structuredClone(value);
@@ -239,7 +240,8 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       try { gpuRunner.abortNodeJobs?.(entry.projectId, entry.nodeId); } catch (error) { lifecycleFault('sandbox-gpu-abort', error, entry); }
       if (typeof gpuRunner.waitNodeJobsSettled === 'function') {
         try {
-          const settled = await gpuRunner.waitNodeJobsSettled(entry.projectId, entry.nodeId, 5_000);
+          const waitBudgetMs = Math.max(DEFAULT_GPU_JOB_SETTLE_WAIT_MS, Number(gpuRunner.settleWaitMs) || 0);
+          const settled = await gpuRunner.waitNodeJobsSettled(entry.projectId, entry.nodeId, waitBudgetMs);
           if (settled?.settled !== true) return { verifiedClean: false, code: 'GPU_JOB_CHILD_UNSETTLED' };
         } catch (error) {
           lifecycleFault('sandbox-gpu-wait', error, entry);

@@ -15,22 +15,32 @@
  */
 import { reportFault } from '../observability/faults.js';
 
-const DAG_READ_ACTIONS = Object.freeze(['dag_map', 'dag_walk', 'dag_get', 'dag_query', 'ledger_read']);
-const DAG_READ_SET = new Set(DAG_READ_ACTIONS);
 const GC_READ_TOOLS = Object.freeze([
   'read', 'read_file', 'read_image', 'glob', 'grep', 'list_dir', 'ls', 'search', 'find_files',
   'fs_read', 'fs_list', 'fs_search',
 ]);
 const GC_READ_SET = new Set(GC_READ_TOOLS);
 
+/**
+ * Per-preset control-plane tool and step boundaries.
+ *
+ * - `output_only` presets (`lab-advisor`, `lab-expert`, `lab-scheduler`,
+ *   `lab-branch`, `lab-lead`, `lab-chief`) receive their bounded snapshots in
+ *   the activation prompt and must submit directly via `structured_output`.
+ *   They inherit zero global tools (not even the large `metainfer_lab` schema)
+ *   and are hard-capped at `maxSteps` via `agent/pre-step`.
+ * - `gc_read` (`lab-gc`) strips all inherited global tools while retaining
+ *   only its preset-scoped read-only filesystem tools, capped on both read
+ *   tool calls and total steps.
+ */
 export const CONTROL_ROLE_POLICIES = Object.freeze({
-  'lab-advisor': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0 }),
-  'lab-expert': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0 }),
-  'lab-scheduler': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0 }),
-  'lab-branch': Object.freeze({ kind: 'dag_read', globalAllow: Object.freeze(['metainfer_lab']), maxReadCalls: 4 }),
-  'lab-lead': Object.freeze({ kind: 'dag_read', globalAllow: Object.freeze(['metainfer_lab']), maxReadCalls: 4 }),
-  'lab-chief': Object.freeze({ kind: 'dag_read', globalAllow: Object.freeze(['metainfer_lab']), maxReadCalls: 4 }),
-  'lab-gc': Object.freeze({ kind: 'gc_read', globalAllow: Object.freeze([]), maxReadCalls: 6 }),
+  'lab-advisor': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
+  'lab-expert': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
+  'lab-scheduler': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
+  'lab-branch': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
+  'lab-lead': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
+  'lab-chief': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
+  'lab-gc': Object.freeze({ kind: 'gc_read', globalAllow: Object.freeze([]), maxReadCalls: 4, maxSteps: 6 }),
 });
 
 const BUILTIN_OUTPUT_TOOLS = new Set(['structured_output', 'run_code']);
@@ -39,6 +49,7 @@ const installedContexts = new WeakMap();
 export function presetIdOfAgent(agent) {
   return agent?.session?.header?.meta?.agentPreset
     ?? agent?.session?.header?.agentPreset
+    ?? agent?.ctx?.get?.('agentPresets')?.composedPreset?.(agent.ctx)
     ?? null;
 }
 
@@ -79,17 +90,7 @@ export function applyControlRoleToolPolicy(agent) {
       const toolName = call?.name;
       if (BUILTIN_OUTPUT_TOOLS.has(toolName)) return undefined;
 
-      if (policy.kind === 'dag_read') {
-        if (toolName === 'metainfer_lab') {
-          const args = call?.args ?? call?.input ?? null;
-          const action = args && typeof args === 'object' ? args.action : null;
-          if (!DAG_READ_SET.has(action)) {
-            return `Action "${action ?? ''}" on metainfer_lab is not permitted for read-only control preset "${preset}". Use only read-only DAG queries (${DAG_READ_ACTIONS.join(', ')}) or submit via structured_output.`;
-          }
-        } else if (!DAG_READ_SET.has(toolName)) {
-          return `Tool "${toolName}" is not permitted for read-only control preset "${preset}". Submit your answer directly through structured_output.`;
-        }
-      } else if (policy.kind === 'gc_read') {
+      if (policy.kind === 'gc_read') {
         if (!GC_READ_SET.has(toolName)) {
           return `Tool "${toolName}" is not permitted for read-only control preset "${preset}". Submit your answer directly through structured_output.`;
         }
@@ -103,6 +104,14 @@ export function applyControlRoleToolPolicy(agent) {
       readCalls += 1;
       return undefined;
     });
+    if (typeof agent.ctx?.on === 'function' && Number.isInteger(policy.maxSteps) && policy.maxSteps > 0) {
+      agent.ctx.on('agent/pre-step', async (payload, next) => {
+        if (payload?.agent && payload.agent !== agent) return next();
+        const step = Number(payload?.step ?? 0);
+        if (step > policy.maxSteps) return { kind: 'reject' };
+        return next();
+      });
+    }
   };
 
   if (typeof agent.ctx?.effect === 'function') {

@@ -10,6 +10,46 @@ import { closeScope as closeDshScope } from '../dispatch/device-worker.js';
 
 const SYSTEMD_SCOPE_RE = /^metainfer-[a-zA-Z0-9_.:-]{1,128}\.scope$/;
 
+export const DEFAULT_GPU_JOB_GRACE_MS = 400;
+export const DEFAULT_GPU_JOB_KILL_WAIT_MS = 10_000;
+export const DEFAULT_GPU_JOB_SETTLE_WAIT_MS = 15_000;
+export const DEFAULT_SCOPE_CLOSE_TIMEOUT_MS = 15_000;
+const MIN_KILL_WAIT_MS = 500;
+const MAX_KILL_WAIT_MS = 120_000;
+
+/**
+ * Resolve the post-SIGKILL process-exit wait timeout (default 10s).
+ * GPU/DCU drivers such as Hygon BW1000 KFD can take ~2.5s+ to tear down
+ * device contexts and VRAM page tables after SIGKILL; operators may also tune
+ * this via METAINFER_KILL_WAIT_MS or METAINFER_GPU_JOB_KILL_WAIT_MS.
+ */
+export function resolveKillWaitMs(overrideMs = null, env = process.env) {
+  const candidates = [
+    overrideMs,
+    env?.METAINFER_GPU_JOB_KILL_WAIT_MS,
+    env?.METAINFER_KILL_WAIT_MS,
+  ];
+  for (const raw of candidates) {
+    if (raw === null || raw === undefined || raw === '') continue;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.max(MIN_KILL_WAIT_MS, Math.min(MAX_KILL_WAIT_MS, Math.round(parsed)));
+    }
+  }
+  return DEFAULT_GPU_JOB_KILL_WAIT_MS;
+}
+
+/**
+ * Settlement wait budget for parent/cancel callers: always exceeds
+ * `graceMs + killWaitMs` so KFD teardown + commit never race a shorter timer.
+ */
+export function settleWaitMsFor(killWaitMs = resolveKillWaitMs()) {
+  const safeKill = Number.isFinite(Number(killWaitMs)) && Number(killWaitMs) > 0
+    ? Number(killWaitMs)
+    : DEFAULT_GPU_JOB_KILL_WAIT_MS;
+  return Math.max(DEFAULT_GPU_JOB_SETTLE_WAIT_MS, Math.round(safeKill) + 5_000);
+}
+
 const HARDCODED_GPU_RE = /(?:^|[\s;&|(`])(?:export\s+)?(?:HIP_VISIBLE_DEVICES|CUDA_VISIBLE_DEVICES|ROCR_VISIBLE_DEVICES)\s*=\s*["']?[0-9][0-9,\s]*["']?(?=$|[\s;&|)`])/m;
 const SAFE_FALLBACK_RE = /(?:HIP_VISIBLE_DEVICES|CUDA_VISIBLE_DEVICES|ROCR_VISIBLE_DEVICES)\s*=\s*["']?\$\{(?:HIP_VISIBLE_DEVICES|CUDA_VISIBLE_DEVICES|ROCR_VISIBLE_DEVICES):-?[^}]+\}["']?/;
 const SCRUB_ENV_KEYS = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']);
@@ -191,26 +231,42 @@ export function processGroupAlive(pid) {
   }
 }
 
-export async function ensureProcessGroupDead(pid, { graceMs = 400, killWaitMs = 1500, pollMs = 25 } = {}) {
+export async function ensureProcessGroupDead(
+  pid,
+  {
+    graceMs = DEFAULT_GPU_JOB_GRACE_MS,
+    killWaitMs = resolveKillWaitMs(),
+    pollMs = 25,
+    isAliveFn = processGroupAlive,
+    signalFn = (targetPid, sig) => process.kill(-targetPid, sig),
+  } = {},
+) {
   if (!Number.isInteger(pid) || pid <= 0) return true;
-  if (!processGroupAlive(pid)) return true;
+  if (!isAliveFn(pid)) return true;
+  const safePollMs = Math.max(5, Number(pollMs) || 25);
   const graceDeadline = Date.now() + Math.max(0, graceMs);
   while (Date.now() < graceDeadline) {
-    if (!processGroupAlive(pid)) return true;
-    await new Promise((r) => setTimeout(r, pollMs));
+    if (!isAliveFn(pid)) return true;
+    await new Promise((r) => setTimeout(r, safePollMs));
   }
-  if (!processGroupAlive(pid)) return true;
-  try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
-  const killDeadline = Date.now() + Math.max(0, killWaitMs);
+  if (!isAliveFn(pid)) return true;
+  try { signalFn(pid, 'SIGKILL'); } catch { /* already gone */ }
+  let lastKillAt = Date.now();
+  const killDeadline = lastKillAt + Math.max(0, killWaitMs);
   while (Date.now() < killDeadline) {
-    if (!processGroupAlive(pid)) return true;
-    await new Promise((r) => setTimeout(r, pollMs));
+    if (!isAliveFn(pid)) return true;
+    const now = Date.now();
+    if (now - lastKillAt >= 1_000) {
+      try { signalFn(pid, 'SIGKILL'); } catch { /* already gone */ }
+      lastKillAt = now;
+    }
+    await new Promise((r) => setTimeout(r, Math.min(safePollMs, Math.max(1, killDeadline - now))));
   }
-  if (processGroupAlive(pid)) {
-    try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
-    await new Promise((r) => setTimeout(r, pollMs));
+  if (isAliveFn(pid)) {
+    try { signalFn(pid, 'SIGKILL'); } catch { /* already gone */ }
+    await new Promise((r) => setTimeout(r, safePollMs));
   }
-  return !processGroupAlive(pid);
+  return !isAliveFn(pid);
 }
 
 export function isSafeChildEnvKey(key) {
@@ -257,7 +313,7 @@ export function scrubJobSummary(text, maxChars = 1000) {
   return redactSensitiveText(raw, { maxChars });
 }
 
-export function execSystemctl(args, timeoutMs = 8_000) {
+export function execSystemctl(args, timeoutMs = DEFAULT_SCOPE_CLOSE_TIMEOUT_MS) {
   return new Promise((resolve) => {
     execFile(
       '/usr/bin/systemctl',
@@ -302,13 +358,13 @@ export async function isSystemdScopeInactive(scope, { runSystemctl = execSystemc
  * Stop (if still active) and positively verify that a cgroup `gpu_job` systemd
  * scope is completely `inactive` before releasing its physical GPU lease.
  */
-export async function closeSystemdScope(scope, { subprocess = null, runSystemctl = execSystemctl, timeoutMs = 8_000 } = {}) {
+export async function closeSystemdScope(scope, { subprocess = null, runSystemctl = execSystemctl, timeoutMs = DEFAULT_SCOPE_CLOSE_TIMEOUT_MS } = {}) {
   if (typeof scope !== 'string' || !SYSTEMD_SCOPE_RE.test(scope)) {
     return { closed: false, error: 'Invalid systemd scope identity.' };
   }
   if (subprocess && typeof subprocess.spawn === 'function') {
     try {
-      await closeDshScope(subprocess, scope);
+      await closeDshScope(subprocess, scope, { timeoutMs });
       return { closed: true, error: null };
     } catch (err) {
       return { closed: false, error: err instanceof Error ? err.message : String(err) };
