@@ -22,14 +22,28 @@ test('actual index activation acquires credentials without index globals or webS
   } finally { await host.close(); }
 });
 
-test('bootstrap requires an explicit custom header even for a browser owner', async () => {
+test('bootstrap admits an authenticated browser owner without custom header for relay compatibility', async () => {
   const host = await createOperatorTestHost();
   try {
     const response = await host.request(URL);
-    assert.equal(response.status, 403);
+    assert.equal(response.status, 200);
     const value = await response.json();
-    assert.equal(value.ok, false);
-    assert.equal(value.data?.token, undefined);
+    assert.equal(value.ok, true);
+    assert.equal(host.service.verifyOperatorToken(value.data.token).ok, true);
+    // Relay-safe accept media-type parameter carries the issued operator token.
+    let calls = 0;
+    host.service.prepareRepo = async () => { calls += 1; return { prepared: 'inert' }; };
+    const relayRes = await host.request(P + '/repo/prepare', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: `application/json; metainfer-operator=${value.data.token}`,
+      },
+      body: JSON.stringify({ repoPath: 'inert' }),
+    });
+    assert.equal(relayRes.status, 200);
+    assert.equal((await relayRes.json()).ok, true);
+    assert.equal(calls, 1);
   } finally { await host.close(); }
 });
 

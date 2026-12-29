@@ -11,14 +11,18 @@
  *  - no operator token is embedded into rendered HTML any more
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name) => readFileSync(join(here, '..', name), 'utf8');
+const readTree = (entryFile, subdir) => [
+  read(entryFile),
+  ...readdirSync(join(here, '..', subdir)).filter((f) => f.endsWith('.js')).sort().map((f) => read(join(subdir, f))),
+].join('\n');
 const client = read('client.js');
-const service = read('host/lab-service.js');
+const service = readTree('host/lab-service.js', 'host/lab');
 const git = read('host/git-engine.js');
 const entry = read('index.js');
 let checks = 0;
@@ -37,7 +41,7 @@ check('legacy root sessions are no longer archived on open/create',
 check('an unknown requested Copilot session is an error, not a silent substitute', /copilot_session_not_found/.test(service));
 check('legacy sessions stay in the picker and open natively', /legacy: entry\?\.private === false/.test(client) && /picked\?\.legacy === true/.test(client));
 check('repo wizard rejects subdirectories of an existing repository', /repo_not_root/.test(git));
-check('first commit preserves already staged content', /diff', '--cached', '--name-only'/.test(git));
+check('first commit refuses or preserves already staged content', /ls-files', '--cached', '-z'/.test(git) && /repo_index_not_empty/.test(git));
 check('credential-bearing remote URLs are refused', /remote_credentials_rejected/.test(git));
 check('clones publish through a staging directory', /\.tmp-\$\{cacheDirName\(url\)\}/.test(git) && /await rename\(staging, target\)/.test(git));
 check('no operator token is injected into rendered HTML', !/webserver\/index-inject/.test(entry));

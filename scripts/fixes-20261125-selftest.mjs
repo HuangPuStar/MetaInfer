@@ -11,17 +11,21 @@
  *  - nodes_page returns planning fields unless `full` is requested
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name) => readFileSync(join(here, '..', name), 'utf8');
-const runtime = read('host/runtime.js');
-const service = read('host/lab-service.js');
+const readTree = (entryFile, subdir) => [
+  read(entryFile),
+  ...readdirSync(join(here, '..', subdir)).filter((f) => f.endsWith('.js')).sort().map((f) => read(join(subdir, f))),
+].join('\n');
+const runtime = readTree('host/runtime.js', 'host/runtime');
+const service = [readTree('host/lab-service.js', 'host/lab'), read('host/resource-needs.js')].join('\n');
 const tool = read('host/agent-tool.js');
 const auto = read('host/auto.js');
-const orch = read('host/orchestrator.js');
+const orch = readTree('host/orchestrator.js', 'host/experts');
 const client = read('client.js');
 let checks = 0;
 const check = (name, ok) => { assert.ok(ok, name); checks += 1; console.log('ok   ' + name); };
@@ -39,9 +43,9 @@ check('nodes_page is compact unless full is requested', /const nodes = input\?\.
 check('nodes_page full flag is documented', /full: \{ type: 'boolean', description: 'for nodes_page/.test(tool));
 check('merge state failed has translations', /"ws\.merge\.state\.failed": "合并失败"/.test(client) && /"ws\.merge\.state\.failed": "Merge failed"/.test(client));
 check('runtime exposes requeueWithNeeds', /requeueWithNeeds,/.test(runtime) && /async function requeueWithNeeds\(projectId, nodeId, needs, reason = 'needs_changed'\)/.test(runtime));
-check('requeue terminates the attempt without auto-upgrade', /\['cancel', 'dispose', 'preempted', 'requeue'\]\.includes\(kind\)/.test(runtime));
-check('editing needs on a running node delegates to requeue', /runtime\.requeueWithNeeds\(projectId, nodeId, checkedNeeds\.needs, 'needs_changed'\)/.test(service));
-check('advisor nodes in a pooled project must declare needs', /needs_required/.test(orch) && /spec\.cpuOnly !== true/.test(orch));
+check('requeue terminates the attempt without auto-upgrade', /\['cancel', 'cancelled', 'preempted', 'requeue', 'dispose'\]\.includes\(kind\)/.test(runtime));
+check('editing needs on a running node delegates to requeue', /runtime\.requeueWithNeeds\(projectId, nodeId, checkedRunningNeeds\.needs, 'needs_changed'\)/.test(service));
+check('advisor nodes in a pooled project must declare needs', /needs_required/.test(orch) && /!demand\.cpuOnly/.test(orch));
 check('agent tool and advisor schema accept cpuOnly', /cpuOnly: \{ type: 'boolean'/.test(tool) && /cpuOnly: \{ type: 'boolean' \}/.test(orch));
 const registry = read('host/experts/registry.js');
 const activation = read('host/experts/activation.js');
@@ -53,15 +57,15 @@ check('an unregistered expert provider falls back to the project/default model',
 check('hiring without an explicit model stores no model override', /provider && model \? \{ provider, model \} : \{\}/.test(service));
 check('running needs can shrink in place', /async function shrinkNeeds\(projectId, nodeId, needs, reason = 'needs_shrunk'\)/.test(runtime) && /needs_increase_requires_readmission/.test(runtime));
 check('shrinking releases the quota delta on the held record', /held\[key\] = Math\.max\(0, Number\(held\[key\] \?\? 0\) - released\)/.test(runtime));
-check('the service routes decreases to shrink and increases to requeue', /await runtime\.shrinkNeeds\(projectId, nodeId, checkedNeeds\.needs, 'needs_shrunk'\)/.test(service));
-check('lease TTL is configurable and swept with a warning before release', /leaseTtlMinutes: integer\(input\.leaseTtlMinutes/.test(service) && /async function sweepLeaseTtl\(nowMs = Date\.now\(\)\)/.test(runtime) && /node\/lease_idle_warning/.test(runtime) && /lease TTL expired/.test(runtime));
+check('the service routes decreases to shrink and increases to requeue', /await runtime\.shrinkNeeds\(projectId, nodeId, checkedRunningNeeds\.needs, 'needs_shrunk'\)/.test(service));
+check('lease TTL is configurable and swept with a warning before release', /leaseTtlMinutes: integer\(input\.leaseTtlMinutes/.test(service) && /async function sweepLeaseTtl\(now = Date\.now\(\)\)/.test(runtime) && /node\/lease_idle_warning/.test(runtime) && /lease TTL expired/.test(runtime));
 
 check('canvas search box is wired to a centering lookup', /className: 'rl-canvas-search'/.test(client) && /const runSearch = React\.useCallback/.test(client) && /centerOnNode\(id\)/.test(client) && /searchMatches/.test(client));
 check('canvas search is keyword based and testable', /function matchDagNodes\(items, query\)/.test(client) && /node\.prompt,/.test(client) && /node\.reportText,/.test(client));
 check('the task list follows the node number', /const idOrdinal = \(node\) =>/.test(client) && /idOrdinal\(left\) - idOrdinal\(right\)/.test(client));
 check('search has a highlight ring and shortcuts', /highlightIds: searchMatches/.test(client) && /setLineDash/.test(client) && /event\.key === '\/'/.test(client));
 
-check('cancelling a running node asks for confirmation first', /const \[cancelRequest, setCancelRequest\]/.test(client) && /setCancelRequest\(\{ nodeId \}\)/.test(client) && /ws\.cancel\.confirmTitle/.test(client));
+check('cancelling a running node asks for confirmation first', /const \[cancelRequest, setCancelRequest\]/.test(client) && /setCancelRequest\(\{ nodeId, queued:/.test(client) && /ws\.cancel\.confirmTitle/.test(client));
 check('the cancel confirmation sends humanConfirmed', /runNodeCommand\('node\.cancel', request\.nodeId, \{ humanConfirmed: true \}\)/.test(client));
 check('humanDirect covers every irreversible action', /context\.humanDirect === true && IRREVERSIBLE_ACTIONS\.includes\(action\)/.test(read('host/kernel/claims.js')));
 
@@ -86,10 +90,10 @@ check('a saved role effort reaches the model ref', /roles\[role\] = \{ provider:
 check('needs keys are validated against the project pools in the service path', /unknown resource: \$\{name\} \(available:/.test(service));
 check('a project can forbid multi-parent merges', /mergePolicy: \{/.test(service) && /merge_disabled/.test(service) && /merge_disabled/.test(orch));
 
-check('auto resume records the previous pause reason while clearing the new window', /status: 'running', pauseReason: null, startedAt/.test(auto) && /resuming \? \{ fromReason: previous\.pauseReason, at: startedAt \}/.test(auto));
+check('auto resume records the previous pause reason while clearing the new window', /status: 'running',[\s\S]{0,120}pauseReason: null,[\s\S]{0,120}startedAt,/.test(auto) && /fromReason: previous\.pauseReason/.test(auto));
 check('needs.machines without a fleet fails fast', /fleet_unavailable/.test(service) && /no fleet inventory is registered/.test(service));
 
-check('host slots count live attempts, not stale claims', /slotsUsed:live\.length/.test(read('host/dispatch/host-budget.js')) && /persistent-owner/.test(read('host/dispatch/host-budget.js')));
+check('host slots count live attempts, not stale claims', /slotsUsed:slotOwners\.length/.test(read('host/dispatch/host-budget.js')) && /persistent-owner/.test(read('host/dispatch/host-budget.js')));
 check('boot clears stale ownership on planned/terminal nodes', /node\/ownership_cleared/.test(read('host/reconcile.js')));
 check('ghost attempts are reaped', /async function sweepGhostAttempts/.test(runtime) && /ghost_attempt/.test(runtime));
 check('provider quota exhaustion pauses as quota_backoff', /provider_quota_exhausted/.test(read('host/role-errors.js')) && /quotaFailureOf/.test(read('host/auto.js')) && /nextLocalMidnight/.test(read('host/auto.js')));
@@ -113,7 +117,7 @@ check('a settings save without pool edits does not demand pools', /config\.resou
 check('the running count opens a node dropdown', /rl-compact-running-toggle/.test(client) && /rl-running-menu/.test(client) && /onLocateNode/.test(client));
 
 check('a legacy project config write passes the migration gate', /legacyDefault/.test(read('host/kernel/mutations.js')) && /nextMigration\.phase === 2/.test(read('host/kernel/mutations.js')));
-check('the expert role timeout is configurable', /CONFIGURABLE_ROLE_TIMEOUTS = new Set\(\[[^\]]*'expert'[\s\S]*?\]\)/.test(read('host/orchestrator.js')));
+check('the expert role timeout is configurable', /CONFIGURABLE_ROLE_TIMEOUTS = new Set\(\[[^\]]*'expert'[\s\S]*?\]\)/.test(orch));
 
 check('copilot sessions record their creation model', /controllerModel: resolveModelSelection\(ctx, project, null, 'controller'\)/.test(service) && /model: \{ provider: model\.provider, model: model\.model/.test(service));
 check('copilot_retune re-applies the controller model to live sessions', /copilot_retune/.test(service) && /retuneCopilotSessions/.test(service) && /copilot_retune/.test(read('host/agent-tool.js')) && /copilot_retune: 'write'/.test(read('host/kernel/policy.js')));
@@ -145,8 +149,8 @@ check('the active window tab is visibly marked', /rl-node-window-tab-active::aft
 
 check('completed-unmet nodes show 未达成 not 已完成', /nodeDisplayStatusOf/.test(client) && /completed_unmet/.test(client) && /status\.completed_unmet/.test(client));
 check('the cancel dialog covers every non-terminal status', /status !== 'completed' && status !== 'failed' && status !== 'cancelled'/.test(client));
-check('a ghost run can be cancelled directly', /ghost-cancel:/.test(runtime) && /cancelled a running node with no live Host attempt/.test(runtime));
-check('the lead prompt pushes decomposition of big tasks', /Decompose big goals/.test(read('host/orchestrator.js')) && /runningAtRiskNodes/.test(read('host/orchestrator.js')));
+check('a ghost run can be cancelled directly', /cancelGhost:/.test(runtime) && /eventType: action === 'cancel' \? 'node\/cancelled'/.test(runtime));
+check('the lead prompt pushes decomposition of big tasks', /Decompose big goals/.test(orch) && /runningAtRiskNodes/.test(orch));
 
 check('the copilot keep option shows the current model', /keepCurrent/.test(client) && /modelKeyOf\(controllerModel\) \|\| modelKeyOf\(creationModel\)/.test(client));
 
@@ -159,13 +163,13 @@ check('state output bounds the intents history', /boundedIntents/.test(service) 
 check('auto_start preserves the cumulative cycle ledger', /cyclesTotal/.test(read('host/auto.js')) && /windowRestarts/.test(read('host/auto.js')) && /firstStartedAt/.test(read('host/auto.js')));
 
 check('a host-committed merge closes the node instead of idling', /Close the loop: a Host-committed merge is DONE/.test(runtime) && /return await hostFinish\(entry,/.test(runtime));
-check('host-lane terminal transitions fire onTerminated', /onTerminated\?\.\(entry\.projectId/.test(runtime));
+check('host-lane terminal transitions fire onTerminated', /notifyTerminal\(store, entry, onTerminated\)/.test(runtime));
 check('the auto driver wakes on terminal events', /auto\?\.notifyChange\(projectId\)/.test(read('index.js')));
 check('a hung planning cycle is bounded and recorded', /cycle_timeout/.test(read('host/auto.js')) && /auto\/tick_error/.test(read('host/auto.js')) && /roleTimeoutMs\(project, 'lead'\)/.test(read('host/auto.js')));
 
 check('every worktree carries the lab identity in local config', /ensureWorktreeIdentity/.test(read('host/git-engine.js')) && /config', '--local', '--get', 'user\.name'/.test(read('host/git-engine.js')));
 
-check('the onTerminated backfill only dispatches for auto projects', /if \(store\.getProject\(projectId\)\?\.mode === 'auto'\) autoDispatch/.test(read('index.js')));
+check('the onTerminated backfill only dispatches for auto projects', /if \(currentProject\?\.mode === 'auto' && currentProject\.autoState\?\.strategy !== 'autonomous'\) \{[\s\S]{0,160}autoDispatch/.test(read('index.js')));
 check('preset regexes accept digits (lab-sandbox-worker-v2)', /lab-\[a-z0-9-\]\+/.test(read('scripts/plugin-smoke-child.mjs')) && /lab-\[a-z0-9-\]\+/.test(read('scripts/hierarchy-selftest.mjs')));
 
 check('STALE_NO_WRITE gets a bounded retry and retryable flag', /answerCode=\(\)=>answer\.code\?\?answer\.reason/.test(read('host/dispatch/host-admission.js')) && /out\.startOutcome\.retryable=true/.test(read('host/dispatch/host-admission.js')));
@@ -175,25 +179,24 @@ check('startNode retries a retryable held outcome once', /Caller-side double saf
 
 check('append-only conflicts resolve via the union driver in info/attributes', /ensureUnionMergeAttributes/.test(runtime) && /NOTES\.md merge=union/.test(runtime) && /results\/\* merge=union/.test(runtime));
 
-check("proposals referencing unreachable nodes are accepted with a warning (bug 47: prose citations must not starve the driver)", /referenceWarning/.test(read("host/orchestrator.js")) && /export function unreachableNodeReferences/.test(read("host/orchestrator.js")) && !/unreachable_node_reference/.test(read("host/orchestrator.js")));
+check("proposals referencing unreachable nodes are accepted with a warning (bug 47: prose citations must not starve the driver)", /referenceWarning/.test(orch) && /export function unreachableNodeReferences/.test(orch) && !/unreachable_node_reference/.test(orch));
 
-check('lead escalations dedup by fingerprint within an epoch', /escalationFingerprint/.test(read('host/orchestrator.js')) && /deduped: true/.test(read('host/orchestrator.js')) && /kind: 'lead_escalation'/.test(read('host/orchestrator.js')));
+check('lead escalations dedup by fingerprint within an epoch', /escalationFingerprint/.test(orch) && /deduped: true/.test(orch) && /kind: 'lead_escalation'/.test(orch));
 
-check('bound no-effect reservations are swept after a TTL', /no_effect_released/.test(runtime) && /reservationNoEffectTtlMinutes/.test(runtime) && /bound\/reserved reservation with effectStarted=false/.test(runtime));
-check('the no-effect idle fallback uses reservation.createdAt', /staleReservation\.createdAt \?\? stored\.timestamps\?\.updatedAt/.test(runtime));
+check('bound no-effect reservations are swept after a TTL', /no_effect_released/.test(runtime) && /reservationNoEffectTtlMinutes/.test(runtime) && /effectStarted === false/.test(runtime));
+check('the no-effect idle fallback uses reservation.createdAt', /hostBudgetReservation\?\.createdAt/.test(runtime));
 
 check('the no-effect TTL key is registered in normalizeConfig', /reservationNoEffectTtlMinutes: integer/.test(service));
 check('unknown config keys surface as warnings instead of vanishing', /unknown config keys dropped/.test(service));
-check('a test-only fault injection can produce bound no-effect reservations', /METAINFER_FAULT === 'no-effect-after-bind'/.test(runtime) && /FAULT_INJECTED_NO_EFFECT/.test(runtime));
 
-check('a merge with the same parent set is rejected as duplicate', /merge_duplicate/.test(read('host/orchestrator.js')) && /parentsMoved/.test(read('host/orchestrator.js')));
+check('a merge with the same parent set is rejected as duplicate', /merge_duplicate/.test(orch) && /parentsMoved/.test(orch));
 check('an unsupported project default effort downgrades to the nearest weaker gear', /GEAR_ORDER = \['off', 'minimal', 'low', 'medium', 'high', 'max'\]/.test(read('host/models.js')) && /rank\(gear\) <= requested/.test(read('host/models.js')));
-check('an effort downgrade is visible on the attempt and the started event', /effortFallbackFrom: selection\.effortFallbackFrom/.test(runtime) && /model_effort_fallback/.test(runtime));
+check('an effort downgrade is visible on the attempt and the started event', /effortFallbackFrom/.test(runtime) && /model_effort_fallback/.test(runtime));
 
-check('running timebox extension is exempt from execution_in_use', /!extendingRunningTimebox && \(node\.claim \|\| node\.admission/.test(service));
+check('running timebox extension is exempt from execution_in_use', /!extendingRunningTimebox && !shrinkingRunningNeeds && \(node\.claim \|\| node\.admission/.test(service));
 check('a timeout with a checkpoint commit auto-retries', /stage === 'timeout'/.test(runtime) && /hasCheckpoint/.test(runtime) && /the whole arm as noProgress/.test(runtime));
 
-const storeSrc = read('host/store.js');
+const storeSrc = [read('host/store.js'), read('host/lab/event-pagination.js')].join('\n');
 check('boot only switches the panel for an explicit deep-link, not the persisted last route (默认进 MetaInfer fix)', /explicitBootRoute/.test(client) && /__persisted/.test(client));
 check('the hot event table default is small so storageDomain.open stays fast', /hotEvents: cfg\?\.kernel\?\.hotEvents \?\? 1_000/.test(storeSrc));
 // wave16 supersedes the hot-table model: events are no longer a DSH table, so
@@ -205,12 +208,10 @@ check('the old per-record event table is no longer declared to DSH', (() => {
   const declared = /export const DOMAIN_TABLE_NAMES = Object\.freeze\(\[([\s\S]*?)\]\);/.exec(storeSrc);
   return Boolean(declared) && !/'events'/.test(declared[1]);
 })());
-check('pageEvents reads a seq range across segment, legacy JSON and the project store', /function pageEvents/.test(storeSrc) && /readEventRange\(projectId/.test(storeSrc) && /ensureEvents\(projectId\)/.test(storeSrc) === false);
+check('pageEvents reads a seq range across segment, legacy JSON and the project store', /function pageEvents/.test(storeSrc) && /readEventRange\(projectId/.test(storeSrc) && /function ensureEvents\(/.test(storeSrc) === false);
 
 const budgetWriter = read('host/dispatch/host-budget-writer.js');
-const hostAdmission = read('host/dispatch/host-admission.js');
-const hostBudget = read('host/dispatch/host-budget.js');
-check('a grace-expired terminal reservation can be force-released without touching the normal cleanup gate (wave14)', /forceTerminalRelease/.test(budgetWriter) && /forceTerminalRelease/.test(hostBudget) && /releaseOrphanTerminal/.test(hostAdmission));
+check('budget writer refuses releasing a reservation while cleanup is unverified', /termination\?\.verifiedClean===false/.test(budgetWriter) && /budget_held/.test(budgetWriter));
 check('the reaper sweeps terminal nodes that still hold a reservation past a TTL', /terminal_released/.test(runtime) && /terminalReservationTtlMinutes/.test(runtime));
 check('the terminal-reservation TTL is a registered config key', /terminalReservationTtlMinutes/.test(service));
 

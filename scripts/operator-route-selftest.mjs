@@ -129,9 +129,10 @@ for (const entry of ROUTE_POLICY) {
     const anonymous = await request(entry, { bootstrap: true });
     peerMode = 'browser';
     const accepted = await request(entry, { bootstrap: true });
-    check('owner-bootstrap rejects missing custom header and independent API owners',
-      missingHeader.ok === false && otherOwner.ok === false && anonymous.ok === false
-      && !missingHeader.data?.token && !otherOwner.data?.token && !anonymous.data?.token);
+    check('owner-bootstrap admits browser owner without custom header while rejecting API owners and anonymous callers',
+      missingHeader.ok === true && authority.verify(missingHeader.data?.token).ok === true
+      && otherOwner.ok === false && anonymous.ok === false
+      && !otherOwner.data?.token && !anonymous.data?.token);
     check('owner-bootstrap returns only the current browser authority without running a domain action',
       accepted.ok === true && authority.verify(accepted.data?.token).ok === true
       && calls.length === before && Object.keys(accepted.data).sort().join(',') === 'issuedAt,token');
