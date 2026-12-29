@@ -12,6 +12,7 @@ import { parentAttemptGpuJobBlockers } from './gpu-job-node.js';
 import { lstatSync } from 'node:fs';
 import { inspectLocalDevice, isPreEffectRestartGate, localRecoveryCandidate } from './local-device-recovery.js';
 import { reclaimOwnedOrphanRuntime } from './orphan-reclaim.js';
+import { createRemoteOrphanTracker } from './remote-orphan-tracker.js';
 
 const minute = 60000;
 const minutes = (n, fallback) => (Number.isFinite(n) && n > 0 ? n : fallback) * minute;
@@ -30,6 +31,7 @@ function isPositivelyAbsent(targetPath) {
 
 export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, active, hostEnd, hostChange, hostAutoUpgrade, onTerminated, getGpuJobRunner = null }) {
   const pending = new Map();
+  const remoteOrphans = createRemoteOrphanTracker({ baseMs: 15_000, maxMs: 300_000 });
   async function reconcile(stored, now, action, idleMs = 0, expectedRevision) {
     const { projectId, id: nodeId } = stored;
     const key = attemptKey(projectId, nodeId);
@@ -290,7 +292,16 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
             else if (isTerminal(node.status) && hasFootprint(node) && idleMs >= terminalTtl) action = 'terminal_released';
             else continue;
             const effectiveIdleMs = action === 'no_effect_released' ? noEffectIdleMs : idleMs;
-            if (!await reconcile(node, now, action, effectiveIdleMs)) continue;
+            const external = isClusterOrFleetNode(node);
+            if (external && !remoteOrphans.shouldAttempt(project.id, node.id, now)) continue;
+            const settled = await reconcile(node, now, action, effectiveIdleMs);
+            if (!settled) {
+              if (external) {
+                remoteOrphans.recordFailure(project.id, node.id, new Error(node.cleanup?.code || node.hostBudgetCleanup?.phase || 'remote_release_pending'), now);
+              }
+              continue;
+            }
+            if (external) remoteOrphans.clear(project.id, node.id);
           }
           const reportedIdleMs = action === 'no_effect_released'
             ? Math.max(0, now - Math.max(last,
@@ -300,7 +311,10 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
               Number(node.claim?.at ?? 0)))
             : idleMs;
           outcomes.push({ projectId: project.id, nodeId: node.id, action, idleMs: reportedIdleMs });
-        } catch (error) { lifecycleFault('reconcile', error, node); }
+        } catch (error) {
+          if (isClusterOrFleetNode(node)) remoteOrphans.recordFailure(project.id, node.id, error, now);
+          lifecycleFault('reconcile', error, node);
+        }
       }
     }
     return outcomes;
@@ -331,5 +345,11 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
     }
     return outcomes;
   }
-  return { sweepLeaseTtl, sweepGhostAttempts, cancelGhost: (node, expectedRevision) => reconcile(node, Date.now(), 'cancel', 0, expectedRevision) };
+  return {
+    sweepLeaseTtl,
+    sweepGhostAttempts,
+    cancelGhost: (node, expectedRevision) => reconcile(node, Date.now(), 'cancel', 0, expectedRevision),
+    remoteOrphanStatus: (projectId = null) => remoteOrphans.summary(projectId),
+    resetRemoteOrphanBackoff: (projectId) => remoteOrphans.resetProject(projectId),
+  };
 }

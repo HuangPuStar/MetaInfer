@@ -9,7 +9,7 @@ import { prepareRemoteRun } from '../remote-run.js';
 import { buildDecoupledGpuInstructions, DEFAULT_WORKER_PREFIX, WORKER_RULES } from '../prompts.js';
 import { failureMessage } from '../failure.js';
 import { isAutoGenerationCurrent } from '../dispatch/project-request.js';
-import { DEFAULT_EXPERIMENT_STALL_MS, experimentAttemptStalled, mergeAttemptStalled } from './activity.js';
+import { DEFAULT_EXPERIMENT_STALL_MS, DEFAULT_LIVELOCK_WINDOW_MS, createLivelockDetector, experimentAttemptStalled, mergeAttemptStalled } from './activity.js';
 import { formatLocalLeaseConstraint } from './merge.js';
 import { attemptKey as keyOf, lifecycleFault, openAttempt, scopeOf as hostScope } from './attempt-lifecycle.js';
 
@@ -84,6 +84,7 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
             if (live.status !== 'running' || live.kind === 'merge') return;
             const wip = await git.commitWorktree(requireProject(entry.projectId), live, `wip(${live.id}): checkpoint`);
             if (wip?.committed && wip.head && !entry.done && !entry.terminating && entry.phase === 'running') {
+              entry.livelock?.markProgress(Date.now());
               await hostChange(entry, 'node/wip_checkpoint', (n) => {
                 if (n.git) n.git.headCommit = wip.head;
               });
@@ -120,12 +121,33 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
       const workerStallMs = Number.isFinite(parsedStallMinutes)
         ? (parsedStallMinutes <= 0 ? 0 : Math.max(1, parsedStallMinutes) * 60_000)
         : DEFAULT_EXPERIMENT_STALL_MS;
-      if (workerStallMs > 0) {
+      const rawLivelockMs = project.config?.auto?.livelockWindowMs;
+      const isAutonomousProject = project.mode === 'auto' && project.autoState?.strategy === 'autonomous';
+      const livelockWindowMs = rawLivelockMs === 0
+        ? 0
+        : (Number.isFinite(Number(rawLivelockMs)) && Number(rawLivelockMs) > 0
+          ? Number(rawLivelockMs)
+          : (isAutonomousProject ? DEFAULT_LIVELOCK_WINDOW_MS : 0));
+      if (livelockWindowMs > 0) {
+        entry.livelock = createLivelockDetector({ windowMs: livelockWindowMs });
+      }
+      if (workerStallMs > 0 || livelockWindowMs > 0) {
         entry.stallTimer = setInterval(() => {
           void (async () => {
             try {
               if (entry.done || entry.terminating || entry.phase !== 'running' || (entry.activeGpuJobs?.size > 0 || Boolean(entry.activeGpuJob))) return;
               const live = hostLive(entry);
+              const now = Date.now();
+              if (entry.livelock) {
+                const liveCheck = entry.livelock.check(now);
+                if (liveCheck.livelocked) {
+                  const spanMinutes = Math.max(1, Math.round((liveCheck.spanMs ?? livelockWindowMs) / 60_000));
+                  await hostEnd(entry, 'stall', { message: { code: 'worker_livelocked',
+                    message: `experiment worker repeated the same no-progress pattern for ${spanMinutes} min (${liveCheck.count} events, ${liveCheck.unique} distinct signature(s), ratio=${liveCheck.ratio}); terminated early so GPU resources are freed` } });
+                  return;
+                }
+              }
+              if (workerStallMs <= 0) return;
               const effectiveLastActivity = Math.max(
                 Number(live.timestamps?.lastActivityAt ?? 0),
                 Number(live.timestamps?.startedAt ?? 0),
@@ -139,7 +161,7 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
                 stallMs: workerStallMs,
               })) return;
               const last = effectiveLastActivity;
-              const idleMinutes = Math.max(1, Math.round((Date.now() - last) / 60_000));
+              const idleMinutes = Math.max(1, Math.round((now - last) / 60_000));
               await hostEnd(entry, 'stall', { message: { code: 'worker_stalled',
                 message: `experiment turn was silent for ${idleMinutes} min (exceeded ${Math.round(workerStallMs / 60_000)}m stall threshold); terminated so GPU resources are freed` } });
             } catch (error) { lifecycleFault('stall', error, entry); }

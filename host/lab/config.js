@@ -583,6 +583,8 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       ...(previous.auto?.maxTransientTransportRetries !== undefined ? { maxTransientTransportRetries: previous.auto.maxTransientTransportRetries } : {}),
       ...(previous.auto?.minFreeDiskBytes !== undefined ? { minFreeDiskBytes: previous.auto.minFreeDiskBytes } : {}),
       ...(previous.auto?.reclaimOwnedOrphans !== undefined ? { reclaimOwnedOrphans: previous.auto.reclaimOwnedOrphans } : {}),
+      ...(previous.auto?.livelockWindowMs !== undefined ? { livelockWindowMs: previous.auto.livelockWindowMs } : {}),
+      ...(previous.auto?.pruneTerminalArtifacts !== undefined ? { pruneTerminalArtifacts: structuredClone(previous.auto.pruneTerminalArtifacts) } : {}),
     };
     if (input.auto.maxCycles !== undefined) auto.maxCycles = integer(input.auto.maxCycles, 'config.auto.maxCycles', auto.maxCycles, 1, 1000);
     if (input.auto.cycleTimeoutMs !== undefined) {
@@ -627,6 +629,30 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     }
     if (input.auto.reclaimOwnedOrphans !== undefined) {
       auto.reclaimOwnedOrphans = input.auto.reclaimOwnedOrphans === true;
+    }
+    if (input.auto.livelockWindowMs !== undefined) {
+      auto.livelockWindowMs = input.auto.livelockWindowMs === 0
+        ? 0
+        : integer(input.auto.livelockWindowMs, 'config.auto.livelockWindowMs', 10 * 60_000, 60_000, 24 * 60 * 60 * 1000);
+    }
+    if (input.auto.pruneTerminalArtifacts !== undefined) {
+      if (input.auto.pruneTerminalArtifacts === null || typeof input.auto.pruneTerminalArtifacts !== 'object' || Array.isArray(input.auto.pruneTerminalArtifacts)) {
+        throw new LabError('bad_request', 'config.auto.pruneTerminalArtifacts must be an object', 400);
+      }
+      const p = input.auto.pruneTerminalArtifacts;
+      const includePatterns = Array.isArray(p.includePatterns)
+        ? p.includePatterns.map((x) => String(x ?? '').trim()).filter((x) => x.length > 0 && x.length <= 64 && !x.includes('..') && !x.includes('\\')).slice(0, 32)
+        : undefined;
+      auto.pruneTerminalArtifacts = {
+        enabled: p.enabled === true,
+        minFileBytes: p.minFileBytes !== undefined
+          ? integer(p.minFileBytes, 'config.auto.pruneTerminalArtifacts.minFileBytes', 50 * 1024 * 1024, 0, 100 * 1024 * 1024 * 1024)
+          : 50 * 1024 * 1024,
+        keepRecentNodes: p.keepRecentNodes !== undefined
+          ? integer(p.keepRecentNodes, 'config.auto.pruneTerminalArtifacts.keepRecentNodes', 2, 0, 50)
+          : 2,
+        ...(includePatterns && includePatterns.length > 0 ? { includePatterns } : {}),
+      };
     }
     config.auto = auto;
   }

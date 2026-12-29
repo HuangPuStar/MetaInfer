@@ -129,6 +129,31 @@ function buildSnapshot(project, store, input) {
       })).filter((row) => row.name && row.value),
     }
     : null;
+  const mergeConflict = source?.kind === 'merge' && (source.error?.code === 'merge_unresolved_autonomous' || source.merge?.conflictSummary || (Array.isArray(source.merge?.conflictFiles) && source.merge.conflictFiles.length > 0))
+    ? {
+      parentIds: Array.isArray(source.parentIds) ? [...source.parentIds] : [],
+      conflictFiles: list(source.merge?.conflictSummary?.conflictFiles ?? source.merge?.conflictFiles, 20).map((f) => text(f, 200)),
+      conflictedParent: source.merge?.conflictSummary?.conflictedParent ?? source.merge?.conflictedParent ?? null,
+      mergedParents: list(source.merge?.conflictSummary?.mergedParents ?? source.merge?.mergedParents, 8),
+      missingParents: list(source.merge?.conflictSummary?.missingParents ?? source.merge?.missingParents, 8),
+      parents: (Array.isArray(source.parentIds) ? source.parentIds : []).map((pid) => {
+        const p = store.getNode(project.id, pid);
+        if (!p) return { id: pid };
+        return {
+          id: p.id,
+          title: text(p.title, 120),
+          commit: p.git?.headCommit ?? null,
+          success: p.report?.success === true,
+          summary: boundedText(p.report?.summary, 240),
+          metrics: list(p.report?.metrics, 6).map((row) => ({
+            name: text(row?.name, 80),
+            value: text(row?.value, 80),
+            unit: text(row?.unit, 20),
+          })).filter((row) => row.name && row.value),
+        };
+      }),
+    }
+    : null;
   // Only the requested node can become the basis of a recovery action. Other
   // completed and failed experiment nodes (never transient gpu_job children)
   // are evidence for choosing a different approach.
@@ -156,6 +181,7 @@ function buildSnapshot(project, store, input) {
       maxNodeTimeoutMinutes: Number(project.config?.maxNodeTimeoutMinutes ?? 240) || 240,
     },
     ...(incumbentBest ? { incumbentBest } : {}),
+    ...(mergeConflict ? { mergeConflict } : {}),
     source: source ? sourceSummary(source) : null,
     recent,
   };
@@ -176,6 +202,7 @@ function reviewPrompt(snapshot) {
     'When goalPolicy is optimize and incumbentBest is present, only return achieved if source preserves or strictly improves on incumbentBest without regression.',
     'Return infeasible only when measured evidence proves the target violates a physical/hardware bound (cite an exact evidence key). Return plateau only after multiple attempts (>= 3 nodes) show diminishing returns with no viable unattempted path (cite an exact evidence key).',
     'Otherwise diagnose an unclear failure, repair a known defect, or try an alternative after repeated attempts.',
+    'When mergeConflict is present (a multi-parent git merge failed with conflicts), decompose instead of repeating a blind git merge: anchor a single-parent repair/alternative node on the strongest base parent (Host anchors recovery to bestNodeId or highest-success parent) and instruct the worker to selectively port ONLY the isolated algorithmic optimization from the conflicted parent while avoiding the colliding architecture in conflictFiles.',
     'For any new node, supply a concrete title and a stand-alone prompt with one measurable acceptance check. Never repeat an unchanged failing action.',
     'If operatorResumedAfterBlocked is true, the reviewed source finished BEFORE a human operator explicitly resumed Full Auto after a prior blocked pause. Treat previously reported external/environment/platform/lease blockers in that older source as potentially resolved by the operator: do NOT return blocked solely from that historical report—instead propose a concrete in-project repair or diagnose successor node from source.id to re-verify on the live environment and finish the remaining goal. Only return blocked if running an in-project experiment itself would require unauthorized privileges or external actions outside project authority.',
     'Keep the same execution environment. Omit gpu unless reducing GPUs or escalating a failed non-CPU/non-pinned/non-sandbox GPU node within poolLimits.maxGpu. Omit timeboxMinutes unless adjusting within poolLimits.maxNodeTimeoutMinutes (at most 2x source timebox).',

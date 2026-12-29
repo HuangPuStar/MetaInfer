@@ -15,6 +15,7 @@ import { dshHome } from './store.js';
 import { inspectUnmergedConflicts } from './runtime/merge.js';
 import { managedBranchEnv, managedTagEnv, planProjectRefs } from './lab/project-refs.js';
 import { isCloudMetadataIp, isPrivateOrReservedIp, validateWebhookUrl } from './notifier.js';
+import { extractGitLockPath, isGitInfraError, reclaimStaleGitLock } from './git-lock-recovery.js';
 
 /** Structured business error carrying a stable code for HTTP envelopes. */
 export class LabError extends Error {
@@ -630,7 +631,21 @@ export function createGitEngine(ctx, options = {}) {
     // probe first, they used to fail with git_missing and leave interrupted
     // nodes holding their Host budget/ownership indefinitely.
     if (gitExecutable === 'git') await detectGit();
-    return runProcess([gitExecutable, ...args], options);
+    const res = await runProcess([gitExecutable, ...args], options);
+    if (res && res.code !== 0 && !res.timedOut) {
+      const lockPath = extractGitLockPath(res.stderr);
+      if (lockPath) {
+        const dashC = Array.isArray(args) && args[0] === '-C' && typeof args[1] === 'string' ? args[1] : null;
+        const repoOrWorktreePath = dashC || options?.cwd || null;
+        if (repoOrWorktreePath) {
+          const reclaimed = await reclaimStaleGitLock({ lockPath, repoOrWorktreePath }).catch(() => ({ reclaimed: false }));
+          if (reclaimed?.reclaimed) {
+            return runProcess([gitExecutable, ...args], options);
+          }
+        }
+      }
+    }
+    return res;
   }
 
   function assertGitResult(result, label, {
@@ -653,7 +668,8 @@ export function createGitEngine(ctx, options = {}) {
       throw new LabError('git_output_truncated', `git ${label} output exceeded limit and was truncated`, 422);
     }
     if (!allowNonZero && result.code !== 0) {
-      throw new LabError(code, redactUrl(result.stderr.trim()) || `git ${label} failed`, status);
+      const effectiveCode = code === 'git_failed' && isGitInfraError(result.stderr) ? 'git_infra_error' : code;
+      throw new LabError(effectiveCode, redactUrl(result.stderr.trim()) || `git ${label} failed`, status);
     }
     return result;
   }

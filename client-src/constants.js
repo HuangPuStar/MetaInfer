@@ -143,8 +143,10 @@ const EVENT_LABEL_KEYS = {
   'auto/wait_timeout': 'log.type.auto.wait_timeout',
   'auto/postmortem': 'log.type.auto.postmortem',
   'auto/cache_pruned': 'log.type.auto.cache_pruned',
+  'auto/artifacts_pruned': 'log.type.auto.artifacts_pruned',
   'auto/deferred_archived': 'log.type.auto.deferred_archived',
   'auto/stale_proposals_archived': 'log.type.auto.stale_proposals_archived',
+  'auto/governance_gates_swept': 'log.type.auto.governance_gates_swept',
   'auto/delivery_fallback_branch': 'log.type.auto.delivery_fallback_branch',
   'cycle/completed': 'log.type.cycle.completed',
   'project.created': 'log.type.project.created',
@@ -192,8 +194,10 @@ const EVENT_LABEL_KEYS = {
   'auto.wait_timeout': 'log.type.auto.wait_timeout',
   'auto.postmortem': 'log.type.auto.postmortem',
   'auto.cache_pruned': 'log.type.auto.cache_pruned',
+  'auto.artifacts_pruned': 'log.type.auto.artifacts_pruned',
   'auto.deferred_archived': 'log.type.auto.deferred_archived',
   'auto.stale_proposals_archived': 'log.type.auto.stale_proposals_archived',
+  'auto.governance_gates_swept': 'log.type.auto.governance_gates_swept',
   'auto.delivery_fallback_branch': 'log.type.auto.delivery_fallback_branch',
 };
 

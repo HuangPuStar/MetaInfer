@@ -14,8 +14,8 @@ import { createLowWaterPlanner, planningConfigOf } from './dispatch/low-water.js
 import { isDeviceWait } from './dispatch/host-admission.js';
 import { roleTimeoutMs } from './orchestrator.js';
 import { anyFits, capacityOf, nodeFits } from './kernel/capacity.js';
-import { archiveStaleDeferredOverflow, archiveConfigDriftedProposals } from './experts/autonomous-hygiene.js';
-import { autoPruneTerminalCaches } from './lab/disk-safety.js';
+import { archiveStaleDeferredOverflow, archiveConfigDriftedProposals, sweepExpiredGovernanceGates } from './experts/autonomous-hygiene.js';
+import { autoPruneTerminalCaches, autoPruneTerminalArtifacts } from './lab/disk-safety.js';
 import { ABNORMAL_AUTONOMOUS_PAUSE_REASONS, buildAutonomousPostmortem } from './lab/auto-postmortem.js';
 
 export const LEAD_RETRY_BACKOFF_BASE_MS = 60_000;
@@ -648,6 +648,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
           note: detail?.note ?? state.lastPlanSkip ?? '',
           nodes: store.listNodes(projectId),
           runs: typeof store.listRuns === 'function' ? store.listRuns(projectId) : [],
+          remoteOrphans: runtime?.remoteOrphanStatus?.(projectId) ?? null,
           now,
         });
         state.postmortem = postmortem;
@@ -1011,11 +1012,33 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     state.probingWaitingReason = null;
     state.resumedFromWaitingReason = null;
     const project = store.getProject(projectId);
+    let waitingPostmortem = null;
+    if (project && reason === 'awaitingConfirmation' && isAutonomous(state)) {
+      try {
+        waitingPostmortem = buildAutonomousPostmortem({
+          project,
+          state,
+          reason,
+          note: '全权限自动遇到需人工拍板的提案（如高风险/活跃争议/人工锁或禁用合并策略），已保持等待。',
+          nodes: store.listNodes(projectId),
+          runs: typeof store.listRuns === 'function' ? store.listRuns(projectId) : [],
+          remoteOrphans: runtime?.remoteOrphanStatus?.(projectId) ?? null,
+          now,
+        });
+        state.postmortem = waitingPostmortem;
+      } catch (fault) {
+        reportFault('auto.postmortem:waiting', fault);
+      }
+    }
     if (project) await saveEvent(project, 'auto/waiting', { reason });
+    if (project && waitingPostmortem) {
+      await saveEvent(store.getProject(projectId) ?? project, 'auto/postmortem', waitingPostmortem)
+        .catch((fault) => reportFault('auto.postmortem:waiting-save', fault));
+    }
     if (project && reason === 'awaitingConfirmation' && notifier?.notify) {
       notifier.notify(project, 'auto/waiting', {
         reason,
-        note: '有待审批的新实验提案，等待人工确认后继续执行。',
+        note: waitingPostmortem?.briefText || '有待审批的新实验提案，等待人工确认后继续执行。',
       });
     }
   }
@@ -1587,6 +1610,23 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
             at: Date.now(),
           }).catch((fault) => reportFault('auto.cache_pruned', fault));
         }
+        if (auto.pruneTerminalArtifacts?.enabled === true && current()) {
+          const prunedArtifacts = await autoPruneTerminalArtifacts({
+            worktreeRoot: project.repo.worktreeRoot,
+            nodes,
+            bestNodeId: state.autonomy?.bestNodeId ?? null,
+            minFreeBytes,
+            policy: auto.pruneTerminalArtifacts,
+          }).catch(() => ({ ran: false, freedBytes: 0, prunedPaths: [] }));
+          if (prunedArtifacts?.freedBytes > 0 && current()) {
+            await saveEvent(store.getProject(projectId) ?? project, 'auto/artifacts_pruned', {
+              freedBytes: prunedArtifacts.freedBytes,
+              prunedCount: prunedArtifacts.prunedPaths.length,
+              samplePaths: prunedArtifacts.prunedPaths.slice(0, 10),
+              at: Date.now(),
+            }).catch((fault) => reportFault('auto.artifacts_pruned', fault));
+          }
+        }
       }
 
       // Filling free slots never needs a model call, so it must not be gated by
@@ -1815,10 +1855,25 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       if (!shouldPlan) {
         if (proposed.length > 0) {
           if (isAutonomous(state)) {
+            const nowGov = Date.now();
+            const sweptGov = await sweepExpiredGovernanceGates({
+              kernel,
+              project: store.getProject(projectId) ?? project,
+              now: nowGov,
+            }).catch((fault) => { reportFault('auto.sweepGovernance', fault); return { expiredDisputes: [], expiredIntents: [] }; });
+            if (!current()) return undefined;
+            const sweptReviews = typeof orchestrator?.sweepDueHighReviews === 'function'
+              ? await orchestrator.sweepDueHighReviews(projectId, nowGov).catch((fault) => { reportFault('auto.sweepHighReviews', fault); return []; })
+              : [];
+            if (!current()) return undefined;
+            if (sweptGov.expiredDisputes.length > 0 || sweptGov.expiredIntents.length > 0 || sweptReviews.length > 0) {
+              state.lastPlanSkip = `swept expired governance gates (disputes=${sweptGov.expiredDisputes.length}, intents=${sweptGov.expiredIntents.length}, reviews=${sweptReviews.length})`;
+              return undefined;
+            }
             const archivedDrifted = await archiveConfigDriftedProposals({
               kernel,
               project: store.getProject(projectId) ?? project,
-              nodes: freshNodes,
+              nodes: store.listNodes(projectId),
               now: Date.now(),
             }).catch((fault) => { reportFault('auto.archiveDrifted', fault); return []; });
             if (!current()) return undefined;

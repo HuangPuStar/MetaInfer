@@ -25,13 +25,26 @@ const eligible = (node, { allowLaunchFailureHold = false } = {}) => node.kind !=
 
 // A failed attempt can supply context, never a working tree or result commit.
 // Breadth-first traversal also covers a failed merge with multiple parents.
-function closestResult(source, byId) {
+// When recovering a failed multi-parent merge, prefer `preferredIds` (e.g.
+// verified `bestNodeId`) and `report.success === true` parents before falling
+// back to raw parentIds[0] order.
+function closestResult(source, byId, { preferredIds = [] } = {}) {
+  const preferredSet = new Set(preferredIds.filter((id) => typeof id === 'string' && id));
   const seen = new Set([source.id]);
   const queue = [source];
+  const orderedParents = (node) => {
+    const ids = parentIdsOf(node);
+    if (ids.length <= 1) return ids;
+    return [...ids].sort((a, b) => {
+      const pa = preferredSet.has(a) ? 2 : (byId.get(a)?.report?.success === true ? 1 : 0);
+      const pb = preferredSet.has(b) ? 2 : (byId.get(b)?.report?.success === true ? 1 : 0);
+      return pb - pa;
+    });
+  };
   for (const node of queue) {
     if (node.status === 'completed' && node.report?.success !== false
         && commitId(node.git?.headCommit) && eligible(node)) return node;
-    for (const id of parentIdsOf(node)) {
+    for (const id of orderedParents(node)) {
       const parent = byId.get(id);
       if (parent && !seen.has(id)) {
         seen.add(id);
@@ -153,7 +166,8 @@ export function recoveryNodeCreator({ store, kernel, git, requireProject, normal
         throw new LabError('recovery_blocked', 'Recovery requires a settled source with no outstanding holds.', 409);
       }
       const spec = recoverySpec(project, source, input, normalizeNeeds);
-      const parent = closestResult(source, byId);
+      const preferredIds = policy?.bestNodeId ? [policy.bestNodeId] : [];
+      const parent = closestResult(source, byId, { preferredIds });
       if (kind === 'verify' && parent !== source) {
         throw new LabError('recovery_blocked', 'Verification requires the successful source commit.', 409);
       }

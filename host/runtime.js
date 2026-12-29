@@ -666,6 +666,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
    * rest are throttled per node to avoid turning a token stream into event spam.
    */
   async function recordActivity(entry, event, now) {
+    entry.livelock?.observe(event, now);
     const key = keyOf(entry.projectId, entry.nodeId);
     const turnId = turnIdOf(event);
     const previous = activityWrites.get(key);
@@ -944,6 +945,23 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
       if (entry) return recordActivity(entry, event, Date.now());
       if (sandboxRuntime?.recordSessionActivity) return sandboxRuntime.recordSessionActivity(sessionId, event);
       return false;
+    },
+    remoteOrphanStatus: (projectId = null) => {
+      const host = recovery.remoteOrphanStatus(projectId);
+      const sandbox = sandboxRuntime?.remoteOrphanStatus?.(projectId) ?? { count: 0, transientCount: 0, oldestSince: null, items: [] };
+      const items = [...host.items, ...sandbox.items]
+        .sort((a, b) => (a.firstFailedAt ?? 0) - (b.firstFailedAt ?? 0))
+        .slice(0, 10);
+      return {
+        count: host.count + sandbox.count,
+        transientCount: host.transientCount + sandbox.transientCount,
+        oldestSince: items[0]?.firstFailedAt ?? null,
+        items,
+      };
+    },
+    resetRemoteOrphanBackoff: (projectId = null) => {
+      recovery.resetRemoteOrphanBackoff(projectId);
+      sandboxRuntime?.resetOrphanBackoff?.(projectId);
     },
     hasPendingAutoRetry,
     attachGpuJobRunner,

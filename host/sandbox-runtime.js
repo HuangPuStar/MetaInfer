@@ -13,6 +13,7 @@ import { startActivation } from './subagent-compat.js';
 import { supportsOnDemandGpu } from './execution.js';
 import { buildDecoupledGpuInstructions, DEFAULT_WORKER_PREFIX, WORKER_RULES } from './prompts.js';
 import { parentAttemptGpuJobBlockers } from './runtime/gpu-job-node.js';
+import { isTransientRemoteError } from './runtime/remote-orphan-tracker.js';
 
 const clone = value => structuredClone(value);
 const uncertain = binding => Object.values(binding?.operations ?? {}).some(row => row?.state !== 'completed');
@@ -977,8 +978,17 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
         } catch (error) {
           lifecycleFault('sandbox-recovery', error, stored);
           const fails = (backoff?.fails ?? 0) + 1;
-          orphanRelease.set(key, { nextAt: nowMs + Math.min(10 * 60_000, ORPHAN_SCAN_MS * 2 ** Math.min(fails, 5)), fails,
-            lastError: String(error?.message ?? error).slice(0, 300) });
+          const transient = isTransientRemoteError(error);
+          const capMs = transient ? 5 * 60_000 : 10 * 60_000;
+          orphanRelease.set(key, {
+            nextAt: nowMs + Math.min(capMs, ORPHAN_SCAN_MS * 2 ** Math.min(fails, 5)),
+            fails,
+            transient,
+            firstFailedAt: backoff?.firstFailedAt ?? nowMs,
+            projectId: project.id,
+            nodeId: stored.id,
+            lastError: String(error?.message ?? error).slice(0, 300),
+          });
         }
       }
     }
@@ -991,5 +1001,19 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
   }
   return { isSandbox, has: (projectId, nodeId) => active.has(keyOf(projectId, nodeId)), start, terminate, tick, pumpLeases, dispose,
     onSessionEvent, recordSessionActivity, releaseQueued,
-    recheckPreflight, sweepOrphanBindings, orphanBindings: () => [...orphanRelease].map(([key, row]) => ({ key, ...row })) };
+    recheckPreflight, sweepOrphanBindings,
+    orphanBindings: () => [...orphanRelease].map(([key, row]) => ({ key, ...row })),
+    resetOrphanBackoff: (projectId) => {
+      for (const [k, row] of orphanRelease) if (!projectId || row.projectId === projectId) orphanRelease.delete(k);
+    },
+    remoteOrphanStatus: (projectId = null) => {
+      const items = [...orphanRelease.values()].filter((row) => !projectId || row.projectId === projectId);
+      items.sort((a, b) => (a.firstFailedAt ?? 0) - (b.firstFailedAt ?? 0));
+      return {
+        count: items.length,
+        transientCount: items.filter((r) => r.transient).length,
+        oldestSince: items[0]?.firstFailedAt ?? null,
+        items: items.slice(0, 10),
+      };
+    } };
 }

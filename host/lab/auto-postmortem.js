@@ -44,7 +44,7 @@ function pickBestDeliverable(nodes, bestNodeId) {
   };
 }
 
-function recommendationsFor(reason, { failedNode, bestResult, heldNodes, proposedNodes }) {
+function recommendationsFor(reason, { failedNode, bestResult, heldNodes, proposedNodes, remoteOrphans }) {
   const recs = [];
   if (reason === 'recoveryBlocked') {
     recs.push('核对停机说明中的受阻原因（如孤儿设备占用、越权需求、高危复核或未确认核账），处理后点击「继续全权限自动」。');
@@ -57,9 +57,20 @@ function recommendationsFor(reason, { failedNode, bestResult, heldNodes, propose
   } else if (reason === 'deadlock') {
     recs.push('检查被搁置（deferred）的分支或争议节点，解除阻塞或归档无效分支后恢复。');
   } else if (reason === 'awaitingConfirmation') {
-    recs.push(`当前有 ${proposedNodes.length} 个需人工拍板的提案（高风险/争议/多父合并），请在界面逐条审批或驳回。`);
+    const sample = proposedNodes.slice(0, 3).map((n) => {
+      const gates = [];
+      if (n.risk === 'high' || n.proposal?.risk === 'high') gates.push('high-risk');
+      if (n.manualHold || n.proposal?.manualHold) gates.push('manualHold');
+      if (n.requiresHumanApproval || n.proposal?.requiresHumanApproval) gates.push('requiresHumanApproval');
+      if (n.pendingHighReview) gates.push('pendingHighReview');
+      return `${n.id}${gates.length ? `[${gates.join(',')}]` : ''}`;
+    }).join(', ');
+    recs.push(`当前有 ${proposedNodes.length} 个需人工拍板的提案（${sample || 'governance gate'}），请在界面逐条审批或驳回。`);
   } else if (reason === 'goalInfeasible') {
     recs.push('自主评审基于实测下界判定当前目标不可达，建议复核证据后放宽目标指标或直接交付当前最优成果。');
+  }
+  if (remoteOrphans?.count > 0) {
+    recs.push(`检测到 ${remoteOrphans.count} 个远端孤儿租约等待释放确认（瞬态网络分区 ${remoteOrphans.transientCount} 个，Host 正在指数退避重试）。`);
   }
   if (failedNode) {
     recs.push(`优先排查最近异常节点 ${failedNode.id}（${failedNode.error?.code || failedNode.status}）。`);
@@ -76,7 +87,7 @@ function recommendationsFor(reason, { failedNode, bestResult, heldNodes, propose
 /**
  * Pure read-only builder returning structured triage data + formatted markdown.
  */
-export function buildAutonomousPostmortem({ project, state, reason, note = '', nodes = [], runs = [], now = Date.now() }) {
+export function buildAutonomousPostmortem({ project, state, reason, note = '', nodes = [], runs = [], remoteOrphans = null, now = Date.now() }) {
   const activeNodes = Array.isArray(nodes) ? nodes.filter((n) => n && !n.archivedAt && n.kind !== 'gpu_job') : [];
   const failedNode = activeNodes
     .filter((n) => n.status === 'failed' || n.report?.success === false || Number(n.dispatchFailures ?? 0) >= 3)
@@ -92,13 +103,14 @@ export function buildAutonomousPostmortem({ project, state, reason, note = '', n
     : null;
   const bestResult = pickBestDeliverable(activeNodes, state?.autonomy?.bestNodeId ?? null);
   const rootCause = String(note || state?.autonomy?.lastAction || state?.lastPlanSkip || failedNode?.error?.message || reason).slice(0, 400);
-  const recommendations = recommendationsFor(reason, { failedNode, bestResult, heldNodes, proposedNodes });
+  const recommendations = recommendationsFor(reason, { failedNode, bestResult, heldNodes, proposedNodes, remoteOrphans });
 
   const lines = [
     `【停机值班简报 · 只读诊断】`,
     `- 停机原因：${reason} — ${rootCause}`,
     ...(failedNode ? [`- 关键节点：${failedNode.id} (${failedNode.status}${failedNode.error?.code ? ` / ${failedNode.error.code}` : ''})`] : []),
     ...(lastRun ? [`- 最近角色：${lastRun.id} (${lastRun.role}, ${lastRun.status})`] : []),
+    ...(remoteOrphans?.count > 0 ? [`- 远端孤儿租约：${remoteOrphans.count} 个（瞬态分区 ${remoteOrphans.transientCount} 个）`] : []),
     bestResult
       ? `- 当前最佳：${bestResult.nodeId} @ ${String(bestResult.headCommit).slice(0, 8)}${bestResult.metrics.length ? ` [${bestResult.metrics.join(', ')}]` : ''}`
       : '- 当前最佳：尚无已提交的完成节点',
@@ -113,6 +125,7 @@ export function buildAutonomousPostmortem({ project, state, reason, note = '', n
     rootCause,
     failedNodeId: failedNode?.id ?? null,
     lastRunId: lastRun?.id ?? null,
+    remoteOrphans: remoteOrphans?.count > 0 ? remoteOrphans : null,
     bestResult,
     recommendations,
     briefText: lines.join('\n'),

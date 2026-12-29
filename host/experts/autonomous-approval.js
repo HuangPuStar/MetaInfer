@@ -36,14 +36,16 @@ function held(node) {
     || node.cleanup?.verifiedClean === false || hasActiveLogicHold(node) || sandboxAdmissionBlock(node);
 }
 
-function underDispute(project, node) {
-  const relevant = (item) => {
+function underDispute(project, node, now = Date.now()) {
+  const relevant = (item, expiryField) => {
     if (item?.status !== 'pending') return false;
+    const expiry = Number(item?.[expiryField]);
+    if (Number.isFinite(expiry) && expiry > 0 && expiry <= now) return false;
     const target = item.target?.nodeId ?? item.target?.parentId;
     return !target || target === node.id || target === node.parentId;
   };
-  return project.disputes?.some(relevant)
-    || project.intents?.some((item) => ['appeal', 'escalate'].includes(item.kind) && relevant(item));
+  return project.disputes?.some((item) => relevant(item, 'deadlineAt'))
+    || project.intents?.some((item) => ['appeal', 'escalate'].includes(item.kind) && relevant(item, 'expiresAt'));
 }
 
 function validDemand(project, node, parent) {
@@ -79,31 +81,35 @@ export function canAutoApprove(project, node, nodes) {
     || !Array.isArray(nodes) || node?.status !== 'proposed' || node.projectId !== project.id
     || !node.createdByRunId || node.createdByRunId !== node.proposal?.runId
     || requiresReview(node) || held(node) || !isRunnableNode({ ...node, status: 'planned' })) return false;
-  const isSafeTwoParentMerge = node.kind === 'merge'
+  const uniqueParentIds = Array.isArray(node.parentIds)
+    ? [...new Set(node.parentIds.filter((id) => typeof id === 'string' && id))]
+    : [];
+  const isSafeMultiParentMerge = node.kind === 'merge'
     && project.config?.mergePolicy?.allowed !== false
     && (node.execution?.driver ?? 'dsh') === 'dsh'
     && !node.execution?.sandboxProfile
     && Array.isArray(node.parentIds)
-    && node.parentIds.length === 2
-    && typeof node.parentIds[0] === 'string'
-    && typeof node.parentIds[1] === 'string'
-    && node.parentIds[0] !== node.parentIds[1];
-  if (!isSafeTwoParentMerge && ((node.kind && node.kind !== 'experiment') || node.parentIds?.length > 1)) return false;
+    && uniqueParentIds.length === node.parentIds.length
+    && uniqueParentIds.length >= 2
+    && uniqueParentIds.length <= 4;
+  if (!isSafeMultiParentMerge && ((node.kind && node.kind !== 'experiment') || node.parentIds?.length > 1)) return false;
   if (!builtInRoles.has(node.createdBy)
     && !resolveRoster(project).some((expert) => expert.id === node.createdBy && expertProposes(expert))) return false;
-  const parentId = isSafeTwoParentMerge ? (node.parentId ?? node.parentIds[0]) : node.parentId;
+  const parentId = isSafeMultiParentMerge ? (node.parentId ?? uniqueParentIds[0]) : node.parentId;
   const parent = nodes.find((row) => row.id === parentId);
   if (!parent || parent.projectId !== project.id || parent.status !== 'completed'
     || !parent.git?.headCommit || node.git?.baseCommit !== parent.git.headCommit
     || requiresReview(parent) || held(parent) || underDispute(project, node)) return false;
-  if (isSafeTwoParentMerge) {
+  if (isSafeMultiParentMerge) {
     if (parent.report?.success !== true || !parent.git?.branch || parent.sandbox || parent.execution?.sandboxProfile) return false;
-    const secondParentId = node.parentIds.find((id) => id !== parent.id);
-    const secondParent = nodes.find((row) => row.id === secondParentId);
-    if (!secondParent || secondParent.projectId !== project.id || secondParent.status !== 'completed'
-      || secondParent.report?.success !== true || !secondParent.git?.headCommit || !secondParent.git?.branch
-      || secondParent.sandbox || secondParent.execution?.sandboxProfile
-      || requiresReview(secondParent) || held(secondParent) || underDispute(project, secondParent)) return false;
+    for (const extraParentId of uniqueParentIds) {
+      if (extraParentId === parent.id) continue;
+      const extraParent = nodes.find((row) => row.id === extraParentId);
+      if (!extraParent || extraParent.projectId !== project.id || extraParent.status !== 'completed'
+        || extraParent.report?.success !== true || !extraParent.git?.headCommit || !extraParent.git?.branch
+        || extraParent.sandbox || extraParent.execution?.sandboxProfile
+        || requiresReview(extraParent) || held(extraParent) || underDispute(project, extraParent)) return false;
+    }
   }
 
   // Proposed nodes already count against maxNodes. Approval adds only to planned WIP.

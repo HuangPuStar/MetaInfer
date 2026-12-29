@@ -154,6 +154,35 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
     let autonomousMode = false;
     let unresolvedConflicts = [];
     let unresolvedReason = null;
+    const failAutonomousMerge = async (detail, conflictInfo = null) => {
+      await hostChange(entry, 'node/merge_conflict_summary', (node) => {
+        hostLive(entry);
+        const current = node.merge ?? {};
+        const reportedConflicts = Array.isArray(conflictInfo?.conflicts) ? conflictInfo.conflicts : [];
+        const concreteReported = reportedConflicts.filter((f) => typeof f === 'string' && !f.startsWith('<'));
+        const existingConflicts = Array.isArray(current.conflictFiles) ? current.conflictFiles : [];
+        const resolvedFiles = concreteReported.length > 0
+          ? concreteReported
+          : (existingConflicts.length > 0 ? existingConflicts : reportedConflicts);
+        node.merge = {
+          ...current,
+          conflictSummary: {
+            parentIds: Array.isArray(node.parentIds) ? [...node.parentIds] : [],
+            conflictFiles: [...resolvedFiles],
+            conflictedParent: conflictInfo?.parentId ?? current.conflictedParent ?? null,
+            mergedParents: Array.isArray(current.mergedParents) ? [...current.mergedParents] : [],
+            missingParents: Array.isArray(current.missingParents) ? [...current.missingParents] : [],
+            detail,
+            at: Date.now(),
+          },
+        };
+      }).catch((err) => lifecycleFault('merge-conflict-summary', err, entry));
+      return await hostFinish(
+        entry,
+        null,
+        new LabError('merge_unresolved_autonomous', detail, 409),
+      );
+    };
     try {
       const live = hostLive(entry);
       const project = hostCopy(requireProject(projectId));
@@ -201,14 +230,9 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
         const deferred = await mergeDeferredParents();
         if (!deferred.ok) {
           if (autonomousMode) {
-            return await hostFinish(
-              entry,
-              null,
-              new LabError(
-                'merge_unresolved_autonomous',
-                `Autonomous merge encountered an unresolved conflict while merging parent ${deferred.parentId}: ${deferred.conflicts.join(', ') || 'unmerged files'}`,
-                409,
-              ),
+            return await failAutonomousMerge(
+              `Autonomous merge encountered an unresolved conflict while merging parent ${deferred.parentId}: ${deferred.conflicts.join(', ') || 'unmerged files'}`,
+              deferred,
             );
           }
           entry.phase = 'idle';
@@ -223,14 +247,9 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
       } else if (autonomousMode && live.merge?.state === 'clean' && result?.stopReason === 'completed') {
         const deferred = await mergeDeferredParents();
         if (!deferred.ok) {
-          return await hostFinish(
-            entry,
-            null,
-            new LabError(
-              'merge_unresolved_autonomous',
-              `Autonomous merge encountered an unresolved conflict while merging parent ${deferred.parentId}: ${deferred.conflicts.join(', ') || 'unmerged files'}`,
-              409,
-            ),
+          return await failAutonomousMerge(
+            `Autonomous merge encountered an unresolved conflict while merging parent ${deferred.parentId}: ${deferred.conflicts.join(', ') || 'unmerged files'}`,
+            deferred,
           );
         }
         resolvedHostMerge = {
@@ -263,10 +282,9 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
       const detail = unresolvedConflicts.length > 0
         ? `unresolved conflicts: ${unresolvedConflicts.join(', ')}`
         : (unresolvedReason || 'merge remained uncommitted after worker turn');
-      return await hostFinish(
-        entry,
-        null,
-        new LabError('merge_unresolved_autonomous', `Autonomous merge did not converge (${detail}); failing fast instead of waiting for manual UI completion.`, 409),
+      return await failAutonomousMerge(
+        `Autonomous merge did not converge (${detail}); failing fast instead of waiting for manual UI completion.`,
+        { conflicts: unresolvedConflicts },
       );
     }
     entry.phase = 'idle'; return;

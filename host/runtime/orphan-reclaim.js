@@ -114,8 +114,12 @@ export async function reclaimOwnedOrphanRuntime(ctx, node) {
   // (skipped for native non-container executions to avoid wasted docker/podman spawns).
   const checkContainers = !node.execution || node.execution.runner === 'container';
   if (checkContainers) {
+    const preferredRuntime = node.execution?.containerRuntime === 'podman' ? 'podman' : 'docker';
+    const bins = preferredRuntime === 'podman'
+      ? ['/usr/bin/podman', '/usr/bin/docker']
+      : ['/usr/bin/docker', '/usr/bin/podman'];
     const labelFilters = target.containerLabels.flatMap((label) => ['--filter', `label=${label}`]);
-    for (const bin of ['/usr/bin/docker', '/usr/bin/podman']) {
+    for (const bin of bins) {
       try {
         const ps = await runQuick(subprocess, [bin, 'ps', '-aq', ...labelFilters]);
         if (ps.exitCode !== 0) continue;

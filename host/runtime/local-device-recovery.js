@@ -4,6 +4,7 @@
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { deviceScopePattern } from '../dispatch/device-worker.js';
+import { containerOwnershipLabels, containerRuntime } from '../dispatch/local-container.js';
 import { HYGON_SHOWPIDS_PARSER } from '../fleet-cleanup.js';
 
 export function isPreEffectRestartGate(node) {
@@ -26,12 +27,25 @@ export function isPreEffectRestartGate(node) {
     && boundMatches;
 }
 
+function isValidContainerRecoveryProfile(execution, lease) {
+  if (execution?.runner !== 'container') return false;
+  if (typeof execution.containerImage !== 'string' || !execution.containerImage.trim()) return false;
+  try {
+    containerRuntime(execution);
+  } catch {
+    return false;
+  }
+  const inv = Array.isArray(lease?.physicalInventory) ? lease.physicalInventory : [];
+  return inv.length > 0 && inv.every((row) => row?.kind === 'dcu');
+}
+
 export function localRecoveryCandidate(node) {
   const {lease, claim, execution, currentAttempt, sessionId, termination, hostBudgetCleanup} = node;
   const last = node.attempts?.at(-1);
+  const supportedRunner = !execution?.runner || isValidContainerRecoveryProfile(execution, lease);
   return ['failed','cancelled','completed'].includes(node.status) && !node.remote && !node.admission
     && !node.sandbox && !node.sandboxGate && !node.dispatchHold && (!node.hostBudgetGate || isPreEffectRestartGate(node))
-    && execution?.driver === 'dsh' && !execution.runner && !execution.sandboxProfile
+    && execution?.driver === 'dsh' && supportedRunner && !execution.sandboxProfile
     && lease?.broker === 'local-pool' && /^local-[0-9a-f]{8}$/.test(lease.leaseId)
     && claim?.broker === lease.broker && claim.leaseId === lease.leaseId && claim.decisionId
     && Number.isSafeInteger(currentAttempt) && currentAttempt > 0 && !!sessionId
@@ -93,7 +107,7 @@ def run(argv):
  result=subprocess.run(argv,stdin=subprocess.DEVNULL,capture_output=True,timeout=6,env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL':'C'})
  if result.returncode or result.stderr.strip(): sys.exit(3)
  return result.stdout.decode().strip()
-if run(['/usr/bin/systemctl','--system','list-units','--all','--plain','--full','--no-pager','--no-legend',pattern]): sys.exit(4)
+if pattern and run(['/usr/bin/systemctl','--system','list-units','--all','--plain','--full','--no-pager','--no-legend',pattern]): sys.exit(4)
 open_pids=set()
 for p in os.scandir('/proc'):
  if not p.name.isdigit(): continue
@@ -122,14 +136,50 @@ if devices:
  else: sys.exit(8)
 print(lease)`;
 
+async function verifyNoOwnedContainers(ctx, node, signal) {
+  let runtime;
+  let labels;
+  try {
+    runtime = containerRuntime(node.execution);
+    labels = containerOwnershipLabels({
+      projectId: node.projectId,
+      nodeId: node.id,
+      attempt: node.currentAttempt,
+      sessionId: node.sessionId,
+      leaseId: node.lease?.leaseId,
+    });
+  } catch {
+    return false;
+  }
+  const filterArgs = labels.flatMap((label) => ['--filter', `label=${label}`]);
+  const handle = ctx.subprocess.spawn({
+    argv: [`/usr/bin/${runtime}`, 'ps', '-aq', ...filterArgs],
+    cwd: '/',
+    signal,
+    graceMs: 500,
+    stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 2048 } },
+  });
+  const exit = await handle.done;
+  const out = handle.collected.stdout?.readFrom(0);
+  const err = handle.collected.stderr?.readFrom(0);
+  return exit.exitCode === 0 && !exit.signal && !signal.aborted
+    && Boolean(out && err && !out.lossy && !out.truncated && !err.lossy && !err.truncated)
+    && out.text.trim() === '' && err.text.trim() === '';
+}
+
 export async function inspectLocalDevice(ctx, node) {
   const {lease,sessionId} = node;
   const jobs = ctx.get?.('jobs');
   const busy = () => jobs?.list(sessionId).some(job => job.owner === sessionId && ['running','stopping'].includes(job.status));
   const held = {verifiedClean:false,code:'LOCAL_DEVICE_UNCONFIRMED'};
   if (process.platform !== 'linux' || busy()) return held;
-  const pattern = deviceScopePattern(lease.deviceScopeId);
+  const isContainer = node.execution?.runner === 'container';
+  const pattern = isContainer ? '' : deviceScopePattern(lease.deviceScopeId);
   const signal = AbortSignal.timeout(16000);
+  if (isContainer) {
+    const containersGone = await verifyNoOwnedContainers(ctx, node, signal);
+    if (!containersGone || busy()) return held;
+  }
   const worktreePath = node.git?.worktreePath ?? '';
   const allowMissing = isPreEffectRestartGate(node) && (!worktreePath || !existsSync(worktreePath)) ? '1' : '0';
   const inventory = Array.isArray(lease.physicalInventory) ? lease.physicalInventory : [];
@@ -141,5 +191,5 @@ export async function inspectLocalDevice(ctx, node) {
   if (exit.exitCode !== 0 || exit.signal || signal.aborted || !out || !err || out.lossy || out.truncated
     || err.lossy || err.truncated || err.text.trim() || out.text.trim() !== lease.leaseId || busy()) return held;
   return {verifiedClean:true,at:Date.now(),gpuFreed:true,leftover:[],
-    deviceRecovery:{leaseId:lease.leaseId,physicalDevices:lease.physicalDevices,scope:pattern,attempt:node.currentAttempt}};
+    deviceRecovery:{leaseId:lease.leaseId,physicalDevices:lease.physicalDevices,scope:pattern || 'container-labels',attempt:node.currentAttempt}};
 }
