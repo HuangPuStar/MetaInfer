@@ -64,6 +64,7 @@ export function autonomyOptions(input = {}, project) {
     extraPhases,
     phase: 1,
     recoveries: 0,
+    steeringDecisions: 0,
     reviewFailures: 0,
     retryAt: 0,
     goalReached: false,
@@ -90,6 +91,9 @@ export function restoreAutonomy(project) {
     if (!Number.isSafeInteger(prior.recoveries) || prior.recoveries < 0 || prior.recoveries > options.maxRecoveries
       || !Number.isSafeInteger(prior.phase) || prior.phase < 1 || prior.phase > options.extraPhases + 1) return null;
     const restored = { ...options, ...structuredClone(prior), resumeOnRestart: prior.resumeOnRestart === true };
+    if (!Number.isSafeInteger(restored.steeringDecisions) || restored.steeringDecisions < 0) {
+      restored.steeringDecisions = 0;
+    }
     if (!Array.isArray(restored.lateWatchIds)) {
       restored.lateWatchIds = [];
     } else {
@@ -123,6 +127,10 @@ function latest(nodes, predicate) {
 
 const success = node => node.status === 'completed' && node.report?.success === true && Boolean(node.git?.headCommit);
 const failed = node => node.status === 'failed' || (node.status === 'completed' && node.report?.success === false);
+const unreportedCompleted = node => node.status === 'completed'
+  && node.report?.success !== true
+  && node.report?.success !== false
+  && ((Array.isArray(node.attempts) && node.attempts.length > 0) || Boolean(node.report));
 
 /**
  * Snapshot historical completed nodes at window start so Full Auto verifies
@@ -288,6 +296,7 @@ export function createAutonomyDriver({
   ensureBudget,
   handleProviderBackoff,
   reviewTimeoutMs = null,
+  deferNode = null,
 }) {
   async function approve(projectId, state, nodes, limit, current) {
     const project = store.getProject(projectId);
@@ -314,6 +323,7 @@ export function createAutonomyDriver({
   async function interveneOne(projectId, state, current, reason, note, forcedSource = null) {
     const policy = state.autonomy;
     if (!policy || !current()) return { handled: true, continueBatch: false };
+    if (typeof orchestrator?.autonomousReview !== 'function') return { handled: false, continueBatch: false };
     const generation = state.startedAt;
     if (await ensureBudget(projectId, state, current)) return { handled: true, continueBatch: false };
     const project = store.getProject(projectId);
@@ -322,7 +332,8 @@ export function createAutonomyDriver({
     const goalCheck = reason === 'goalCheck';
     const hasWork = nodes.some(n => n.kind !== 'gpu_job' && n.status === 'running') || runnableQueue(nodes).length > 0;
     if (!goalCheck && hasWork) return { handled: false, continueBatch: false };
-    const bad = latest(nodes, failed);
+    const bad = latest(nodes, failed) ?? latest(nodes, unreportedCompleted);
+    const launchFailure = reason === 'launchFailure';
     const source = forcedSource
       ?? (goalCheck ? uncheckedGoalCandidates(nodes, policy)[0]
         : reason === 'failed' ? bad : latest(nodes, n => n.status === 'completed' || n.status === 'failed'));
@@ -337,6 +348,9 @@ export function createAutonomyDriver({
       const newer = nodes.some(n => n.replacesNodeId === bad.id || n.recovery?.sourceId === bad.id
         || (success(n) && finishTime(n) > finishTime(bad)));
       if (newer) return { handled: false, continueBatch: false };
+    }
+    if (launchFailure && source && policy.handled === marker(source)) {
+      return { handled: false, continueBatch: false };
     }
     // Provider rate-limit backoff: skip paid model calls while letting already-
     // planned runnable work drain (goalCheck returns handled:false so drain runs
@@ -441,6 +455,7 @@ export function createAutonomyDriver({
     }
     if (!current()) return { handled: true, continueBatch: false };
     state.throttledStreak = 0;
+    state.transportFailureStreak = 0;
     if (await ensureBudget(projectId, state, current)) return { handled: true, continueBatch: false };
     const fresh = store.getProject(projectId);
     if (!isAutonomousRunCurrent(fresh, generation)) return { handled: true, continueBatch: false };
@@ -467,6 +482,14 @@ export function createAutonomyDriver({
       }
       return { handled: false, continueBatch: true };
     }
+    if ((decision?.action === 'infeasible' || decision?.action === 'plateau') && decision.sourceId === live.id && decision.evidence) {
+      if (goalCheck) markChecked(policy, live);
+      policy.reviewFailures = 0;
+      const eventType = decision.action === 'infeasible' ? 'auto/goal_infeasible' : 'auto/goal_plateau';
+      const pauseCode = decision.action === 'infeasible' ? 'goalInfeasible' : 'goalPlateau';
+      await write(eventType, { ...record, evidence: decision.evidence });
+      return stop(pauseCode, explanation);
+    }
     if (decision?.action === 'blocked') {
       if (goalCheck && hasWork) {
         markChecked(policy, live);
@@ -484,9 +507,19 @@ export function createAutonomyDriver({
         await write('auto/goal_check', record);
         return { handled: false, continueBatch: true };
       }
-      // A technical decision can also be to send the planner down a different
-      // route. Bound these passes just as we bound creation of new nodes.
-      policy.recoveries = attempt;
+      // Steering decisions (needUserDecision / noProgress) use their own bounded
+      // budget so non-node course corrections do not prematurely exhaust maxRecoveries,
+      // while failed-node recoveries still count against recoveries.
+      if (reason === 'needUserDecision' || reason === 'noProgress') {
+        const nextSteering = (policy.steeringDecisions ?? 0) + 1;
+        const maxSteering = Math.max(12, policy.maxRecoveries * 3);
+        if (nextSteering > maxSteering) {
+          return stop('recoveryExhausted', '本轮自主决策引导次数已用完，已保留实验记录。');
+        }
+        policy.steeringDecisions = nextSteering;
+      } else {
+        policy.recoveries = attempt;
+      }
       policy.handled = marker(live);
       policy.operatorResumedAfterBlocked = null;
       policy.lastDecision = explanation;
@@ -529,8 +562,12 @@ export function createAutonomyDriver({
         title: decision.title,
         prompt: decision.prompt,
         needs: decision.needs,
+        ...(decision.timeboxMinutes != null ? { timeboxMinutes: decision.timeboxMinutes } : {}),
       });
       if (!current()) return { handled: true, continueBatch: false };
+      if (launchFailure && live.status === 'planned' && typeof deferNode === 'function') {
+        await deferNode(projectId, live.id, `superseded by recovery node ${result.node.id} after repeated launch failures`).catch(() => {});
+      }
       policy.handled = marker(live);
       policy.operatorResumedAfterBlocked = null;
       if (goalCheck) markChecked(policy, live);
@@ -544,9 +581,9 @@ export function createAutonomyDriver({
     } catch (error) { return backoff(error); }
   }
 
-  async function intervene(projectId, state, current, reason, note = '') {
+  async function intervene(projectId, state, current, reason, note = '', forcedSource = null) {
     if (reason !== 'goalCheck') {
-      const outcome = await interveneOne(projectId, state, current, reason, note);
+      const outcome = await interveneOne(projectId, state, current, reason, note, forcedSource);
       return outcome.handled;
     }
     const policy = state.autonomy;

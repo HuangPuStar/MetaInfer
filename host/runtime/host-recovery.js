@@ -11,6 +11,7 @@ import { verifyHostCleanup } from './host-cleanup.js';
 import { parentAttemptGpuJobBlockers } from './gpu-job-node.js';
 import { lstatSync } from 'node:fs';
 import { inspectLocalDevice, isPreEffectRestartGate, localRecoveryCandidate } from './local-device-recovery.js';
+import { reclaimOwnedOrphanRuntime } from './orphan-reclaim.js';
 
 const minute = 60000;
 const minutes = (n, fallback) => (Number.isFinite(n) && n > 0 ? n : fallback) * minute;
@@ -115,6 +116,18 @@ export function createHostRecovery({ ctx, store, kernel, git, hostAdmission, act
             held('Local device owner or worktree could not be verified.');
           }
           own(false);
+          const firstProof = await inspectLocalDevice(ctx, initial);
+          if (firstProof?.verifiedClean === true) return firstProof;
+          const liveProject = store.getProject(projectId);
+          const allowOwnedReclaim = (liveProject?.mode === 'auto' && liveProject?.autoState?.strategy === 'autonomous')
+            || liveProject?.config?.auto?.reclaimOwnedOrphans === true;
+          if (!allowOwnedReclaim) return firstProof;
+          const reclaimed = await reclaimOwnedOrphanRuntime(ctx, initial);
+          if (!reclaimed?.attempted || (reclaimed.stoppedScopes.length === 0 && reclaimed.stoppedContainers.length === 0)) {
+            return firstProof;
+          }
+          own(false);
+          if (!coldGuard()) held('Local device ownership changed during owned orphan reclaim.');
           return inspectLocalDevice(ctx, initial);
         }
       }

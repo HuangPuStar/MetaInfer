@@ -32,6 +32,7 @@ import { createProposals } from './experts/proposals.js';
 import { autonomousPlanningInstruction, reviewAutonomousStep } from './experts/autonomous-review.js';
 import { createReviewPass } from './experts/review-pass.js';
 import { createBranches } from './experts/branches.js';
+import { installControlRoleToolPolicy } from './experts/role-tool-policy.js';
 
 export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }) {
   /**
@@ -46,6 +47,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
   const roleActivations = new Map(); // sessionId -> { activation, projectId, record }
   const cycleLocks = new Map(); // projectId -> promise
   const lifetime = new AbortController();
+  const disposeControlToolPolicy = installControlRoleToolPolicy({ ctx });
 
   function roleModel(project, role, override = null) {
     const selection = resolveModelSelection(ctx, project, override ? { model: override } : null, role);
@@ -948,6 +950,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
 
   function dispose() {
     lifetime.abort();
+    disposeControlToolPolicy();
     for (const entry of roleActivations.values()) {
       try {
         releaseRole(entry)?.catch(fault => reportFault('orchestrator.disposeRole', fault));

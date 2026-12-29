@@ -5,7 +5,7 @@
 import { LabError } from '../git-engine.js';
 import { sandboxAdmissionBlock } from '../sandbox-state.js';
 
-const ACTIONS = ['diagnose', 'repair', 'alternative', 'verify', 'achieved', 'continue', 'blocked'];
+const ACTIONS = ['diagnose', 'repair', 'alternative', 'verify', 'achieved', 'infeasible', 'plateau', 'continue', 'blocked'];
 const NODE_ACTIONS = new Set(ACTIONS.slice(0, 4));
 const text = (value, n) => typeof value === 'string' ? value.trim().slice(0, n) : '';
 const list = (value, n) => Array.isArray(value) ? value.slice(0, n) : [];
@@ -39,8 +39,9 @@ export const AUTONOMOUS_REVIEW_SCHEMA = {
     reason: { type: 'string', description: 'Decision rationale including the relevant observation.' },
     title: { type: 'string', description: 'Short experiment title, empty for non-node actions.' },
     prompt: { type: 'string', description: 'One testable step for the worker, empty for non-node actions.' },
-    evidence: { type: 'string', description: 'For achieved, cite one exact evidence key from the source, such as metric:0. Otherwise empty.' },
-    gpu: { type: 'integer', description: 'Optional smaller GPU request. Omit to inherit.' },
+    evidence: { type: 'string', description: 'For achieved, infeasible, or plateau, cite one exact evidence key from the source, such as metric:0. Otherwise empty.' },
+    gpu: { type: 'integer', description: 'Optional GPU count within project resourcePools.gpu (smaller anytime; larger only when a failed non-CPU/non-pinned/non-sandbox GPU node needs more GPUs). Omit to inherit.' },
+    timeboxMinutes: { type: 'integer', description: 'Optional adjusted timebox in minutes within project maxNodeTimeoutMinutes (at most 2x source timebox per recovery step). Omit to inherit.' },
   },
   required: ['action', 'sourceId', 'scope', 'reason', 'title', 'prompt', 'evidence'],
   additionalProperties: false,
@@ -91,6 +92,7 @@ function sourceSummary(node) {
     criteria: text(node.successCriteria, 450),
     cpuOnly: node.cpuOnly === true,
     gpu: node.requestedGpu ?? node.needs?.gpu ?? 0,
+    timeboxMinutes: Number.isFinite(node.timeboxMs) && node.timeboxMs > 0 ? Math.max(1, Math.ceil(node.timeboxMs / 60_000)) : null,
     attempts: node.currentAttempt ?? 0,
     failure: text(node.error?.message, 650),
     failureCode: text(node.error?.code, 100),
@@ -107,9 +109,25 @@ function sourceSummary(node) {
 function buildSnapshot(project, store, input) {
   const { sourceId, reason, attempt, note } = input;
   const source = sourceId ? store.getNode(project.id, sourceId) : null;
-  if (sourceId && (!source || source.archivedAt || !['completed', 'failed'].includes(source.status))) {
+  const allowLaunchHeld = reason === 'launchFailure' && source?.status === 'planned' && Number(source?.dispatchFailures ?? 0) >= 3;
+  if (sourceId && (!source || source.archivedAt || (!['completed', 'failed'].includes(source.status) && !allowLaunchHeld))) {
     throw new LabError('stale_basis', 'The result to be reviewed is no longer available.', 409);
   }
+  const bestId = project.autoState?.autonomy?.bestNodeId ?? null;
+  const bestNode = bestId && bestId !== sourceId ? store.getNode(project.id, bestId) : null;
+  const incumbentBest = bestNode && !bestNode.archivedAt && bestNode.status === 'completed'
+    ? {
+      id: bestNode.id,
+      commit: bestNode.git?.headCommit ?? null,
+      title: text(bestNode.title, 120),
+      summary: boundedText(bestNode.report?.summary, 300),
+      metrics: list(bestNode.report?.metrics, 8).map((row) => ({
+        name: text(row?.name, 80),
+        value: text(row?.value, 80),
+        unit: text(row?.unit, 20),
+      })).filter((row) => row.name && row.value),
+    }
+    : null;
   // Only the requested node can become the basis of a recovery action. Other
   // completed and failed experiment nodes (never transient gpu_job children)
   // are evidence for choosing a different approach.
@@ -132,6 +150,11 @@ function buildSnapshot(project, store, input) {
     } : {}),
     goal: autonomyGoal(project),
     goalPolicy: project.autoState.autonomy?.goalPolicy === 'optimize' ? 'optimize' : 'stop',
+    poolLimits: {
+      maxGpu: Number(project.config?.resourcePools?.gpu ?? 0) || 0,
+      maxNodeTimeoutMinutes: Number(project.config?.maxNodeTimeoutMinutes ?? 240) || 240,
+    },
+    ...(incumbentBest ? { incumbentBest } : {}),
     source: source ? sourceSummary(source) : null,
     recent,
   };
@@ -149,10 +172,12 @@ function reviewPrompt(snapshot) {
     'For goalCheck, independently compare all success conditions to the successful source and cite an exact evidence key for achieved.',
     'Inspect source.blockers carefully: only return achieved if every goal condition is met and any items in source.blockers are non-blocking caveats already covered by the goal (not unresolved defects or missing requirements).',
     'A self-assertion of success is insufficient. Prefer verify for a missing reproducible check, or continue while progress is possible.',
+    'When goalPolicy is optimize and incumbentBest is present, only return achieved if source preserves or strictly improves on incumbentBest without regression.',
+    'Return infeasible only when measured evidence proves the target violates a physical/hardware bound (cite an exact evidence key). Return plateau only after multiple attempts (>= 3 nodes) show diminishing returns with no viable unattempted path (cite an exact evidence key).',
     'Otherwise diagnose an unclear failure, repair a known defect, or try an alternative after repeated attempts.',
     'For any new node, supply a concrete title and a stand-alone prompt with one measurable acceptance check. Never repeat an unchanged failing action.',
     'If operatorResumedAfterBlocked is true, the reviewed source finished BEFORE a human operator explicitly resumed Full Auto after a prior blocked pause. Treat previously reported external/environment/platform/lease blockers in that older source as potentially resolved by the operator: do NOT return blocked solely from that historical report—instead propose a concrete in-project repair or diagnose successor node from source.id to re-verify on the live environment and finish the remaining goal. Only return blocked if running an in-project experiment itself would require unauthorized privileges or external actions outside project authority.',
-    'Keep the same execution environment. Omit gpu unless requesting fewer cards on the same machine.',
+    'Keep the same execution environment. Omit gpu unless reducing GPUs or escalating a failed non-CPU/non-pinned/non-sandbox GPU node within poolLimits.maxGpu. Omit timeboxMinutes unless adjusting within poolLimits.maxNodeTimeoutMinutes (at most 2x source timebox).',
     'Write the rationale, title and task in the language of the project goal.',
     JSON.stringify(snapshot),
   ].join('\n');
@@ -196,6 +221,16 @@ function decisionOf(record, snapshot, node, project) {
     }
     return { ...base, action: 'continue', reason: `目标尚无可核实的成功证据（${rejectWhy}），继续实验。` };
   }
+  if (result.action === 'infeasible' || result.action === 'plateau') {
+    const hasEvidence = Boolean(snapshot.source?.evidence?.some(item => item.key === result.evidence));
+    if (!hasEvidence) {
+      return { ...base, action: 'continue', reason: `宣告 ${result.action} 缺少可核实的实测证据键，继续实验。` };
+    }
+    if (result.action === 'plateau' && (snapshot.recent?.length ?? 0) < 2) {
+      return { ...base, action: 'continue', reason: '已完成探索节点不足 3 个，暂不提前判定收益平台期，继续实验。' };
+    }
+    return { ...base, action: result.action, evidence: result.evidence };
+  }
   const title = text(result.title, 140);
   const prompt = text(result.prompt, 5000);
   if (!NODE_ACTIONS.has(result.action) || !title || prompt.length < 10) {
@@ -205,10 +240,26 @@ function decisionOf(record, snapshot, node, project) {
     throw new LabError('invalid_autonomous_review', 'Only a completed successful result may be verified.', 422);
   }
   const decision = { ...base, action: result.action, title, prompt };
-  if (Number.isSafeInteger(result.gpu) && result.gpu >= 0 && result.gpu < snapshot.source.gpu
-      && !node.cpuOnly && !project.config?.devicePolicy && !node.execution?.sandboxProfile
-      && project.config?.executionMode !== 'opensandbox' && (node.needs?.machines ?? 1) === 1) {
-    decision.needs = { gpu: result.gpu };
+  const canAdjustGpu = !node.cpuOnly && !project.config?.devicePolicy && !node.execution?.sandboxProfile
+    && project.config?.executionMode !== 'opensandbox' && (node.needs?.machines ?? 1) === 1;
+  const poolMaxGpu = Number(project.config?.resourcePools?.gpu ?? 0) || 0;
+  if (Number.isSafeInteger(result.gpu) && result.gpu >= 0 && canAdjustGpu) {
+    const reducing = result.gpu < snapshot.source.gpu;
+    const escalatingFailed = node.status === 'failed'
+      && snapshot.source.gpu > 0
+      && result.gpu > snapshot.source.gpu
+      && result.gpu <= poolMaxGpu;
+    if (reducing || escalatingFailed) {
+      decision.needs = { gpu: result.gpu };
+    }
+  }
+  if (Number.isSafeInteger(result.timeboxMinutes) && result.timeboxMinutes >= 1) {
+    const sourceMinutes = snapshot.source.timeboxMinutes ?? 10;
+    const projectMaxMinutes = Number(project.config?.maxNodeTimeoutMinutes ?? 240) || 240;
+    const maxStepMinutes = Math.min(projectMaxMinutes, Math.max(sourceMinutes, Math.ceil(sourceMinutes * 2)));
+    if (result.timeboxMinutes <= maxStepMinutes && result.timeboxMinutes !== sourceMinutes) {
+      decision.timeboxMinutes = result.timeboxMinutes;
+    }
   }
   return decision;
 }

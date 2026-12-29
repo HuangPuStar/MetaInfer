@@ -323,6 +323,7 @@ function pinnedHttpPost(urlString, { headers, body, pinnedAddress, pinnedFamily,
 const DEFAULT_EVENTS = Object.freeze([
   'auto/paused',
   'auto/waiting',
+  'auto/wait_timeout',
   'auto/stopped',
   'node/stalled',
   'project/delivered',
@@ -344,6 +345,12 @@ const REASON_LABELS = Object.freeze({
   maxNodes: '📊 节点数已达上限',
   maxDeferred: '📊 搁置节点数已达上限',
   hostRestarted: '🔄 服务重启后保持暂停等待确认',
+  goalReached: '✅ 目标已达成',
+  goalInfeasible: '⛔ 目标已证伪不可达（优雅停机）',
+  goalPlateau: '📉 收益进入平台期（优雅停机）',
+  waitTimeout: '⏳ 资源/设备等待超时告警',
+  recoveryBlocked: '🛑 自动恢复受阻，需人工介入',
+  recoveryExhausted: '🟠 自动恢复次数已用完',
 });
 
 export function detectWebhookKind(url, configuredKind = 'auto') {

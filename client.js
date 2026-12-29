@@ -1051,6 +1051,8 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.awaitingConfirmation": "等待人工确认提案",
       "ws.auto.pause.deadlock": "所有分支阻塞死锁",
       "ws.auto.pause.errors": "连续错误过多",
+      "ws.auto.pause.goalInfeasible": "目标不可达（已基于证据停机）",
+      "ws.auto.pause.goalPlateau": "收益进入平台期（已优雅停机）",
       "ws.auto.pause.goalReached": "目标已达成",
       "ws.auto.pause.hostRestarted": "Host 重启后自动挡已停止，请确认后继续",
       "ws.auto.pause.idle": "空转熔断",
@@ -1069,6 +1071,7 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.recoveryExhausted": "自动恢复次数已用尽",
       "ws.auto.pause.resourcesQueued": "集群资源排队中",
       "ws.auto.pause.unknown": "未知原因",
+      "ws.auto.pause.waitTimeout": "资源或设备等待超时",
       "ws.auto.paused": "自动挡已暂停",
       "ws.auto.resume": "重新开启自动挡（轮次清零）",
       "ws.auto.running": "自动运行中",
@@ -3263,6 +3266,8 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.awaitingConfirmation": "Waiting for proposal approval",
       "ws.auto.pause.deadlock": "All branches deadlocked",
       "ws.auto.pause.errors": "Too many consecutive errors",
+      "ws.auto.pause.goalInfeasible": "Goal proven infeasible",
+      "ws.auto.pause.goalPlateau": "Optimization plateau reached",
       "ws.auto.pause.goalReached": "Goal reached",
       "ws.auto.pause.hostRestarted": "Auto mode stopped after the Host restarted; confirm to resume",
       "ws.auto.pause.idle": "Idle fuse tripped",
@@ -3281,6 +3286,7 @@ window.__ModuleLoader__.load({
       "ws.auto.pause.recoveryExhausted": "Automatic recovery quota exhausted",
       "ws.auto.pause.resourcesQueued": "Queued for cluster resources",
       "ws.auto.pause.unknown": "Unknown reason",
+      "ws.auto.pause.waitTimeout": "Resource wait timed out",
       "ws.auto.paused": "Auto paused",
       "ws.auto.resume": "Resume with a fresh cycle count",
       "ws.auto.running": "Auto running",
@@ -8832,7 +8838,7 @@ window.__ModuleLoader__.load({
       const decision = autoDecisionNoteOf(auto);
       if (decision) return decision;
       const reason = autoPauseReasonOf(auto);
-      if (reason === 'goalReached' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked') {
+      if (reason === 'goalReached' || reason === 'goalInfeasible' || reason === 'goalPlateau' || reason === 'waitTimeout' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked') {
         const record = asObject(auto);
         const nested = asObject(record.state);
         return firstString(record.pauseNote, record.note, nested.pauseNote, nested.note).trim();
@@ -8840,7 +8846,7 @@ window.__ModuleLoader__.load({
       return '';
     }
     function autoPauseLabelKeyOf(reason) {
-      const known = ['maxCycles', 'maxWallClock', 'maxTotalWallClock', 'maxNodes', 'maxDeferred', 'noProgress', 'needUserDecision', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued', 'quota_backoff', 'deadlock', 'goalReached', 'recoveryExhausted', 'recoveryBlocked'];
+      const known = ['maxCycles', 'maxWallClock', 'maxTotalWallClock', 'maxNodes', 'maxDeferred', 'noProgress', 'needUserDecision', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued', 'quota_backoff', 'deadlock', 'goalReached', 'goalInfeasible', 'goalPlateau', 'waitTimeout', 'recoveryExhausted', 'recoveryBlocked'];
       return known.indexOf(reason) >= 0 ? 'ws.auto.pause.' + reason : 'ws.auto.pause.unknown';
     }
     /** Waiting is not always "waiting for a human": map the Host reason. */

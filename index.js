@@ -49,6 +49,7 @@ import { createSandboxRuntime } from './host/sandbox-runtime.js';
 import { assertModelSchemas } from './host/model-schemas.js';
 import { assertRolePresets } from './host/role-presets.js';
 import { hideInternalModePresets } from './host/mode-visibility.js';
+import { installControlRoleToolPolicy } from './host/experts/role-tool-policy.js';
 
 export const name = 'metainfer-research-lab';
 export const inject = [
@@ -98,6 +99,7 @@ export async function apply(ctx, config = {}) {
   // Internal role presets stay mountable for Host automation and session
   // restore, but must not show up as user-selectable modes in the Web picker.
   ctx.effect(() => hideInternalModePresets(ctx.agentPresets), 'metainfer: hide internal mode presets');
+  ctx.effect(() => installControlRoleToolPolicy({ ctx }), 'metainfer: control role tool policy');
   // Registry settlement can await this Host's Loader. Never resolve inside
   // our own activation; validate executable references on admitted starts.
   let activationComplete = false;

@@ -579,6 +579,10 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       cycleTimeoutMs: previous.auto?.cycleTimeoutMs ?? 0,
       maxTokens: previous.auto?.maxTokens ?? 0,
       maxCostUsd: previous.auto?.maxCostUsd ?? 0,
+      ...(previous.auto?.maxWaitMs !== undefined ? { maxWaitMs: previous.auto.maxWaitMs } : {}),
+      ...(previous.auto?.maxTransientTransportRetries !== undefined ? { maxTransientTransportRetries: previous.auto.maxTransientTransportRetries } : {}),
+      ...(previous.auto?.minFreeDiskBytes !== undefined ? { minFreeDiskBytes: previous.auto.minFreeDiskBytes } : {}),
+      ...(previous.auto?.reclaimOwnedOrphans !== undefined ? { reclaimOwnedOrphans: previous.auto.reclaimOwnedOrphans } : {}),
     };
     if (input.auto.maxCycles !== undefined) auto.maxCycles = integer(input.auto.maxCycles, 'config.auto.maxCycles', auto.maxCycles, 1, 1000);
     if (input.auto.cycleTimeoutMs !== undefined) {
@@ -609,6 +613,20 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
         throw new LabError('bad_request', 'config.auto.maxCostUsd must be a non-negative number');
       }
       auto.maxCostUsd = value;
+    }
+    if (input.auto.maxWaitMs !== undefined) {
+      auto.maxWaitMs = input.auto.maxWaitMs === 0
+        ? 0
+        : integer(input.auto.maxWaitMs, 'config.auto.maxWaitMs', 30 * 60_000, 1_000, 7 * 24 * 60 * 60 * 1000);
+    }
+    if (input.auto.maxTransientTransportRetries !== undefined) {
+      auto.maxTransientTransportRetries = integer(input.auto.maxTransientTransportRetries, 'config.auto.maxTransientTransportRetries', 10, 0, 50);
+    }
+    if (input.auto.minFreeDiskBytes !== undefined) {
+      auto.minFreeDiskBytes = integer(input.auto.minFreeDiskBytes, 'config.auto.minFreeDiskBytes', 2 * 1024 * 1024 * 1024, 0, 1024 * 1024 * 1024 * 1024);
+    }
+    if (input.auto.reclaimOwnedOrphans !== undefined) {
+      auto.reclaimOwnedOrphans = input.auto.reclaimOwnedOrphans === true;
     }
     config.auto = auto;
   }

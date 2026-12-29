@@ -135,6 +135,10 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
     return mergeResolutionOfWithGit(git, node, store);
   }
 
+  function isAutonomousMerge(project) {
+    return project?.mode === 'auto' && project?.autoState?.strategy === 'autonomous';
+  }
+
   async function onMergeTurnEnd(entry, result) {
     const { projectId, nodeId } = entry;
     if (active.get(keyOf(projectId, nodeId)) !== entry || entry.phase !== 'running') return;
@@ -143,10 +147,17 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
     }
     // If the worker finished its turn on a conflicted merge, check whether it
     // resolved the tree; if so, commit it as a Host merge (committedBy=host).
+    // In headless/autonomous mode, also settle clean merges immediately and
+    // fail unresolved conflicts immediately instead of parking in `idle` for a
+    // human UI click until the 10-minute watchdog kills the node.
     let resolvedHostMerge = null;
+    let autonomousMode = false;
+    let unresolvedConflicts = [];
+    let unresolvedReason = null;
     try {
       const live = hostLive(entry);
       const project = hostCopy(requireProject(projectId));
+      autonomousMode = isAutonomousMerge(project);
       const verifiedWt = await verifyManagedMergeWorktree(project, live);
       const verifiedLive = { ...live, git: { ...(live.git ?? {}), worktreePath: verifiedWt } };
       const resolution = await mergeResolutionOf(verifiedLive);
@@ -181,6 +192,17 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
               };
               node.timestamps = { ...(node.timestamps ?? {}), lastActivityAt: Date.now() };
             });
+            if (autonomousMode) {
+              return await hostFinish(
+                entry,
+                null,
+                new LabError(
+                  'merge_unresolved_autonomous',
+                  `Autonomous merge encountered an unresolved conflict while merging parent ${parentId}: ${(step.conflicts ?? []).join(', ') || 'unmerged files'}`,
+                  409,
+                ),
+              );
+            }
             entry.phase = 'idle';
             return;
           }
@@ -193,6 +215,35 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
           committedBy: 'host',
           skipMissing: true,
         };
+      } else if (autonomousMode && live.merge?.state === 'clean' && result?.stopReason === 'completed') {
+        const missing = Array.isArray(live.merge?.missingParents) ? [...live.merge.missingParents] : [];
+        const mergedParents = Array.isArray(live.merge?.mergedParents) ? [...live.merge.mergedParents] : [];
+        let cleanDeferredConflict = null;
+        for (const parentId of missing) {
+          const parent = store.getNode(projectId, parentId);
+          if (!parent?.git?.branch) continue;
+          const step = await git.mergeBranchIntoWorktree(verifiedWt, parent.git.branch, { project, node: verifiedLive });
+          if (step.code !== 0 || step.conflicts.length > 0) {
+            cleanDeferredConflict = { parentId, conflicts: step.conflicts ?? [] };
+            break;
+          }
+          await git.finishMergeInWorktree(verifiedWt, `dshex(${live.id}): merge parent ${parentId} (finish)`, { project, node: verifiedLive });
+          mergedParents.push(parentId);
+        }
+        if (cleanDeferredConflict) {
+          unresolvedConflicts = cleanDeferredConflict.conflicts;
+          unresolvedReason = `deferred parent ${cleanDeferredConflict.parentId} conflicted`;
+        } else {
+          resolvedHostMerge = {
+            summary: `clean merge auto-completed by host in autonomous mode (parents: ${(live.parentIds ?? []).join(' + ')})`,
+            message: blocksText(result?.output) || undefined,
+            committedBy: 'host',
+            skipMissing: true,
+          };
+        }
+      } else if (resolution && resolution.resolved === false) {
+        unresolvedConflicts = Array.isArray(resolution.conflicts) ? resolution.conflicts : [];
+        unresolvedReason = resolution.reason ?? null;
       }
     } catch (error) { lifecycleFault('merge-auto-commit', error, entry); }
     if (resolvedHostMerge) {
@@ -210,6 +261,16 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
     if (result?.stopReason !== 'completed') return hostFinish(entry, null, new Error(`merge worker stopped: ${result?.stopReason}`));
     const usage = await sessionUsage(hostLive(entry).sessionId);
     await hostChange(entry, 'node/merge_turn', (node, project) => { hostLive(entry); node.lastReport = blocksText(result?.output) || node.lastReport || ''; applyUsage(project, node, usage); node.timestamps = { ...(node.timestamps ?? {}), lastActivityAt: Date.now() }; });
+    if (autonomousMode) {
+      const detail = unresolvedConflicts.length > 0
+        ? `unresolved conflicts: ${unresolvedConflicts.join(', ')}`
+        : (unresolvedReason || 'merge remained uncommitted after worker turn');
+      return await hostFinish(
+        entry,
+        null,
+        new LabError('merge_unresolved_autonomous', `Autonomous merge did not converge (${detail}); failing fast instead of waiting for manual UI completion.`, 409),
+      );
+    }
     entry.phase = 'idle'; return;
   }
   return { mergePrompt, verifyManagedMergeWorktree, prepareMerge, onMergeTurnEnd };

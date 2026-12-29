@@ -13,6 +13,9 @@ import { createLowWaterPlanner, planningConfigOf } from './dispatch/low-water.js
 import { isDeviceWait } from './dispatch/host-admission.js';
 import { roleTimeoutMs } from './orchestrator.js';
 import { anyFits, capacityOf, nodeFits } from './kernel/capacity.js';
+import { archiveStaleDeferredOverflow, archiveConfigDriftedProposals } from './experts/autonomous-hygiene.js';
+import { autoPruneTerminalCaches } from './lab/disk-safety.js';
+import { ABNORMAL_AUTONOMOUS_PAUSE_REASONS, buildAutonomousPostmortem } from './lab/auto-postmortem.js';
 
 export const LEAD_RETRY_BACKOFF_BASE_MS = 60_000;
 export const LEAD_RETRY_BACKOFF_MAX_MS = 300_000;
@@ -59,6 +62,24 @@ function rateLimitFailureOf(code, text) {
   const c = String(code ?? '');
   if (c === 'rate_limited' || c === 'provider_rate_limited') return true;
   return /(rate[_ ]?limit|too many requests|\b429\b|requests per minute|tokens per minute)/i.test(String(text ?? ''));
+}
+
+export const MAX_TRANSIENT_TRANSPORT_RETRIES = 10;
+export const DEFAULT_AUTONOMOUS_MAX_WAIT_MS = 30 * 60_000;
+const AUTO_CACHE_PRUNE_INTERVAL_MS = 10 * 60_000;
+
+/**
+ * Transient upstream/network transport failures (DNS hiccups, SSE disconnects,
+ * TCP ETIMEDOUT, 502/503/504) should use dedicated exponential backoff instead
+ * of tripping `MAX_REVIEW_ERRORS = 3` in 45s.
+ */
+export function transientTransportFailureOf(code, text) {
+  if (quotaFailureOf(code, text) || rateLimitFailureOf(code, text)) return false;
+  const c = String(code ?? '').toLowerCase();
+  if (['stream_interrupted', 'upstream_timeout_unknown', 'etimedout', 'econnreset', 'econnrefused', 'enotfound', 'eai_again', 'epipe', 'fetch_failed', 'run_timeout'].includes(c)) {
+    return true;
+  }
+  return /(stream[_ ]?interrupted|upstream_timeout_unknown|stream disconnected|disconnected before completion|os error 110|\beconnreset\b|\beconnrefused\b|\betimedout\b|\beai_again\b|\benotfound\b|\bepipe\b|socket hang up|fetch failed|bad gateway|temporarily unavailable|\b50[234]\b)/i.test(String(text ?? ''));
 }
 
 const THROTTLE_RETRY_FALLBACK_MS = 60_000;
@@ -285,6 +306,11 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         segmentStartedAt: null,
         lastDispatchAt: Number.isFinite(persisted.lastDispatchAt) ? persisted.lastDispatchAt : 0,
         lastWaitingAt: Number.isFinite(persisted.lastWaitingAt) ? persisted.lastWaitingAt : 0,
+        waitingSince: Number.isFinite(persisted.waitingSince) ? persisted.waitingSince : 0,
+        deviceWaitSince: 0,
+        lastCachePruneAt: 0,
+        transportFailureStreak: Number.isFinite(persisted.transportFailureStreak) ? persisted.transportFailureStreak : 0,
+        postmortem: persisted.postmortem && typeof persisted.postmortem === 'object' ? persisted.postmortem : null,
         windowRestarts: Array.isArray(persisted.windowRestarts) ? persisted.windowRestarts : [],
         idleStreak: Number.isFinite(persisted.idleStreak) ? persisted.idleStreak : 0,
         errorStreak: Number.isFinite(persisted.errorStreak) ? persisted.errorStreak : 0,
@@ -501,7 +527,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       lastLeadErrorDetail: state.lastLeadErrorDetail ?? null,
       lastLeadRetryable: state.lastLeadRetryable ?? null,
       throttledStreak: state.throttledStreak ?? 0,
+      transportFailureStreak: state.transportFailureStreak ?? 0,
       lastThrottle: state.lastThrottle ?? null,
+      postmortem: state.postmortem ?? null,
       resumeAt: state.resumeAt ?? 0,
       quotaResumeAt: state.quotaResumeAt ?? 0,
       quotaRemaining: state.quotaRemaining ?? null,
@@ -550,6 +578,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
           segmentStartedAt: Number.isFinite(state.segmentStartedAt) ? state.segmentStartedAt : null,
           lastDispatchAt: Number.isFinite(state.lastDispatchAt) ? state.lastDispatchAt : 0,
           lastWaitingAt: Number.isFinite(state.lastWaitingAt) ? state.lastWaitingAt : 0,
+          waitingSince: Number.isFinite(state.waitingSince) ? state.waitingSince : 0,
           savedAt: Date.now(),
           windowRestarts: Array.isArray(state.windowRestarts) ? state.windowRestarts.slice(-20) : [],
           idleStreak: state.idleStreak,
@@ -568,7 +597,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
           lastLeadErrorDetail: state.lastLeadErrorDetail ?? null,
           lastLeadRetryable: state.lastLeadRetryable ?? null,
           throttledStreak: state.throttledStreak ?? 0,
+          transportFailureStreak: state.transportFailureStreak ?? 0,
           lastThrottle: state.lastThrottle ?? null,
+          postmortem: state.postmortem ?? null,
           resumeAt: state.resumeAt ?? 0,
           quotaResumeAt: state.quotaResumeAt ?? 0,
           quotaRemaining: state.quotaRemaining ?? null,
@@ -601,16 +632,41 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     state.needsRunningSync = false;
     state.probingWaitingReason = null;
     state.resumedFromWaitingReason = null;
+    state.waitingSince = 0;
+    state.deviceWaitSince = 0;
     state.blockedBy = Array.isArray(detail?.blockedBy) ? detail.blockedBy.slice(0, MAX_DEADLOCK_BLOCKERS) : [];
     if (reason === 'deadlock' && detail?.message) state.lastPlanSkip = detail.message;
     const project = store.getProject(projectId);
+    let postmortem = null;
+    if (project && isAutonomous(state) && ABNORMAL_AUTONOMOUS_PAUSE_REASONS.has(reason)) {
+      try {
+        postmortem = buildAutonomousPostmortem({
+          project,
+          state,
+          reason,
+          note: detail?.note ?? state.lastPlanSkip ?? '',
+          nodes: store.listNodes(projectId),
+          runs: typeof store.listRuns === 'function' ? store.listRuns(projectId) : [],
+          now,
+        });
+        state.postmortem = postmortem;
+      } catch (fault) {
+        reportFault('auto.postmortem', fault);
+      }
+    } else if (reason === 'goalReached' || reason === 'goalPlateau') {
+      state.postmortem = null;
+    }
     if (project) await saveEvent(project, 'auto/paused', {
       reason,
       ...(reason === 'needUserDecision' ? { note: detail?.note ?? '' } : {}),
-      ...(['goalReached', 'recoveryExhausted', 'recoveryBlocked', 'errors'].includes(reason) && detail?.note ? { note: detail.note } : {}),
+      ...(['goalReached', 'goalInfeasible', 'goalPlateau', 'waitTimeout', 'recoveryExhausted', 'recoveryBlocked', 'errors'].includes(reason) && detail?.note ? { note: detail.note } : {}),
       ...(reason === 'maxNodes' && detail?.meta ? detail.meta : {}),
       ...(state.blockedBy.length > 0 ? { blockedBy: state.blockedBy } : {}),
     });
+    if (project && postmortem) {
+      await saveEvent(store.getProject(projectId) ?? project, 'auto/postmortem', postmortem)
+        .catch((fault) => reportFault('auto.postmortem:save', fault));
+    }
     if (project && (reason === 'maxWallClock' || reason === 'maxTotalWallClock')
       && project.config?.auto?.hardWallClockStop !== false && runtime) {
       const runningNodes = store.listNodes(projectId).filter((n) => n.kind !== 'gpu_job' && n.status === 'running');
@@ -648,10 +704,48 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       }
     }
     if (project && project.config?.auto?.autoDeliverBest === true && typeof deliverBest === 'function'
-      && ['maxWallClock', 'maxTotalWallClock', 'maxCycles', 'noProgress', 'goalReached'].includes(reason)) {
+      && ['maxWallClock', 'maxTotalWallClock', 'maxCycles', 'noProgress', 'goalReached', 'goalPlateau'].includes(reason)) {
       const expectedAutoGeneration = state.startedAt ?? 0;
       const requireVerifiedGoal = reason === 'goalReached'
         || (isAutonomous(state) && state.autonomy?.goalReached === true);
+      const runDeliveryWithBranchFallback = async (baseOptions) => {
+        if (states.get(projectId) !== state || state.status !== 'paused' || state.pauseReason !== reason) return;
+        const shouldFallbackToBranch = (err, outcome) => {
+          if (outcome && outcome.skipped === true && outcome.appliedToMain !== true) return true;
+          const code = String(err?.code ?? '');
+          const msg = String(err?.message ?? '');
+          if (['no_deliverable_node', 'deliver_unverified_goal', 'deliver_goal_mismatch', 'deliver_commit_mismatch', 'deliver_node_ineligible', 'deliver_auto_cancelled', 'auto_stopped'].includes(code)) {
+            return false;
+          }
+          return /(conflict|dirty|uncommitted|ignored|cannot apply|worktree|merge failed)/i.test(`${code} ${msg}`);
+        };
+        let primaryErr = null;
+        let outcome = null;
+        try {
+          outcome = await deliverBest(projectId, { ...baseOptions, applyToWorkdir: true });
+        } catch (err) {
+          primaryErr = err;
+        }
+        if (!primaryErr && !(outcome?.skipped === true && outcome?.appliedToMain !== true)) {
+          return outcome;
+        }
+        if (!shouldFallbackToBranch(primaryErr, outcome)) {
+          if (primaryErr) throw primaryErr;
+          return outcome;
+        }
+        if (states.get(projectId) !== state || state.status !== 'paused' || state.pauseReason !== reason) return;
+        const fallback = await deliverBest(projectId, { ...baseOptions, applyToWorkdir: false });
+        const freshProject = store.getProject(projectId);
+        if (freshProject) {
+          await saveEvent(freshProject, 'auto/delivery_fallback_branch', {
+            reason,
+            nodeId: fallback?.nodeId ?? baseOptions.nodeId ?? null,
+            deliveryBranch: fallback?.deliveryBranch ?? null,
+            primaryWarning: outcome?.warning ?? primaryErr?.message ?? 'main branch conflict or dirty workdir',
+          }).catch((fault) => reportFault('auto.delivery_fallback_branch', fault));
+        }
+        return fallback;
+      };
       if (requireVerifiedGoal) {
         const nodeId = state.autonomy?.bestNodeId ?? null;
         const expectedHeadCommit = state.autonomy?.bestHeadCommit ?? null;
@@ -663,19 +757,15 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
           );
         } else {
           Promise.resolve()
-            .then(() => {
-              if (states.get(projectId) !== state || state.status !== 'paused' || state.pauseReason !== reason) return;
-              return deliverBest(projectId, {
-                applyToWorkdir: true,
-                nodeId,
-                expectedHeadCommit,
-                expectedGoal,
-                requireVerifiedGoal: true,
-                autoDelivery: true,
-                expectedAutoGeneration,
-                expectedPauseReason: reason,
-              });
-            })
+            .then(() => runDeliveryWithBranchFallback({
+              nodeId,
+              expectedHeadCommit,
+              expectedGoal,
+              requireVerifiedGoal: true,
+              autoDelivery: true,
+              expectedAutoGeneration,
+              expectedPauseReason: reason,
+            }))
             .catch((fault) => {
               if (!['no_deliverable_node', 'deliver_unverified_goal', 'deliver_goal_mismatch', 'deliver_commit_mismatch', 'deliver_node_ineligible', 'deliver_auto_cancelled'].includes(fault?.code)) {
                 reportFault('auto.autoDeliverBest', fault);
@@ -684,15 +774,11 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         }
       } else {
         Promise.resolve()
-          .then(() => {
-            if (states.get(projectId) !== state || state.status !== 'paused' || state.pauseReason !== reason) return;
-            return deliverBest(projectId, {
-              applyToWorkdir: true,
-              autoDelivery: true,
-              expectedAutoGeneration,
-              expectedPauseReason: reason,
-            });
-          })
+          .then(() => runDeliveryWithBranchFallback({
+            autoDelivery: true,
+            expectedAutoGeneration,
+            expectedPauseReason: reason,
+          }))
           .catch((fault) => {
             if (!['no_deliverable_node', 'deliver_auto_cancelled'].includes(fault?.code)) {
               reportFault('auto.autoDeliverBest', fault);
@@ -703,7 +789,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     if (project && notifier?.notify) {
       notifier.notify(project, 'auto/paused', {
         reason,
-        note: detail?.note ?? state.lastPlanSkip ?? '',
+        note: postmortem?.briefText || detail?.note || state.lastPlanSkip || '',
         activeWallMs: state.activeWallMs ?? 0,
       });
     }
@@ -804,6 +890,39 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       }
       return true;
     }
+    if (error?.unsettledBilling !== true && transientTransportFailureOf(code, message)) {
+      const maxRetries = Number.isSafeInteger(store.getProject(projectId)?.config?.auto?.maxTransientTransportRetries)
+        ? store.getProject(projectId).config.auto.maxTransientTransportRetries
+        : MAX_TRANSIENT_TRANSPORT_RETRIES;
+      const streak = (state.transportFailureStreak ?? 0) + 1;
+      if (streak <= maxRetries) {
+        state.transportFailureStreak = streak;
+        const waitMs = Math.min(300_000, 30_000 * 2 ** Math.min(streak - 1, 4));
+        const resumeAt = now + waitMs;
+        state.resumeAt = resumeAt;
+        state.quotaResumeAt = resumeAt;
+        state.lastThrottle = {
+          kind: 'transport',
+          code: code || 'upstream_transport_error',
+          quota: null,
+          at: now,
+          resumeAt,
+          skipReason: `transient network/upstream error (${streak}/${maxRetries}); backing off ${Math.round(waitMs / 1000)}s`,
+        };
+        state.lastPlanSkip = state.lastThrottle.skipReason;
+        if (state.autonomy) state.autonomy.lastAction = state.lastThrottle.skipReason;
+        if (isAutonomous(state)) {
+          await saveEvent(store.getProject(projectId), 'auto/recovery_backoff', {
+            retryAt: resumeAt,
+            code: code || 'upstream_transport_error',
+            kind: 'transport',
+            streak,
+            maxRetries,
+          });
+        }
+        return true;
+      }
+    }
     return false;
   }
 
@@ -823,6 +942,19 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     return Math.max(1_000, Math.min(cycleCap, roleTimeoutMs(project, 'scheduler'), remainingWindow, remainingTotal));
   }
 
+  async function deferNodeForRecovery(projectId, nodeId, reason) {
+    if (!kernel?.executor) return;
+    await kernel.executor.commit(projectId, {
+      actor: { kind: 'system', id: 'autonomous-recovery' },
+      causeId: `defer-launch-failed:${nodeId}`,
+      mutations: [{
+        op: 'node.setPriority',
+        nodeId,
+        priority: { class: 'deferred', score: 0, by: 'auto', reason },
+      }],
+    });
+  }
+
   const autonomyDriver = createAutonomyDriver({
     store,
     orchestrator,
@@ -832,7 +964,30 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     ensureBudget: checkBudgetOrAdvancePhase,
     handleProviderBackoff,
     reviewTimeoutMs,
+    deferNode: deferNodeForRecovery,
   });
+
+  function autonomousMaxWaitMs(project) {
+    const raw = project?.config?.auto?.maxWaitMs;
+    if (raw === 0) return 0;
+    return Number.isFinite(Number(raw)) && Number(raw) > 0 ? Number(raw) : DEFAULT_AUTONOMOUS_MAX_WAIT_MS;
+  }
+
+  async function maybeEscalateWaitTimeout(projectId, project, state, current, { reason, since, note, allowIntervene = false }) {
+    if (!isAutonomous(state) || !Number.isFinite(since) || since <= 0) return false;
+    const waitCapMs = autonomousMaxWaitMs(project);
+    const waitedMs = Date.now() - since;
+    if (waitCapMs <= 0 || waitedMs < waitCapMs) return false;
+    await saveEvent(store.getProject(projectId) ?? project, 'auto/wait_timeout', { reason, waitedMs, note })
+      .catch((fault) => reportFault('auto.wait_timeout', fault));
+    if (notifier?.notify) notifier.notify(project, 'auto/wait_timeout', { reason, note });
+    if (allowIntervene && await autonomyDriver.intervene(projectId, state, current, 'errors', note)) {
+      state.waitingSince = 0;
+      return true;
+    }
+    await pause(projectId, 'waitTimeout', { note });
+    return true;
+  }
 
   async function waiting(projectId, reason) {
     const state = stateOf(projectId);
@@ -843,6 +998,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       state.pauseReason = reason;
       state.cappedDrainBootId = null;
       state.lastWaitingAt = now;
+      if (!Number.isFinite(state.waitingSince) || state.waitingSince <= 0) state.waitingSince = now;
       state.needsRunningSync = false;
       state.probingWaitingReason = null;
       state.resumedFromWaitingReason = null;
@@ -853,6 +1009,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     state.pauseReason = reason;
     state.cappedDrainBootId = null;
     state.lastWaitingAt = now;
+    state.waitingSince = now;
     state.needsRunningSync = false;
     state.probingWaitingReason = null;
     state.resumedFromWaitingReason = null;
@@ -994,6 +1151,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       bootId: controllerBootId,
       startedAt,
       cycles: 0, idleStreak: 0, errorStreak: 0, lastCycleAt: 0, lastPlanSkip: null,
+      waitingSince: 0, deviceWaitSince: 0, lastCachePruneAt: 0, transportFailureStreak: 0, postmortem: null,
       cyclesTotal: previous.cyclesTotal,
       firstStartedAt: previous.firstStartedAt ?? previous.startedAt ?? startedAt,
       activeWallMs: Number.isFinite(previous.activeWallMs) ? previous.activeWallMs : 0,
@@ -1269,6 +1427,39 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       await tickOne(projectId);
       return true;
     }
+    if (error?.unsettledBilling !== true && transientTransportFailureOf(code, message)) {
+      const maxRetries = Number.isSafeInteger(store.getProject(projectId)?.config?.auto?.maxTransientTransportRetries)
+        ? store.getProject(projectId).config.auto.maxTransientTransportRetries
+        : MAX_TRANSIENT_TRANSPORT_RETRIES;
+      const streak = (state.transportFailureStreak ?? 0) + 1;
+      if (streak <= maxRetries) {
+        state.transportFailureStreak = streak;
+        const waitMs = Math.min(300_000, 30_000 * 2 ** Math.min(streak - 1, 4));
+        const resumeAt = now + waitMs;
+        state.resumeAt = resumeAt;
+        state.quotaResumeAt = resumeAt;
+        state.lastThrottle = {
+          kind: 'transport',
+          code: code || 'upstream_transport_error',
+          quota: null,
+          at: now,
+          resumeAt,
+          skipReason: `transient network/upstream error (${streak}/${maxRetries}); backing off ${Math.round(waitMs / 1000)}s`,
+        };
+        state.lastPlanSkip = state.lastThrottle.skipReason;
+        if (state.autonomy) state.autonomy.lastAction = state.lastThrottle.skipReason;
+        if (isAutonomous(state)) {
+          await saveEvent(store.getProject(projectId), 'auto/recovery_backoff', {
+            retryAt: resumeAt,
+            code: code || 'upstream_transport_error',
+            kind: 'transport',
+            streak,
+            maxRetries,
+          });
+        }
+        return true;
+      }
+    }
     return false;
   }
 
@@ -1371,6 +1562,29 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       const nodes = store.listNodes(projectId);
       const nowAtStart = Date.now();
 
+      // Host-only terminal worktree cache slimming under low disk headroom (C2).
+      if (isAutonomous(state) && project.repo?.worktreeRoot
+        && nowAtStart - Number(state.lastCachePruneAt ?? 0) >= AUTO_CACHE_PRUNE_INTERVAL_MS) {
+        state.lastCachePruneAt = nowAtStart;
+        const minFreeBytes = Number.isFinite(Number(auto.minFreeDiskBytes)) && Number(auto.minFreeDiskBytes) > 0
+          ? Number(auto.minFreeDiskBytes)
+          : 2 * 1024 * 1024 * 1024;
+        const pruned = await autoPruneTerminalCaches({
+          worktreeRoot: project.repo.worktreeRoot,
+          nodes,
+          bestNodeId: state.autonomy?.bestNodeId ?? null,
+          minFreeBytes,
+        }).catch(() => ({ ran: false, freedBytes: 0, prunedDirs: [] }));
+        if (pruned?.freedBytes > 0 && current()) {
+          await saveEvent(store.getProject(projectId) ?? project, 'auto/cache_pruned', {
+            freedBytes: pruned.freedBytes,
+            prunedCount: pruned.prunedDirs.length,
+            sampleDirs: pruned.prunedDirs.slice(0, 10),
+            at: Date.now(),
+          }).catch((fault) => reportFault('auto.cache_pruned', fault));
+        }
+      }
+
       // Filling free slots never needs a model call, so it must not be gated by
       // the planning breakers or LLM quota/rate-limit backoff. Capacity pauses
       // (maxNodes/maxDeferred) only stop *creating* nodes; the runnable queue
@@ -1431,9 +1645,22 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         }
       }
 
-      const nodesNow = store.listNodes(projectId);
+      let nodesNow = store.listNodes(projectId);
       const maxDeferred = project.config.maxDeferred ?? 20;
-      const tooManyDeferred = nodesNow.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred;
+      let tooManyDeferred = nodesNow.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred;
+      if (tooManyDeferred && isAutonomous(state)) {
+        const archivedDeferred = await archiveStaleDeferredOverflow({
+          kernel,
+          project: store.getProject(projectId) ?? project,
+          nodes: nodesNow,
+          now: Date.now(),
+        }).catch((fault) => { reportFault('auto.archiveDeferred', fault); return []; });
+        if (!current()) return undefined;
+        if (archivedDeferred.length > 0) {
+          nodesNow = store.listNodes(projectId);
+          tooManyDeferred = nodesNow.filter((node) => isDeferredNode(node) && !node.archivedAt).length > maxDeferred;
+        }
+      }
       const capReached = tooManyDeferred || newNodeCount(nodesNow) >= (project.config.maxNodes ?? 1024);
       if (!capReached && !isAutonomous(state) && state.errorStreak >= 3) {
         return pause(projectId, 'errors');
@@ -1468,9 +1695,22 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       // the queue. A cap must not strand that queue before devices become free.
       const deviceWaits = runnable.filter(node => isDeviceWait(node, autoGeneration));
       if (deviceWaits.length && (capReached || (deviceWaits.length === runnable.length && !actionables.length))) {
-        state.lastPlanSkip = deviceWaits[0].resourceWait.code;
+        const code = deviceWaits[0].resourceWait.code;
+        state.lastPlanSkip = code;
+        if (isAutonomous(state) && running.length === 0) {
+          if (!state.deviceWaitSince) state.deviceWaitSince = Date.now();
+          const minutes = Math.round(autonomousMaxWaitMs(project) / 60_000);
+          await maybeEscalateWaitTimeout(projectId, project, state, current, {
+            reason: code,
+            since: state.deviceWaitSince,
+            note: `设备持续受阻超过 ${minutes} 分钟 (${code})，等待人工或资源释放。`,
+          });
+        } else {
+          state.deviceWaitSince = 0;
+        }
         return undefined;
       }
+      state.deviceWaitSince = 0;
       if (capReached) {
         // In autonomous mode, if active running/runnable work is still in flight
         // at maxNodes, let it finish so goalCheck can verify the completed result
@@ -1519,13 +1759,15 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         const clusterGpuRunnable = runnable.filter((node) => !isSandboxNode(node) && Number(node.needs?.gpu ?? 0) > 0);
         const nonClusterGpuRunnable = runnable.filter((node) => isSandboxNode(node) || Number(node.needs?.gpu ?? 0) <= 0);
         if (nonClusterGpuRunnable.length === 0) {
-          if (runnable.some((node) => node.resourceWait)) {
+          const clusterBlocked = runnable.some((node) => node.resourceWait)
+            || (clusterGpuRunnable.length > 0 && cluster.getStatus()?.pools?.gpu?.free === 0);
+          if (clusterBlocked) {
+            if (running.length === 0 && await maybeEscalateWaitTimeout(projectId, project, state, current, {
+              reason: 'awaitingGpu',
+              since: state.waitingSince,
+              note: `集群 GPU 等待超过 ${Math.round(autonomousMaxWaitMs(project) / 60_000)} 分钟且无活跃任务，已暂停并告警。`,
+            })) return undefined;
             return waiting(projectId, 'awaitingGpu');
-          }
-          if (clusterGpuRunnable.length > 0) {
-            const clusterStatus = cluster.getStatus();
-            const freeGpu = clusterStatus?.pools?.gpu?.free;
-            if (freeGpu === 0) return waiting(projectId, 'awaitingGpu');
           }
         }
       }
@@ -1565,7 +1807,25 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       }
 
       if (!shouldPlan) {
-        if (proposed.length > 0) return waiting(projectId, 'awaitingConfirmation');
+        if (proposed.length > 0) {
+          if (isAutonomous(state)) {
+            const archivedDrifted = await archiveConfigDriftedProposals({
+              kernel,
+              project: store.getProject(projectId) ?? project,
+              nodes: freshNodes,
+              now: Date.now(),
+            }).catch((fault) => { reportFault('auto.archiveDrifted', fault); return []; });
+            if (!current()) return undefined;
+            if (archivedDrifted.length > 0) {
+              const remainingProposed = store.listNodes(projectId).filter((n) => n.status === 'proposed' && !n.archivedAt);
+              if (remainingProposed.length === 0) {
+                state.lastPlanSkip = `archived ${archivedDrifted.length} config-drifted proposal(s)`;
+                return undefined;
+              }
+            }
+          }
+          return waiting(projectId, 'awaitingConfirmation');
+        }
         if (running.length === 0 && runnable.length === 0 && summary.held > 0) {
           const heldNode = freshNodes.find((node) => node.kind !== 'gpu_job'
             && node.status === 'planned'
@@ -1578,6 +1838,10 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
               : (heldNode.dispatchHold?.reason || 'launch_failed');
             if (failCount >= 3) {
               state.lastPlanSkip = `repeated launch failures (${failCount}): ${reasonMsg}`;
+              if (isAutonomous(state)
+                && await autonomyDriver.intervene(projectId, state, current, 'launchFailure', state.lastPlanSkip, heldNode)) {
+                return undefined;
+              }
               return pause(projectId, 'errors', { note: state.lastPlanSkip });
             }
             state.lastPlanSkip = `launch backoff (${Math.max(1, failCount)}/3): ${reasonMsg}`;
@@ -1598,6 +1862,15 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
               .slice(0, 5)
               .map((node) => ({ nodeId: node.id, kind: node.kind ?? null, needs: { ...(node.needs ?? {}) } })),
           };
+          if (running.length === 0) {
+            const unfittingDesc = state.lastCapacity.unfitting.map((u) => `${u.nodeId}(${JSON.stringify(u.needs)})`).join(', ');
+            if (await maybeEscalateWaitTimeout(projectId, project, state, current, {
+              reason: 'capacityFull',
+              since: state.waitingSince,
+              note: `待运行节点持续无法匹配当前资源池超过 ${Math.round(autonomousMaxWaitMs(project) / 60_000)} 分钟：${unfittingDesc || 'capacityFull'}`,
+              allowIntervene: true,
+            })) return undefined;
+          }
           return waiting(projectId, 'capacityFull');
         }
         return undefined; // queue is healthy: let dispatchOnce keep the slots full
@@ -1794,6 +2067,8 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       }
       // Reached only on a genuinely non-throttled, non-rate-limited cycle.
       state.throttledStreak = 0;
+      state.transportFailureStreak = 0;
+      state.waitingSince = 0;
       // #24 (08): a retryable lead failure already has its own backoff
       // (leadBackoffUntil). Counting it in the generic breaker as well paused the
       // whole driver at paused:errors after three timeouts, so nothing was

@@ -5,6 +5,7 @@ import { assertModelSchema } from './schema-check.js';
 import { startActivation } from './subagent-compat.js';
 import { resolveModelSelection, validateModelSelection, costOfUsage } from './models.js';
 import { isAutoSpendBudgetExhausted, isAutonomousRunCurrent } from './dispatch/project-request.js';
+import { installControlRoleToolPolicy } from './experts/role-tool-policy.js';
 
 /**
  * GC (after-care) runner: after a deterministic termination, spawn one cheap
@@ -141,6 +142,9 @@ export function classifyGcTrigger(node, termination = null) {
   if (node.status === 'completed' || node.status === 'cancelled') {
     return { shouldRun: false, reason: `terminal_${node.status}`, termination: null };
   }
+  if (node.error?.code === 'merge_unresolved_autonomous') {
+    return { shouldRun: false, reason: 'autonomous_merge_fast_fail', termination: null };
+  }
   if (effective) {
     return { shouldRun: true, reason: `termination:${kind ?? 'abnormal'}`, termination: effective };
   }
@@ -171,6 +175,7 @@ export function classifyGcTrigger(node, termination = null) {
 export function createGcRunner({ ctx, store, orchestrator, kernel, start = startActivation }) {
   const inFlight = new Set();
   const lifetime = new AbortController();
+  const disposeControlToolPolicy = installControlRoleToolPolicy({ ctx });
 
   function gcBlockedByAutoPolicy(project, autonomousGen = null) {
     if (autonomousGen !== null) {
@@ -443,6 +448,7 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
 
   function dispose() {
     lifetime.abort();
+    disposeControlToolPolicy();
   }
 
   return { run, dispose };

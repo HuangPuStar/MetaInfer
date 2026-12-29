@@ -757,7 +757,12 @@ export function createProposals({
           const useHierarchy = options.hierarchy !== undefined ? Boolean(options.hierarchy) : Boolean(cycle.hierarchy?.enabled);
           const hierarchy = useHierarchy && cycle.hierarchy?.enabled ? cycle.hierarchy : null;
           const parentBranchId = hierarchy ? branchIdOf(check.parent.id, new Map(nodes.map((node) => [node.id, node]))) : null;
-          const reasonCodes = hierarchy?.escalations?.[parentBranchId] ?? [];
+          const rawReasonCodes = hierarchy?.escalations?.[parentBranchId] ?? [];
+          const suppressNewDirection = project?.autoState?.strategy === 'autonomous'
+            && project?.autoState?.autonomy?.goalPolicy === 'optimize';
+          const reasonCodes = suppressNewDirection
+            ? rawReasonCodes.filter((code) => code !== 'new_direction')
+            : rawReasonCodes;
           const now = Date.now();
           const epoch = String(project.config?.reviewEpoch ?? cycle?.id ?? project.revision ?? 0);
           // Dedup (acceptance requirement 三): the same hypothesis must not

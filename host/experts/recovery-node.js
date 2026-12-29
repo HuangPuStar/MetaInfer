@@ -52,11 +52,15 @@ function recoverySpec(project, source, input, normalizeNeeds) {
   const gpu = Math.max(raw.gpu ?? 0, source.requestedGpu ?? 0);
   if (gpu > 0) raw.gpu = gpu;
   const override = input.needs;
+  const poolMaxGpu = Number(project.config?.resourcePools?.gpu ?? 0) || 0;
   if (override != null) {
     const ask = override.gpu;
-    if (!Number.isSafeInteger(ask) || ask < 0 || ask > gpu || Object.keys(override).some(key => key !== 'gpu')
-        || (ask !== gpu && (project.config.devicePolicy || execution.sandboxProfile))) {
-      throw new LabError('invalid_needs', 'Recovery may only reduce unpinned, non-sandbox GPU demand.', 400);
+    const canChangeGpu = !source.cpuOnly && !project.config.devicePolicy && !execution.sandboxProfile
+      && (source.needs?.machines ?? 1) === 1;
+    const canEscalateFailed = source.status === 'failed' && gpu > 0 && canChangeGpu && ask > gpu && ask <= poolMaxGpu;
+    const canReduce = ask >= 0 && ask <= gpu && (ask === gpu || canChangeGpu);
+    if (!Number.isSafeInteger(ask) || Object.keys(override).some(key => key !== 'gpu') || (!canReduce && !canEscalateFailed)) {
+      throw new LabError('invalid_needs', 'Recovery may only adjust unpinned, non-sandbox GPU demand within project limits.', 400);
     }
     raw.gpu = ask;
   }
@@ -72,7 +76,16 @@ function recoverySpec(project, source, input, normalizeNeeds) {
     kind: 'experiment',
   });
   const bounds = nodeTimeboxBounds(project);
-  const timeboxMinutes = Math.min(bounds.max, Math.max(bounds.min, Math.ceil(source.timeboxMs / 60000) || bounds.default));
+  const sourceMinutes = Math.min(bounds.max, Math.max(bounds.min, Math.ceil((source.timeboxMs ?? 0) / 60000) || bounds.default));
+  let timeboxMinutes = sourceMinutes;
+  if (input.timeboxMinutes != null) {
+    const requested = input.timeboxMinutes;
+    const maxStep = Math.min(bounds.max, Math.max(sourceMinutes, Math.ceil(sourceMinutes * 2)));
+    if (!Number.isSafeInteger(requested) || requested < bounds.min || requested > maxStep) {
+      throw new LabError('bad_request', `Recovery timeboxMinutes must be an integer between ${bounds.min} and ${maxStep}.`, 400);
+    }
+    timeboxMinutes = requested;
+  }
   validateExecutionDemand(project.config, {
     kind: 'experiment',
     cpuOnly: demand.cpuOnly,
@@ -130,7 +143,8 @@ export function recoveryNodeCreator({ store, kernel, git, requireProject, normal
       if (input.sourceRevision !== undefined && source?.rev !== input.sourceRevision) {
         throw new LabError('stale_basis', 'Source changed after recovery review.', 409);
       }
-      if (!source || !['completed', 'failed'].includes(source.status) || !eligible(source)) {
+      const allowLaunchFailureSource = source?.status === 'planned' && Number(source?.dispatchFailures ?? 0) >= 3;
+      if (!source || (!['completed', 'failed'].includes(source.status) && !allowLaunchFailureSource) || !eligible(source)) {
         throw new LabError('recovery_blocked', 'Recovery requires a settled source with no outstanding holds.', 409);
       }
       const spec = recoverySpec(project, source, input, normalizeNeeds);

@@ -143,11 +143,21 @@ export function createBranches({
       if (rawNode.status !== 'proposed') {
         throw new LabError('node_not_proposed', `node ${nodeId} is ${rawNode.status}, expected proposed`, 409);
       }
-      const rawParent = store.getNode(projectId, rawNode.parentId);
+      const rawParent = store.getNode(projectId, rawNode.parentId ?? rawNode.parentIds?.[0]);
       if (!rawParent) throw new LabError('parent_not_found', `unknown parent: ${rawNode.parentId}`, 409);
       assertSafeBranchSource(rawParent, 'parent');
       if (rawParent.status !== 'completed') {
         throw new LabError('parent_not_ready', `parent ${rawParent.id} is ${rawParent.status}; try again later`, 409);
+      }
+      const extraParents = rawNode.kind === 'merge' && Array.isArray(rawNode.parentIds)
+        ? rawNode.parentIds.filter((id) => id && id !== rawParent.id).map((id) => store.getNode(projectId, id))
+        : [];
+      for (const extra of extraParents) {
+        if (!extra) throw new LabError('parent_not_found', 'unknown secondary merge parent', 409);
+        assertSafeBranchSource(extra, 'parent');
+        if (extra.status !== 'completed') {
+          throw new LabError('parent_not_ready', `parent ${extra.id} is ${extra.status}; try again later`, 409);
+        }
       }
       // Re-validate proposal resources, GPU mode mapping, execution demand, and
       // timebox against the project's CURRENT config (e.g. if resourcePools shrank).
@@ -204,6 +214,15 @@ export function createBranches({
         checkApproval();
       }
       const seal = await sealParent(project, parent, head, { prepareOnly: automatic });
+      const extraSeals = [];
+      for (const rawExtra of extraParents) {
+        const extra = structuredClone(rawExtra);
+        const extraHead = extra.git?.headCommit ?? null;
+        if (extraHead) {
+          const extraSeal = await sealParent(project, extra, extraHead, { prepareOnly: automatic });
+          if (extraSeal) extraSeals.push(extraSeal);
+        }
+      }
       checkApproval();
       node.git = { ...(node.git ?? {}), baseCommit: head };
       node.needs = approvalDemand.needs;
@@ -220,6 +239,7 @@ export function createBranches({
       delete node.proposal;
       const result = await commitMutations(projectId, [
         ...(automatic && seal ? [seal] : []),
+        ...(automatic ? extraSeals : []),
         { op: 'node.put', node, eventType: 'node/approved',
           eventData: { parentId: parent.id, headCommit: head, ...audit } },
       ], {

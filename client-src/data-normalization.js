@@ -193,7 +193,7 @@ function autoPauseDetailOf(auto) {
   const decision = autoDecisionNoteOf(auto);
   if (decision) return decision;
   const reason = autoPauseReasonOf(auto);
-  if (reason === 'goalReached' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked') {
+  if (reason === 'goalReached' || reason === 'goalInfeasible' || reason === 'goalPlateau' || reason === 'waitTimeout' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked') {
     const record = asObject(auto);
     const nested = asObject(record.state);
     return firstString(record.pauseNote, record.note, nested.pauseNote, nested.note).trim();
@@ -201,7 +201,7 @@ function autoPauseDetailOf(auto) {
   return '';
 }
 function autoPauseLabelKeyOf(reason) {
-  const known = ['maxCycles', 'maxWallClock', 'maxTotalWallClock', 'maxNodes', 'maxDeferred', 'noProgress', 'needUserDecision', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued', 'quota_backoff', 'deadlock', 'goalReached', 'recoveryExhausted', 'recoveryBlocked'];
+  const known = ['maxCycles', 'maxWallClock', 'maxTotalWallClock', 'maxNodes', 'maxDeferred', 'noProgress', 'needUserDecision', 'idle', 'errors', 'awaitingConfirmation', 'hostRestarted', 'maxTokens', 'maxCost', 'resourcesQueued', 'quota_backoff', 'deadlock', 'goalReached', 'goalInfeasible', 'goalPlateau', 'waitTimeout', 'recoveryExhausted', 'recoveryBlocked'];
   return known.indexOf(reason) >= 0 ? 'ws.auto.pause.' + reason : 'ws.auto.pause.unknown';
 }
 /** Waiting is not always "waiting for a human": map the Host reason. */

@@ -77,15 +77,30 @@ function validDemand(project, node, parent) {
 export function canAutoApprove(project, node, nodes) {
   if (!project?.config || !isAutonomousRunCurrent(project, project.autoState?.startedAt)
     || !Array.isArray(nodes) || node?.status !== 'proposed' || node.projectId !== project.id
-    || (node.kind && node.kind !== 'experiment') || node.parentIds?.length > 1
     || !node.createdByRunId || node.createdByRunId !== node.proposal?.runId
     || requiresReview(node) || held(node) || !isRunnableNode({ ...node, status: 'planned' })) return false;
+  const isSafeTwoParentMerge = node.kind === 'merge'
+    && Array.isArray(node.parentIds)
+    && node.parentIds.length === 2
+    && typeof node.parentIds[0] === 'string'
+    && typeof node.parentIds[1] === 'string'
+    && node.parentIds[0] !== node.parentIds[1];
+  if (!isSafeTwoParentMerge && ((node.kind && node.kind !== 'experiment') || node.parentIds?.length > 1)) return false;
   if (!builtInRoles.has(node.createdBy)
     && !resolveRoster(project).some((expert) => expert.id === node.createdBy && expertProposes(expert))) return false;
-  const parent = nodes.find((row) => row.id === node.parentId);
+  const parentId = isSafeTwoParentMerge ? (node.parentId ?? node.parentIds[0]) : node.parentId;
+  const parent = nodes.find((row) => row.id === parentId);
   if (!parent || parent.projectId !== project.id || parent.status !== 'completed'
     || !parent.git?.headCommit || node.git?.baseCommit !== parent.git.headCommit
     || requiresReview(parent) || held(parent) || underDispute(project, node)) return false;
+  if (isSafeTwoParentMerge) {
+    if (parent.report?.success !== true || !parent.git?.branch) return false;
+    const secondParentId = node.parentIds.find((id) => id !== parent.id);
+    const secondParent = nodes.find((row) => row.id === secondParentId);
+    if (!secondParent || secondParent.projectId !== project.id || secondParent.status !== 'completed'
+      || secondParent.report?.success !== true || !secondParent.git?.headCommit || !secondParent.git?.branch
+      || requiresReview(secondParent) || held(secondParent) || underDispute(project, secondParent)) return false;
+  }
 
   // Proposed nodes already count against maxNodes. Approval adds only to planned WIP.
   const active = nodes.filter((row) => !row.archivedAt && row.kind !== 'gpu_job' && !isDeferredNode(row));

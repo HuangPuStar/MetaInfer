@@ -117,15 +117,22 @@ export function evaluateEscalationTriggers(input = {}) {
   }
 
   // new_direction: a hypothesis not present in the known set.
-  const known = new Set((Array.isArray(input.knownHypotheses) ? input.knownHypotheses : [])
-    .filter((value) => typeof value === 'string' && value.trim()).map((value) => value.trim()));
-  const newDirection = nodes.find((node) => {
-    if (node?.newDirection === true) return true;
-    const hypothesis = hypothesisKey(node);
-    return hypothesis !== null && known.size > 0 && !known.has(hypothesis);
-  });
-  if (newDirection) {
-    triggers.push({ code: 'new_direction', detail: { nodeId: newDirection.id, hypothesis: hypothesisKey(newDirection), knownHypotheses: [...known].slice(0, 20) } });
+  // In autonomous optimization (`goalPolicy === 'optimize'`), exploring new
+  // optimization hypotheses is normal progress rather than an anomaly; waking
+  // lab-chief on every new direction creates severe control-plane friction.
+  const suppressNewDirection = input.suppressNewDirection === true
+    || (project?.autoState?.strategy === 'autonomous' && project?.autoState?.autonomy?.goalPolicy === 'optimize');
+  if (!suppressNewDirection) {
+    const known = new Set((Array.isArray(input.knownHypotheses) ? input.knownHypotheses : [])
+      .filter((value) => typeof value === 'string' && value.trim()).map((value) => value.trim()));
+    const newDirection = nodes.find((node) => {
+      if (node?.newDirection === true) return true;
+      const hypothesis = hypothesisKey(node);
+      return hypothesis !== null && known.size > 0 && !known.has(hypothesis);
+    });
+    if (newDirection) {
+      triggers.push({ code: 'new_direction', detail: { nodeId: newDirection.id, hypothesis: hypothesisKey(newDirection), knownHypotheses: [...known].slice(0, 20) } });
+    }
   }
 
   // branch_death: every node in a branch is terminal/failed and none can run.
