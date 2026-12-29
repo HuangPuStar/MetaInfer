@@ -80,6 +80,9 @@ export function canAutoApprove(project, node, nodes) {
     || !node.createdByRunId || node.createdByRunId !== node.proposal?.runId
     || requiresReview(node) || held(node) || !isRunnableNode({ ...node, status: 'planned' })) return false;
   const isSafeTwoParentMerge = node.kind === 'merge'
+    && project.config?.mergePolicy?.allowed !== false
+    && (node.execution?.driver ?? 'dsh') === 'dsh'
+    && !node.execution?.sandboxProfile
     && Array.isArray(node.parentIds)
     && node.parentIds.length === 2
     && typeof node.parentIds[0] === 'string'
@@ -94,11 +97,12 @@ export function canAutoApprove(project, node, nodes) {
     || !parent.git?.headCommit || node.git?.baseCommit !== parent.git.headCommit
     || requiresReview(parent) || held(parent) || underDispute(project, node)) return false;
   if (isSafeTwoParentMerge) {
-    if (parent.report?.success !== true || !parent.git?.branch) return false;
+    if (parent.report?.success !== true || !parent.git?.branch || parent.sandbox || parent.execution?.sandboxProfile) return false;
     const secondParentId = node.parentIds.find((id) => id !== parent.id);
     const secondParent = nodes.find((row) => row.id === secondParentId);
     if (!secondParent || secondParent.projectId !== project.id || secondParent.status !== 'completed'
       || secondParent.report?.success !== true || !secondParent.git?.headCommit || !secondParent.git?.branch
+      || secondParent.sandbox || secondParent.execution?.sandboxProfile
       || requiresReview(secondParent) || held(secondParent) || underDispute(project, secondParent)) return false;
   }
 

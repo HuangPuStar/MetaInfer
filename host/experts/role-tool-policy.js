@@ -13,7 +13,7 @@ import { reportFault } from '../observability/faults.js';
 
 const DAG_READ_TOOLS = Object.freeze(['dag_map', 'dag_walk', 'dag_get', 'dag_query', 'ledger_read']);
 const GC_READ_TOOLS = Object.freeze([
-  'read', 'read_file', 'glob', 'grep', 'list_dir', 'ls', 'search', 'find_files',
+  'read', 'read_file', 'read_image', 'glob', 'grep', 'list_dir', 'ls', 'search', 'find_files',
   'fs_read', 'fs_list', 'fs_search',
 ]);
 
@@ -28,7 +28,7 @@ export const CONTROL_ROLE_POLICIES = Object.freeze({
 });
 
 const BUILTIN_OUTPUT_TOOLS = new Set(['structured_output', 'run_code']);
-const installedContexts = new WeakSet();
+const installedContexts = new WeakMap();
 
 export function presetIdOfAgent(agent) {
   return agent?.session?.header?.meta?.agentPreset
@@ -73,24 +73,37 @@ export function applyControlRoleToolPolicy(agent) {
 }
 
 /**
- * Install the `agent/created` tool boundary once per Cordis context.
- * Returns an idempotent disposer.
+ * Install the `agent/created` tool boundary once per Cordis context, using
+ * reference counting so multiple subsystems sharing `ctx` (`index.js`,
+ * `orchestrator.js`, `gc.js`) can dispose independently without tearing down
+ * the listener while another consumer is still active.
  */
 export function installControlRoleToolPolicy({ ctx }) {
   if (!ctx || typeof ctx.on !== 'function') return () => {};
-  if (installedContexts.has(ctx)) return () => {};
-  installedContexts.add(ctx);
-  const off = ctx.on('agent/created', ({ agent }) => {
-    try {
-      applyControlRoleToolPolicy(agent);
-    } catch (fault) {
-      reportFault('experts.role-tool-policy', fault);
-    }
-  });
+  let entry = installedContexts.get(ctx);
+  if (!entry) {
+    const off = ctx.on('agent/created', ({ agent }) => {
+      try {
+        applyControlRoleToolPolicy(agent);
+      } catch (fault) {
+        reportFault('experts.role-tool-policy', fault);
+      }
+    });
+    entry = { count: 0, off };
+    installedContexts.set(ctx, entry);
+  }
+  entry.count += 1;
+  let disposed = false;
   return () => {
+    if (disposed) return;
+    disposed = true;
+    const live = installedContexts.get(ctx);
+    if (live !== entry) return;
+    live.count -= 1;
+    if (live.count > 0) return;
     installedContexts.delete(ctx);
     try {
-      if (typeof off === 'function') off();
+      if (typeof live.off === 'function') live.off();
     } catch (fault) {
       reportFault('experts.role-tool-policy:dispose', fault);
     }

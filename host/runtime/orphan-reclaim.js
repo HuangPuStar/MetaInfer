@@ -9,6 +9,7 @@
  * `verifiedClean === true` before releasing any lease.
  */
 import { deviceScopePattern } from '../dispatch/device-worker.js';
+import { containerOwnershipLabels } from '../dispatch/local-container.js';
 import { reportFault } from '../observability/faults.js';
 
 const UUID_RE = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -40,14 +41,13 @@ export function ownedOrphanTargetOf(node) {
     attempt,
     leaseId: lease.leaseId,
     scopePattern: scopeId ? deviceScopePattern(scopeId) : null,
-    containerLabels: [
-      'metainfer.managed=true',
-      `metainfer.project_id=${projectId}`,
-      `metainfer.node_id=${nodeId}`,
-      `metainfer.attempt=${attempt}`,
-      `metainfer.session_id=${sessionId}`,
-      `metainfer.lease_id=${lease.leaseId}`,
-    ],
+    containerLabels: containerOwnershipLabels({
+      projectId,
+      nodeId,
+      attempt,
+      sessionId,
+      leaseId: lease.leaseId,
+    }),
   };
 }
 

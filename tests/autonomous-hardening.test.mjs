@@ -18,6 +18,10 @@ import { archiveStaleDeferredOverflow, archiveConfigDriftedProposals, isConfigDr
 import { createMergeLifecycle } from '../host/runtime/merge-lifecycle.js';
 import { attemptKey } from '../host/runtime/attempt-lifecycle.js';
 import { ownedOrphanTargetOf, reclaimOwnedOrphanRuntime } from '../host/runtime/orphan-reclaim.js';
+import { createHostRecovery } from '../host/runtime/host-recovery.js';
+import { containerCommand, containerOwnershipLabels } from '../host/dispatch/local-container.js';
+import { deviceCommand } from '../host/dispatch/device-worker.js';
+import { formatNotificationMessage } from '../host/notifier.js';
 import { autoPruneTerminalCaches } from '../host/lab/disk-safety.js';
 import { buildAutonomousPostmortem } from '../host/lab/auto-postmortem.js';
 import { classifyGcTrigger } from '../host/gc.js';
@@ -82,12 +86,13 @@ test('F1: control-plane tool lockdown restricts lab-chief/lead/branch/scheduler/
   assert.match(chief.call('dag_map'), /budget/i);
   assert.equal(chief.call('structured_output'), undefined);
 
-  // lab-gc allows read-only fs (max 6 calls), blocks bash/write/edit.
+  // lab-gc allows read-only fs (including live DSH read_image, max 6 calls), blocks bash/write/edit.
   const gc = makeAgent('lab-gc');
   assert.equal(applyControlRoleToolPolicy(gc), true);
   assert.equal(gc.call('write') !== undefined, true);
   assert.equal(gc.call('bash') !== undefined, true);
-  for (let i = 0; i < 6; i += 1) assert.equal(gc.call('read'), undefined);
+  assert.equal(gc.call('read_image'), undefined);
+  for (let i = 0; i < 5; i += 1) assert.equal(gc.call('read'), undefined);
   assert.match(gc.call('read'), /budget/i);
   assert.equal(gc.call('structured_output'), undefined);
 
@@ -96,17 +101,29 @@ test('F1: control-plane tool lockdown restricts lab-chief/lead/branch/scheduler/
   assert.equal(applyControlRoleToolPolicy(worker), false);
   assert.equal(worker.restricted, null);
 
-  // Idempotent context installation via ctx.on('agent/created').
-  const listeners = [];
-  const ctx = { on(ev, fn) { if (ev === 'agent/created') listeners.push(fn); return () => {}; } };
+  // Ref-counted context installation via ctx.on('agent/created'): disposing one
+  // consumer keeps the policy active until the last consumer disposes.
+  const activeListeners = new Set();
+  const ctx = {
+    on(ev, fn) {
+      if (ev === 'agent/created') activeListeners.add(fn);
+      return () => { activeListeners.delete(fn); };
+    },
+  };
   const d1 = installControlRoleToolPolicy({ ctx });
   const d2 = installControlRoleToolPolicy({ ctx });
-  assert.equal(listeners.length, 1);
+  assert.equal(activeListeners.size, 1);
   const lead = makeAgent('lab-lead');
-  listeners[0]({ agent: lead });
+  for (const fn of activeListeners) fn({ agent: lead });
   assert.ok(lead.restricted);
-  d2();
   d1();
+  d1(); // idempotent second call must not decrement refcount again
+  assert.equal(activeListeners.size, 1, 'listener must stay active while d2 is still live');
+  const branch = makeAgent('lab-branch');
+  for (const fn of activeListeners) fn({ agent: branch });
+  assert.ok(branch.restricted);
+  d2();
+  assert.equal(activeListeners.size, 0, 'listener removed once all consumers dispose');
 
   // Deterministic autonomous merge fast-fail skips GC postmortem.
   const gcSkip = classifyGcTrigger({ status: 'failed', error: { code: 'merge_unresolved_autonomous' } });
@@ -168,63 +185,47 @@ test('F2: autonomous lab-merge auto-completes clean merges and fast-fails unreso
   await manualClean.lifecycle.onMergeTurnEnd(manualClean.entry, { stopReason: 'completed', output: [{ type: 'text', text: 'ready' }] });
   assert.equal(manualClean.finishes.length, 0);
   assert.equal(manualClean.entry.phase, 'idle');
+
+  // Autonomous clean merge whose deferred missingParent conflicts persists node.merge conflict state & fast-fails.
+  const activeDef = new Map();
+  const defFinishes = [];
+  const defEntry = { projectId: 'p', nodeId: 'n-merge-3', phase: 'running' };
+  activeDef.set(attemptKey('p', 'n-merge-3'), defEntry);
+  const defLiveNode = {
+    id: 'n-merge-3', projectId: 'p', kind: 'merge', status: 'running', sessionId: 's-3',
+    parentIds: ['n-0001', 'n-0002', 'n-0003'],
+    git: { worktreePath: '/wt/n-merge-3', branch: 'dshex/p/n-merge-3' },
+    merge: { state: 'clean', missingParents: ['n-0003'], mergedParents: ['n-0002'], conflictFiles: [] },
+  };
+  const defProject = { id: 'p', mode: 'auto', autoState: { strategy: 'autonomous', status: 'running' } };
+  const defLifecycle = createMergeLifecycle({
+    active: activeDef,
+    store: { getNode: (_pid, nid) => (nid === 'n-0003' ? { id: 'n-0003', git: { branch: 'dshex/p/n-0003' } } : null) },
+    git: {
+      verifyWorktree: async () => '/wt/n-merge-3',
+      runGit: async () => ({ code: 0, stdout: '', stderr: '' }),
+      mergeBranchIntoWorktree: async () => ({ code: 1, conflicts: ['kernel.cu'] }),
+    },
+    hostLive: () => defLiveNode,
+    hostChange: async (_e, _ev, fn) => { fn(defLiveNode, defProject); },
+    hostFinish: async (_e, res, err, override) => { defFinishes.push({ res, err, override }); },
+    requireProject: () => defProject,
+    sessionUsage: async () => null,
+  });
+  await defLifecycle.onMergeTurnEnd(defEntry, { stopReason: 'completed', output: [{ type: 'text', text: 'done' }] });
+  assert.equal(defFinishes.length, 1);
+  assert.equal(defFinishes[0].err?.code, 'merge_unresolved_autonomous');
+  assert.equal(defLiveNode.merge.state, 'conflict');
+  assert.equal(defLiveNode.merge.conflictedParent, 'n-0003');
+  assert.deepEqual(defLiveNode.merge.conflictFiles, ['kernel.cu']);
 });
 
-test('F3 + B3: transient DNS/SSE/5xx errors back off without tripping MAX_REVIEW_ERRORS=3 recoveryBlocked', async (t) => {
+test('F3 + B3: transient transport classification + 4 transport timeouts stay running while 3 logical errors pause recoveryBlocked', async (t) => {
   assert.equal(transientTransportFailureOf('upstream_timeout_unknown', ''), true);
   assert.equal(transientTransportFailureOf('stream_interrupted', ''), true);
   assert.equal(transientTransportFailureOf(null, 'connect ETIMEDOUT 116.196.150.245:443'), true);
   assert.equal(transientTransportFailureOf('invalid_autonomous_review', 'bad schema'), false);
 
-  const { root, store, kernel } = await makeStore(t);
-  await store.saveProject({
-    id: 'p-net', name: 'p-net', brief: 'Optimize GEMM', mode: 'manual', revision: 1,
-    repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT, baseBranch: 'main' },
-    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
-    config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 }, auto: { maxCycles: 10, maxTransientTransportRetries: 5 } }),
-  });
-  await store.saveNode('p-net', {
-    id: 'n-0001', projectId: 'p-net', rev: 1, status: 'failed', title: 'root', prompt: 'run',
-    git: { baseCommit: BASE_COMMIT }, timestamps: { createdAt: 1, completedAt: 2 },
-  });
-  kernel.load('p-net');
-
-  let reviewCalls = 0;
-  const auto = createAutoController({
-    store, kernel, cluster: null,
-    dispatchOnce: async () => ({ started: 0, skipped: [] }),
-    orchestrator: {
-      step: async () => ({ created: [], started: [], errors: [] }),
-      async autonomousReview() {
-        reviewCalls += 1;
-        const err = new Error('upstream_timeout_unknown: ETIMEDOUT 116.196.150.245');
-        err.code = 'upstream_timeout_unknown';
-        throw err;
-      },
-      cancelProjectRuns: async () => {},
-    },
-  });
-  t.after(() => auto.dispose());
-
-  await auto.start('p-net', { strategy: 'autonomous', autonomy: { goal: 'Target <5ms', goalPolicy: 'optimize', maxRecoveries: 4 } });
-  // Simulate 4 consecutive transient transport timeouts (> MAX_REVIEW_ERRORS=3) -> stays running in backoff!
-  for (let i = 1; i <= 4; i += 1) {
-    await auto.tick();
-    assert.equal(auto.statusOf('p-net').status, 'running');
-    assert.equal(auto.statusOf('p-net').transportFailureStreak, i);
-    assert.equal(auto.statusOf('p-net').autonomy.reviewFailures, 0);
-    // Clear backoff timer to allow next simulated retry tick.
-    const st = store.getProject('p-net');
-    assert.equal(st.autoState.status, 'running');
-    auto.statusOf('p-net');
-    // Expire quotaResumeAt by advancing system via tick after forcing retryAt=0 isn't needed if we pause/resume? Use mock timers!
-    break;
-  }
-  assert.equal(reviewCalls, 1);
-  assert.equal(auto.statusOf('p-net').lastThrottle?.kind, 'transport');
-});
-
-test('F3 (multi-retry with mock timers): 4 transient transport timeouts stay running, 3 logical review errors pause recoveryBlocked', async (t) => {
   const startNow = 1_800_000_000_000;
   t.mock.timers.enable({ apis: ['Date'], now: startNow });
   const { root, store, kernel } = await makeStore(t);
@@ -267,6 +268,7 @@ test('F3 (multi-retry with mock timers): 4 transient transport timeouts stay run
     assert.equal(auto.statusOf('p-net2').status, 'running');
     assert.equal(auto.statusOf('p-net2').transportFailureStreak, i);
     assert.equal(auto.statusOf('p-net2').autonomy.reviewFailures, 0);
+    assert.equal(auto.statusOf('p-net2').lastThrottle?.kind, 'transport');
     t.mock.timers.setTime(Date.now() + 310_000);
   }
 
@@ -385,9 +387,40 @@ test('A3 + A4 + F5: bounded upward GPU/timebox escalation, evidence-gated infeas
   assert.equal(escalated.timeboxMinutes, 20);
   assert.ok(lastPrompt.includes('"incumbentBest"'), 'F5: incumbentBest must be injected in review snapshot');
 
-  // Create recovery node with escalated gpu=2 and timebox=20m; verify >2x timebox rejected.
+  // A3 negative bounds: >2x timebox and >poolMax gpu are dropped by autonomousReview and rejected by createRecoveryNode.
+  nextOutput = {
+    action: 'repair', sourceId: 'n-0003', scope: 'internal',
+    title: 'Over-budget ask', prompt: 'Attempt requesting too many GPUs and >2x timebox.',
+    reason: 'Testing hard bounds.', evidence: '', gpu: 8, timeboxMinutes: 25,
+  };
+  const clamped = await orchestrator.autonomousReview('p-rev', {
+    generation, reason: 'failed', sourceId: 'n-0003', attempt: 1, isCurrent: () => true,
+  });
+  assert.equal(clamped.needs, undefined, 'gpu > resourcePools.gpu must be ignored');
+  assert.equal(clamped.timeboxMinutes, undefined, 'timeboxMinutes > 2x source must be ignored');
+
+  // Create recovery node with escalated gpu=2 and timebox=20m; verify >2x timebox and >poolMax gpu rejected.
+  const pRev = store.getProject('p-rev');
+  await store.saveProject({ ...pRev, autoState: { ...pRev.autoState, autonomy: { ...pRev.autoState.autonomy, recoveries: 2 } } });
+  kernel.load('p-rev');
+  await assert.rejects(
+    () => orchestrator.createRecoveryNode('p-rev', {
+      generation, attempt: 2, sourceId: 'n-0003', kind: 'repair',
+      title: 'Too long', prompt: 'Request 25m on 10m source.', reason: 'test',
+      timeboxMinutes: 25, isCurrent: () => true,
+    }),
+    (err) => err?.code === 'bad_request',
+  );
+  await assert.rejects(
+    () => orchestrator.createRecoveryNode('p-rev', {
+      generation, attempt: 2, sourceId: 'n-0003', kind: 'repair',
+      title: 'Too many GPUs', prompt: 'Request 8 GPUs on 4 GPU pool.', reason: 'test',
+      needs: { gpu: 8 }, isCurrent: () => true,
+    }),
+    (err) => err?.code === 'invalid_needs',
+  );
   const created = await orchestrator.createRecoveryNode('p-rev', {
-    generation, attempt: 1, sourceId: 'n-0003', kind: 'repair',
+    generation, attempt: 2, sourceId: 'n-0003', kind: 'repair',
     title: escalated.title, prompt: escalated.prompt, reason: escalated.reason,
     needs: escalated.needs, timeboxMinutes: 20, isCurrent: () => true,
   });
@@ -537,6 +570,9 @@ test('B1: ordinary 2-parent merge proposal passes canAutoApprove and seals both 
   assert.equal(canAutoApprove(project, { ...mergeProposal, parentIds: ['n-0001', 'n-0002', 'n-0004'] }, nodes), false);
   // High-risk 2-parent merge still blocked.
   assert.equal(canAutoApprove(project, { ...mergeProposal, risk: 'high' }, nodes), false);
+  // Merge disabled by project policy or sandboxed parent still blocked.
+  assert.equal(canAutoApprove({ ...project, config: { ...project.config, mergePolicy: { allowed: false } } }, mergeProposal, nodes), false);
+  assert.equal(canAutoApprove(project, mergeProposal, nodes.map((n) => (n.id === 'n-0002' ? { ...n, sandbox: { state: 'released', verifiedClean: true } } : n))), false);
 
   const tagged = [];
   const deps = {
@@ -554,7 +590,141 @@ test('B1: ordinary 2-parent merge proposal passes canAutoApprove and seals both 
   assert.equal(tagged.length, 2, 'both merge parents must be sealed');
 });
 
-test('B2: autonomous waitTimeout pauses and notifies when capacityFull persists past maxWaitMs with 0 running nodes', async (t) => {
+test('B4 E2E: repeated launch_failed dispatchHold triggers autonomous diagnose + recovery node + defers broken node, while operator hold stays blocked', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  await store.saveProject({
+    id: 'p-b4', name: 'p-b4', brief: 'Launch failure recovery', controllerSessionId: 'ctl', mode: 'manual', revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT, baseBranch: 'main' },
+    counters: { nodes: 2, nextNodeSeq: 3, eventSeq: 0 },
+    config: normalizeConfig({
+      executionMode: 'local', resourcePools: { gpu: 2 }, maxNodeTimeoutMinutes: 60, maxNodes: 20,
+      modelOptions: [{ id: 'fake', provider: 'fake', model: 'simulated' }],
+      auto: { maxCycles: 10 },
+    }),
+  });
+  await store.saveNode('p-b4', {
+    id: 'n-0001', projectId: 'p-b4', rev: 1, status: 'completed', title: 'Parent ok', prompt: 'baseline run',
+    execution: DEFAULT_EXEC, needs: { gpu: 1 }, timeboxMs: 10 * 60_000,
+    git: { headCommit: COMMIT_1, baseCommit: BASE_COMMIT },
+    report: { success: true, summary: 'ok', metrics: [{ name: 'lat', value: '5.5', unit: 'ms' }] },
+    timestamps: { createdAt: 1, completedAt: 2 },
+  });
+  await store.saveNode('p-b4', {
+    id: 'n-0002', projectId: 'p-b4', rev: 1, status: 'planned', parentId: 'n-0001',
+    title: 'Broken launch', prompt: 'launch with broken env',
+    execution: DEFAULT_EXEC, needs: { gpu: 1 }, timeboxMs: 10 * 60_000,
+    git: { baseCommit: COMMIT_1 },
+    dispatchFailures: 3,
+    dispatchHold: { untilMs: Date.now() + 60_000, reason: 'launch_failed', message: 'hipInit failed on card' },
+    timestamps: { createdAt: 3 },
+  });
+  kernel.load('p-b4');
+
+  const reviewSnapshots = [];
+  const ctx = {
+    get: () => null,
+    agentDefaultModel: { currentSelection: () => ({ provider: 'fake', model: 'simulated' }) },
+    agents: { get: (id) => (id === 'ctl' ? {} : null) },
+    sessionQuery: { async readSurface() { return { events: [] }; } },
+    subagents: {
+      async startActivation(spec) {
+        reviewSnapshots.push(spec.prompt[0].text);
+        return {
+          result: Promise.resolve({
+            stopReason: 'completed',
+            structured: {
+              action: 'diagnose',
+              sourceId: 'n-0002',
+              scope: 'internal',
+              title: 'Diagnose launch failure on CPU',
+              prompt: 'Check HIP runtime and rebuild extension cleanly without broken flags.',
+              reason: 'n-0002 failed launch 3 times with hipInit error.',
+              evidence: '',
+              gpu: 0,
+            },
+          }),
+          async dispose() {},
+        };
+      },
+    },
+  };
+  const orchestrator = createOrchestrator({
+    ctx, store, kernel,
+    git: { tagCommit: async () => {}, resolveBranch: async (_r, ref) => ref },
+    runtime: {}, cluster: null,
+  });
+  t.after(() => orchestrator.dispose());
+
+  const auto = createAutoController({
+    store, kernel, cluster: null,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator,
+  });
+  t.after(() => auto.dispose());
+
+  await auto.start('p-b4', { strategy: 'autonomous', autonomy: { goal: 'Target < 4ms', goalPolicy: 'optimize', maxRecoveries: 4 } });
+  // Mark baseline n-0001 already checked via goalCheck or run tick twice: tick 1 does goalCheck on n-0001?
+  // Note: buildGoalScope sets initialCandidate=n-0001 so let's handle first tick cleanly by checking nodes after ticks.
+  const projectBefore = store.getProject('p-b4');
+  // Seed checked cursor on n-0001 by running tick (first tick checks n-0001 -> returns diagnose/continue? Wait: startActivation returns sourceId n-0002!)
+  // So let's mark n-0001 checked via starting with exclude or let mock respond to snapshot reason!
+  await auto.stop('p-b4');
+  // Use a clean project where n-0001 already finished and n-0002 is launch_failed, and mock responds by reason.
+  let seenLaunchFailure = false;
+  ctx.subagents.startActivation = async (spec) => {
+    const promptText = spec.prompt[0].text;
+    const isGoalCheck = promptText.includes('"reason":"goalCheck"');
+    if (promptText.includes('"reason":"launchFailure"')) {
+      seenLaunchFailure = true;
+      assert.ok(promptText.includes('hipInit failed on card'), 'dispatchHold.message must be forwarded to reviewer');
+    }
+    return {
+      result: Promise.resolve({
+        stopReason: 'completed',
+        structured: isGoalCheck
+          ? { action: 'continue', sourceId: 'n-0001', scope: 'internal', title: '', prompt: '', reason: 'Baseline not at target yet.', evidence: '' }
+          : {
+              action: 'diagnose', sourceId: 'n-0002', scope: 'internal',
+              title: 'Diagnose launch failure', prompt: 'Verify HIP runtime and launch cleanly on CPU.',
+              reason: 'n-0002 hit 3 launch failures.', evidence: '', gpu: 0,
+            },
+      }),
+      async dispose() {},
+    };
+  };
+  await auto.start('p-b4', { strategy: 'autonomous', autonomy: { goal: 'Target < 4ms', goalPolicy: 'optimize', maxRecoveries: 4 } });
+  await auto.tick();
+  assert.equal(seenLaunchFailure, true, 'launchFailure intervention must fire on held planned node');
+  const broken = store.getNode('p-b4', 'n-0002');
+  assert.equal(broken.priority?.class, 'deferred', 'broken launch_failed node must be deferred after recovery node creation');
+  const recovery = store.listNodes('p-b4').find((n) => n.recovery?.sourceId === 'n-0002');
+  assert.ok(recovery, 'recovery node must be materialized');
+  assert.equal(recovery.parentId, 'n-0001', 'recovery node must branch from closest settled ancestor');
+  assert.equal(recovery.cpuOnly, true);
+
+  // Operator dispatchHold must STILL be strictly blocked by createRecoveryNode.
+  const gen = auto.statusOf('p-b4').startedAt;
+  await store.saveNode('p-b4', {
+    id: 'n-0099', projectId: 'p-b4', rev: 1, status: 'planned', parentId: 'n-0001',
+    title: 'Operator held', prompt: 'do not bypass', execution: DEFAULT_EXEC, needs: { gpu: 1 }, timeboxMs: 600_000,
+    git: { baseCommit: COMMIT_1 }, dispatchFailures: 4,
+    dispatchHold: { untilMs: Date.now() + 60_000, reason: 'operator', message: 'human pause' },
+    timestamps: { createdAt: 10 },
+  });
+  const liveP = store.getProject('p-b4');
+  await store.saveProject({ ...liveP, autoState: { ...liveP.autoState, autonomy: { ...liveP.autoState.autonomy, recoveries: 2 } } });
+  kernel.load('p-b4');
+  await assert.rejects(
+    () => orchestrator.createRecoveryNode('p-b4', {
+      generation: gen, attempt: 2, sourceId: 'n-0099', kind: 'diagnose',
+      title: 'Bypass attempt', prompt: 'Attempt to recover operator-held node.', reason: 'test',
+      isCurrent: () => true,
+    }),
+    (err) => err?.code === 'recovery_blocked',
+  );
+});
+
+test('B2: autonomous waitTimeout pauses without duplicate webhook, resets waitingSince on progress, and formats wait_timeout notifications', async (t) => {
   const startNow = 1_800_000_000_000;
   t.mock.timers.enable({ apis: ['Date'], now: startNow });
   const { root, store, kernel } = await makeStore(t);
@@ -575,10 +745,11 @@ test('B2: autonomous waitTimeout pauses and notifies when capacityFull persists 
   kernel.load('p-wait');
 
   const notices = [];
+  let dispatchStarted = 0;
   const auto = createAutoController({
     store, kernel, cluster: null,
     notifier: { notify: (_p, ev, d) => notices.push({ ev, d }) },
-    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    dispatchOnce: async () => ({ started: dispatchStarted, skipped: [] }),
     orchestrator: { step: async () => ({ created: [], started: [], errors: [] }) },
   });
   t.after(() => auto.dispose());
@@ -588,17 +759,36 @@ test('B2: autonomous waitTimeout pauses and notifies when capacityFull persists 
   assert.equal(auto.statusOf('p-wait').status, 'waiting');
   assert.equal(auto.statusOf('p-wait').pauseReason, 'capacityFull');
 
-  // Advance past maxWaitMs (60s) -> probe detects timeout and pauses cleanly with waitTimeout + notification!
-  t.mock.timers.setTime(Date.now() + 70_000);
+  // Negative check: waiting 40s, then waking on external change (resetting waitingSince),
+  // then waiting another 40s (< 60s cap) must NOT falsely trigger waitTimeout!
+  t.mock.timers.setTime(Date.now() + 40_000);
+  auto.notifyChange('p-wait');
+  dispatchStarted = 1;
+  await auto.tick();
+  dispatchStarted = 0;
+  await auto.tick(); // re-enters waiting with fresh waitingSince
+  t.mock.timers.setTime(Date.now() + 40_000);
+  await auto.tick();
+  assert.equal(auto.statusOf('p-wait').status, 'waiting', 'cumulative non-consecutive waits must not false-trigger waitTimeout');
+
+  // Advance past maxWaitMs (another 30s -> total 70s consecutive wait) -> pauses with waitTimeout, single webhook + event!
+  t.mock.timers.setTime(Date.now() + 30_000);
   await auto.tick();
   assert.equal(auto.statusOf('p-wait').status, 'paused');
   assert.equal(auto.statusOf('p-wait').pauseReason, 'waitTimeout');
-  assert.ok(notices.some((n) => n.ev === 'auto/wait_timeout'));
+  assert.ok(store.pageEvents('p-wait').events.some((e) => e.type === 'auto/wait_timeout'));
+  assert.equal(notices.filter((n) => n.ev === 'auto/paused' && n.d?.reason === 'waitTimeout').length, 1);
+  assert.equal(notices.filter((n) => n.ev === 'auto/wait_timeout').length, 0, 'no duplicate webhook alongside auto/paused');
   assert.equal(auto.statusOf('p-wait').postmortem?.pauseReason, 'waitTimeout');
+
+  // Direct notifier formatting for auto/wait_timeout is human-readable (not raw event name).
+  const formatted = formatNotificationMessage({ id: 'p-wait', name: 'WaitProj' }, 'auto/wait_timeout', { reason: 'capacityFull', note: 'blocked' });
+  assert.ok(!formatted.title.includes('auto/wait_timeout'));
+  assert.match(formatted.title, /超时告警/);
 });
 
 test('C1 + C2 + C3: owned orphan target validation, terminal cache pruning, and stale deferred/drifted proposal hygiene', async (t) => {
-  // C1: ownedOrphanTargetOf requires valid terminal local-pool lease + safe IDs.
+  // C1: containerCommand emits exact 6 ownership labels matching ownedOrphanTargetOf when owner is supplied.
   const validNode = {
     id: 'n-0001', projectId: 'prj-1', status: 'failed', sessionId: 'sess-1', currentAttempt: 1,
     lease: { broker: 'local-pool', leaseId: 'local-abcdef12', deviceScopeId: '68a0f245-eb56-4bf5-8c3b-522ae64f257b' },
@@ -607,6 +797,16 @@ test('C1 + C2 + C3: owned orphan target validation, terminal cache pruning, and 
   assert.ok(target);
   assert.equal(target.scopePattern, 'metainfer-68a0f245-eb56-4bf5-8c3b-522ae64f257b-*.scope');
   assert.equal(target.containerLabels.length, 6);
+  const containerExec = { runner: 'container', containerImage: 'rocm/test:1', containerRuntime: 'docker', containerNetwork: 'none', containerShmSize: '8g' };
+  const owner = { projectId: 'prj-1', nodeId: 'n-0001', attempt: 1, sessionId: 'sess-1', leaseId: 'local-abcdef12' };
+  const unlabeledArgv = containerCommand('/tmp/wt', [{ index: 0, kind: 'dcu', file: '/dev/dri/renderD128' }], 'echo hi', containerExec, { name: 'metainfer-test' });
+  assert.equal(unlabeledArgv.includes('--label'), false);
+  const labeledArgv = deviceCommand('/tmp/wt', [{ index: 0, kind: 'dcu', file: '/dev/dri/renderD128' }], 'echo hi', { execution: containerExec, name: 'metainfer-test', owner });
+  for (const label of containerOwnershipLabels(owner)) {
+    const idx = labeledArgv.indexOf(label);
+    assert.ok(idx > 0 && labeledArgv[idx - 1] === '--label', `container argv must include --label ${label}`);
+  }
+  assert.deepEqual(target.containerLabels, containerOwnershipLabels(owner));
   assert.equal(ownedOrphanTargetOf({ ...validNode, status: 'running' }), null);
   assert.equal(ownedOrphanTargetOf({ ...validNode, remote: { mode: 'fleet' } }), null);
 
@@ -632,6 +832,96 @@ test('C1 + C2 + C3: owned orphan target validation, terminal cache pruning, and 
     assert.equal(reclaimRes.stoppedScopes.length, 1);
     assert.equal(reclaimRes.stoppedContainers.length, 1);
     assert.ok(spawned.some((argv) => argv.includes('label=metainfer.lease_id=local-abcdef12')));
+  }
+
+  // C1 integration via host-recovery.js: manual mode stays read-only while autonomous mode reclaims owned scope then re-probes.
+  if (process.platform === 'linux') {
+    const { root: hrRoot, store: hrStore, kernel: hrKernel } = await makeStore(t);
+    const hrWt = join(hrRoot, 'wt-n1');
+    await mkdir(hrWt, { recursive: true });
+    const scopeUuid = '68a0f245-eb56-4bf5-8c3b-522ae64f257b';
+    const oldTs = Date.now() - 10 * 60_000;
+    await hrStore.saveProject({
+      id: 'p-hr', name: 'p-hr', mode: 'manual', revision: 1,
+      repo: { path: hrRoot, worktreeRoot: hrRoot, baseCommit: BASE_COMMIT },
+      counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+    });
+    await hrStore.saveNode('p-hr', {
+      id: 'n-0001', projectId: 'p-hr', rev: 1, status: 'failed', sessionId: 'sess-hr', currentAttempt: 1,
+      execution: DEFAULT_EXEC, needs: { gpu: 1 }, git: { worktreePath: hrWt, baseCommit: BASE_COMMIT },
+      claim: { broker: 'local-pool', leaseId: 'local-abcdef12', decisionId: 'dec-1' },
+      lease: {
+        broker: 'local-pool',
+        leaseId: 'local-abcdef12',
+        devicePolicy: { mode: 'pinned' },
+        deviceScopeId: scopeUuid,
+        physicalDevices: [0],
+        physicalInventory: [{ index: 0, kind: 'dcu', file: '/dev/dri/renderD128', rdev: 57984 }],
+      },
+      attempts: [{ attempt: 1, index: 1, sessionId: 'sess-hr', status: 'failed', endedAt: oldTs }],
+      termination: { reconciledAfterRestart: true, verifiedClean: false },
+      timestamps: { createdAt: oldTs - 1000, startedAt: oldTs - 500, lastActivityAt: oldTs, completedAt: oldTs, updatedAt: oldTs },
+    });
+    hrKernel.load('p-hr');
+    let scopeStillRunning = true;
+    const stopCalls = [];
+    const hrCtx = {
+      get: () => null,
+      subprocess: {
+        spawn(spec) {
+          const argv = spec.argv;
+          if (argv[0] === '/usr/bin/python3') {
+            return {
+              done: Promise.resolve({ exitCode: scopeStillRunning ? 4 : 0 }),
+              collected: {
+                stdout: { readFrom: () => ({ text: scopeStillRunning ? '' : 'local-abcdef12\n' }) },
+                stderr: { readFrom: () => ({ text: '' }) },
+              },
+            };
+          }
+          if (argv.includes('stop')) {
+            stopCalls.push(argv);
+            scopeStillRunning = false;
+            return { done: Promise.resolve({ exitCode: 0 }), collected: { stdout: { readFrom: () => ({ text: '' }) }, stderr: { readFrom: () => ({ text: '' }) } } };
+          }
+          if (argv.includes('list-units')) {
+            const text = scopeStillRunning ? `metainfer-${scopeUuid}-1.scope loaded active\n` : '';
+            return { done: Promise.resolve({ exitCode: 0 }), collected: { stdout: { readFrom: () => ({ text }) }, stderr: { readFrom: () => ({ text: '' }) } } };
+          }
+          return { done: Promise.resolve({ exitCode: 0 }), collected: { stdout: { readFrom: () => ({ text: '' }) }, stderr: { readFrom: () => ({ text: '' }) } } };
+        },
+      },
+    };
+    const recovery = createHostRecovery({
+      ctx: hrCtx, store: hrStore, kernel: hrKernel,
+      git: { verifyWorktree: async () => hrWt },
+      hostAdmission: {
+        coldDeviceGuard: async () => () => true,
+        finalize: async () => ({ released: true }),
+      },
+      active: new Map(),
+      hostEnd: async () => {},
+      hostChange: async () => {},
+      hostAutoUpgrade: async () => {},
+      onTerminated: () => {},
+    });
+    // Manual mode -> strictly read-only, never stops scope, lease stays held.
+    await recovery.sweepGhostAttempts(Date.now());
+    assert.equal(stopCalls.length, 0, 'manual mode must never stop orphan scopes');
+    assert.equal(hrStore.getNode('p-hr', 'n-0001').lease?.leaseId, 'local-abcdef12', 'manual mode must keep lease while scope is active');
+
+    // Autonomous mode -> stops exact owned scope -> re-probes clean -> kernel clears lease & marks verifiedClean!
+    const pHr = hrStore.getProject('p-hr');
+    await hrStore.saveProject({ ...pHr, mode: 'auto', autoState: { strategy: 'autonomous', status: 'running', startedAt: Date.now() } });
+    hrKernel.load('p-hr');
+    await recovery.sweepGhostAttempts(Date.now());
+    assert.equal(stopCalls.length, 1, 'autonomous mode must stop exact owned orphan scope');
+    assert.equal(scopeStillRunning, false);
+    const settled = hrStore.getNode('p-hr', 'n-0001');
+    assert.equal(settled.lease, undefined, 'lease cleared via kernel only after re-probe confirms clean');
+    assert.equal(settled.cleanup?.verifiedClean, true);
+    assert.equal(settled.termination?.verifiedClean, true);
   }
 
   // C2: autoPruneTerminalCaches prunes only safe cache dirs on non-best terminal worktrees.
@@ -678,6 +968,7 @@ test('C1 + C2 + C3: owned orphan target validation, terminal cache pruning, and 
   };
   await store.saveProject(project);
   await store.saveNode('p-hyg', { id: 'n-0001', projectId: 'p-hyg', rev: 1, status: 'completed', execution: DEFAULT_EXEC, git: { headCommit: COMMIT_1 }, timestamps: { createdAt: 1 } });
+  await store.saveNode('p-hyg', { id: 'n-scheduled', projectId: 'p-hyg', rev: 1, status: 'planned', priority: { class: 'p2' }, deferUntil: Date.now() + 300_000, timestamps: { createdAt: 1 } });
   await store.saveNode('p-hyg', { id: 'n-d1', projectId: 'p-hyg', rev: 1, status: 'planned', priority: { class: 'deferred' }, timestamps: { createdAt: 2 } });
   await store.saveNode('p-hyg', { id: 'n-d2', projectId: 'p-hyg', rev: 1, status: 'planned', priority: { class: 'deferred' }, timestamps: { createdAt: 3 } });
   await store.saveNode('p-hyg', {
@@ -698,7 +989,10 @@ test('C1 + C2 + C3: owned orphan target validation, terminal cache pruning, and 
   assert.equal(isConfigDriftedProposal(store.getProject('p-hyg'), store.getNode('p-hyg', 'n-p-highrisk'), store.listNodes('p-hyg')), false);
 
   const archivedDef = await archiveStaleDeferredOverflow({ kernel, project: store.getProject('p-hyg'), nodes: store.listNodes('p-hyg') });
-  assert.deepEqual(archivedDef, ['n-d1']);
+  assert.deepEqual(archivedDef, ['n-d1', 'n-d2'], 'archives only deferred-class nodes to bring total back to maxDeferred, preserving future-scheduled deferUntil node');
+  assert.equal(store.getNode('p-hyg', 'n-scheduled').archivedAt, undefined);
+  assert.equal(store.getNode('p-hyg', 'n-d1').archivedBy, 'autonomous-hygiene');
+  assert.ok(store.pageEvents('p-hyg').events.some((e) => e.type === 'node/archived' && e.nodeId === 'n-d1'));
   const archivedProp = await archiveConfigDriftedProposals({ kernel, project: store.getProject('p-hyg'), nodes: store.listNodes('p-hyg') });
   assert.deepEqual(archivedProp, ['n-p-drifted']);
   assert.equal(store.getNode('p-hyg', 'n-p-highrisk').archivedAt, undefined);

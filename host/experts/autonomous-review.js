@@ -3,6 +3,7 @@
  * A decision is data only. The Host still validates every node and admission.
  */
 import { LabError } from '../git-engine.js';
+import { isLaunchFailureHold } from '../reconcile.js';
 import { sandboxAdmissionBlock } from '../sandbox-state.js';
 
 const ACTIONS = ['diagnose', 'repair', 'alternative', 'verify', 'achieved', 'infeasible', 'plateau', 'continue', 'blocked'];
@@ -94,8 +95,8 @@ function sourceSummary(node) {
     gpu: node.requestedGpu ?? node.needs?.gpu ?? 0,
     timeboxMinutes: Number.isFinite(node.timeboxMs) && node.timeboxMs > 0 ? Math.max(1, Math.ceil(node.timeboxMs / 60_000)) : null,
     attempts: node.currentAttempt ?? 0,
-    failure: text(node.error?.message, 650),
-    failureCode: text(node.error?.code, 100),
+    failure: text(node.error?.message || node.dispatchHold?.message, 650),
+    failureCode: text(node.error?.code || node.dispatchHold?.reason, 100),
     success: report?.success === true,
     summary: boundedText(report?.summary, 1000),
     blockers: list(report?.blockers, 4).map(x => text(x, 200)).filter(Boolean),
@@ -109,7 +110,7 @@ function sourceSummary(node) {
 function buildSnapshot(project, store, input) {
   const { sourceId, reason, attempt, note } = input;
   const source = sourceId ? store.getNode(project.id, sourceId) : null;
-  const allowLaunchHeld = reason === 'launchFailure' && source?.status === 'planned' && Number(source?.dispatchFailures ?? 0) >= 3;
+  const allowLaunchHeld = reason === 'launchFailure' && isLaunchFailureHold(source);
   if (sourceId && (!source || source.archivedAt || (!['completed', 'failed'].includes(source.status) && !allowLaunchHeld))) {
     throw new LabError('stale_basis', 'The result to be reviewed is no longer available.', 409);
   }

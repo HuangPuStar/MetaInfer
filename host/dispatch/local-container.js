@@ -14,6 +14,7 @@ const NETWORKS = new Set(['none', 'host']);
 const IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,511}$/;
 const SHM_RE = /^[1-9][0-9]{0,3}[mg]$/i;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+const LABEL_VAL_RE = /^[a-zA-Z0-9._:-]{1,128}$/;
 
 function fail(message) {
   throw Object.assign(new Error(message), { code: 'device_isolation_unavailable' });
@@ -48,16 +49,43 @@ export async function removeOwnedContainer(subprocess, runtime, name) {
 }
 
 /**
+ * Canonical 6-label ownership tuple applied to MetaInfer-managed containers
+ * and matched by cold orphan reclamation.
+ */
+export function containerOwnershipLabels(owner) {
+  if (!owner || typeof owner !== 'object') return [];
+  const projectId = text(owner.projectId);
+  const nodeId = text(owner.nodeId);
+  const sessionId = text(owner.sessionId);
+  const leaseId = text(owner.leaseId);
+  const attempt = owner.attempt;
+  check(
+    LABEL_VAL_RE.test(projectId) && LABEL_VAL_RE.test(nodeId)
+      && LABEL_VAL_RE.test(sessionId) && LABEL_VAL_RE.test(leaseId)
+      && Number.isSafeInteger(attempt) && attempt >= 1,
+    'Invalid container ownership labels.',
+  );
+  return [
+    'metainfer.managed=true',
+    `metainfer.project_id=${projectId}`,
+    `metainfer.node_id=${nodeId}`,
+    `metainfer.attempt=${attempt}`,
+    `metainfer.session_id=${sessionId}`,
+    `metainfer.lease_id=${leaseId}`,
+  ];
+}
+
+/**
  * Build the argv for one containerised device command.
  *
  * @param {string} worktree absolute Host worktree path.
  * @param {Array<{index:number,kind:string,file:string}>} inventory leased devices.
  * @param {string} command shell command executed inside the container.
  * @param {object} execution immutable node execution profile.
- * @param {{name?: string, env?: object}} [options]
+ * @param {{name?: string, owner?: object, env?: object}} [options]
  * @returns {string[]}
  */
-export function containerCommand(worktree, inventory, command, execution, { name, env = process.env } = {}) {
+export function containerCommand(worktree, inventory, command, execution, { name, owner = null, env = process.env } = {}) {
   check(execution?.runner === 'container', 'Not a container execution profile.');
   const image = text(execution.containerImage);
   check(IMAGE_RE.test(image), 'Invalid container image reference.');
@@ -81,9 +109,10 @@ export function containerCommand(worktree, inventory, command, execution, { name
   check(typeof command === 'string' && command.trim() && !command.includes('\0'), 'Invalid container command.');
   const containerName = name || `metainfer-${process.pid}-${Date.now()}`;
   check(NAME_RE.test(containerName), 'Invalid container name.');
+  const labelArgs = owner ? containerOwnershipLabels(owner).flatMap(label => ['--label', label]) : [];
   const devices = inventory.flatMap(row => ['--device', row.file]);
   return [
-    runtime, 'run', '--rm', '--name', containerName, '--pull=never',
+    runtime, 'run', '--rm', '--name', containerName, ...labelArgs, '--pull=never',
     '--network', network, '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--device', '/dev/kfd', ...devices,
     '--volume', `${worktree}:/workspace`, '--workdir', '/workspace',

@@ -83,6 +83,16 @@ export function hasActiveLogicHold(node, now = Date.now()) {
   return Number.isFinite(until) && until > now;
 }
 
+export function isLaunchFailureHold(node) {
+  return Boolean(
+    node
+    && node.status === 'planned'
+    && Number(node.dispatchFailures ?? 0) >= 3
+    && node.dispatchHold?.reason === 'launch_failed'
+    && Number.isFinite(Number(node.dispatchHold.untilMs)),
+  );
+}
+
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

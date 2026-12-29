@@ -13,6 +13,7 @@
  *      `awaitingConfirmation`.
  */
 import { executionFingerprint, resolveExecutionProfile, validateExecutionDemand } from '../execution.js';
+import { normalizePriority } from '../kernel/priority.js';
 import { isDeferredNode } from '../kernel/runnable.js';
 import { normalizeNeeds } from '../lab/config.js';
 import { isModelInAllowlist } from '../models.js';
@@ -108,14 +109,19 @@ export function isConfigDriftedProposal(project, node, nodes) {
 
 export async function archiveStaleDeferredOverflow({ kernel, project, nodes, now = Date.now() }) {
   const maxDeferred = project?.config?.maxDeferred ?? 20;
-  const deferred = nodes
-    .filter((node) => node && !node.archivedAt && node.kind !== 'gpu_job' && isDeferredNode(node))
-    .sort((a, b) => (a.timestamps?.createdAt ?? 0) - (b.timestamps?.createdAt ?? 0));
-  const excess = deferred.length - maxDeferred;
+  const totalDeferred = nodes.filter((node) => node && !node.archivedAt && node.kind !== 'gpu_job' && isDeferredNode(node, now)).length;
+  const excess = totalDeferred - maxDeferred;
   if (excess <= 0 || !kernel?.executor) return [];
 
+  // Only archive planned nodes explicitly placed in priority class `deferred`
+  // (never future-scheduled `deferUntil` nodes), matching canonical `node.archive`.
+  const archivableDeferred = nodes
+    .filter((node) => node && !node.archivedAt && node.kind !== 'gpu_job'
+      && node.status === 'planned' && normalizePriority(node.priority).class === 'deferred')
+    .sort((a, b) => (a.timestamps?.createdAt ?? 0) - (b.timestamps?.createdAt ?? 0));
+
   const toArchive = [];
-  for (const node of deferred) {
+  for (const node of archivableDeferred) {
     if (toArchive.length >= excess) break;
     if (hasActiveDescendant(node.id, nodes)) continue;
     toArchive.push(node);
@@ -124,10 +130,9 @@ export async function archiveStaleDeferredOverflow({ kernel, project, nodes, now
 
   const mutations = [
     ...toArchive.map((node) => ({
-      op: 'node.update',
+      op: 'node.archive',
       nodeId: node.id,
-      basis: node.rev ?? 0,
-      set: { archivedAt: now, archiveReason: 'autonomous_stale_deferred' },
+      reason: 'autonomous_stale_deferred',
     })),
     {
       op: 'event.record',

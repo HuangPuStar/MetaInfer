@@ -4,7 +4,7 @@ import { isAutonomousRunCurrent } from '../dispatch/project-request.js';
 import { executionSnapshot, resolveExecutionProfile, validateExecutionDemand } from '../execution.js';
 import { parentIdsOf } from '../kernel/mutations.js';
 import { isDeferredNode } from '../kernel/runnable.js';
-import { hasActiveLogicHold } from '../reconcile.js';
+import { hasActiveLogicHold, isLaunchFailureHold } from '../reconcile.js';
 import { hostUnresolved } from '../runtime/retry-lifecycle.js';
 import { sandboxAdmissionBlock } from '../sandbox-state.js';
 import { promptHash } from '../snapshot.js';
@@ -14,9 +14,12 @@ import { isModelInAllowlist } from '../models.js';
 import { resolveNodeGpuDemand } from '../resource-needs.js';
 
 const commitId = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value);
-const eligible = node => node.kind !== 'gpu_job' && !node.archivedAt && !node.pendingHighReview
+const eligible = (node, { allowLaunchFailureHold = false } = {}) => node.kind !== 'gpu_job'
+  && !node.archivedAt && !node.pendingHighReview
   && node.priority?.class !== 'deferred' && !(node.deferUntil > Date.now())
-  && !hostUnresolved(node) && !hasActiveLogicHold(node) && !sandboxAdmissionBlock(node)
+  && !hostUnresolved(node)
+  && (!hasActiveLogicHold(node) || (allowLaunchFailureHold && isLaunchFailureHold(node)))
+  && !sandboxAdmissionBlock(node)
   && node.termination?.verifiedClean !== false
   && (!node.sandbox || (node.sandbox.verifiedClean === true && ['released', 'noCapacity'].includes(node.sandbox.state)));
 
@@ -143,8 +146,10 @@ export function recoveryNodeCreator({ store, kernel, git, requireProject, normal
       if (input.sourceRevision !== undefined && source?.rev !== input.sourceRevision) {
         throw new LabError('stale_basis', 'Source changed after recovery review.', 409);
       }
-      const allowLaunchFailureSource = source?.status === 'planned' && Number(source?.dispatchFailures ?? 0) >= 3;
-      if (!source || (!['completed', 'failed'].includes(source.status) && !allowLaunchFailureSource) || !eligible(source)) {
+      const allowLaunchFailureSource = isLaunchFailureHold(source);
+      if (!source
+        || (!['completed', 'failed'].includes(source.status) && !allowLaunchFailureSource)
+        || !eligible(source, { allowLaunchFailureHold: allowLaunchFailureSource })) {
         throw new LabError('recovery_blocked', 'Recovery requires a settled source with no outstanding holds.', 409);
       }
       const spec = recoverySpec(project, source, input, normalizeNeeds);

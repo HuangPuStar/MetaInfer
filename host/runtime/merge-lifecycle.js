@@ -161,12 +161,7 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
       const verifiedWt = await verifyManagedMergeWorktree(project, live);
       const verifiedLive = { ...live, git: { ...(live.git ?? {}), worktreePath: verifiedWt } };
       const resolution = await mergeResolutionOf(verifiedLive);
-      if (resolution?.resolved === true) {
-        // Commit the resolved conflict first if MERGE_HEAD is still open,
-        // then continue any parents deferred behind it.
-        if (resolution.needsCommit) {
-          await git.finishMergeInWorktree(verifiedWt, `dshex(${live.id}): merge resolved conflict`, { project, node: verifiedLive });
-        }
+      const mergeDeferredParents = async () => {
         const missing = Array.isArray(live.merge?.missingParents) ? [...live.merge.missingParents] : [];
         const mergedParents = Array.isArray(live.merge?.mergedParents) ? [...live.merge.mergedParents] : [];
         for (let idx = 0; idx < missing.length; idx += 1) {
@@ -175,13 +170,11 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
           if (!parent?.git?.branch) continue;
           const step = await git.mergeBranchIntoWorktree(verifiedWt, parent.git.branch, { project, node: verifiedLive });
           if (step.code !== 0 || step.conflicts.length > 0) {
-            // Another conflict surface appeared: leave it for the agent and
-            // keep the merge open instead of committing a partial result.
             const usage = await sessionUsage(live.sessionId);
             const remainingMissing = missing.slice(idx + 1);
-            await hostChange(entry, 'node/merge_turn', (node, project) => {
+            await hostChange(entry, 'node/merge_turn', (node, proj) => {
               hostLive(entry);
-              applyUsage(project, node, usage);
+              applyUsage(proj, node, usage);
               node.merge = {
                 ...(node.merge ?? {}),
                 state: 'conflict',
@@ -192,22 +185,34 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
               };
               node.timestamps = { ...(node.timestamps ?? {}), lastActivityAt: Date.now() };
             });
-            if (autonomousMode) {
-              return await hostFinish(
-                entry,
-                null,
-                new LabError(
-                  'merge_unresolved_autonomous',
-                  `Autonomous merge encountered an unresolved conflict while merging parent ${parentId}: ${(step.conflicts ?? []).join(', ') || 'unmerged files'}`,
-                  409,
-                ),
-              );
-            }
-            entry.phase = 'idle';
-            return;
+            return { ok: false, parentId, conflicts: step.conflicts ?? [] };
           }
           await git.finishMergeInWorktree(verifiedWt, `dshex(${live.id}): merge parent ${parentId} (finish)`, { project, node: verifiedLive });
           mergedParents.push(parentId);
+        }
+        return { ok: true, mergedParents };
+      };
+      if (resolution?.resolved === true) {
+        // Commit the resolved conflict first if MERGE_HEAD is still open,
+        // then continue any parents deferred behind it.
+        if (resolution.needsCommit) {
+          await git.finishMergeInWorktree(verifiedWt, `dshex(${live.id}): merge resolved conflict`, { project, node: verifiedLive });
+        }
+        const deferred = await mergeDeferredParents();
+        if (!deferred.ok) {
+          if (autonomousMode) {
+            return await hostFinish(
+              entry,
+              null,
+              new LabError(
+                'merge_unresolved_autonomous',
+                `Autonomous merge encountered an unresolved conflict while merging parent ${deferred.parentId}: ${deferred.conflicts.join(', ') || 'unmerged files'}`,
+                409,
+              ),
+            );
+          }
+          entry.phase = 'idle';
+          return;
         }
         resolvedHostMerge = {
           summary: `merge committed by host after the worker resolved all conflicts (parents: ${(live.parentIds ?? []).join(' + ')})`,
@@ -216,31 +221,24 @@ export function createMergeLifecycle({ active, store, git, hostLive, hostChange,
           skipMissing: true,
         };
       } else if (autonomousMode && live.merge?.state === 'clean' && result?.stopReason === 'completed') {
-        const missing = Array.isArray(live.merge?.missingParents) ? [...live.merge.missingParents] : [];
-        const mergedParents = Array.isArray(live.merge?.mergedParents) ? [...live.merge.mergedParents] : [];
-        let cleanDeferredConflict = null;
-        for (const parentId of missing) {
-          const parent = store.getNode(projectId, parentId);
-          if (!parent?.git?.branch) continue;
-          const step = await git.mergeBranchIntoWorktree(verifiedWt, parent.git.branch, { project, node: verifiedLive });
-          if (step.code !== 0 || step.conflicts.length > 0) {
-            cleanDeferredConflict = { parentId, conflicts: step.conflicts ?? [] };
-            break;
-          }
-          await git.finishMergeInWorktree(verifiedWt, `dshex(${live.id}): merge parent ${parentId} (finish)`, { project, node: verifiedLive });
-          mergedParents.push(parentId);
+        const deferred = await mergeDeferredParents();
+        if (!deferred.ok) {
+          return await hostFinish(
+            entry,
+            null,
+            new LabError(
+              'merge_unresolved_autonomous',
+              `Autonomous merge encountered an unresolved conflict while merging parent ${deferred.parentId}: ${deferred.conflicts.join(', ') || 'unmerged files'}`,
+              409,
+            ),
+          );
         }
-        if (cleanDeferredConflict) {
-          unresolvedConflicts = cleanDeferredConflict.conflicts;
-          unresolvedReason = `deferred parent ${cleanDeferredConflict.parentId} conflicted`;
-        } else {
-          resolvedHostMerge = {
-            summary: `clean merge auto-completed by host in autonomous mode (parents: ${(live.parentIds ?? []).join(' + ')})`,
-            message: blocksText(result?.output) || undefined,
-            committedBy: 'host',
-            skipMissing: true,
-          };
-        }
+        resolvedHostMerge = {
+          summary: `clean merge auto-completed by host in autonomous mode (parents: ${(live.parentIds ?? []).join(' + ')})`,
+          message: blocksText(result?.output) || undefined,
+          committedBy: 'host',
+          skipMissing: true,
+        };
       } else if (resolution && resolution.resolved === false) {
         unresolvedConflicts = Array.isArray(resolution.conflicts) ? resolution.conflicts : [];
         unresolvedReason = resolution.reason ?? null;

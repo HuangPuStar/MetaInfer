@@ -28,7 +28,10 @@ export function deviceCommand(worktree, inventory, command, options = {}) {
   // Keep the old explicitly isolated profile readable for legacy sessions.
   // Never downgrade an isolated profile to a native shell (or vice versa).
   if (options.execution?.runner === 'container' && options.mode == null) {
-    return containerCommand(worktree, inventory, command, options.execution, { name: options.name });
+    return containerCommand(worktree, inventory, command, options.execution, {
+      name: options.name,
+      ...(options.owner ? { owner: options.owner } : {}),
+    });
   }
   check(!options.execution?.runner && !options.execution?.sandboxProfile && ['local','cluster'].includes(options.mode ?? 'local'),
     'Local 和 Cluster 只允许在机器上直接执行，请检查项目执行模式。');
@@ -149,8 +152,15 @@ export function createDeviceWorker({ctx, git, ledger, readOwner}) {
         ? `metainfer-${live.node.id}-${live.node.currentAttempt ?? 0}-${randomUUID()}`
         : null;
       const scope = containerName ? null : scopeName(lease.deviceScopeId);
+      const containerOwner = containerName ? {
+        projectId: live.project.id,
+        nodeId: live.node.id,
+        attempt: live.node.currentAttempt,
+        sessionId: live.node.sessionId,
+        leaseId: lease.leaseId,
+      } : null;
       const argv = deviceCommand(cwd,ledger.inventoryFor(lease),args.command,
-        {execution, mode:live.project.config.executionMode, name:containerName, scope});
+        {execution, mode:live.project.config.executionMode, name:containerName, owner:containerOwner, scope});
       signal.throwIfAborted();
       const handle = ctx.subprocess.spawn({argv,cwd,graceMs:1000,signal,
         stdio:{stdin:'ignore',stdout:{maxBytes:131072},stderr:{maxBytes:32768}}});

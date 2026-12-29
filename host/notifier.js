@@ -381,6 +381,10 @@ export function formatNotificationMessage(project, eventType, detail = {}) {
     title = `[MetaInfer] ${projectName} — 🟡 等待人工确认提案`;
     lines.push(`事件：自动挡等待人工审批（${detail?.reason || 'awaitingConfirmation'}）`);
     if (detail?.note) lines.push(`说明：${String(detail.note).slice(0, 600)}`);
+  } else if (eventType === 'auto/wait_timeout') {
+    title = `[MetaInfer] ${projectName} — ⏳ 资源/设备等待超时告警`;
+    lines.push(`事件：全权限自动等待资源超时（${detail?.reason || 'waitTimeout'}）`);
+    if (detail?.note) lines.push(`说明：${String(detail.note).slice(0, 600)}`);
   } else if (eventType === 'auto/stopped') {
     title = `[MetaInfer] ${projectName} — ⏹ 自动挡运行已结束/停止`;
     lines.push('事件：自动挡已停止运行');

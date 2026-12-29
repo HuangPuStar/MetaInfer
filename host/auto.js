@@ -9,6 +9,7 @@ import { LabError } from './git-engine.js';
 import { CAPPED_DRAIN_PAUSE_REASONS, registerAutoBootId, revokeAutoGeneration, unregisterAutoBootId } from './dispatch/project-request.js';
 import { autonomyOptions, buildGoalScope, restoreAutonomy, hasUnsettledOwner, hasUncheckedGoalCandidate, checkedGoalMarkers, nodeGoalMarker, createAutonomyDriver } from './autonomy.js';
 import { isDeferredNode, isNonBlockingSuccessor, runnableQueue, runnableSummary } from './kernel/runnable.js';
+import { isLaunchFailureHold } from './reconcile.js';
 import { createLowWaterPlanner, planningConfigOf } from './dispatch/low-water.js';
 import { isDeviceWait } from './dispatch/host-admission.js';
 import { roleTimeoutMs } from './orchestrator.js';
@@ -973,18 +974,14 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     return Number.isFinite(Number(raw)) && Number(raw) > 0 ? Number(raw) : DEFAULT_AUTONOMOUS_MAX_WAIT_MS;
   }
 
-  async function maybeEscalateWaitTimeout(projectId, project, state, current, { reason, since, note, allowIntervene = false }) {
+  async function maybeEscalateWaitTimeout(projectId, project, state, current, { reason, since, note }) {
     if (!isAutonomous(state) || !Number.isFinite(since) || since <= 0) return false;
     const waitCapMs = autonomousMaxWaitMs(project);
     const waitedMs = Date.now() - since;
     if (waitCapMs <= 0 || waitedMs < waitCapMs) return false;
     await saveEvent(store.getProject(projectId) ?? project, 'auto/wait_timeout', { reason, waitedMs, note })
       .catch((fault) => reportFault('auto.wait_timeout', fault));
-    if (notifier?.notify) notifier.notify(project, 'auto/wait_timeout', { reason, note });
-    if (allowIntervene && await autonomyDriver.intervene(projectId, state, current, 'errors', note)) {
-      state.waitingSince = 0;
-      return true;
-    }
+    if (!current()) return true;
     await pause(projectId, 'waitTimeout', { note });
     return true;
   }
@@ -1294,6 +1291,8 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     if (!probe) {
       state.segmentStartedAt = now;
       state.windowWallTracked = true;
+      state.waitingSince = 0;
+      state.deviceWaitSince = 0;
     }
     state.needsRunningSync = true;
   }
@@ -1603,6 +1602,8 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
             state.lastDispatchAt = Date.now();
             state.lastCycleAt = Date.now();
             state.idleStreak = 0;
+            state.waitingSince = 0;
+            state.deviceWaitSince = 0;
           }
           return started;
         } catch (fault) {
@@ -1829,6 +1830,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         if (running.length === 0 && runnable.length === 0 && summary.held > 0) {
           const heldNode = freshNodes.find((node) => node.kind !== 'gpu_job'
             && node.status === 'planned'
+            && !isDeferredNode(node)
             && node.dispatchHold
             && Number(node.dispatchHold.untilMs) > Date.now());
           if (heldNode) {
@@ -1836,12 +1838,16 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
             const reasonMsg = typeof heldNode.dispatchHold?.message === 'string' && heldNode.dispatchHold.message.trim()
               ? heldNode.dispatchHold.message.trim()
               : (heldNode.dispatchHold?.reason || 'launch_failed');
-            if (failCount >= 3) {
+            if (isLaunchFailureHold(heldNode)) {
               state.lastPlanSkip = `repeated launch failures (${failCount}): ${reasonMsg}`;
               if (isAutonomous(state)
                 && await autonomyDriver.intervene(projectId, state, current, 'launchFailure', state.lastPlanSkip, heldNode)) {
                 return undefined;
               }
+              return pause(projectId, 'errors', { note: state.lastPlanSkip });
+            }
+            if (failCount >= 3) {
+              state.lastPlanSkip = `repeated launch failures (${failCount}): ${reasonMsg}`;
               return pause(projectId, 'errors', { note: state.lastPlanSkip });
             }
             state.lastPlanSkip = `launch backoff (${Math.max(1, failCount)}/3): ${reasonMsg}`;
@@ -1868,7 +1874,6 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
               reason: 'capacityFull',
               since: state.waitingSince,
               note: `待运行节点持续无法匹配当前资源池超过 ${Math.round(autonomousMaxWaitMs(project) / 60_000)} 分钟：${unfittingDesc || 'capacityFull'}`,
-              allowIntervene: true,
             })) return undefined;
           }
           return waiting(projectId, 'capacityFull');

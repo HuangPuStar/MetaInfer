@@ -7,7 +7,7 @@ import { isAutonomousRunCurrent } from './dispatch/project-request.js';
 import { canAutoApprove } from './experts/autonomous-approval.js';
 import { autonomyGoal } from './experts/autonomous-review.js';
 import { isDeferredNode, runnableQueue } from './kernel/runnable.js';
-import { hasActiveLogicHold } from './reconcile.js';
+import { hasActiveLogicHold, isLaunchFailureHold } from './reconcile.js';
 import { hasPendingAutoRetryForStore, hostUnresolved } from './runtime/retry-lifecycle.js';
 import { sandboxAdmissionBlock } from './sandbox-state.js';
 
@@ -113,8 +113,9 @@ export function hasUnsettledOwner(node) {
   return ['cancelled', 'failed', 'completed'].includes(node.status) && hostUnresolved(node);
 }
 
-function eligible(node) {
-  return node.kind !== 'gpu_job' && !node.archivedAt && !node.pendingHighReview && !hasActiveLogicHold(node) && !hasUnsettledOwner(node);
+function eligible(node, { allowLaunchFailureHold = false } = {}) {
+  const held = hasActiveLogicHold(node) && !(allowLaunchFailureHold && isLaunchFailureHold(node));
+  return node.kind !== 'gpu_job' && !node.archivedAt && !node.pendingHighReview && !held && !hasUnsettledOwner(node);
 }
 
 function latest(nodes, predicate) {
@@ -349,8 +350,13 @@ export function createAutonomyDriver({
         || (success(n) && finishTime(n) > finishTime(bad)));
       if (newer) return { handled: false, continueBatch: false };
     }
-    if (launchFailure && source && policy.handled === marker(source)) {
-      return { handled: false, continueBatch: false };
+    if (launchFailure) {
+      if (!source || !isLaunchFailureHold(source) || !eligible(source, { allowLaunchFailureHold: true })) {
+        return { handled: false, continueBatch: false };
+      }
+      if (policy.handled === marker(source)) {
+        return { handled: false, continueBatch: false };
+      }
     }
     // Provider rate-limit backoff: skip paid model calls while letting already-
     // planned runnable work drain (goalCheck returns handled:false so drain runs
@@ -460,7 +466,7 @@ export function createAutonomyDriver({
     const fresh = store.getProject(projectId);
     if (!isAutonomousRunCurrent(fresh, generation)) return { handled: true, continueBatch: false };
     const live = store.getNode(projectId, source.id);
-    if (!live || !eligible(live) || marker(live) !== marker(source)) return { handled: true, continueBatch: false };
+    if (!live || !eligible(live, { allowLaunchFailureHold: launchFailure }) || marker(live) !== marker(source)) return { handled: true, continueBatch: false };
     const explanation = clampNote(decision?.reason ?? '', 1200);
     const record = { decision: decision?.action, runId: decision?.runId, note: explanation };
     if (decision?.action === 'achieved' && decision.sourceId === live.id && success(live) && decision.evidence) {

@@ -198,6 +198,7 @@ export function createBranches({
         const run = proposal?.createdByRunId && store.getRun(projectId, proposal.createdByRunId);
         if (fresh.revision !== project.revision || proposal?.rev !== rawNode.rev
           || store.getNode(projectId, rawParent.id)?.rev !== rawParent.rev
+          || extraParents.some((extra) => store.getNode(projectId, extra.id)?.rev !== extra.rev)
           || !canAutoApprove(fresh, proposal, store.listNodes(projectId))
           || !matchesProposalRun(fresh, proposal, run)) {
           throw new LabError('approval_required', 'This proposal still needs manual review.', 409);
