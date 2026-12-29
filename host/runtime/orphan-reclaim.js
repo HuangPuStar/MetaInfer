@@ -110,23 +110,27 @@ export async function reclaimOwnedOrphanRuntime(ctx, node) {
     }
   }
 
-  // 2) Remove ONLY containers carrying all 6 exact MetaInfer ownership labels.
-  const labelFilters = target.containerLabels.flatMap((label) => ['--filter', `label=${label}`]);
-  for (const bin of ['/usr/bin/docker', '/usr/bin/podman']) {
-    try {
-      const ps = await runQuick(subprocess, [bin, 'ps', '-aq', ...labelFilters]);
-      if (ps.exitCode !== 0) continue;
-      const ids = ps.stdout
-        .split('\n')
-        .map((id) => id.trim())
-        .filter((id) => /^[a-f0-9]{12,64}$/i.test(id));
-      for (const id of ids) {
-        const rm = await runQuick(subprocess, [bin, 'rm', '-f', id]);
-        if (rm.exitCode === 0) stoppedContainers.push(`${bin.split('/').pop()}:${id}`);
+  // 2) Remove ONLY containers carrying all 6 exact MetaInfer ownership labels
+  // (skipped for native non-container executions to avoid wasted docker/podman spawns).
+  const checkContainers = !node.execution || node.execution.runner === 'container';
+  if (checkContainers) {
+    const labelFilters = target.containerLabels.flatMap((label) => ['--filter', `label=${label}`]);
+    for (const bin of ['/usr/bin/docker', '/usr/bin/podman']) {
+      try {
+        const ps = await runQuick(subprocess, [bin, 'ps', '-aq', ...labelFilters]);
+        if (ps.exitCode !== 0) continue;
+        const ids = ps.stdout
+          .split('\n')
+          .map((id) => id.trim())
+          .filter((id) => /^[a-f0-9]{12,64}$/i.test(id));
+        for (const id of ids) {
+          const rm = await runQuick(subprocess, [bin, 'rm', '-f', id]);
+          if (rm.exitCode === 0) stoppedContainers.push(`${bin.split('/').pop()}:${id}`);
+        }
+        break;
+      } catch (fault) {
+        reportFault('runtime.orphan-reclaim:container', fault, { bin, nodeId: target.nodeId });
       }
-      break;
-    } catch (fault) {
-      reportFault('runtime.orphan-reclaim:container', fault, { bin, nodeId: target.nodeId });
     }
   }
 

@@ -193,10 +193,11 @@ function autoPauseDetailOf(auto) {
   const decision = autoDecisionNoteOf(auto);
   if (decision) return decision;
   const reason = autoPauseReasonOf(auto);
-  if (reason === 'goalReached' || reason === 'goalInfeasible' || reason === 'goalPlateau' || reason === 'waitTimeout' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked') {
+  if (reason === 'goalReached' || reason === 'goalInfeasible' || reason === 'goalPlateau' || reason === 'waitTimeout' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked' || reason === 'errors' || reason === 'deadlock') {
     const record = asObject(auto);
     const nested = asObject(record.state);
-    return firstString(record.pauseNote, record.note, nested.pauseNote, nested.note).trim();
+    const postmortem = asObject(record.postmortem || nested.postmortem);
+    return firstString(record.pauseNote, record.note, nested.pauseNote, nested.note, postmortem.rootCause).trim();
   }
   return '';
 }

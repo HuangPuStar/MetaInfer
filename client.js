@@ -153,11 +153,19 @@ window.__ModuleLoader__.load({
       'auto/recovery_created': 'log.type.auto.recovery_created',
       'auto/decision': 'log.type.auto.decision',
       'auto/goal_reached': 'log.type.auto.goal_reached',
+      'auto/goal_infeasible': 'log.type.auto.goal_infeasible',
+      'auto/goal_plateau': 'log.type.auto.goal_plateau',
       'auto/goal_check': 'log.type.auto.goal_check',
       'auto/recovery_backoff': 'log.type.auto.recovery_backoff',
       'auto/approval': 'log.type.auto.approval',
       'auto/restart_resumed': 'log.type.auto.restart_resumed',
       'auto/phase_started': 'log.type.auto.phase_started',
+      'auto/wait_timeout': 'log.type.auto.wait_timeout',
+      'auto/postmortem': 'log.type.auto.postmortem',
+      'auto/cache_pruned': 'log.type.auto.cache_pruned',
+      'auto/deferred_archived': 'log.type.auto.deferred_archived',
+      'auto/stale_proposals_archived': 'log.type.auto.stale_proposals_archived',
+      'auto/delivery_fallback_branch': 'log.type.auto.delivery_fallback_branch',
       'cycle/completed': 'log.type.cycle.completed',
       'project.created': 'log.type.project.created',
       'project.updated': 'log.type.project.updated',
@@ -194,11 +202,19 @@ window.__ModuleLoader__.load({
       'auto.recovery_created': 'log.type.auto.recovery_created',
       'auto.decision': 'log.type.auto.decision',
       'auto.goal_reached': 'log.type.auto.goal_reached',
+      'auto.goal_infeasible': 'log.type.auto.goal_infeasible',
+      'auto.goal_plateau': 'log.type.auto.goal_plateau',
       'auto.goal_check': 'log.type.auto.goal_check',
       'auto.recovery_backoff': 'log.type.auto.recovery_backoff',
       'auto.approval': 'log.type.auto.approval',
       'auto.restart_resumed': 'log.type.auto.restart_resumed',
       'auto.phase_started': 'log.type.auto.phase_started',
+      'auto.wait_timeout': 'log.type.auto.wait_timeout',
+      'auto.postmortem': 'log.type.auto.postmortem',
+      'auto.cache_pruned': 'log.type.auto.cache_pruned',
+      'auto.deferred_archived': 'log.type.auto.deferred_archived',
+      'auto.stale_proposals_archived': 'log.type.auto.stale_proposals_archived',
+      'auto.delivery_fallback_branch': 'log.type.auto.delivery_fallback_branch',
     };
 
     /** Monospace stack the Host uses for ids, paths and hashes. */
@@ -766,18 +782,26 @@ window.__ModuleLoader__.load({
       "log.type.advisor.finished": "专家组完成",
       "log.type.advisor.started": "专家组开始",
       "log.type.auto.approval": "全权限自动审批提案",
+      "log.type.auto.cache_pruned": "自动清理终态缓存目录",
       "log.type.auto.decision": "全权限自动决策",
+      "log.type.auto.deferred_archived": "自动归档超额搁置节点",
+      "log.type.auto.delivery_fallback_branch": "主目录冲突已降级交付分支",
       "log.type.auto.goal_check": "全权限自动目标评估",
+      "log.type.auto.goal_infeasible": "目标已证伪不可达",
+      "log.type.auto.goal_plateau": "优化进入平台期",
       "log.type.auto.goal_reached": "全权限自动目标达成",
       "log.type.auto.paused": "自动挡暂停",
       "log.type.auto.phase_started": "全权限自动进入下一阶段",
+      "log.type.auto.postmortem": "只读停机值班简报",
       "log.type.auto.recovery_backoff": "全权限自动恢复退避",
       "log.type.auto.recovery_created": "全权限自动新建修复节点",
       "log.type.auto.recovery_started": "全权限自动开始恢复",
       "log.type.auto.restart_resumed": "重启后恢复全权限自动",
       "log.type.auto.resumed": "自动挡继续",
+      "log.type.auto.stale_proposals_archived": "自动归档配置漂移提案",
       "log.type.auto.started": "自动挡启动",
       "log.type.auto.stopped": "自动挡停止",
+      "log.type.auto.wait_timeout": "资源等待超时告警",
       "log.type.cycle.completed": "循环完成",
       "log.type.cycle.finished": "循环完成",
       "log.type.cycle.started": "循环开始",
@@ -2981,18 +3005,26 @@ window.__ModuleLoader__.load({
       "log.type.advisor.finished": "advisor finished",
       "log.type.advisor.started": "advisor started",
       "log.type.auto.approval": "Autonomous proposal approved",
+      "log.type.auto.cache_pruned": "Terminal worktree caches pruned",
       "log.type.auto.decision": "Autonomous decision",
+      "log.type.auto.deferred_archived": "Stale deferred nodes archived",
+      "log.type.auto.delivery_fallback_branch": "Delivered to branch after main conflict",
       "log.type.auto.goal_check": "Autonomous goal check",
+      "log.type.auto.goal_infeasible": "Goal proven infeasible",
+      "log.type.auto.goal_plateau": "Optimization plateau reached",
       "log.type.auto.goal_reached": "Autonomous goal reached",
       "log.type.auto.paused": "auto paused",
       "log.type.auto.phase_started": "Autonomous phase started",
+      "log.type.auto.postmortem": "Read-only duty triage brief",
       "log.type.auto.recovery_backoff": "Autonomous recovery backoff",
       "log.type.auto.recovery_created": "Autonomous recovery node created",
       "log.type.auto.recovery_started": "Autonomous recovery started",
       "log.type.auto.restart_resumed": "Autonomous mode resumed after restart",
       "log.type.auto.resumed": "auto resumed",
+      "log.type.auto.stale_proposals_archived": "Config-drifted proposals archived",
       "log.type.auto.started": "auto started",
       "log.type.auto.stopped": "auto stopped",
+      "log.type.auto.wait_timeout": "Resource wait timeout alert",
       "log.type.cycle.completed": "cycle completed",
       "log.type.cycle.finished": "cycle finished",
       "log.type.cycle.started": "cycle started",
@@ -8838,10 +8870,11 @@ window.__ModuleLoader__.load({
       const decision = autoDecisionNoteOf(auto);
       if (decision) return decision;
       const reason = autoPauseReasonOf(auto);
-      if (reason === 'goalReached' || reason === 'goalInfeasible' || reason === 'goalPlateau' || reason === 'waitTimeout' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked') {
+      if (reason === 'goalReached' || reason === 'goalInfeasible' || reason === 'goalPlateau' || reason === 'waitTimeout' || reason === 'recoveryExhausted' || reason === 'recoveryBlocked' || reason === 'errors' || reason === 'deadlock') {
         const record = asObject(auto);
         const nested = asObject(record.state);
-        return firstString(record.pauseNote, record.note, nested.pauseNote, nested.note).trim();
+        const postmortem = asObject(record.postmortem || nested.postmortem);
+        return firstString(record.pauseNote, record.note, nested.pauseNote, nested.note, postmortem.rootCause).trim();
       }
       return '';
     }

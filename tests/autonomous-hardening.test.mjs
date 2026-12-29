@@ -52,45 +52,65 @@ async function makeStore(t) {
   return { root, store, kernel };
 }
 
-test('F1: control-plane tool lockdown restricts lab-chief/lead/branch/scheduler/gc and ignores lab-worker', () => {
-  const makeAgent = (preset) => {
+test('F1: control-plane tool lockdown enforces strict live-DSH ToolsService.restrict contract and ignores lab-worker', () => {
+  const DEFAULT_GLOBAL_TOOLS = new Set(['bash', 'read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'web_fetch', 'metainfer_lab']);
+  const makeAgent = (preset, { globalTools = DEFAULT_GLOBAL_TOOLS } = {}) => {
     let restricted = null;
     let guardFn = null;
     return {
       session: { header: { meta: { agentPreset: preset } } },
       ctx: {
         tools: {
-          restrict(spec) { restricted = spec; },
+          get(name) { return globalTools.has(name) ? { name } : undefined; },
+          // Mirrors real DSH @deepseek-ai/dsh-tools ToolsService.restrict(): throws on any unknown global tool!
+          restrict(spec) {
+            const unknown = (spec?.allow ?? []).filter((name) => !globalTools.has(name));
+            if (unknown.length > 0) {
+              throw new Error(`tools.restrict() names unknown global tools ${unknown.join(', ')}`);
+            }
+            restricted = spec;
+          },
           guard(fn) { guardFn = fn; },
         },
       },
       get restricted() { return restricted; },
-      call(name) { return guardFn ? guardFn({ name }) : undefined; },
+      call(name, args = undefined) { return guardFn ? guardFn({ name, args }) : undefined; },
     };
   };
 
-  // Pure structured-output scheduler denies bash/read/metainfer_lab, allows structured_output.
+  // Pure structured-output scheduler denies all global tools, allows structured_output.
   const scheduler = makeAgent('lab-scheduler');
   assert.equal(applyControlRoleToolPolicy(scheduler), true);
   assert.deepEqual(scheduler.restricted, { allow: [] });
   assert.equal(scheduler.call('structured_output'), undefined);
   assert.match(scheduler.call('bash'), /not permitted/i);
-  assert.match(scheduler.call('metainfer_lab'), /not permitted/i);
+  assert.match(scheduler.call('metainfer_lab', { action: 'dag_map' }), /not permitted/i);
 
-  // lab-chief allows bounded DAG read tools (max 4 calls), blocks bash/edit/write.
+  // lab-chief restricts global tools ONLY to metainfer_lab (stripping bash/read/write/edit/web_fetch),
+  // denies mutating metainfer_lab actions, allows max 4 read-only DAG actions, and degrades cleanly when metainfer_lab absent.
   const chief = makeAgent('lab-chief');
   assert.equal(applyControlRoleToolPolicy(chief), true);
-  assert.ok(chief.restricted.allow.includes('dag_map'));
+  assert.deepEqual(chief.restricted, { allow: ['metainfer_lab'] });
   assert.equal(chief.call('bash') !== undefined, true);
-  for (let i = 0; i < 4; i += 1) assert.equal(chief.call('dag_map'), undefined);
-  assert.match(chief.call('dag_map'), /budget/i);
+  assert.match(chief.call('metainfer_lab', { action: 'start_node' }), /not permitted/i);
+  assert.match(chief.call('metainfer_lab', { action: 'disk_prune' }), /not permitted/i);
+  for (let i = 0; i < 4; i += 1) assert.equal(chief.call('metainfer_lab', { action: 'dag_map' }), undefined);
+  assert.match(chief.call('metainfer_lab', { action: 'dag_get' }), /budget/i);
   assert.equal(chief.call('structured_output'), undefined);
 
-  // lab-gc allows read-only fs (including live DSH read_image, max 6 calls), blocks bash/write/edit.
+  // When global metainfer_lab is absent, lab-branch falls back to allow:[] without throwing unknown-global-tool error.
+  const branchNoGlobal = makeAgent('lab-branch', { globalTools: new Set(['bash', 'read']) });
+  assert.equal(applyControlRoleToolPolicy(branchNoGlobal), true);
+  assert.deepEqual(branchNoGlobal.restricted, { allow: [] });
+
+  // lab-gc uses allow:[] to strip ALL inherited global tools without throwing, while scoped preset fs tools
+  // (read/read_image/glob/grep) stay visible in DSH and are capped at 6 read-only calls by guard.
   const gc = makeAgent('lab-gc');
   assert.equal(applyControlRoleToolPolicy(gc), true);
+  assert.deepEqual(gc.restricted, { allow: [] });
   assert.equal(gc.call('write') !== undefined, true);
   assert.equal(gc.call('bash') !== undefined, true);
+  assert.equal(gc.call('metainfer_lab', { action: 'dag_map' }) !== undefined, true);
   assert.equal(gc.call('read_image'), undefined);
   for (let i = 0; i < 5; i += 1) assert.equal(gc.call('read'), undefined);
   assert.match(gc.call('read'), /budget/i);
@@ -115,13 +135,13 @@ test('F1: control-plane tool lockdown restricts lab-chief/lead/branch/scheduler/
   assert.equal(activeListeners.size, 1);
   const lead = makeAgent('lab-lead');
   for (const fn of activeListeners) fn({ agent: lead });
-  assert.ok(lead.restricted);
+  assert.deepEqual(lead.restricted, { allow: ['metainfer_lab'] });
   d1();
   d1(); // idempotent second call must not decrement refcount again
   assert.equal(activeListeners.size, 1, 'listener must stay active while d2 is still live');
   const branch = makeAgent('lab-branch');
   for (const fn of activeListeners) fn({ agent: branch });
-  assert.ok(branch.restricted);
+  assert.deepEqual(branch.restricted, { allow: ['metainfer_lab'] });
   d2();
   assert.equal(activeListeners.size, 0, 'listener removed once all consumers dispose');
 

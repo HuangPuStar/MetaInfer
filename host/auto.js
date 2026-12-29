@@ -1110,13 +1110,16 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
             ...checkedGoalMarkers(liveNodes, previous.autonomy),
           ])]
         : [];
+      const preserveGoalReached = resumingFromGoalReached
+        || (sameGoal && previous.autonomy.goalReached === true
+          && Boolean(previous.autonomy.bestNodeId) && Boolean(previous.autonomy.bestHeadCommit));
       autonomy = {
         ...baseAutonomy,
-        goalReached: resumingFromGoalReached,
+        goalReached: preserveGoalReached,
         bestNodeId: previous.autonomy.bestNodeId ?? null,
         bestHeadCommit: previous.autonomy.bestHeadCommit ?? null,
         bestGoal: previous.autonomy.bestGoal ?? '',
-        ...(resumingFromGoalReached ? {
+        ...(preserveGoalReached ? {
           bestRunId: previous.autonomy.bestRunId ?? null,
           evidence: previous.autonomy.evidence ?? '',
         } : {}),
@@ -1227,6 +1230,8 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     state.needsRunningSync = false;
     state.probingWaitingReason = null;
     state.resumedFromWaitingReason = null;
+    state.waitingSince = 0;
+    state.deviceWaitSince = 0;
     state.restartedBeforeResume = false;
     state.restartResumeCandidate = false;
     state.stopPending = true;
