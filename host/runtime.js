@@ -14,6 +14,7 @@ import { isSandboxNode as needsSandbox } from './gc.js';
 import { installControlRoleToolPolicy } from './experts/role-tool-policy.js';
 import { ACTIVITY_EVENT_TYPES, ACTIVITY_WRITE_INTERVAL_MS, DEFAULT_EXPERIMENT_STALL_MS, MERGE_STALL_MS, blocksText,
   experimentAttemptStalled, isTurnActivityEvent, mergeAttemptStalled, turnIdOf } from './runtime/activity.js';
+import { deliverWorkerStepWarning } from './runtime/worker-guards.js';
 import { attemptKey as keyOf, scopeOf as hostScope, sameOwner, deadlinePassed, lifecycleFault } from './runtime/attempt-lifecycle.js';
 import { createHostLaunch } from './runtime/launch-lifecycle.js';
 import { createHostTerminal } from './runtime/host-terminal.js';
@@ -663,6 +664,22 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
     return null;
   }
 
+  function notifyWorkerStepWarning(entry, verdict) {
+    if (!entry || entry.done || entry.terminating || entry.phase !== 'running' || entry.external) return;
+    void deliverWorkerStepWarning({
+      ctx,
+      sessionId: entry.node?.sessionId,
+      signal: entry.controller?.signal,
+      message: verdict?.message,
+      getAnchor: async () => {
+        const project = store.getProject(entry.projectId);
+        const node = store.getNode(entry.projectId, entry.nodeId);
+        if (!project || !node || node.status !== 'running') return null;
+        return ensureAnchor(hostCopy(project), hostCopy(node));
+      },
+    }).catch((error) => lifecycleFault('step-warning', error, entry));
+  }
+
   /**
    * K8/1.3: a turn can run for minutes without a turn/end. Assistant/tool/step
    * events still prove the node is alive, so move `lastActivityAt` and write a
@@ -671,6 +688,23 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
    */
   async function recordActivity(entry, event, now) {
     entry.livelock?.observe(event, now);
+    const stepVerdict = entry.stepGuard?.observe(event);
+    if (stepVerdict?.action === 'hard_stop') {
+      if (!entry.done && !entry.terminating && entry.phase === 'running') {
+        void hostEnd(entry, 'stall', {
+          message: { code: stepVerdict.code, message: stepVerdict.message },
+        }).catch((error) => lifecycleFault('step-limit', error, entry));
+      }
+      return false;
+    }
+    if (stepVerdict?.action === 'soft_warn') {
+      notifyWorkerStepWarning(entry, stepVerdict);
+      if (!entry.done && !entry.terminating && entry.phase === 'running') {
+        void hostChange(entry, 'node/step_warning', (current) => {
+          current.stepWarning = { steps: stepVerdict.steps, softSteps: stepVerdict.softSteps, hardSteps: stepVerdict.hardSteps, at: now };
+        }).catch((error) => lifecycleFault('step-warning-event', error, entry));
+      }
+    }
     const key = keyOf(entry.projectId, entry.nodeId);
     const turnId = turnIdOf(event);
     const previous = activityWrites.get(key);

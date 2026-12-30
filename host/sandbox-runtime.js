@@ -2,7 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { attemptKey as keyOf, applyUsage, closeAttempt, deadlinePassed, isTerminal, lifecycleFault,
   notifyTerminal, openAttempt, sameOwner, scopeOf, settleAttempt, stopStatus } from './runtime/attempt-lifecycle.js';
-import { ACTIVITY_WRITE_INTERVAL_MS, DEFAULT_EXPERIMENT_STALL_MS, DEFAULT_LIVELOCK_WINDOW_MS, createLivelockDetector, experimentAttemptStalled, isTurnActivityEvent, turnIdOf } from './runtime/activity.js';
+import { ACTIVITY_WRITE_INTERVAL_MS, DEFAULT_EXPERIMENT_STALL_MS, DEFAULT_LIVELOCK_WINDOW_MS, experimentAttemptStalled, isTurnActivityEvent, turnIdOf } from './runtime/activity.js';
+import { createWorkerLivelockDetector, createWorkerStepGuard, deliverWorkerStepWarning } from './runtime/worker-guards.js';
 import { isDeepStrictEqual } from 'node:util';
 import { sandboxAdmissionBlock, unusedSandboxPermit } from './sandbox-state.js';
 import { cleanupCandidate, reviewedRelease } from './sandbox-reconciliation.js';
@@ -557,16 +558,8 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
       entry.anchor = anchor; entry.anchorNode = clone(current.node);
       current = running(entry);
       entry.workerStarted = true;
-      const rawLivelockMs = current.project?.config?.auto?.livelockWindowMs;
-      const isAutoProject = current.project?.mode === 'auto' && current.project?.autoState?.strategy === 'autonomous';
-      const livelockWindowMs = rawLivelockMs === 0
-        ? 0
-        : (Number.isFinite(Number(rawLivelockMs)) && Number(rawLivelockMs) > 0
-          ? Number(rawLivelockMs)
-          : (isAutoProject ? DEFAULT_LIVELOCK_WINDOW_MS : 0));
-      if (livelockWindowMs > 0) {
-        entry.livelock = createLivelockDetector({ windowMs: livelockWindowMs });
-      }
+      entry.livelock = createWorkerLivelockDetector(current.project);
+      entry.stepGuard = createWorkerStepGuard(current.project);
       const sandboxOnDemand = supportsOnDemandGpu(current.project?.config, current.node?.execution, current.node?.kind ?? 'experiment')
         && current.node?.cpuOnly !== true
         && Number(current.node?.sandbox?.gpuCount ?? 0) === 0;
@@ -711,9 +704,30 @@ export function createSandboxRuntime({ ctx, store, kernel, git, backend, admissi
     }
     return null;
   }
+  function notifySandboxStepWarning(entry, verdict) {
+    if (!entry || entry.phase !== 'running') return;
+    void deliverWorkerStepWarning({
+      ctx,
+      sessionId: entry.sessionId,
+      anchor: entry.anchor ?? null,
+      signal: entry.controller?.signal,
+      message: verdict?.message,
+    }).catch((error) => lifecycleFault('sandbox-step-warning', error, entry));
+  }
   async function recordActivity(entry, event, now = clock()) {
     if (disposed || entry.phase !== 'running') return false;
     entry.livelock?.observe(event, now);
+    const stepVerdict = entry.stepGuard?.observe(event);
+    if (stepVerdict?.action === 'hard_stop') {
+      void terminateEntry(entry, 'timeout', {
+        code: stepVerdict.code,
+        message: stepVerdict.message,
+      }).catch((error) => lifecycleFault('sandbox-step-limit', error, entry));
+      return false;
+    }
+    if (stepVerdict?.action === 'soft_warn') {
+      notifySandboxStepWarning(entry, stepVerdict);
+    }
     // Update activity in memory ONLY while the sandbox is running. Writing
     // node/activity increments node.rev outside sandbox-backend's serialized RPC
     // lanes and trips SANDBOX_CAS on in-flight status/exec/read/write RPCs.

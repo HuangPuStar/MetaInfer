@@ -9,7 +9,8 @@ import { prepareRemoteRun } from '../remote-run.js';
 import { buildDecoupledGpuInstructions, DEFAULT_WORKER_PREFIX, WORKER_RULES } from '../prompts.js';
 import { failureMessage } from '../failure.js';
 import { isAutoGenerationCurrent } from '../dispatch/project-request.js';
-import { DEFAULT_EXPERIMENT_STALL_MS, DEFAULT_LIVELOCK_WINDOW_MS, createLivelockDetector, experimentAttemptStalled, mergeAttemptStalled } from './activity.js';
+import { DEFAULT_EXPERIMENT_STALL_MS, experimentAttemptStalled, mergeAttemptStalled } from './activity.js';
+import { createWorkerLivelockDetector, createWorkerStepGuard } from './worker-guards.js';
 import { formatLocalLeaseConstraint } from './merge.js';
 import { attemptKey as keyOf, lifecycleFault, openAttempt, scopeOf as hostScope } from './attempt-lifecycle.js';
 
@@ -71,6 +72,7 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
     }
   }
   function attachMonitoringTimers(entry, project, node) {
+    entry.stepGuard = createWorkerStepGuard(project);
     // A 4-hour run must not lose everything when the timebox expires: checkpoint
     // the worktree periodically so a timeout still leaves commits behind.
     // Never run generic `git add -A` on merge nodes: an open conflict would be
@@ -121,16 +123,8 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
       const workerStallMs = Number.isFinite(parsedStallMinutes)
         ? (parsedStallMinutes <= 0 ? 0 : Math.max(1, parsedStallMinutes) * 60_000)
         : DEFAULT_EXPERIMENT_STALL_MS;
-      const rawLivelockMs = project.config?.auto?.livelockWindowMs;
-      const isAutonomousProject = project.mode === 'auto' && project.autoState?.strategy === 'autonomous';
-      const livelockWindowMs = rawLivelockMs === 0
-        ? 0
-        : (Number.isFinite(Number(rawLivelockMs)) && Number(rawLivelockMs) > 0
-          ? Number(rawLivelockMs)
-          : (isAutonomousProject ? DEFAULT_LIVELOCK_WINDOW_MS : 0));
-      if (livelockWindowMs > 0) {
-        entry.livelock = createLivelockDetector({ windowMs: livelockWindowMs });
-      }
+      entry.livelock = createWorkerLivelockDetector(project);
+      const livelockWindowMs = entry.livelock?.windowMs ?? 0;
       if (workerStallMs > 0 || livelockWindowMs > 0) {
         entry.stallTimer = setInterval(() => {
           void (async () => {

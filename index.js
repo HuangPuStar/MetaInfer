@@ -525,6 +525,7 @@ export async function apply(ctx, config = {}) {
   ctx.effect(
     () => ctx.on('session/event', (session, event) => {
       runtime.onSessionEvent(session, event).catch(fault => reportFault('index.apply:445', fault));
+      service.recordSessionEventUsage?.(session, event)?.catch(fault => reportFault('index.apply:usage', fault));
     }),
     'metainfer-research-lab: session events',
   );

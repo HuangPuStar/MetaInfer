@@ -37,6 +37,7 @@ import { createProjectSettings } from './lab/project-settings.js';
 import { createCopilot } from './lab/copilot.js';
 import { createWatchdogManager } from './lab/watchdog.js';
 import { createIntake } from './lab/intake.js';
+import { createSessionUsageRecorder } from './session-usage.js';
 import { createProjectDeletion } from './lab/project-deletion.js';
 import { createNodeActions } from './lab/node-actions.js';
 import { createQueryAndDispatch } from './lab/query-and-dispatch.js';
@@ -504,10 +505,12 @@ function text(value, field, { required = false, max = 8000 } = {}) {
   requireProject, store, git, runtime, auto, cluster, kernel, notifier,
   });
 
+  const sessionUsageRecorder = createSessionUsageRecorder({ ctx, store, commitMutations });
+
   const dashboards = createDashboards({
-  requireProject, commitMutations, commitProjectFields, ctx, store, orchestrator, kernel,
+  requireProject, commitMutations, commitProjectFields, ctx, store, orchestrator, kernel, auto,
   });
-  const { refreshDashboard, chatDashboard, updateDashboardLayout, getDashboard, updateDashboard, startDashboardScheduler } = dashboards;
+  const { refreshDashboard, chatDashboard, updateDashboardLayout, getDashboard, updateDashboard, tickDashboards, startDashboardScheduler } = dashboards;
 
   const eventsAndObservers = createEventsAndObservers({
   requireProject, commitMutations, getState, autoStatus: (...args) => autoStatus(...args),
@@ -554,6 +557,7 @@ function text(value, field, { required = false, max = 8000 } = {}) {
     commitProjectFields,
     observerSnapshot,
     waitForEvents,
+    recordSessionUsage: sessionUsageRecorder.recordUsage,
   });
   const {
     projectIdForSession: watchdogProjectIdForSession,
@@ -570,7 +574,7 @@ function text(value, field, { required = false, max = 8000 } = {}) {
   const {
   startIntake, readIntake, patchIntake, readyIntake, messageIntake, confirmIntake,
   discardIntake,
-  } = createIntake({ createProject, startNode, chatTextOf, ctx });
+  } = createIntake({ createProject, startNode, chatTextOf, ctx, recordSessionUsage: sessionUsageRecorder.recordUsage });
 
   async function getChat(projectId) {
     const project = requireProject(projectId);
@@ -592,18 +596,20 @@ function text(value, field, { required = false, max = 8000 } = {}) {
     const current = requireProject(projectId);
     const promptText = chatPrompt(current, trimmed);
     const task = (async () => {
+      const startedAt = Date.now();
       let activation;
+      let chatSessionId = null;
       let reply = '';
       let failure = null;
       try {
         const controller = await orchestrator.ensureController(current);
-        const sessionId = newSessionId();
+        chatSessionId = newSessionId();
         activation = await startActivation(ctx, {
           provider: 'spawn',
           label: `mirl-chat/${projectId}`,
           delivery: 'caller',
           signal: new AbortController().signal,
-          childId: sessionId,
+          childId: chatSessionId,
           request: {
             parent: controller,
             cwd: current.repo.path,
@@ -634,6 +640,17 @@ function text(value, field, { required = false, max = 8000 } = {}) {
             reportFault('lab-service.task:216', fault);
             // Best-effort cleanup.
           }
+        }
+        const usageSessionId = activation?.childId ?? chatSessionId;
+        if (usageSessionId) {
+          await sessionUsageRecorder.recordUsage({
+            projectId,
+            role: 'copilot',
+            sessionId: usageSessionId,
+            model,
+            startedAt,
+            status: failure ? 'failed' : 'completed',
+          });
         }
       }
       if (failure) {
@@ -2501,7 +2518,9 @@ function integer(value, field, fallback, min, max) {
     refreshDashboard,
     chatDashboard,
     updateDashboardLayout,
+    tickDashboards,
     startDashboardScheduler,
+    recordSessionEventUsage: sessionUsageRecorder.recordSessionEvent,
     resolveWorktreeFile,
     getExecutionEvents,
     walQuery,

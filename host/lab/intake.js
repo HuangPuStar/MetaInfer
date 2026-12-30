@@ -7,8 +7,9 @@ import { newSessionId } from '../store.js';
 import { text } from './config.js';
 import { normalizeExecutionProfile, validateExecutionDemand } from '../execution.js';
 import { isValidResourceKey, normalizeResourceNeeds } from '../resource-needs.js';
+import { emptyUsage, mergeSessionUsage, readSessionUsage } from '../session-usage.js';
 
-export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
+export function createIntake({ createProject, startNode, chatTextOf, ctx, recordSessionUsage = null }) {
 
 
   // ---------------------------------------------------------------------------
@@ -353,9 +354,12 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
     const timer = setTimeout(() => controller.abort(new Error('intake turn timed out')), 120_000);
     timer.unref?.();
     let activation;
+    let turnChildId = null;
+    let turnModel = null;
     try {
       const anchor = await ensureIntakeAnchor();
       const model = resolveModelSelection(ctx, null, null, 'controller');
+      turnModel = model;
       const agentOptions = model && typeof model === 'object'
         ? {
             ...(model.provider ? { provider: model.provider } : {}),
@@ -363,12 +367,13 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
             ...(model.reasoningEffort ? { reasoningEffort: model.reasoningEffort } : {}),
           }
         : {};
+      turnChildId = newSessionId();
       activation = await startActivation(ctx, {
         provider: 'spawn',
         label: `mirl-intake/${draft.intakeId}`,
         delivery: 'caller',
         signal: controller.signal,
-        childId: newSessionId(),
+        childId: turnChildId,
         request: {
           parent: anchor,
           cwd: os.homedir(),
@@ -397,6 +402,14 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
         } catch (fault) {
           reportFault('lab/intake.messageIntake:317', fault);
           // already settled
+        }
+      }
+      const usageSessionId = activation?.childId ?? turnChildId;
+      if (usageSessionId) {
+        const turnUsage = await readSessionUsage(ctx, usageSessionId);
+        if ((turnUsage.totalTokens ?? 0) > 0) {
+          draft.usage = mergeSessionUsage(draft.usage ?? emptyUsage(), turnUsage);
+          if (turnModel) draft.usageModel = turnModel;
         }
       }
     }
@@ -493,6 +506,17 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx }) {
       draft.confirmedProjectId = result.project.id;
       draft.ready = true;
       draft.updatedAt = Date.now();
+      if (typeof recordSessionUsage === 'function' && (draft.usage?.totalTokens ?? 0) > 0) {
+        await recordSessionUsage({
+          projectId: result.project.id,
+          role: 'intake',
+          sessionId: draft.intakeId,
+          model: draft.usageModel ?? null,
+          usage: draft.usage,
+          startedAt: draft.createdAt,
+          status: 'completed',
+        });
+      }
       let started = false;
       let startError = null;
       let startOutcome = null;

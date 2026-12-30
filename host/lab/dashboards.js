@@ -7,10 +7,44 @@ import { isDeferredNode } from '../kernel/runnable.js';
 import { DEFAULT_DASHBOARD_SPEC, DASHBOARD_CHAT_SCHEMA, WIDGET_DATA_RESULT_SCHEMA, sanitizeDashboardSpec, normalizeWidgets, normalizeWidgetData, applyWidgetLayouts, buildWidgetPrompt, buildDashboardChatPrompt } from '../dashboard.js';
 import { assertModelSchema } from '../schema-check.js';
 import { NEXT_STEPS } from '../kernel/errors.js';
+import { isAutoSpendBudgetExhausted } from '../dispatch/project-request.js';
 import { text } from './config.js';
 
+/**
+ * Three scheduled-refresh gates for `tickDashboards()`:
+ *  1. Skip when the project's spend budget (`maxTokens` / `maxCostUsd`) is exhausted.
+ *  2. Skip when `project.revision` has not advanced since the last successful refresh.
+ *  3. Skip when the project is inactive (no running nodes and auto is not running).
+ *
+ * Manual `refreshDashboard(projectId, { force: true })` bypasses these gates.
+ */
+export function shouldSkipScheduledDashboardRefresh({ project, dash, nodes = [], autoStatus = null }) {
+  if (!project || !dash) return { skip: true, reason: 'missing_project' };
+  if (isAutoSpendBudgetExhausted(project)) {
+    return { skip: true, reason: 'budget_exhausted' };
+  }
+  const lastRun = dash.lastRun && typeof dash.lastRun === 'object' ? dash.lastRun : null;
+  if (lastRun?.status === 'ok') {
+    const baseline = Number.isFinite(Number(lastRun.committedRevision))
+      ? Number(lastRun.committedRevision)
+      : (Number.isFinite(Number(lastRun.revision)) ? Number(lastRun.revision) : null);
+    if (baseline !== null && (Number(project.revision) || 0) <= baseline) {
+      return { skip: true, reason: 'unchanged_revision' };
+    }
+  }
+  const hasRunningNode = Array.isArray(nodes)
+    && nodes.some((node) => node && !node.archivedAt && node.status === 'running');
+  const autoRunning = autoStatus
+    ? autoStatus.status === 'running'
+    : (project.mode === 'auto' && project.autoState?.status === 'running');
+  if (!hasRunningNode && !autoRunning) {
+    return { skip: true, reason: 'project_inactive' };
+  }
+  return { skip: false, reason: null };
+}
+
 export function createDashboards({
-  requireProject, commitMutations, commitProjectFields, ctx, store, orchestrator, kernel,
+  requireProject, commitMutations, commitProjectFields, ctx, store, orchestrator, kernel, auto = null,
   }) {
 
 
@@ -825,6 +859,9 @@ export function createDashboards({
       if (dash.widgets.length === 0) continue;
       if (dash.nextRunAt !== null && dash.nextRunAt > Date.now()) continue;
       if (dashboardRuns.has(project.id)) continue;
+      const nodes = typeof store.listNodes === 'function' ? store.listNodes(project.id) : [];
+      const autoStatus = typeof auto?.statusOf === 'function' ? auto.statusOf(project.id) : null;
+      if (shouldSkipScheduledDashboardRefresh({ project, dash, nodes, autoStatus }).skip) continue;
       refreshDashboard(project.id, { force: false }).catch(fault => reportFault('lab/dashboards.tickDashboards:642', fault));
     }
   }
@@ -842,5 +879,14 @@ export function createDashboards({
     };
   }
 
-  return { refreshDashboard, chatDashboard, updateDashboardLayout, getDashboard, updateDashboard, startDashboardScheduler, forgetProject };
+  return {
+    refreshDashboard,
+    chatDashboard,
+    updateDashboardLayout,
+    getDashboard,
+    updateDashboard,
+    tickDashboards,
+    startDashboardScheduler,
+    forgetProject,
+  };
 }

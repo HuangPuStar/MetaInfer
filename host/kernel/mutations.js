@@ -748,22 +748,27 @@ const reducers = {
     return [event];
   },
 
-  /** Full run-record write for migrated legacy runners (GC/reconcile/experts). */
+  /** Full run-record write for migrated legacy runners (GC/reconcile/experts) and cumulative session usage. */
   'run.put'(ws, m, ctx) {
     const run = requirePlainObject(m.run, 'run');
     const id = requireString(run.id, 'run.id');
     const existing = typeof ws.getRun === 'function' ? ws.getRun(id) : ws.runs?.get?.(id);
-    const alreadyCounted = existing?._usageCounted === true || run._usageCounted === true;
+    const existingCounted = existing?._usageCounted === true;
+    const preMarkedCounted = run._usageCounted === true && !existingCounted;
     const storedRun = { ...structuredClone(run), id };
-    if (alreadyCounted) {
+    if (existingCounted || preMarkedCounted) {
       storedRun._usageCounted = true;
     }
     const effects = [{ op: 'run.put', run: storedRun }];
-    const deltaTokens = run.status !== 'running' && !alreadyCounted
-      ? Math.max(0, Number(run.usage?.totalTokens) || 0)
+    const prevTokens = existingCounted ? Math.max(0, Number(existing.usage?.totalTokens) || 0) : 0;
+    const prevCost = existingCounted ? Math.max(0, Number(existing.costUsd) || 0) : 0;
+    const nextTokens = Math.max(0, Number(run.usage?.totalTokens) || 0);
+    const nextCost = Math.max(0, Number(run.costUsd) || 0);
+    const deltaTokens = run.status !== 'running' && !preMarkedCounted
+      ? Math.max(0, nextTokens - prevTokens)
       : 0;
-    const deltaCost = run.status !== 'running' && !alreadyCounted
-      ? Math.max(0, Number(run.costUsd) || 0)
+    const deltaCost = run.status !== 'running' && !preMarkedCounted
+      ? Math.max(0, nextCost - prevCost)
       : 0;
     if (deltaTokens > 0 || deltaCost > 0) {
       storedRun._usageCounted = true;

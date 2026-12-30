@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_WORKER_STEPS, MIN_MAX_WORKER_STEPS, MAX_MAX_WORKER_STEPS } from '../runtime/worker-guards.js';
 import { LabError } from '../git-engine.js';
 import { normalizePriority } from '../kernel/priority.js';
 import { describePlacementSpec, sanitizePlacementSpec } from '../placement.js';
@@ -159,6 +160,11 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
     nodeTimeoutMinutes,
     maxNodeTimeoutMinutes,
     nodeStallMinutes: integer(input.nodeStallMinutes, 'config.nodeStallMinutes', previous.nodeStallMinutes ?? 15, 0, 1440),
+    maxWorkerSteps: (() => {
+      if (input.maxWorkerSteps === undefined) return previous.maxWorkerSteps ?? DEFAULT_MAX_WORKER_STEPS;
+      if (input.maxWorkerSteps === 0) return 0;
+      return integer(input.maxWorkerSteps, 'config.maxWorkerSteps', previous.maxWorkerSteps ?? DEFAULT_MAX_WORKER_STEPS, MIN_MAX_WORKER_STEPS, MAX_MAX_WORKER_STEPS);
+    })(),
     gpuMode: (() => {
       const mode = input.gpuMode === undefined ? (previous.gpuMode ?? 'node_lifetime') : String(input.gpuMode);
       if (mode !== 'node_lifetime' && mode !== 'on_demand') {

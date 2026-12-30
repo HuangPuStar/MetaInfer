@@ -191,6 +191,7 @@ export function createWatchdogManager({
   commitProjectFields,
   observerSnapshot,
   waitForEvents,
+  recordSessionUsage = null,
   checkIntervalMs = undefined,
   reengageIdleMs = undefined,
   urgentCooldownMs = WATCHDOG_URGENT_COOLDOWN_MS,
@@ -550,8 +551,30 @@ export function createWatchdogManager({
    * the Watchdog to finish its turn and let the Host supervisor wake it on
    * real problems or the next scheduled 10-minute check.
    */
+  async function flushWatchdogUsage(projectId) {
+    if (typeof recordSessionUsage !== 'function') return;
+    const project = store.getProject(projectId);
+    const wd = project?.watchdog;
+    const sid = typeof wd?.sessionId === 'string' && wd.sessionId.trim() ? wd.sessionId.trim() : null;
+    if (!sid) return;
+    const liveAgent = typeof ctx?.agents?.get === 'function'
+      ? (ctx.agents.get(sid)?.agent ?? ctx.agents.get(sid) ?? null)
+      : null;
+    const model = wd.resolvedModel ?? wd.model ?? resolveModelSelection(ctx, project, null, 'worker');
+    await recordSessionUsage({
+      projectId,
+      role: 'watchdog',
+      sessionId: sid,
+      session: liveAgent?.session ?? null,
+      model,
+      startedAt: wd.createdAt ?? project.createdAt ?? Date.now(),
+      status: 'completed',
+    });
+  }
+
   async function watchdogWait(projectId, input = {}) {
     requireProject(projectId);
+    await flushWatchdogUsage(projectId).catch((fault) => reportFault('lab/watchdog.waitUsage', fault));
     const requestedSec = input?.timeoutSeconds !== undefined ? input.timeoutSeconds : WATCHDOG_WAIT_DEFAULT_SECONDS;
     const timeoutMs = clampInt(requestedSec, WATCHDOG_WAIT_MIN_SECONDS, WATCHDOG_WAIT_MAX_SECONDS, WATCHDOG_WAIT_DEFAULT_SECONDS) * 1000;
     const afterSeq = Number.isFinite(Number(input?.afterSeq))
@@ -703,6 +726,7 @@ export function createWatchdogManager({
   async function stopWatchdog(projectId, { reason = 'stopped' } = {}) {
     const project = store.getProject(projectId);
     if (!project?.watchdog) return { ok: true, projectId, watchdog: null };
+    await flushWatchdogUsage(projectId).catch((fault) => reportFault('lab/watchdog.stopUsage', fault));
     const nextWatchdog = {
       ...project.watchdog,
       enabled: false,

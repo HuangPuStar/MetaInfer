@@ -40,6 +40,7 @@ import { autonomousPlanningInstruction, reviewAutonomousStep } from './experts/a
 import { createReviewPass } from './experts/review-pass.js';
 import { createBranches } from './experts/branches.js';
 import { installControlRoleToolPolicy } from './experts/role-tool-policy.js';
+import { createSessionUsageRecorder } from './session-usage.js';
 
 export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, library = null }) {
   /**
@@ -114,6 +115,8 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
     }
     return result;
   }
+
+  const sessionUsageRecorder = createSessionUsageRecorder({ ctx, store, commitMutations });
 
   async function persistEvent(project, type, payload = {}) {
     return commitMutations(project.id, [{
@@ -1472,35 +1475,65 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
     return handle.agent;
   }
 
+  async function runTrackedPersistentTurn({ project, role, agent, fallbackSessionId = null, text, errorFallback }) {
+    const startedAt = Date.now();
+    const model = roleModel(project, 'advisor');
+    let turnStatus = 'failed';
+    try {
+      await agent.whenIdle();
+      const firstSeq = agent.session.seq;
+      agent.followup(userMessage(text));
+      const subagents = ctx.get('subagents');
+      for (;;) {
+        await agent.whenIdle();
+        const idleSeq = agent.session.seq;
+        const pending = typeof subagents?.waitForChildren === 'function' ? await subagents.waitForChildren(agent) : false;
+        if (!pending && agent.status === 'idle' && agent.session.seq === idleSeq) break;
+      }
+      try { await ctx.sessions?.flush?.(agent.session); } catch { /* best effort */ }
+      let reply = '';
+      let reason = null;
+      const length = agent.session.seq;
+      for (let seq = firstSeq; seq < length; seq += 1) {
+        const event = agent.session.eventAt(seq);
+        if (event === undefined) break;
+        if (event.type === 'assistant/message') {
+          const joined = (event.data?.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
+          if (joined !== '') reply = joined;
+        }
+        if (event.type === 'turn/end') reason = event.data?.reason ?? null;
+      }
+      if (reason !== null && reason !== undefined && (reason.kind === 'error' || reason.error !== undefined)) {
+        throw new Error(reason.error?.message ?? reason.message ?? errorFallback);
+      }
+      turnStatus = 'completed';
+      return { reply: reply.trim(), reason };
+    } finally {
+      const sid = agent?.session?.id ?? fallbackSessionId ?? null;
+      if (sid) {
+        await sessionUsageRecorder.recordUsage({
+          projectId: project.id,
+          role,
+          sessionId: sid,
+          session: agent?.session ?? null,
+          model,
+          status: turnStatus,
+          startedAt,
+        });
+      }
+    }
+  }
+
   async function runQuestionTurn(project, question, text) {
     const agent = await ensureQuestionAgent(project, question);
-    await agent.whenIdle();
-    const firstSeq = agent.session.seq;
-    agent.followup(userMessage(text));
-    const subagents = ctx.get('subagents');
-    for (;;) {
-      await agent.whenIdle();
-      const idleSeq = agent.session.seq;
-      const pending = typeof subagents?.waitForChildren === 'function' ? await subagents.waitForChildren(agent) : false;
-      if (!pending && agent.status === 'idle' && agent.session.seq === idleSeq) break;
-    }
-    try { await ctx.sessions?.flush?.(agent.session); } catch { /* best effort */ }
-    let reply = '';
-    let reason = null;
-    const length = agent.session.seq;
-    for (let seq = firstSeq; seq < length; seq += 1) {
-      const event = agent.session.eventAt(seq);
-      if (event === undefined) break;
-      if (event.type === 'assistant/message') {
-        const joined = (event.data?.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
-        if (joined !== '') reply = joined;
-      }
-      if (event.type === 'turn/end') reason = event.data?.reason ?? null;
-    }
-    if (reason !== null && reason !== undefined && (reason.kind === 'error' || reason.error !== undefined)) {
-      throw new Error(reason.error?.message ?? reason.message ?? 'agent turn ended with an error');
-    }
-    return { reply: reply.trim(), reason };
+    return runTrackedPersistentTurn({
+      project,
+      role: 'question',
+      agent,
+      fallbackSessionId: store.getQuestion(project.id, question.id)?.agentSessionId ?? question.agentSessionId ?? null,
+      text,
+      errorFallback: 'agent turn ended with an error',
+    });
   }
 
   async function answerQuestionNow(projectId, questionId) {
@@ -1693,33 +1726,14 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
 
   async function runFormalTurn(project, target, text) {
     const agent = await ensureFormalAgent(project, target);
-    await agent.whenIdle();
-    const firstSeq = agent.session.seq;
-    agent.followup(userMessage(text));
-    const subagents = ctx.get('subagents');
-    for (;;) {
-      await agent.whenIdle();
-      const idleSeq = agent.session.seq;
-      const pending = typeof subagents?.waitForChildren === 'function' ? await subagents.waitForChildren(agent) : false;
-      if (!pending && agent.status === 'idle' && agent.session.seq === idleSeq) break;
-    }
-    try { await ctx.sessions?.flush?.(agent.session); } catch { /* best effort */ }
-    let reply = '';
-    let reason = null;
-    const length = agent.session.seq;
-    for (let seq = firstSeq; seq < length; seq += 1) {
-      const event = agent.session.eventAt(seq);
-      if (event === undefined) break;
-      if (event.type === 'assistant/message') {
-        const joined = (event.data?.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
-        if (joined !== '') reply = joined;
-      }
-      if (event.type === 'turn/end') reason = event.data?.reason ?? null;
-    }
-    if (reason !== null && reason !== undefined && (reason.kind === 'error' || reason.error !== undefined)) {
-      throw new Error(reason.error?.message ?? reason.message ?? 'agent turn ended with an error');
-    }
-    return { reply: reply.trim(), reason };
+    return runTrackedPersistentTurn({
+      project,
+      role: 'formal',
+      agent,
+      fallbackSessionId: store.getFormal(project.id, target.id)?.agentSessionId ?? target.agentSessionId ?? null,
+      text,
+      errorFallback: 'agent turn ended with an error',
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -1933,33 +1947,14 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
 
   async function runLibraryTurn(project, chat, text) {
     const agent = await ensureLibraryAgent(project, chat);
-    await agent.whenIdle();
-    const firstSeq = agent.session.seq;
-    agent.followup(userMessage(text));
-    const subagents = ctx.get('subagents');
-    for (;;) {
-      await agent.whenIdle();
-      const idleSeq = agent.session.seq;
-      const pending = typeof subagents?.waitForChildren === 'function' ? await subagents.waitForChildren(agent) : false;
-      if (!pending && agent.status === 'idle' && agent.session.seq === idleSeq) break;
-    }
-    try { await ctx.sessions?.flush?.(agent.session); } catch { /* best effort */ }
-    let reply = '';
-    let reason = null;
-    const length = agent.session.seq;
-    for (let seq = firstSeq; seq < length; seq += 1) {
-      const event = agent.session.eventAt(seq);
-      if (event === undefined) break;
-      if (event.type === 'assistant/message') {
-        const joined = (event.data?.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
-        if (joined !== '') reply = joined;
-      }
-      if (event.type === 'turn/end') reason = event.data?.reason ?? null;
-    }
-    if (reason !== null && reason !== undefined && (reason.kind === 'error' || reason.error !== undefined)) {
-      throw new Error(reason.error?.message ?? 'library agent turn ended with an error');
-    }
-    return { reply: reply.trim(), reason };
+    return runTrackedPersistentTurn({
+      project,
+      role: 'library',
+      agent,
+      fallbackSessionId: chat?.sessionId ?? null,
+      text,
+      errorFallback: 'library agent turn ended with an error',
+    });
   }
 
   async function libraryChat(projectId, payload = {}) {
