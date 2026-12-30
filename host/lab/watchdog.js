@@ -1,0 +1,1074 @@
+/**
+ * External Autonomous Watchdog manager.
+ *
+ * Manages one persistent, top-level, user-visible DSH conversation per project
+ * (`project.watchdog.sessionId`, preset `lab-watchdog`) that continuously
+ * supervises Full-Permission Autonomous mode outside the MetaInfer plugin:
+ *
+ *   - 1:1 per project: first autonomous+watchdog run creates a visible external
+ *     DSH conversation (`[Watchdog] <project.name>`); subsequent autonomous runs
+ *     on the same project reuse that exact conversation and history.
+ *   - Model selection defaults to the project's default model and can be
+ *     overridden at start time or switched live.
+ *   - Event-driven + periodic supervision (low token cost):
+ *       * During normal healthy execution the Watchdog finishes its turn and
+ *         sleeps at zero LLM token cost while this Host companion supervisor
+ *         monitors MetaInfer events deterministically.
+ *       * Real problems (auto pauses, pending approvals/disputes, repeated
+ *         failures or launch holds, observer stalls/starvation, and wall-clock
+ *         wrap-up thresholds) push an immediate wakeup to the Watchdog.
+ *       * Otherwise a routine check fires once every `checkIntervalMinutes`
+ *         (default 10 minutes) of genuine quiet time.
+ */
+import { randomUUID } from 'node:crypto';
+import { LabError } from '../git-engine.js';
+import { cleanModelRef, resolveModelSelection, validateModelSelection } from '../models.js';
+import { newSessionId } from '../store.js';
+import { reportFault } from '../observability/faults.js';
+import { effectiveDispute } from '../kernel/disputes.js';
+
+export const WATCHDOG_PRESET = 'lab-watchdog';
+export const WATCHDOG_DEFAULT_WRAPUP_MINUTES = 30;
+export const WATCHDOG_MIN_WRAPUP_MINUTES = 5;
+export const WATCHDOG_MAX_WRAPUP_MINUTES = 240;
+export const WATCHDOG_DEFAULT_CHECK_INTERVAL_MINUTES = 10;
+export const WATCHDOG_MIN_CHECK_INTERVAL_MINUTES = 1;
+export const WATCHDOG_MAX_CHECK_INTERVAL_MINUTES = 120;
+export const WATCHDOG_CHECK_INTERVAL_MS = WATCHDOG_DEFAULT_CHECK_INTERVAL_MINUTES * 60_000;
+export const WATCHDOG_WAIT_MIN_SECONDS = 0;
+export const WATCHDOG_WAIT_MAX_SECONDS = 60;
+export const WATCHDOG_WAIT_DEFAULT_SECONDS = 0;
+const WATCHDOG_URGENT_COOLDOWN_MS = 20_000;
+const WATCHDOG_FINAL_WRAPUP_MINUTES = 5;
+
+/**
+ * High-signal event types that justify returning early from an explicit
+ * blocking `watchdog_wait(timeoutSeconds > 0)`. Routine 15s `node/activity`
+ * heartbeats and background hygiene events are intentionally excluded so the
+ * Watchdog never spins on heartbeats.
+ */
+export const WATCHDOG_SIGNIFICANT_EVENT_TYPES = Object.freeze(new Set([
+  'auto/paused',
+  'auto/stopped',
+  'auto/tick_error',
+  'auto/wait_timeout',
+  'auto/goal_reached',
+  'auto/goal_infeasible',
+  'auto/goal_plateau',
+  'auto/watchdog_wrapup',
+  'auto/watchdog_guidance',
+  'node/failed',
+  'node/completed',
+  'node/high_review_unreviewed',
+  'dispute/opened',
+  'dispute/reopened',
+  'dispute/timed_out',
+]));
+
+export function isSignificantWatchdogEvent(event) {
+  if (!event || typeof event !== 'object') return false;
+  const type = typeof event.type === 'string' ? event.type : '';
+  if (WATCHDOG_SIGNIFICANT_EVENT_TYPES.has(type)) return true;
+  if (type === 'auto/waiting' && event.data?.reason === 'awaitingConfirmation') return true;
+  return false;
+}
+
+function clampInt(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(n)));
+}
+
+/**
+ * Normalize Watchdog start/update options.
+ * Preserves existing `wrapUpMinutes` and `model` when omitted; explicit `null`
+ * on `model` resets to "inherit project default model".
+ */
+export function normalizeWatchdogOptions(input, existing = null) {
+  if (input === null || input === undefined || input === false) {
+    return {
+      enabled: false,
+      model: existing?.model ?? null,
+      wrapUpMinutes: clampInt(existing?.wrapUpMinutes, WATCHDOG_MIN_WRAPUP_MINUTES, WATCHDOG_MAX_WRAPUP_MINUTES, WATCHDOG_DEFAULT_WRAPUP_MINUTES),
+    };
+  }
+  if (input === true) {
+    return {
+      enabled: true,
+      model: existing?.model ?? null,
+      wrapUpMinutes: clampInt(existing?.wrapUpMinutes, WATCHDOG_MIN_WRAPUP_MINUTES, WATCHDOG_MAX_WRAPUP_MINUTES, WATCHDOG_DEFAULT_WRAPUP_MINUTES),
+    };
+  }
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new LabError('bad_request', 'watchdog options must be an object or boolean', 400);
+  }
+  const enabled = input.enabled === true;
+  let model = existing?.model ?? null;
+  if (Object.prototype.hasOwnProperty.call(input, 'model')) {
+    if (input.model === null || input.model === '') {
+      model = null;
+    } else {
+      const cleaned = cleanModelRef(input.model);
+      if (cleaned && ((cleaned.provider && !cleaned.model) || (!cleaned.provider && cleaned.model))) {
+        throw new LabError('bad_request', 'watchdog.model requires both provider and model when specified', 400);
+      }
+      model = cleaned;
+    }
+  }
+  const wrapUpMinutes = Object.prototype.hasOwnProperty.call(input, 'wrapUpMinutes') && input.wrapUpMinutes !== '' && input.wrapUpMinutes !== null
+    ? clampInt(input.wrapUpMinutes, WATCHDOG_MIN_WRAPUP_MINUTES, WATCHDOG_MAX_WRAPUP_MINUTES, WATCHDOG_DEFAULT_WRAPUP_MINUTES)
+    : clampInt(existing?.wrapUpMinutes, WATCHDOG_MIN_WRAPUP_MINUTES, WATCHDOG_MAX_WRAPUP_MINUTES, WATCHDOG_DEFAULT_WRAPUP_MINUTES);
+  return { enabled, model, wrapUpMinutes };
+}
+
+function modelSummaryOf(selection) {
+  if (!selection || typeof selection !== 'object') return null;
+  const out = {
+    ...(selection.profileId ? { profileId: selection.profileId } : {}),
+    ...(selection.provider ? { provider: selection.provider } : {}),
+    ...(selection.model ? { model: selection.model } : {}),
+    ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+  };
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function makeDshUserMessage(text, rpcPrefix = 'wd') {
+  return Object.freeze({
+    id: randomUUID(),
+    role: 'user',
+    content: Object.freeze([Object.freeze({ type: 'text', text: String(text ?? '') })]),
+    source: Object.freeze({ kind: 'user', rpcId: `${rpcPrefix}-${randomUUID()}` }),
+  });
+}
+
+function isAgentRunning(agent) {
+  if (!agent || typeof agent !== 'object') return false;
+  // Official DSH ReactLoopAgent contract (`Agent.status`: 'idle' | 'running').
+  if (agent.status === 'running') return true;
+  if (agent.isRunning === true || agent.running === true) return true;
+  if (agent.phase && typeof agent.phase === 'object' && agent.phase.kind && agent.phase.kind !== 'idle') {
+    return true;
+  }
+  if (typeof agent.state === 'function') {
+    try {
+      const s = agent.state();
+      if (s && typeof s === 'object' && (s.status === 'running' || s.running === true || (s.phase && s.phase !== 'idle'))) return true;
+    } catch { /* ignore */ }
+  }
+  return false;
+}
+
+function hasPendingInbox(agent) {
+  const inbox = agent?.inbox;
+  if (!inbox || typeof inbox !== 'object') return false;
+  return (Array.isArray(inbox.nextTurn) && inbox.nextTurn.length > 0)
+    || (Array.isArray(inbox.nextStep) && inbox.nextStep.length > 0);
+}
+
+function lastSessionActivityAt(agent) {
+  const session = agent?.session;
+  if (!session || typeof session !== 'object') return 0;
+  try {
+    if (typeof session.seq === 'number' && session.seq > 0 && typeof session.eventAt === 'function') {
+      const last = session.eventAt(session.seq - 1);
+      if (Number.isFinite(Number(last?.time))) return Number(last.time);
+    }
+  } catch { /* ignore */ }
+  return 0;
+}
+
+function watchdogTitleFor(project) {
+  const name = typeof project?.name === 'string' && project.name.trim() ? project.name.trim() : project?.id || 'Project';
+  return `[Watchdog] ${name}`.slice(0, 120);
+}
+
+export function createWatchdogManager({
+  ctx,
+  store,
+  kernel,
+  auto,
+  requireProject,
+  commitProjectFields,
+  observerSnapshot,
+  waitForEvents,
+  checkIntervalMs = undefined,
+  reengageIdleMs = undefined,
+  urgentCooldownMs = WATCHDOG_URGENT_COOLDOWN_MS,
+  tickIntervalMs = 15_000,
+}) {
+  const effectiveCheckIntervalMs = Number.isFinite(Number(checkIntervalMs))
+    ? Math.max(1_000, Math.trunc(Number(checkIntervalMs)))
+    : (Number.isFinite(Number(reengageIdleMs))
+      ? Math.max(1_000, Math.trunc(Number(reengageIdleMs)))
+      : WATCHDOG_CHECK_INTERVAL_MS);
+  const checkIntervalMinutes = Math.max(1, Math.round(effectiveCheckIntervalMs / 60_000));
+  const sessionLocks = new Map(); // projectId -> Promise
+  const lastPromptAt = new Map(); // projectId -> epoch ms
+  const lastUrgentKey = new Map(); // projectId -> { key, at }
+  const notifiedIssueKeys = new Map(); // projectId -> Set<string>
+  const baselineFailureIds = new Map(); // projectId -> Set<string>
+  let timer = null;
+  let unsubscribeAuto = null;
+  let disposed = false;
+
+  function failedNodeIdsOf(projectId) {
+    return new Set(
+      store.listNodes(projectId)
+        .filter((n) => n && !n.archivedAt && n.kind !== 'gpu_job' && (n.status === 'failed' || (n.status === 'completed' && n.report?.success === false)))
+        .map((n) => n.id),
+    );
+  }
+
+  function resetIssueTracking(projectId) {
+    lastUrgentKey.delete(projectId);
+    notifiedIssueKeys.set(projectId, new Set());
+    baselineFailureIds.set(projectId, failedNodeIdsOf(projectId));
+  }
+
+  function hasNotifiedIssue(projectId, key) {
+    return notifiedIssueKeys.get(projectId)?.has(key) === true;
+  }
+
+  function markIssueNotified(projectId, key) {
+    if (!notifiedIssueKeys.has(projectId)) notifiedIssueKeys.set(projectId, new Set());
+    notifiedIssueKeys.get(projectId).add(key);
+  }
+
+  async function withSessionLock(projectId, fn) {
+    const prior = sessionLocks.get(projectId) ?? Promise.resolve();
+    const task = prior.catch(() => {}).then(fn);
+    sessionLocks.set(projectId, task);
+    try {
+      return await task;
+    } finally {
+      if (sessionLocks.get(projectId) === task) sessionLocks.delete(projectId);
+    }
+  }
+
+  async function resolveWatchdogSelection(project, overrideModel = null) {
+    const raw = overrideModel
+      ? resolveModelSelection(ctx, project, { model: overrideModel }, 'worker')
+      : resolveModelSelection(ctx, project, null, 'worker');
+    if (raw.provider && raw.model && ctx?.llm) {
+      return validateModelSelection(ctx, project, raw);
+    }
+    return raw;
+  }
+
+  function toAgentOptions(selection) {
+    return {
+      ...(selection?.provider ? { provider: selection.provider } : {}),
+      ...(selection?.model ? { model: selection.model } : {}),
+      ...(selection?.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+    };
+  }
+
+  async function attachToWorkspace(project, sessionId) {
+    const registry = typeof ctx?.get === 'function' ? ctx.get('workspaceRegistry') : ctx?.workspaceRegistry;
+    if (!registry || typeof registry.list !== 'function') return;
+    try {
+      const workspaces = registry.list();
+      if (!Array.isArray(workspaces) || workspaces.length === 0) return;
+      const repoPath = project?.repo?.path;
+      const already = workspaces.find((ws) => Array.isArray(ws?.sessionIds) && ws.sessionIds.includes(sessionId));
+      if (already) return;
+      const target = (repoPath && workspaces.find((ws) => ws?.path === repoPath)) || workspaces[0];
+      if (target && typeof target.attachSession === 'function') {
+        await target.attachSession(sessionId);
+      }
+    } catch (fault) {
+      reportFault('lab/watchdog.attachToWorkspace', fault);
+    }
+  }
+
+  function renameWatchdogSession(agent, project) {
+    const titles = typeof ctx?.get === 'function' ? ctx.get('sessionTitle') : ctx?.sessionTitle;
+    if (!titles || typeof titles.rename !== 'function' || !agent?.session) return;
+    try {
+      titles.rename(agent.session, watchdogTitleFor(project));
+    } catch (fault) {
+      reportFault('lab/watchdog.rename', fault);
+    }
+  }
+
+  function applyLiveModel(agent, selection) {
+    if (!agent?.model || typeof agent.model.select !== 'function') return false;
+    if (!selection?.provider || !selection?.model) return false;
+    try {
+      agent.model.select({
+        provider: selection.provider,
+        model: selection.model,
+        ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+      });
+      return true;
+    } catch (fault) {
+      reportFault('lab/watchdog.applyLiveModel', fault);
+      return false;
+    }
+  }
+
+  async function mountWatchdogPreset(agentCtx) {
+    if (typeof ctx?.agentPresets?.mount === 'function') {
+      await ctx.agentPresets.mount(agentCtx, WATCHDOG_PRESET);
+    }
+  }
+
+  /**
+   * Ensure the project's single external top-level DSH Watchdog conversation
+   * exists and is loaded. Reuses `project.watchdog.sessionId` whenever present.
+   */
+  async function ensureWatchdogSession(projectId, options = {}) {
+    return withSessionLock(projectId, async () => {
+      const project = requireProject(projectId);
+      const existing = project.watchdog && typeof project.watchdog === 'object' ? project.watchdog : null;
+      const normalized = normalizeWatchdogOptions(
+        options.watchdog !== undefined ? options.watchdog : { ...(existing ?? {}), enabled: options.enabled ?? existing?.enabled ?? true },
+        existing,
+      );
+      const selection = await resolveWatchdogSelection(project, normalized.model);
+      const agentOptions = toAgentOptions(selection);
+      const title = watchdogTitleFor(project);
+
+      let sessionId = typeof existing?.sessionId === 'string' && existing.sessionId.trim()
+        ? existing.sessionId.trim()
+        : null;
+      let agent = null;
+      let reused = false;
+
+      if (sessionId) {
+        agent = typeof ctx?.agents?.get === 'function' ? (ctx.agents.get(sessionId)?.agent ?? ctx.agents.get(sessionId) ?? null) : null;
+        if (agent) {
+          reused = true;
+          applyLiveModel(agent, selection);
+        } else if (typeof ctx?.agents?.resume === 'function') {
+          try {
+            const handle = await ctx.agents.resume({
+              resumeSessionId: sessionId,
+              agentOptions,
+              setup: mountWatchdogPreset,
+            });
+            agent = handle?.agent ?? handle ?? null;
+            if (agent) {
+              reused = true;
+              applyLiveModel(agent, selection);
+            }
+          } catch (fault) {
+            // If DSH's own session controller concurrently resumed this same
+            // Watchdog conversation (e.g. user clicked it in the sidebar),
+            // reuse the live agent rather than splitting into a second session.
+            const raced = typeof ctx?.agents?.get === 'function'
+              ? (ctx.agents.get(sessionId)?.agent ?? ctx.agents.get(sessionId) ?? null)
+              : null;
+            if (raced) {
+              agent = raced;
+              reused = true;
+              applyLiveModel(agent, selection);
+            } else if (fault && typeof fault === 'object' && fault.name === 'SessionAlreadyOwnedError') {
+              throw new LabError('watchdog_busy', `Watchdog session "${sessionId}" is currently being resumed by another handler; retry shortly`, 409);
+            } else {
+              reportFault('lab/watchdog.resume', fault);
+              sessionId = null;
+              agent = null;
+            }
+          }
+        }
+      }
+
+      if (!agent) {
+        if (typeof ctx?.agents?.create !== 'function') {
+          throw new LabError('unavailable', 'DSH agents service is unavailable; cannot start external Watchdog conversation', 503);
+        }
+        sessionId = newSessionId();
+        const handle = await ctx.agents.create({
+          sessionId,
+          // Top-level external DSH conversation (intentionally NO origin:'subagent' and NO parentSession)
+          // so it appears in DSH's main sidebar outside the MetaInfer plugin.
+          // Project binding is persisted durably on `project.watchdog.sessionId`
+          // in MetaInfer's store because DSH SessionHeader only retains fixed fields.
+          meta: {
+            cwd: project.repo?.path,
+            agentPreset: WATCHDOG_PRESET,
+          },
+          agentOptions,
+          setup: mountWatchdogPreset,
+        });
+        agent = handle?.agent ?? handle;
+        reused = false;
+        renameWatchdogSession(agent, project);
+      }
+
+      await attachToWorkspace(project, sessionId);
+
+      const now = Date.now();
+      const autoStatus = auto?.statusOf?.(projectId) ?? null;
+      const nextWatchdog = {
+        sessionId,
+        title,
+        enabled: normalized.enabled,
+        model: normalized.model,
+        resolvedModel: modelSummaryOf(selection),
+        wrapUpMinutes: normalized.wrapUpMinutes,
+        wrapUpNotifiedWindow: existing?.wrapUpNotifiedWindow ?? null,
+        finalWrapUpNotifiedWindow: existing?.finalWrapUpNotifiedWindow ?? null,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        lastStartedAt: normalized.enabled ? now : (existing?.lastStartedAt ?? null),
+        lastAutoGeneration: autoStatus?.startedAt ?? existing?.lastAutoGeneration ?? null,
+      };
+      await store.withProjectLock(projectId, async () => {
+        await commitProjectFields(projectId, { watchdog: nextWatchdog });
+      });
+
+      return { agent, sessionId, reused, watchdog: nextWatchdog, selection };
+    });
+  }
+
+  function buildWallBudgetView(projectId, now = Date.now()) {
+    const project = requireProject(projectId);
+    const wd = project.watchdog && typeof project.watchdog === 'object' ? project.watchdog : null;
+    const wrapUpMinutes = clampInt(wd?.wrapUpMinutes, WATCHDOG_MIN_WRAPUP_MINUTES, WATCHDOG_MAX_WRAPUP_MINUTES, WATCHDOG_DEFAULT_WRAPUP_MINUTES);
+    const raw = auto?.wallBudgetStatus ? auto.wallBudgetStatus(projectId, now) : { configured: false };
+    if (!raw?.configured) {
+      return {
+        configured: false,
+        wrapUpMinutes,
+        inWrapUpWindow: false,
+        wrapUpActive: project.autoState?.autonomy?.watchdogGuidance?.wrapUp === true,
+      };
+    }
+    const remainingMinutes = Math.max(0, Math.round((raw.remainingWallMs ?? 0) / 60_000));
+    const elapsedMinutes = Math.max(0, Math.round((raw.elapsedWallMs ?? 0) / 60_000));
+    const maxWallClockMinutes = Math.max(0, Math.round((raw.maxWallClockMs ?? 0) / 60_000));
+    const inWrapUpWindow = (raw.remainingWallMs ?? Infinity) <= wrapUpMinutes * 60_000;
+    return {
+      configured: true,
+      maxWallClockMs: raw.maxWallClockMs,
+      elapsedWallMs: raw.elapsedWallMs,
+      remainingWallMs: raw.remainingWallMs,
+      remainingRatio: Number((raw.remainingRatio ?? 0).toFixed(3)),
+      maxWallClockMinutes,
+      elapsedMinutes,
+      remainingMinutes,
+      wrapUpMinutes,
+      inWrapUpWindow,
+      wrapUpActive: project.autoState?.autonomy?.watchdogGuidance?.wrapUp === true,
+    };
+  }
+
+  function buildWatchdogStateView(projectId, now = Date.now()) {
+    const project = requireProject(projectId);
+    const nodes = store.listNodes(projectId).filter((n) => n && !n.archivedAt && n.kind !== 'gpu_job');
+    const autoStatus = auto?.statusOf?.(projectId) ?? { status: 'off', strategy: 'standard', pauseReason: null };
+    const autonomy = autoStatus.autonomy ?? project.autoState?.autonomy ?? null;
+    const wallBudget = buildWallBudgetView(projectId, now);
+    const wd = project.watchdog && typeof project.watchdog === 'object' ? project.watchdog : null;
+    const runningNodes = nodes
+      .filter((n) => n.status === 'running')
+      .map((n) => {
+        const startedAt = Number(n.timestamps?.startedAt ?? 0);
+        const lastActivity = Math.max(Number(n.timestamps?.lastActivityAt ?? 0), startedAt);
+        const deadlineAt = Number(n.deadlineAt ?? 0);
+        return {
+          id: n.id,
+          title: String(n.title ?? '').slice(0, 120),
+          elapsedMinutes: startedAt > 0 ? Math.max(0, Math.round((now - startedAt) / 60_000)) : 0,
+          idleMinutes: lastActivity > 0 ? Math.max(0, Math.round((now - lastActivity) / 60_000)) : 0,
+          deadlineInMinutes: deadlineAt > 0 ? Math.round((deadlineAt - now) / 60_000) : null,
+        };
+      });
+    const pendingProposals = nodes
+      .filter((n) => n.status === 'proposed' || Boolean(n.pendingHighReview))
+      .slice(0, 12)
+      .map((n) => ({
+        id: n.id,
+        title: String(n.title ?? '').slice(0, 120),
+        status: n.status,
+        parentId: n.parentId ?? null,
+        parentIds: Array.isArray(n.parentIds) ? n.parentIds : undefined,
+        pendingHighReview: Boolean(n.pendingHighReview),
+        risk: n.proposal?.risk ?? null,
+      }));
+    const recentFailures = nodes
+      .filter((n) => n.status === 'failed' || (n.status === 'completed' && n.report?.success === false))
+      .sort((a, b) => Number(b.timestamps?.completedAt ?? b.timestamps?.updatedAt ?? 0) - Number(a.timestamps?.completedAt ?? a.timestamps?.updatedAt ?? 0))
+      .slice(0, 5)
+      .map((n) => ({
+        id: n.id,
+        title: String(n.title ?? '').slice(0, 120),
+        error: String(n.error?.message ?? n.report?.summary ?? '').slice(0, 240),
+        errorCode: n.error?.code ?? null,
+      }));
+    const openDisputes = (Array.isArray(project.disputes) ? project.disputes : [])
+      .map((record) => effectiveDispute(record, now))
+      .filter((record) => record.status === 'pending')
+      .slice(0, 8)
+      .map((record) => ({ id: record.id, type: record.type, authority: record.authority, deadlineAt: record.deadlineAt }));
+    const autoOff = autoStatus.status === 'off' || autoStatus.status === 'stopped';
+    const shouldStopWatching = autoOff || wd?.enabled === false;
+    return {
+      ok: true,
+      projectId: project.id,
+      projectName: project.name,
+      goal: autonomy?.goal || project.brief || '',
+      goalPolicy: autonomy?.goalPolicy || 'stop',
+      goalReached: autonomy?.goalReached === true,
+      bestNodeId: autonomy?.bestNodeId ?? null,
+      watchdogGuidance: autonomy?.watchdogGuidance ?? null,
+      autoStatus: {
+        status: autoStatus.status,
+        strategy: autoStatus.strategy,
+        pauseReason: autoStatus.pauseReason ?? null,
+        pauseNote: autoStatus.pauseNote ?? null,
+        cycles: autoStatus.cycles ?? 0,
+        idleStreak: autoStatus.idleStreak ?? 0,
+        errorStreak: autoStatus.errorStreak ?? 0,
+        recoveries: autonomy?.recoveries ?? 0,
+        maxRecoveries: autonomy?.maxRecoveries ?? 0,
+      },
+      wallBudget,
+      runningNodes,
+      pendingProposals,
+      openDisputes,
+      recentFailures,
+      shouldStopWatching,
+    };
+  }
+
+  function hasImmediateAttention(view) {
+    if (view.shouldStopWatching) return true;
+    if (view.autoStatus.status === 'paused') return true;
+    if (view.pendingProposals.length > 0 || view.openDisputes.length > 0) return true;
+    if (view.wallBudget.inWrapUpWindow && !view.wallBudget.wrapUpActive) return true;
+    return false;
+  }
+
+  /**
+   * Rich live telemetry snapshot (default `timeoutSeconds: 0`) or bounded
+   * significant-event wait (`timeoutSeconds: 1..60`). Routine 15-second
+   * `node/activity` heartbeats are filtered out so the Watchdog never spins
+   * on low-signal heartbeats; when healthy, `sleepRecommended: true` instructs
+   * the Watchdog to finish its turn and let the Host supervisor wake it on
+   * real problems or the next scheduled 10-minute check.
+   */
+  async function watchdogWait(projectId, input = {}) {
+    requireProject(projectId);
+    const requestedSec = input?.timeoutSeconds !== undefined ? input.timeoutSeconds : WATCHDOG_WAIT_DEFAULT_SECONDS;
+    const timeoutMs = clampInt(requestedSec, WATCHDOG_WAIT_MIN_SECONDS, WATCHDOG_WAIT_MAX_SECONDS, WATCHDOG_WAIT_DEFAULT_SECONDS) * 1000;
+    const afterSeq = Number.isFinite(Number(input?.afterSeq))
+      ? Math.max(0, Math.trunc(Number(input.afterSeq)))
+      : (Number.isFinite(Number(input?.after)) ? Math.max(0, Math.trunc(Number(input.after))) : null);
+
+    const decorate = (view, events, nextSeq, timedOut, escalation) => {
+      const needsAction = hasImmediateAttention(view);
+      const sleepRecommended = !needsAction;
+      return {
+        ...view,
+        events,
+        nextSeq,
+        timedOut,
+        escalation,
+        checkIntervalMinutes,
+        sleepRecommended,
+        pollingHint: sleepRecommended
+          ? `Project is healthy. End your turn now to sleep at 0 token cost; MetaInfer Host will immediately push urgent issues (pause/approval/dispute/failure/stall/wrap-up) and schedule the next routine check in ${checkIntervalMinutes} minutes.`
+          : 'Immediate attention required; diagnose and act now, then end your turn once resolved.',
+      };
+    };
+
+    const immediate = buildWatchdogStateView(projectId);
+    const currentCursor = store.maxEventSeq(projectId);
+    if (timeoutMs === 0 || hasImmediateAttention(immediate)) {
+      const waitRes = (afterSeq !== null && afterSeq < currentCursor && typeof waitForEvents === 'function')
+        ? await waitForEvents(projectId, { after: afterSeq, timeoutMs: 0 })
+        : { events: [], next: currentCursor, cursor: currentCursor, timedOut: false, escalation: null };
+      const significant = (waitRes.events ?? []).filter(isSignificantWatchdogEvent);
+      return decorate(immediate, significant, waitRes.next ?? currentCursor, false, waitRes.escalation ?? null);
+    }
+
+    // Explicit blocking wait (`timeoutSeconds > 0`): skip routine `node/activity`
+    // heartbeats instead of waking early every ~15 seconds.
+    const deadline = Date.now() + timeoutMs;
+    let cursor = afterSeq ?? currentCursor;
+    let lastEscalation = null;
+    while (true) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      const waitRes = typeof waitForEvents === 'function'
+        ? await waitForEvents(projectId, { after: cursor, timeoutMs: remainingMs })
+        : { events: [], next: cursor, cursor, timedOut: true, escalation: null };
+      const nextCursor = waitRes.next ?? store.maxEventSeq(projectId);
+      const significant = (waitRes.events ?? []).filter(isSignificantWatchdogEvent);
+      lastEscalation = waitRes.escalation ?? null;
+      const view = buildWatchdogStateView(projectId);
+      if (significant.length > 0 || lastEscalation || hasImmediateAttention(view)) {
+        return decorate(view, significant, nextCursor, false, lastEscalation);
+      }
+      if (waitRes.timedOut === true || nextCursor <= cursor) {
+        return decorate(view, [], nextCursor, true, null);
+      }
+      cursor = nextCursor;
+    }
+    const finalView = buildWatchdogStateView(projectId);
+    return decorate(finalView, [], store.maxEventSeq(projectId), true, lastEscalation);
+  }
+
+  async function setWatchdogGuidance(projectId, input = {}, exec = null) {
+    requireProject(projectId);
+    if (!auto?.setWatchdogGuidance) {
+      throw new LabError('unavailable', 'auto controller does not support watchdog guidance', 503);
+    }
+    const by = exec?.agent?.session?.id ? `watchdog:${exec.agent.session.id}` : 'watchdog';
+    return auto.setWatchdogGuidance(projectId, {
+      guidance: input?.guidance,
+      wrapUp: typeof input?.wrapUp === 'boolean' ? input.wrapUp : undefined,
+      by,
+    });
+  }
+
+  function buildMissionPrompt(project, view, { reason = 'started', detail = '', reused = false } = {}) {
+    const budgetLine = view.wallBudget.configured
+      ? `墙钟时间预算：总计 ${view.wallBudget.maxWallClockMinutes} 分钟，剩余约 ${view.wallBudget.remainingMinutes} 分钟，提前收尾提醒阈值：剩余 ${view.wallBudget.wrapUpMinutes} 分钟。`
+      : '墙钟时间预算：未设置固定上限（仍请按周期关注进度、质量与收敛）。';
+    const header = reason === 'started'
+      ? (reused
+        ? `[MetaInfer Watchdog 续接监护] 项目「${project.name}」（${project.id}）已重新开启全权限运行，请在本对话中做一次启动检查。`
+        : `[MetaInfer Watchdog 启动] 你现在是项目「${project.name}」（${project.id}）的外部监护 Watchdog。`)
+      : reason === 'wrapup'
+        ? `[MetaInfer Watchdog 时间收尾提醒] 项目「${project.name}」（${project.id}）已进入收尾窗口！${detail}`
+        : reason === 'paused'
+          ? `[MetaInfer Watchdog 暂停介入提醒] 项目「${project.name}」（${project.id}）全权限运行已暂停，需要你代班分析并解决：${detail}`
+          : reason === 'problem'
+            ? `[MetaInfer Watchdog 异常反馈提醒] MetaInfer 检测到项目「${project.name}」（${project.id}）出现需要关注的问题：${detail}`
+            : `[MetaInfer Watchdog 定时巡检（每 ${checkIntervalMinutes} 分钟）] 请对项目「${project.name}」（${project.id}）做一次例行状态检查。${detail}`;
+
+    return [
+      header,
+      '',
+      `目标（goalPolicy=${view.goalPolicy}）：${view.goal}`,
+      budgetLine,
+      `当前状态：auto=${view.autoStatus.status}${view.autoStatus.pauseReason ? ` (pauseReason=${view.autoStatus.pauseReason})` : ''}，bestNode=${view.bestNodeId || '暂无'}，在跑节点=${view.runningNodes.length}，待审批=${view.pendingProposals.length}，开放争议=${view.openDisputes.length}。`,
+      '',
+      '执行要求：',
+      `1. 本轮只做**一次**检查：可调用 metainfer_lab({ action: "watchdog_wait", projectId: "${project.id}", afterSeq: ${store.maxEventSeq(project.id)} }) 获取即时快照（默认 timeoutSeconds=0，禁止反复循环轮询消耗 token）；确认运行正常且无待处理问题后，请简短汇报现状并**立刻结束本轮回复进入休眠**。`,
+      `2. 休眠期间由 MetaInfer Host 零 token 盯盘：一旦发生暂停、待审批/高风险复核/争议、连续失败/启动卡死、节点卡住或进入收尾窗口，Host 会第一时间唤醒你；一切正常时每隔 ${checkIntervalMinutes} 分钟定时唤醒巡检一次。`,
+      '3. 禁止在本对话的 bash/shell 中直接启动占 GPU/显存的训练或评测进程（不得与 MetaInfer 节点抢卡）；所有实验通过 metainfer_lab 驱动。',
+      '4. 遇到暂停/待审批/连续失败时，务必先查日志/节点报告/代码定位根因再给出针对性修复方案，不要盲目原样重试；只有确认为外部不可自愈硬故障时才停机向人类汇报。',
+      '5. 进入收尾窗口（或临近截止）时，立即通过 metainfer_lab({ action: "watchdog_guidance", projectId, wrapUp: true, guidance: "..." }) 通知 MetaInfer 规划层进入收尾收敛，同时用 message_node 提醒在跑节点收尾提交并推进 deliver_to_main 交付最优成果。',
+    ].join('\n');
+  }
+
+  function enqueueWatchdogMessage(agent, projectId, text, { forceFollowup = false, now = Date.now() } = {}) {
+    if (!agent || typeof agent.followup !== 'function') return false;
+    if (!forceFollowup && (isAgentRunning(agent) || hasPendingInbox(agent))) return false;
+    const msg = makeDshUserMessage(text);
+    agent.followup(msg);
+    lastPromptAt.set(projectId, now);
+    return true;
+  }
+
+  /**
+   * Authoritative Host-side session -> project binding lookup.
+   * Returns the unique projectId whose `project.watchdog.sessionId` matches
+   * `sessionId`, or `null` when unbound or ambiguous (fail closed).
+   */
+  function projectIdForSession(sessionId) {
+    const sid = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (!sid) return null;
+    const matches = store.listProjects().filter(
+      (project) => typeof project?.watchdog?.sessionId === 'string'
+        && project.watchdog.sessionId.trim() === sid,
+    );
+    return matches.length === 1 ? matches[0].id : null;
+  }
+
+  async function startWatchdog(projectId, options = {}) {
+    const { agent, sessionId, reused, watchdog } = await ensureWatchdogSession(projectId, {
+      watchdog: { ...(options && typeof options === 'object' ? options : {}), enabled: true },
+    });
+    resetIssueTracking(projectId);
+    const project = requireProject(projectId);
+    const view = buildWatchdogStateView(projectId);
+    const prompt = buildMissionPrompt(project, view, { reason: 'started', reused });
+    const dispatched = enqueueWatchdogMessage(agent, projectId, prompt, { forceFollowup: true });
+    return {
+      ok: true,
+      projectId,
+      sessionId,
+      reused,
+      dispatched,
+      watchdog,
+    };
+  }
+
+  async function stopWatchdog(projectId, { reason = 'stopped' } = {}) {
+    const project = store.getProject(projectId);
+    if (!project?.watchdog) return { ok: true, projectId, watchdog: null };
+    const nextWatchdog = {
+      ...project.watchdog,
+      enabled: false,
+      updatedAt: Date.now(),
+      lastStoppedAt: Date.now(),
+      lastStopReason: reason,
+    };
+    await store.withProjectLock(projectId, async () => {
+      await commitProjectFields(projectId, { watchdog: nextWatchdog });
+    });
+    lastUrgentKey.delete(projectId);
+    notifiedIssueKeys.delete(projectId);
+    baselineFailureIds.delete(projectId);
+    return { ok: true, projectId, watchdog: nextWatchdog };
+  }
+
+  async function updateWatchdogModel(projectId, rawModel = null) {
+    const project = requireProject(projectId);
+    const existing = project.watchdog && typeof project.watchdog === 'object' ? project.watchdog : null;
+    const normalized = normalizeWatchdogOptions({
+      enabled: existing?.enabled === true,
+      wrapUpMinutes: existing?.wrapUpMinutes,
+      model: rawModel,
+    }, existing);
+    const selection = await resolveWatchdogSelection(project, normalized.model);
+    let liveApplied = false;
+    if (existing?.sessionId) {
+      const live = typeof ctx?.agents?.get === 'function'
+        ? (ctx.agents.get(existing.sessionId)?.agent ?? ctx.agents.get(existing.sessionId) ?? null)
+        : null;
+      if (live) liveApplied = applyLiveModel(live, selection);
+    }
+    const nextWatchdog = {
+      ...(existing ?? { sessionId: null, title: watchdogTitleFor(project), createdAt: Date.now() }),
+      model: normalized.model,
+      resolvedModel: modelSummaryOf(selection),
+      updatedAt: Date.now(),
+    };
+    await store.withProjectLock(projectId, async () => {
+      await commitProjectFields(projectId, { watchdog: nextWatchdog });
+    });
+    return { ok: true, projectId, liveApplied, watchdog: nextWatchdog, selection };
+  }
+
+  function getWatchdog(projectId) {
+    const project = requireProject(projectId);
+    const existing = project.watchdog && typeof project.watchdog === 'object' ? project.watchdog : null;
+    const defaultModel = resolveModelSelection(ctx, project, null, 'worker');
+    const liveAgent = existing?.sessionId && typeof ctx?.agents?.get === 'function'
+      ? (ctx.agents.get(existing.sessionId)?.agent ?? ctx.agents.get(existing.sessionId) ?? null)
+      : null;
+    return {
+      projectId,
+      sessionId: existing?.sessionId ?? null,
+      title: existing?.title ?? watchdogTitleFor(project),
+      enabled: existing?.enabled === true,
+      running: isAgentRunning(liveAgent),
+      model: existing?.model ?? null,
+      resolvedModel: existing?.resolvedModel ?? modelSummaryOf(defaultModel),
+      defaultModel: modelSummaryOf(defaultModel),
+      wrapUpMinutes: clampInt(existing?.wrapUpMinutes, WATCHDOG_MIN_WRAPUP_MINUTES, WATCHDOG_MAX_WRAPUP_MINUTES, WATCHDOG_DEFAULT_WRAPUP_MINUTES),
+      checkIntervalMinutes,
+      wallBudget: buildWallBudgetView(projectId),
+      watchdogGuidance: project.autoState?.autonomy?.watchdogGuidance ?? null,
+    };
+  }
+
+  async function nudgeIfIdle(projectId, { reason, detail = '', urgentKey = null, now = Date.now() } = {}) {
+    const project = store.getProject(projectId);
+    const wd = project?.watchdog;
+    if (!project || !wd?.enabled || !wd.sessionId) return false;
+    if (urgentKey) {
+      const prev = lastUrgentKey.get(projectId);
+      if (prev && prev.key === urgentKey && now - prev.at < urgentCooldownMs) return false;
+    }
+    const { agent } = await ensureWatchdogSession(projectId, { watchdog: wd });
+    if (isAgentRunning(agent) || hasPendingInbox(agent)) return false;
+    const view = buildWatchdogStateView(projectId, now);
+    if (view.shouldStopWatching) return false;
+    const prompt = buildMissionPrompt(project, view, { reason, detail, reused: true });
+    const sent = enqueueWatchdogMessage(agent, projectId, prompt, { forceFollowup: false, now });
+    if (sent && urgentKey) lastUrgentKey.set(projectId, { key: urgentKey, at: now });
+    return sent;
+  }
+
+  /**
+   * Deterministically detect actionable MetaInfer problems during the quiet
+   * interval between scheduled 10-minute checks (0 LLM tokens). Each distinct
+   * problem fingerprint notifies Watchdog once instead of spamming.
+   */
+  function detectUrgentIssue(projectId, view, now) {
+    if (!baselineFailureIds.has(projectId)) {
+      baselineFailureIds.set(projectId, failedNodeIdsOf(projectId));
+    }
+    if (view.autoStatus.status === 'paused') {
+      const pauseReason = view.autoStatus.pauseReason || 'paused';
+      const autoStatus = auto?.statusOf?.(projectId);
+      const key = `paused:${pauseReason}:${autoStatus?.lastPauseAt ?? 0}`;
+      if (!hasNotifiedIssue(projectId, key)) {
+        return {
+          key,
+          reason: 'paused',
+          detail: `原因=${pauseReason}${view.autoStatus.pauseNote ? `；详情=${view.autoStatus.pauseNote}` : ''}`,
+        };
+      }
+    }
+    if (view.pendingProposals.length > 0) {
+      const ids = view.pendingProposals.map((n) => n.id).sort();
+      const key = `pending:${ids.join(',')}`;
+      if (!hasNotifiedIssue(projectId, key)) {
+        return {
+          key,
+          reason: 'problem',
+          detail: `有 ${ids.length} 个待审批/高风险复核提案（${ids.slice(0, 4).join(', ')}），请及时审阅并决策。`,
+        };
+      }
+    }
+    if (view.openDisputes.length > 0) {
+      const ids = view.openDisputes.map((d) => d.id).sort();
+      const key = `disputes:${ids.join(',')}`;
+      if (!hasNotifiedIssue(projectId, key)) {
+        return {
+          key,
+          reason: 'problem',
+          detail: `有 ${ids.length} 个开放争议待仲裁（${ids.slice(0, 4).join(', ')}）。`,
+        };
+      }
+    }
+    const nodes = store.listNodes(projectId).filter((n) => n && !n.archivedAt && n.kind !== 'gpu_job');
+    const launchHolds = nodes.filter((n) => n.dispatchHold?.code === 'launch_failed').map((n) => n.id).sort();
+    if (launchHolds.length > 0) {
+      const key = `launch_hold:${launchHolds.join(',')}`;
+      if (!hasNotifiedIssue(projectId, key)) {
+        return {
+          key,
+          reason: 'problem',
+          detail: `节点启动连续失败被挂起（launch_failed：${launchHolds.slice(0, 4).join(', ')}），请排查日志与根因。`,
+        };
+      }
+    }
+    const baseline = baselineFailureIds.get(projectId) ?? new Set();
+    const newFailed = nodes
+      .filter((n) => !baseline.has(n.id) && (n.status === 'failed' || (n.status === 'completed' && n.report?.success === false)))
+      .map((n) => n.id)
+      .sort();
+    if (newFailed.length >= 2 || (view.autoStatus.errorStreak >= 2 && newFailed.length >= 1)) {
+      const key = `failures:${newFailed.join(',')}`;
+      if (!hasNotifiedIssue(projectId, key)) {
+        return {
+          key,
+          reason: 'problem',
+          detail: `出现连续/多起失败节点（${newFailed.slice(-4).join(', ')}，errorStreak=${view.autoStatus.errorStreak}），请排查根因并修复，避免盲目原样重试。`,
+        };
+      }
+    }
+    if (typeof observerSnapshot === 'function') {
+      try {
+        const snap = observerSnapshot(projectId, { now });
+        const stalled = Array.isArray(snap?.stalled) ? snap.stalled : [];
+        if (stalled.length > 0) {
+          const ids = stalled.map((row) => row?.nodeId ?? row?.id ?? String(row)).filter(Boolean).sort();
+          const key = `stalled:${ids.join(',')}`;
+          if (!hasNotifiedIssue(projectId, key)) {
+            return {
+              key,
+              reason: 'problem',
+              detail: `观测到在跑节点长时间无进展/卡死（${ids.slice(0, 4).join(', ')}），请查 transcript 与节点状态决定提醒或取消重来。`,
+            };
+          }
+        }
+        const starving = Array.isArray(snap?.starving) ? snap.starving : [];
+        if (starving.length > 0) {
+          const ids = starving.map((row) => row?.nodeId ?? row?.id ?? String(row)).filter(Boolean).sort();
+          const key = `starving:${ids.join(',')}`;
+          if (!hasNotifiedIssue(projectId, key)) {
+            return {
+              key,
+              reason: 'problem',
+              detail: `观测到可执行节点长时间饥饿未调度（${ids.slice(0, 4).join(', ')}），请排查资源池或调度阻塞。`,
+            };
+          }
+        }
+      } catch (fault) {
+        reportFault('lab/watchdog.observerCheck', fault);
+      }
+    }
+    return null;
+  }
+
+  async function recordWrapUpEvent(projectId, stage, wallBudget) {
+    if (!kernel?.executor) return;
+    await kernel.executor.commit(projectId, {
+      actor: { kind: 'system', id: 'watchdog-supervisor' },
+      causeId: `watchdog-wrapup:${projectId}:${stage}:${wallBudget.remainingMinutes}`,
+      mutations: [{
+        op: 'event.record',
+        type: 'auto/watchdog_wrapup',
+        data: {
+          stage,
+          remainingMinutes: wallBudget.remainingMinutes,
+          wrapUpMinutes: wallBudget.wrapUpMinutes,
+          maxWallClockMinutes: wallBudget.maxWallClockMinutes,
+        },
+      }],
+    });
+  }
+
+  async function handleAutoEvent(evt) {
+    if (disposed || !evt?.projectId) return;
+    const project = store.getProject(evt.projectId);
+    const wd = project?.watchdog;
+    if (!wd?.enabled) return;
+    if (evt.type === 'auto/stopped') {
+      await stopWatchdog(evt.projectId, { reason: 'auto_stopped' });
+      return;
+    }
+    if (evt.type === 'auto/paused') {
+      const pauseReason = evt.data?.reason ?? evt.status?.pauseReason ?? 'paused';
+      const detail = `原因=${pauseReason}${evt.status?.pauseNote ? `；详情=${evt.status.pauseNote}` : ''}`;
+      const key = `paused:${pauseReason}:${evt.status?.lastPauseAt ?? 0}`;
+      const sent = await nudgeIfIdle(evt.projectId, {
+        reason: 'paused',
+        detail,
+        urgentKey: key,
+      });
+      if (sent) markIssueNotified(evt.projectId, key);
+      return;
+    }
+    if (evt.type === 'auto/waiting' && evt.data?.reason === 'awaitingConfirmation') {
+      await nudgeIfIdle(evt.projectId, {
+        reason: 'paused',
+        detail: '有待人工审批的提案或高风险复核，请及时审阅决策。',
+        urgentKey: `waiting:awaitingConfirmation:${project.revision ?? 0}`,
+      });
+    }
+  }
+
+  /**
+   * Periodic lightweight companion supervisor (pure JS, 0 LLM tokens while idle):
+   *  1. Emits `auto/watchdog_wrapup` & immediately wakes Watchdog when entering
+   *     the configured wrap-up window (and final 5-minute countdown).
+   *  2. Immediately wakes Watchdog on actionable MetaInfer problems (pauses,
+   *     pending approvals/disputes, launch holds / repeated failures, stalls).
+   *  3. Otherwise triggers one routine check every `checkIntervalMs` (default
+   *     10 minutes) of genuine silence since the last Watchdog/user activity.
+   */
+  async function tick(now = Date.now()) {
+    if (disposed) return;
+    for (const project of store.listProjects()) {
+      const wd = project?.watchdog;
+      if (!wd?.enabled || !wd.sessionId) continue;
+      const autoStatus = auto?.statusOf?.(project.id);
+      if (!autoStatus || autoStatus.status === 'off' || autoStatus.status === 'stopped') {
+        await stopWatchdog(project.id, { reason: 'auto_inactive' }).catch((fault) => reportFault('lab/watchdog.tickStop', fault));
+        continue;
+      }
+      const windowId = autoStatus.startedAt ?? project.autoState?.startedAt ?? 0;
+      const wallBudget = buildWallBudgetView(project.id, now);
+
+      if (wallBudget.configured && wallBudget.inWrapUpWindow && wd.wrapUpNotifiedWindow !== windowId) {
+        const updated = { ...wd, wrapUpNotifiedWindow: windowId, updatedAt: now };
+        await store.withProjectLock(project.id, async () => {
+          await commitProjectFields(project.id, { watchdog: updated });
+        }).catch((fault) => reportFault('lab/watchdog.wrapUpSave', fault));
+        await recordWrapUpEvent(project.id, 'wrapup_window', wallBudget).catch((fault) => reportFault('lab/watchdog.wrapUpEvent', fault));
+        await nudgeIfIdle(project.id, {
+          reason: 'wrapup',
+          detail: `剩余约 ${wallBudget.remainingMinutes} 分钟（阈值 ${wallBudget.wrapUpMinutes} 分钟），请立刻调用 watchdog_guidance(wrapUp:true) 通知规划层收敛并提醒在跑节点尽快收尾提交。`,
+          urgentKey: `wrapup:${windowId}`,
+          now,
+        }).catch((fault) => reportFault('lab/watchdog.wrapUpNudge', fault));
+        continue;
+      }
+
+      if (wallBudget.configured
+        && wallBudget.wrapUpMinutes > WATCHDOG_FINAL_WRAPUP_MINUTES + 2
+        && wallBudget.remainingWallMs <= WATCHDOG_FINAL_WRAPUP_MINUTES * 60_000
+        && wd.finalWrapUpNotifiedWindow !== windowId) {
+        const updated = { ...wd, finalWrapUpNotifiedWindow: windowId, updatedAt: now };
+        await store.withProjectLock(project.id, async () => {
+          await commitProjectFields(project.id, { watchdog: updated });
+        }).catch((fault) => reportFault('lab/watchdog.finalWrapUpSave', fault));
+        await recordWrapUpEvent(project.id, 'final_countdown', wallBudget).catch((fault) => reportFault('lab/watchdog.finalWrapUpEvent', fault));
+        await nudgeIfIdle(project.id, {
+          reason: 'wrapup',
+          detail: `仅剩约 ${wallBudget.remainingMinutes} 分钟！请确认最优提交已通过 deliver_to_main 落地交付。`,
+          urgentKey: `final-wrapup:${windowId}`,
+          now,
+        }).catch((fault) => reportFault('lab/watchdog.finalWrapUpNudge', fault));
+        continue;
+      }
+
+      const view = buildWatchdogStateView(project.id, now);
+      const urgentIssue = detectUrgentIssue(project.id, view, now);
+      if (urgentIssue) {
+        const sent = await nudgeIfIdle(project.id, {
+          reason: urgentIssue.reason,
+          detail: urgentIssue.detail,
+          urgentKey: urgentIssue.key,
+          now,
+        }).catch((fault) => {
+          reportFault('lab/watchdog.urgentIssue', fault);
+          return false;
+        });
+        if (sent) markIssueNotified(project.id, urgentIssue.key);
+        continue;
+      }
+
+      const liveAgent = typeof ctx?.agents?.get === 'function'
+        ? (ctx.agents.get(wd.sessionId)?.agent ?? ctx.agents.get(wd.sessionId) ?? null)
+        : null;
+      const lastAt = Math.max(
+        lastPromptAt.get(project.id) ?? 0,
+        wd.lastStartedAt ?? 0,
+        lastSessionActivityAt(liveAgent),
+      );
+      if (now - lastAt >= effectiveCheckIntervalMs) {
+        const reason = autoStatus.status === 'paused' ? 'paused' : 'scheduled';
+        const detail = autoStatus.status === 'paused'
+          ? `当前处于暂停状态（${autoStatus.pauseReason || 'paused'}），请核查并处理。`
+          : '';
+        await nudgeIfIdle(project.id, { reason, detail, now }).catch((fault) => reportFault('lab/watchdog.scheduledCheck', fault));
+      }
+    }
+  }
+
+  function startSupervisor() {
+    if (!unsubscribeAuto && typeof auto?.onEvent === 'function') {
+      unsubscribeAuto = auto.onEvent((evt) => {
+        handleAutoEvent(evt).catch((fault) => reportFault('lab/watchdog.onAutoEvent', fault));
+      });
+    }
+    if (!timer && tickIntervalMs > 0) {
+      timer = setInterval(() => {
+        tick().catch((fault) => reportFault('lab/watchdog.timer', fault));
+      }, tickIntervalMs);
+      timer.unref?.();
+    }
+  }
+
+  function dispose() {
+    disposed = true;
+    if (timer) clearInterval(timer);
+    timer = null;
+    if (unsubscribeAuto) {
+      try { unsubscribeAuto(); } catch { /* ignore */ }
+      unsubscribeAuto = null;
+    }
+    sessionLocks.clear();
+    lastPromptAt.clear();
+    lastUrgentKey.clear();
+    notifiedIssueKeys.clear();
+    baselineFailureIds.clear();
+  }
+
+  return {
+    ensureWatchdogSession,
+    projectIdForSession,
+    startWatchdog,
+    stopWatchdog,
+    updateWatchdogModel,
+    getWatchdog,
+    watchdogWait,
+    setWatchdogGuidance,
+    tick,
+    startSupervisor,
+    dispose,
+  };
+}

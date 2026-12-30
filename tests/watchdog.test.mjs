@@ -1,0 +1,893 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { memoryDomain, storeContext } from '../scripts/lib/memory-domain.mjs';
+import { openStore } from '../host/store.js';
+import { createKernel } from '../host/kernel/instance.js';
+import { createAutoController } from '../host/auto.js';
+import { createLabService } from '../host/lab-service.js';
+import { registerAgentTool } from '../host/agent-tool.js';
+import {
+  createWatchdogManager,
+  isSignificantWatchdogEvent,
+  normalizeWatchdogOptions,
+  WATCHDOG_CHECK_INTERVAL_MS,
+  WATCHDOG_DEFAULT_CHECK_INTERVAL_MINUTES,
+  WATCHDOG_PRESET,
+  WATCHDOG_WAIT_DEFAULT_SECONDS,
+} from '../host/lab/watchdog.js';
+import {
+  actorForSession,
+  actorFromToolExecution,
+  assertWatchdogProjectPatchAllowed,
+  authorizeAction,
+  authorizeWatchdogRequest,
+  watchdogBoundProjectId,
+} from '../host/kernel/policy.js';
+import { autonomousPlanningInstruction } from '../host/experts/autonomous-review.js';
+import { normalizeConfig } from '../host/lab/config.js';
+import { INTERNAL_MODE_PRESET_IDS } from '../host/mode-visibility.js';
+import { REQUIRED_PRESETS } from '../host/role-presets.js';
+
+const BASE_COMMIT = 'a'.repeat(40);
+const COMMIT_1 = 'b'.repeat(40);
+const DEFAULT_EXEC = { profile: 'dsh', driver: 'dsh' };
+
+async function makeStore(t) {
+  const root = await mkdtemp(join(tmpdir(), 'mi-watchdog-'));
+  const store = await openStore(storeContext(memoryDomain(), {
+    kernel: {
+      walFile: join(root, 'wal.sqlite'),
+      eventStoreRoot: join(root, 'events'),
+      eventArchiveRoot: join(root, 'archive'),
+      legacyEventsDir: join(root, 'legacy'),
+    },
+  }));
+  const kernel = createKernel({ store });
+  t.after(async () => {
+    kernel.dispose();
+    await store.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  return { root, store, kernel };
+}
+
+function makeFakeDshCtx() {
+  const liveAgents = new Map();
+  const persistedSessions = new Map();
+  const createdSpecs = [];
+  const attached = [];
+  const renamed = [];
+  const mountedPresets = [];
+  const workspaces = [
+    {
+      id: 'ws-a',
+      path: '/repo/a',
+      sessionIds: [],
+      async attachSession(sid) {
+        this.sessionIds.push(sid);
+        attached.push({ workspaceId: this.id, sessionId: sid });
+      },
+    },
+    {
+      id: 'ws-b',
+      path: '/repo/b',
+      sessionIds: [],
+      async attachSession(sid) {
+        this.sessionIds.push(sid);
+        attached.push({ workspaceId: this.id, sessionId: sid });
+      },
+    },
+  ];
+  const makeAgent = (sessionId, meta, agentOptions) => {
+    const selectedModels = [{ ...agentOptions }];
+    const messages = [];
+    // Mirror real @deepseek-ai/dsh-session SessionStore.prepare(): ONLY fixed
+    // SessionHeader fields survive; custom meta keys are stripped and fields are
+    // flat on `session.header` (no `header.meta` wrapper).
+    const header = Object.freeze({
+      version: 4,
+      id: sessionId,
+      createdAt: Date.now(),
+      ...(meta?.cwd !== undefined ? { cwd: meta.cwd } : {}),
+      ...(meta?.parentSession !== undefined ? { parentSession: meta.parentSession } : {}),
+      isSeeded: meta?.isSeeded ?? false,
+      ...(meta?.origin !== undefined ? { origin: meta.origin } : {}),
+      ...(meta?.delegationDepth !== undefined ? { delegationDepth: meta.delegationDepth } : {}),
+      ...(meta?.agentPreset !== undefined ? { agentPreset: meta.agentPreset } : {}),
+    });
+    const agent = {
+      id: sessionId,
+      status: 'idle',
+      inbox: { nextTurn: [], nextStep: [] },
+      session: { id: sessionId, header },
+      model: {
+        select(sel) { selectedModels.push({ ...sel }); },
+        current() { return selectedModels.at(-1); },
+      },
+      selectedModels,
+      messages,
+      followup(msg) { messages.push(msg); },
+      steer(msg) { messages.push({ ...msg, steered: true }); },
+    };
+    return agent;
+  };
+  const ctx = {
+    agentDefaultModel: {
+      currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }),
+    },
+    agentPresets: {
+      async mount(_agentCtx, presetId) { mountedPresets.push(presetId); },
+    },
+    agents: {
+      get(id) { return liveAgents.get(id) ?? null; },
+      async create({ sessionId, meta, agentOptions, setup }) {
+        createdSpecs.push({ sessionId, meta, agentOptions });
+        const agent = makeAgent(sessionId, meta, agentOptions);
+        if (typeof setup === 'function') await setup({}, agent);
+        liveAgents.set(sessionId, agent);
+        persistedSessions.set(sessionId, { meta: { ...meta }, agentOptions: { ...agentOptions } });
+        return { agent };
+      },
+      async resume({ resumeSessionId, agentOptions, setup }) {
+        const saved = persistedSessions.get(resumeSessionId);
+        if (!saved) throw new Error(`unknown session ${resumeSessionId}`);
+        const agent = makeAgent(resumeSessionId, saved.meta, agentOptions ?? saved.agentOptions);
+        if (typeof setup === 'function') await setup({}, agent);
+        liveAgents.set(resumeSessionId, agent);
+        return { agent };
+      },
+    },
+    get(serviceName) {
+      if (serviceName === 'workspaceRegistry') return { list: () => workspaces };
+      if (serviceName === 'sessionTitle') {
+        return {
+          rename(session, title) {
+            renamed.push({ sessionId: session.id, title });
+            return { title, eventSeq: 1 };
+          },
+        };
+      }
+      return null;
+    },
+    // Test helpers
+    evictLive(sessionId) { liveAgents.delete(sessionId); },
+    liveAgents,
+    createdSpecs,
+    attached,
+    renamed,
+    mountedPresets,
+    workspaces,
+  };
+  return ctx;
+}
+
+test('WDOG-1: preset registration and strict 4-category security policy enforcement', () => {
+  assert.equal(REQUIRED_PRESETS.watchdog, WATCHDOG_PRESET);
+  assert.ok(INTERNAL_MODE_PRESET_IDS.includes(WATCHDOG_PRESET));
+
+  const exec = {
+    agent: {
+      session: {
+        id: 'sess-wd-1',
+        header: { meta: { agentPreset: WATCHDOG_PRESET, watchdogProjectId: 'p-bound' } },
+      },
+    },
+  };
+  const actor = actorFromToolExecution(exec);
+  assert.equal(actor.preset, WATCHDOG_PRESET);
+  assert.equal(actor.kind, 'human', 'lab-watchdog acts as an audited human delegate');
+  assert.equal(watchdogBoundProjectId(exec), 'p-bound');
+
+  // Category 1 (danger), 2 (cross-project/create), 3 (remote push), 4 (framework admin / GPU direct)
+  const forbidden = [
+    'delete_project',
+    'cluster_config_update',
+    'projects',
+    'create_project',
+    'intake_read',
+    'intake_patch',
+    'intake_ready',
+    'intake_start',
+    'intake_message',
+    'intake_confirm',
+    'intake_discard',
+    'push_project',
+    'advance_migration',
+    'curator_reset',
+    'expert_delete',
+    'expert_fire',
+    'gpu_job_run',
+  ];
+  for (const action of forbidden) {
+    const res = authorizeAction(actor, action);
+    assert.equal(res.ok, false, `lab-watchdog must be denied ${action}`);
+    assert.equal(res.code, 'forbidden_action');
+  }
+
+  // Allowed human-delegate operational actions (including local deliver_to_main, decisions, wrap-up)
+  const allowed = [
+    'state', 'get_node', 'dag_map', 'dag_diff', 'observe', 'transcript', 'node_files', 'explain_node',
+    'approve_node', 'reject_node', 'resolve_high_review', 'arbitrate',
+    'update_node', 'set_priority', 'successor', 'create_merge', 'finish_merge',
+    'start_node', 'retry_node', 'escalate_node', 'cancel_node', 'message_node',
+    'disk_prune', 'update_project', 'auto_resume', 'auto_stop', 'auto_start',
+    'deliver_to_main', 'watchdog_wait', 'watchdog_guidance',
+  ];
+  for (const action of allowed) {
+    const res = authorizeAction(actor, action);
+    assert.equal(res.ok, true, `lab-watchdog must be allowed ${action}: ${JSON.stringify(res)}`);
+  }
+
+  // Cross-project isolation
+  assert.equal(authorizeWatchdogRequest(actor, { action: 'state', projectId: 'p-bound' }, exec).ok, true);
+  assert.equal(authorizeWatchdogRequest(actor, { action: 'state', projectId: 'p-other' }, exec).code, 'forbidden_project');
+  assert.equal(authorizeWatchdogRequest(actor, { action: 'state' }, exec).code, 'forbidden_project');
+  assert.equal(authorizeWatchdogRequest(actor, { action: 'health' }, exec).ok, true);
+  assert.equal(authorizeWatchdogRequest(actor, { action: 'cluster' }, exec).ok, true);
+
+  // Safety-boundary & hard-budget patch guard on update_project
+  for (const badPatch of [
+    { config: { devicePolicy: { physicalDevices: [0, 1] } } },
+    { config: { executionMode: 'local' } },
+    { config: { resourcePools: { gpu: 8 } } },
+    { config: { auto: { maxWallClockMs: 999_999_999 } } },
+    { config: { auto: { maxTotalWallClockMs: 999_999_999 } } },
+    { config: { auto: { maxCostUsd: 9999 } } },
+    { config: { auto: { maxTokens: 999_999_999 } } },
+    { config: { auto: { hardWallClockStop: false } } },
+  ]) {
+    const patchRes = assertWatchdogProjectPatchAllowed(badPatch);
+    assert.equal(patchRes.ok, false, `must reject unsafe patch ${JSON.stringify(badPatch)}`);
+    assert.equal(patchRes.code, 'forbidden_watchdog_patch');
+  }
+  assert.equal(assertWatchdogProjectPatchAllowed({ brief: 'updated note', config: { auto: { autoDeliverBest: true } } }).ok, true);
+  assert.equal(actorForSession({ agentPreset: WATCHDOG_PRESET, sessionId: 's' }).kind, 'human');
+});
+
+test('WDOG-2: 1:1 per-project external top-level DSH session creation, reuse across runs, and model override/live switch', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const ctx = makeFakeDshCtx();
+
+  for (const [id, name, repoPath, model] of [
+    ['p-a', 'Kernel Opt A', '/repo/a', { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }],
+    ['p-b', 'Kernel Opt B', '/repo/b', { provider: 'openai', model: 'gpt-5', reasoningEffort: 'high' }],
+  ]) {
+    await store.saveProject({
+      id,
+      name,
+      brief: `Optimize ${name}`,
+      mode: 'manual',
+      revision: 1,
+      repo: { path: repoPath, worktreeRoot: join(root, id), baseCommit: BASE_COMMIT },
+      counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 0 },
+      config: normalizeConfig({
+        executionMode: 'local',
+        resourcePools: { gpu: 1 },
+        models: { default: model },
+        auto: { maxWallClockMs: 4 * 60 * 60_000 },
+      }),
+    });
+    kernel.load(id);
+  }
+
+  const auto = createAutoController({
+    store,
+    kernel,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+  });
+  t.after(() => auto.dispose());
+
+  const commitProjectFields = async (projectId, fields) => {
+    const res = await kernel.executor.commit(projectId, {
+      actor: { kind: 'system', id: 'test' },
+      causeId: `patch:${projectId}:${Date.now()}`,
+      mutations: [{ op: 'project.update', set: fields }],
+    });
+    assert.equal(res.ok, true);
+  };
+
+  const wd = createWatchdogManager({
+    ctx,
+    store,
+    kernel,
+    auto,
+    requireProject: (pid) => store.getProject(pid),
+    commitProjectFields,
+    observerSnapshot: () => ({}),
+    waitForEvents: async (pid, { after }) => ({ events: [], next: after ?? 0, cursor: after ?? 0, timedOut: true, escalation: null }),
+    tickIntervalMs: 0,
+  });
+  t.after(() => wd.dispose());
+
+  // 1. Project A first start: creates top-level external DSH conversation inheriting project's default model.
+  await auto.start('p-a', { strategy: 'autonomous', autonomy: { goal: 'Speed up GEMM', goalPolicy: 'optimize' } });
+  const startA1 = await wd.startWatchdog('p-a', { enabled: true, wrapUpMinutes: 30 });
+  assert.equal(startA1.reused, false);
+  assert.equal(startA1.dispatched, true);
+  assert.ok(startA1.sessionId);
+
+  const specA = ctx.createdSpecs[0];
+  assert.equal(specA.meta.agentPreset, WATCHDOG_PRESET);
+  assert.equal(specA.meta.origin, undefined, 'external DSH Watchdog must NOT be hidden as origin=subagent');
+  assert.equal(specA.meta.parentSession, undefined, 'external DSH Watchdog must be a top-level session');
+  assert.equal(wd.projectIdForSession(startA1.sessionId), 'p-a');
+  assert.equal(wd.projectIdForSession('nonexistent-session'), null);
+  assert.deepEqual(specA.agentOptions, { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' });
+  assert.ok(ctx.attached.some((row) => row.workspaceId === 'ws-a' && row.sessionId === startA1.sessionId));
+  assert.ok(ctx.renamed.some((row) => row.sessionId === startA1.sessionId && row.title === '[Watchdog] Kernel Opt A'));
+  assert.equal(ctx.liveAgents.get(startA1.sessionId).messages.length, 1);
+
+  // 2. Project B gets its own separate Watchdog conversation.
+  await auto.start('p-b', { strategy: 'autonomous', autonomy: { goal: 'Speed up Conv', goalPolicy: 'optimize' } });
+  const startB = await wd.startWatchdog('p-b', { enabled: true });
+  assert.equal(startB.reused, false);
+  assert.notEqual(startB.sessionId, startA1.sessionId);
+  assert.equal(ctx.createdSpecs[1].agentOptions.model, 'gpt-5');
+
+  // 3. Stopping and restarting Project A (even after cold eviction) REUSES the exact same Watchdog session
+  //    and applies a user-overridden model!
+  await wd.stopWatchdog('p-a');
+  ctx.evictLive(startA1.sessionId);
+  const startA2 = await wd.startWatchdog('p-a', {
+    enabled: true,
+    wrapUpMinutes: 45,
+    model: { provider: 'anthropic', model: 'claude-opus-4', reasoningEffort: 'high' },
+  });
+  assert.equal(startA2.reused, true, 'same project must reuse its existing Watchdog conversation');
+  assert.equal(startA2.sessionId, startA1.sessionId);
+  assert.equal(ctx.createdSpecs.length, 2, 'must not create a third DSH session');
+  const liveA = ctx.liveAgents.get(startA1.sessionId);
+  assert.deepEqual(liveA.model.current(), { provider: 'anthropic', model: 'claude-opus-4', reasoningEffort: 'high' });
+  assert.equal(store.getProject('p-a').watchdog.wrapUpMinutes, 45);
+
+  // 4. Live model switch updates the active Watchdog conversation immediately.
+  const switched = await wd.updateWatchdogModel('p-a', { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'medium' });
+  assert.equal(switched.liveApplied, true);
+  assert.deepEqual(liveA.model.current(), { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'medium' });
+  assert.equal(store.getProject('p-a').watchdog.resolvedModel.model, 'deepseek-reasoner');
+});
+
+test('WDOG-3: watchdog_guidance injects wrap-up steering into planning, watchdog_wait reports countdown, and supervisor maintains continuous watch', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const ctx = makeFakeDshCtx();
+  const projectId = 'p-wrap';
+  await store.saveProject({
+    id: projectId,
+    name: 'WrapUp Lab',
+    brief: 'Optimize BW1000 kernel',
+    mode: 'manual',
+    revision: 1,
+    repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    config: normalizeConfig({
+      executionMode: 'local',
+      resourcePools: { gpu: 1 },
+      models: { default: { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' } },
+      auto: { maxWallClockMs: 4 * 60 * 60_000 },
+    }),
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0001',
+    projectId,
+    rev: 1,
+    status: 'running',
+    title: 'Active GEMM kernel',
+    prompt: 'optimize',
+    execution: DEFAULT_EXEC,
+    needs: { gpu: 1 },
+    timeboxMs: 30 * 60_000,
+    deadlineAt: Date.now() + 20 * 60_000,
+    git: { baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: Date.now() - 10 * 60_000, startedAt: Date.now() - 10 * 60_000 },
+  });
+  kernel.load(projectId);
+
+  const auto = createAutoController({
+    store,
+    kernel,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+  });
+  t.after(() => auto.dispose());
+
+  const service = createLabService({
+    ctx,
+    store,
+    git: {},
+    runtime: { cancel: async () => ({}), start: async () => ({}) },
+    transcript: { read: async () => ({ events: [] }) },
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+    auto,
+    kernel,
+  });
+  t.after(() => service.disposeWatchdogSupervisor());
+  service.startWatchdogSupervisor();
+
+  // Start Full Auto WITH Watchdog via service.autoStart!
+  const started = await service.autoStart(projectId, {
+    strategy: 'autonomous',
+    autonomy: { goal: 'Achieve >= 2.0x speedup', goalPolicy: 'optimize' },
+    watchdog: { enabled: true, wrapUpMinutes: 30 },
+  });
+  assert.ok(started.watchdog?.sessionId);
+  const wdSessionId = started.watchdog.sessionId;
+  const liveAgent = ctx.liveAgents.get(wdSessionId);
+  // Real DSH ToolRunContext passes the live Agent whose session.header has NO
+  // custom watchdogProjectId and NO header.meta — only flat standard header fields!
+  assert.equal(liveAgent.session.header.agentPreset, WATCHDOG_PRESET);
+  assert.equal(liveAgent.session.header.watchdogProjectId, undefined);
+  assert.equal(liveAgent.session.header.meta, undefined);
+  const wdExec = { agent: liveAgent };
+
+  // Also test through the actual registered `metainfer_lab` DSH agent tool!
+  let registeredTool = null;
+  registerAgentTool({ tools: { register(def) { registeredTool = def; return () => {}; } } }, service);
+  assert.ok(registeredTool, 'registerAgentTool must register metainfer_lab');
+  const callTool = async (args, exec = wdExec) => JSON.parse((await registeredTool.execute(args, exec)).result);
+
+  // Watchdog agentTool enforces cross-project & dangerous action denials end-to-end.
+  await assert.rejects(
+    () => service.agentTool({ action: 'delete_project', projectId }, wdExec),
+    (err) => err?.code === 'forbidden_action',
+  );
+  await assert.rejects(
+    () => service.agentTool({ action: 'state', projectId: 'other-project' }, wdExec),
+    (err) => err?.code === 'forbidden_project',
+  );
+  await assert.rejects(
+    () => service.agentTool({ action: 'update_project', projectId, config: { auto: { maxWallClockMs: 999999999 } } }, wdExec),
+    (err) => err?.code === 'forbidden_watchdog_patch',
+  );
+  const toolForbiddenOther = await callTool({ action: 'watchdog_wait', projectId: 'other-project', afterSeq: 0, timeoutSeconds: 5 });
+  assert.equal(toolForbiddenOther.error?.code, 'forbidden_project');
+  const toolUnboundSession = await callTool(
+    { action: 'watchdog_wait', projectId, afterSeq: 0, timeoutSeconds: 5 },
+    { agent: { id: 'rogue-wd', session: { id: 'rogue-wd', header: { version: 4, id: 'rogue-wd', agentPreset: WATCHDOG_PRESET } } } },
+  );
+  assert.equal(toolUnboundSession.error?.code, 'forbidden_project', 'unbound lab-watchdog session must fail closed');
+
+  // Watchdog writes wrap-up guidance via registered metainfer_lab({ action: 'watchdog_guidance' }).
+  const guidanceRes = await callTool({
+    action: 'watchdog_guidance',
+    projectId,
+    wrapUp: true,
+    guidance: '距离4小时上限不足30分钟，停止探索新架构，集中验证并合并当前最优核函数。',
+  });
+  assert.equal(guidanceRes.ok, true);
+  assert.equal(guidanceRes.watchdogGuidance.wrapUp, true);
+
+  // Verify autonomousPlanningInstruction immediately embeds wrap-up mode & Watchdog guidance!
+  const instruction = autonomousPlanningInstruction(store.getProject(projectId));
+  assert.match(instruction, /TIME-BUDGET WRAP-UP MODE ACTIVE/);
+  assert.match(instruction, /距离4小时上限不足30分钟/);
+
+  // Verify watchdog_wait succeeds through registered metainfer_lab even with stripped DSH SessionHeader!
+  const waitRes = await callTool({ action: 'watchdog_wait', projectId, afterSeq: 0, timeoutSeconds: 5 });
+  assert.equal(waitRes.ok, true);
+  assert.equal(waitRes.shouldStopWatching, false);
+  assert.equal(waitRes.wallBudget.configured, true);
+  assert.equal(waitRes.wallBudget.wrapUpMinutes, 30);
+  assert.equal(waitRes.wallBudget.wrapUpActive, true);
+  assert.equal(waitRes.runningNodes.length, 1);
+  assert.equal(waitRes.runningNodes[0].id, 'n-0001');
+
+  // Verify companion supervisor emits wrapup event & wakes idle Watchdog when simulated clock enters T-25min!
+  const beforeMsgs = liveAgent.messages.length;
+  const wdMgr = createWatchdogManager({
+    ctx,
+    store,
+    kernel,
+    auto,
+    requireProject: (pid) => store.getProject(pid),
+    commitProjectFields: async (pid, fields) => {
+      await kernel.executor.commit(pid, {
+        actor: { kind: 'system', id: 'test' },
+        causeId: `wd-tick:${Date.now()}`,
+        mutations: [{ op: 'project.update', set: fields }],
+      });
+    },
+    observerSnapshot: () => ({}),
+    waitForEvents: async () => ({ events: [], next: 0, cursor: 0, timedOut: true }),
+    tickIntervalMs: 0,
+    reengageIdleMs: 1_000,
+  });
+  t.after(() => wdMgr.dispose());
+  const nowNearEnd = Date.now() + (3 * 60 + 35) * 60_000; // 25 min remaining (< 30 min threshold)
+  await wdMgr.tick(nowNearEnd);
+  assert.equal(liveAgent.messages.length, beforeMsgs + 1, 'idle Watchdog must be woken when entering wrap-up window');
+  assert.match(liveAgent.messages.at(-1).content[0].text, /时间收尾提醒/);
+
+  // When autoStop runs, Watchdog cleanly disables itself (shouldStopWatching=true) while preserving sessionId!
+  await service.autoStop(projectId);
+  assert.equal(store.getProject(projectId).watchdog.enabled, false);
+  assert.equal(store.getProject(projectId).watchdog.sessionId, wdSessionId, 'sessionId must stay persisted for reuse');
+  const afterStopWait = await service.agentTool({ action: 'watchdog_wait', projectId, afterSeq: 9999, timeoutSeconds: 5 }, wdExec);
+  assert.equal(afterStopWait.shouldStopWatching, true);
+});
+
+test('WDOG-4: normalizeWatchdogOptions and assembled client.js payload contract', async () => {
+  assert.deepEqual(normalizeWatchdogOptions(false), { enabled: false, model: null, wrapUpMinutes: 30 });
+  assert.deepEqual(normalizeWatchdogOptions({ enabled: true, wrapUpMinutes: 20, model: { provider: 'p', model: 'm', reasoningEffort: 'high' } }), {
+    enabled: true,
+    model: { provider: 'p', model: 'm', reasoningEffort: 'high' },
+    wrapUpMinutes: 20,
+  });
+  assert.throws(
+    () => normalizeWatchdogOptions({ enabled: true, model: { provider: 'only-provider' } }),
+    (err) => err?.code === 'bad_request',
+  );
+
+  // Verify client.js includes the Watchdog UI controls & i18n keys.
+  const clientBundle = await readFile(new URL('../client.js', import.meta.url), 'utf8');
+  for (const needle of [
+    'autonomous-watchdog-enabled',
+    'autonomous-watchdog-provider',
+    'autonomous-watchdog-wrapup',
+    'autonomous-open-watchdog',
+    'autonomous-switch-watchdog-model',
+    'watchdog.update_model',
+    'ws.auto.autonomous.watchdog.enable',
+  ]) {
+    assert.ok(clientBundle.includes(needle), `client.js bundle missing expected watchdog token: ${needle}`);
+  }
+
+  // Verify presets.patch.yml uses event-driven + 10-minute check persona (no 45s spin loop).
+  const presetsYml = await readFile(new URL('../presets.patch.yml', import.meta.url), 'utf8');
+  assert.ok(!presetsYml.includes('timeoutSeconds: 45'), 'preset-lab-watchdog must not instruct 45s busy-looping');
+  assert.match(presetsYml, /END YOUR TURN/);
+  assert.match(presetsYml, /10 minutes/);
+});
+
+test('WDOG-5: real-DSH runtime edge cases (agent.status running/inbox guard, cancel_node delegate, conflicting binding fail-closed, concurrent resume race)', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const ctx = makeFakeDshCtx();
+  const projectId = 'p-live-dsh';
+  await store.saveProject({
+    id: projectId,
+    name: 'Live DSH Edge Cases',
+    brief: 'Verify real DSH contracts',
+    mode: 'manual',
+    revision: 1,
+    repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    config: normalizeConfig({
+      executionMode: 'local',
+      resourcePools: { gpu: 1 },
+      models: { default: { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' } },
+      auto: { maxWallClockMs: 2 * 60 * 60_000 },
+    }),
+  });
+  await store.saveNode(projectId, {
+    id: 'n-stuck',
+    projectId,
+    rev: 1,
+    status: 'running',
+    title: 'Hung worker',
+    prompt: 'optimize',
+    execution: DEFAULT_EXEC,
+    needs: { gpu: 1 },
+    timeboxMs: 30 * 60_000,
+    git: { baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: Date.now() - 60_000, startedAt: Date.now() - 60_000 },
+  });
+  kernel.load(projectId);
+
+  const cancelled = [];
+  const auto = createAutoController({
+    store,
+    kernel,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+  });
+  t.after(() => auto.dispose());
+
+  const service = createLabService({
+    ctx,
+    store,
+    git: {},
+    runtime: {
+      cancel: async (pid, nid) => {
+        cancelled.push({ pid, nid });
+        return { cancelled: true, nodeId: nid };
+      },
+      start: async () => ({}),
+    },
+    transcript: { read: async () => ({ events: [] }) },
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+    auto,
+    kernel,
+  });
+  t.after(() => service.disposeWatchdogSupervisor());
+
+  const started = await service.autoStart(projectId, {
+    strategy: 'autonomous',
+    autonomy: { goal: 'Test live DSH', goalPolicy: 'optimize' },
+    watchdog: { enabled: true, wrapUpMinutes: 30 },
+  });
+  const sid = started.watchdog.sessionId;
+  const liveAgent = ctx.liveAgents.get(sid);
+
+  // 1. Conflicting header watchdogProjectId vs authoritative Host store binding fails closed.
+  const conflictExec = {
+    agent: {
+      id: sid,
+      session: {
+        id: sid,
+        header: { version: 4, id: sid, agentPreset: WATCHDOG_PRESET, watchdogProjectId: 'p-wrong' },
+      },
+    },
+  };
+  assert.equal(watchdogBoundProjectId(conflictExec, service.watchdogProjectIdForSession), null);
+  const conflictVerdict = authorizeWatchdogRequest(
+    actorFromToolExecution(conflictExec),
+    { action: 'watchdog_wait', projectId },
+    conflictExec,
+    { resolveBoundProjectId: service.watchdogProjectIdForSession },
+  );
+  assert.equal(conflictVerdict.ok, false);
+  assert.equal(conflictVerdict.code, 'forbidden_project');
+
+  // 2. Watchdog can cancel a stuck node in its bound project through metainfer_lab (and still cannot delete_project).
+  let registeredTool = null;
+  registerAgentTool({ tools: { register(def) { registeredTool = def; return () => {}; } } }, service);
+  const cancelRes = JSON.parse((await registeredTool.execute(
+    { action: 'cancel_node', projectId, nodeId: 'n-stuck' },
+    { agent: liveAgent },
+  )).result);
+  assert.equal(cancelRes.cancelled, true);
+  assert.deepEqual(cancelled, [{ pid: projectId, nid: 'n-stuck' }]);
+  const deleteRes = JSON.parse((await registeredTool.execute(
+    { action: 'delete_project', projectId },
+    { agent: liveAgent },
+  )).result);
+  assert.equal(deleteRes.error?.code, 'forbidden_action');
+
+  // 3. Companion supervisor respects official DSH `agent.status === 'running'` and `agent.inbox.nextTurn`!
+  const wdMgr = createWatchdogManager({
+    ctx,
+    store,
+    kernel,
+    auto,
+    requireProject: (pid) => store.getProject(pid),
+    commitProjectFields: async (pid, fields) => {
+      await kernel.executor.commit(pid, {
+        actor: { kind: 'system', id: 'test' },
+        causeId: `wd-edge:${Date.now()}`,
+        mutations: [{ op: 'project.update', set: fields }],
+      });
+    },
+    observerSnapshot: () => ({}),
+    waitForEvents: async () => ({ events: [], next: 0, cursor: 0, timedOut: true }),
+    tickIntervalMs: 0,
+    reengageIdleMs: 1_000,
+  });
+  t.after(() => wdMgr.dispose());
+
+  const msgCountBefore = liveAgent.messages.length;
+  liveAgent.status = 'running';
+  assert.equal(service.getWatchdog(projectId).running, true);
+  await wdMgr.tick(Date.now() + 60_000);
+  assert.equal(liveAgent.messages.length, msgCountBefore, 'must not nudge while agent.status === running');
+
+  liveAgent.status = 'idle';
+  liveAgent.inbox.nextTurn.push({ id: 'queued-1' });
+  await wdMgr.tick(Date.now() + 120_000);
+  assert.equal(liveAgent.messages.length, msgCountBefore, 'must not nudge while inbox already has pending turns');
+
+  liveAgent.inbox.nextTurn.length = 0;
+  await wdMgr.tick(Date.now() + 180_000);
+  assert.equal(liveAgent.messages.length, msgCountBefore + 1, 'must re-engage once truly idle with empty inbox');
+
+  // 4. Concurrent resume race (SessionAlreadyOwnedError while another handler just published liveAgent) reuses liveAgent without splitting sessions.
+  const origResume = ctx.agents.resume;
+  ctx.evictLive(sid);
+  const createdBeforeRace = ctx.createdSpecs.length;
+  ctx.agents.resume = async () => {
+    // Simulate dsh-api-session-controller finishing its concurrent resume right as our call races.
+    ctx.liveAgents.set(sid, liveAgent);
+    const err = new Error('session already owned');
+    err.name = 'SessionAlreadyOwnedError';
+    throw err;
+  };
+  try {
+    const ensured = await wdMgr.ensureWatchdogSession(projectId);
+    assert.equal(ensured.reused, true);
+    assert.equal(ensured.sessionId, sid);
+    assert.equal(ctx.createdSpecs.length, createdBeforeRace, 'must reuse raced live agent instead of creating a duplicate session');
+  } finally {
+    ctx.agents.resume = origResume;
+  }
+});
+
+test('WDOG-6: event-driven problem push + 10-minute periodic check + heartbeat filtering (zero idle token burn)', async (t) => {
+  assert.equal(WATCHDOG_DEFAULT_CHECK_INTERVAL_MINUTES, 10);
+  assert.equal(WATCHDOG_CHECK_INTERVAL_MS, 10 * 60_000);
+  assert.equal(WATCHDOG_WAIT_DEFAULT_SECONDS, 0);
+
+  // Heartbeat / background churn must be ignored; real issues must pass through.
+  assert.equal(isSignificantWatchdogEvent({ type: 'node/activity' }), false);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/cache_pruned' }), false);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/waiting', data: { reason: 'capacityFull' } }), false);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/waiting', data: { reason: 'awaitingConfirmation' } }), true);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/paused' }), true);
+  assert.equal(isSignificantWatchdogEvent({ type: 'node/failed' }), true);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/watchdog_wrapup' }), true);
+
+  const { root, store, kernel } = await makeStore(t);
+  const ctx = makeFakeDshCtx();
+  const projectId = 'p-10m-event';
+  await store.saveProject({
+    id: projectId,
+    name: 'Conv Opt 10m',
+    brief: 'Optimize CPU conv',
+    mode: 'manual',
+    revision: 1,
+    repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 10 },
+    config: normalizeConfig({
+      executionMode: 'local',
+      resourcePools: {},
+      models: { default: { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' } },
+      auto: { maxWallClockMs: 24 * 60 * 60_000 },
+    }),
+  });
+  await store.saveNode(projectId, {
+    id: 'n-run',
+    projectId,
+    rev: 1,
+    status: 'running',
+    title: 'Active CPU conv',
+    prompt: 'optimize',
+    execution: DEFAULT_EXEC,
+    needs: {},
+    timeboxMs: 30 * 60_000,
+    git: { baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: Date.now() - 60_000, startedAt: Date.now() - 60_000 },
+  });
+  kernel.load(projectId);
+
+  const auto = createAutoController({
+    store,
+    kernel,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+  });
+  t.after(() => auto.dispose());
+
+  let fakeObserverSnap = { stalled: [], starving: [] };
+  let waitCalls = 0;
+  const wdMgr = createWatchdogManager({
+    ctx,
+    store,
+    kernel,
+    auto,
+    requireProject: (pid) => store.getProject(pid),
+    commitProjectFields: async (pid, fields) => {
+      await kernel.executor.commit(pid, {
+        actor: { kind: 'system', id: 'test' },
+        causeId: `wd-10m:${Date.now()}`,
+        mutations: [{ op: 'project.update', set: fields }],
+      });
+    },
+    observerSnapshot: () => fakeObserverSnap,
+    waitForEvents: async (_pid, { after, timeoutMs }) => {
+      waitCalls += 1;
+      // First call simulates a routine 15s node/activity heartbeat; second call times out cleanly.
+      if (timeoutMs > 0 && waitCalls === 1) {
+        return { events: [{ seq: (after ?? 0) + 1, type: 'node/activity' }], next: (after ?? 0) + 1, cursor: (after ?? 0) + 1, timedOut: false, escalation: null };
+      }
+      if (timeoutMs === 0) {
+        return { events: [{ seq: 10, type: 'node/activity' }], next: 10, cursor: 10, timedOut: false, escalation: null };
+      }
+      return { events: [], next: (after ?? 0) + 1, cursor: (after ?? 0) + 1, timedOut: true, escalation: null };
+    },
+    tickIntervalMs: 0,
+  });
+  t.after(() => wdMgr.dispose());
+
+  await auto.start(projectId, { strategy: 'autonomous', autonomy: { goal: 'Speed up conv', goalPolicy: 'optimize' } });
+  const started = await wdMgr.startWatchdog(projectId, { enabled: true, wrapUpMinutes: 30 });
+  const liveAgent = ctx.liveAgents.get(started.sessionId);
+
+  // Mission prompt instructs one-shot check + sleep (never timeoutSeconds: 45 busy-loop).
+  const initialPrompt = liveAgent.messages[0].content[0].text;
+  assert.ok(!initialPrompt.includes('timeoutSeconds: 45'), 'mission prompt must not instruct 45s loop');
+  assert.match(initialPrompt, /立刻结束本轮回复进入休眠/);
+  assert.match(initialPrompt, /10 分钟/);
+
+  // Default watchdog_wait is instant snapshot, strips node/activity, recommends sleeping.
+  const snap = await wdMgr.watchdogWait(projectId, { afterSeq: 0 });
+  assert.equal(snap.ok, true);
+  assert.equal(snap.timedOut, false);
+  assert.equal(snap.events.length, 0, 'routine node/activity heartbeats must be filtered out');
+  assert.equal(snap.checkIntervalMinutes, 10);
+  assert.equal(snap.sleepRecommended, true);
+  assert.match(snap.pollingHint, /End your turn now/);
+
+  // Even explicit blocking watchdog_wait(timeoutSeconds: 1) skips node/activity heartbeats instead of waking early.
+  waitCalls = 0;
+  const blocked = await wdMgr.watchdogWait(projectId, { afterSeq: 10, timeoutSeconds: 1 });
+  assert.equal(blocked.timedOut, true, 'must skip routine node/activity heartbeat instead of returning early');
+  assert.equal(blocked.events.length, 0);
+  assert.equal(waitCalls, 2);
+
+  // 10-minute cadence: silent at +2m and +9m59s, wakes at +10m01s!
+  const t0 = Date.now();
+  const baseCount = liveAgent.messages.length;
+  await wdMgr.tick(t0 + 2 * 60_000);
+  await wdMgr.tick(t0 + 9 * 60_000 + 59_000);
+  assert.equal(liveAgent.messages.length, baseCount, 'must stay silent before 10-minute interval elapses');
+
+  await wdMgr.tick(t0 + 10 * 60_000 + 1_000);
+  assert.equal(liveAgent.messages.length, baseCount + 1, 'must fire routine check after 10 minutes');
+  assert.match(liveAgent.messages.at(-1).content[0].text, /定时巡检（每 10 分钟）/);
+
+  // Recent human chat inside the Watchdog session resets the 10-minute quiet clock.
+  const tChat = t0 + 15 * 60_000;
+  liveAgent.session.seq = 5;
+  liveAgent.session.eventAt = (idx) => (idx === 4 ? { time: tChat } : null);
+  const countAfter10m = liveAgent.messages.length;
+  await wdMgr.tick(tChat + 7 * 60_000); // only 7m after human chat (12m after Host prompt)
+  assert.equal(liveAgent.messages.length, countAfter10m, 'must count 10m from latest Watchdog/user conversation activity');
+  await wdMgr.tick(tChat + 10 * 60_000 + 1_000);
+  assert.equal(liveAgent.messages.length, countAfter10m + 1);
+
+  // Instant event-driven problem push during quiet interval (deduped once per issue!):
+  // 1) New pending proposal appears 1m after last check -> wakes immediately, does not re-spam.
+  const tQuiet = tChat + 11 * 60_000;
+  const countBeforeIssue = liveAgent.messages.length;
+  await store.saveNode(projectId, {
+    id: 'n-prop-1',
+    projectId,
+    rev: 1,
+    status: 'proposed',
+    title: 'Risky rewrite',
+    prompt: 'rewrite',
+    execution: DEFAULT_EXEC,
+    needs: {},
+    git: { baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: tQuiet },
+  });
+  await wdMgr.tick(tQuiet);
+  assert.equal(liveAgent.messages.length, countBeforeIssue + 1, 'pending proposal must wake Watchdog immediately');
+  assert.match(liveAgent.messages.at(-1).content[0].text, /异常反馈提醒/);
+  assert.match(liveAgent.messages.at(-1).content[0].text, /n-prop-1/);
+  await wdMgr.tick(tQuiet + 30_000);
+  assert.equal(liveAgent.messages.length, countBeforeIssue + 1, 'same pending proposal must not spam every 15s');
+
+  // 2) Observer stall wakes immediately even inside quiet interval!
+  fakeObserverSnap = { stalled: [{ nodeId: 'n-run' }], starving: [] };
+  await wdMgr.tick(tQuiet + 45_000);
+  assert.equal(liveAgent.messages.length, countBeforeIssue + 2, 'stalled node must wake Watchdog immediately');
+  assert.match(liveAgent.messages.at(-1).content[0].text, /卡死/);
+  await wdMgr.tick(tQuiet + 60_000);
+  assert.equal(liveAgent.messages.length, countBeforeIssue + 2, 'same stalled node must not re-spam');
+});

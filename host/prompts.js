@@ -41,9 +41,12 @@ export const WORKER_RULES = `- You execute exactly one experiment node and then 
   (e.g. docker run/exec, python daemons, vLLM), and leave no background service running.
   A leftover service blocks the next node on the same machines. Record what you stopped in the report.
 - Finish by calling structured_output exactly once with the report schema.
-- The report \`summary\` field must be at most 500 characters. Put evidence, numbers
-  and narrative detail in \`changes\` / \`metrics\` / \`reproduce\`; a longer summary
-  is rejected by the Host. The Host derives the 300-character headline, not you.`;
+- The report \`summary\` field must be at most 1200 characters. Put verified technical
+  details (ISA/hardware facts, tile/kernel configs, timing numbers, root causes, and
+  disproved hypotheses) in \`changes\` / \`metrics\` / \`next\` / \`risks\` / \`reproduce\` so
+  successor nodes inherit actionable findings instead of repeating dead ends. A summary
+  longer than 1200 characters is truncated by the Host. The Host derives the
+  300-character headline, not you.`;
 
 /**
  * Build concrete on-demand GPU instructions bound to the node's real projectId,

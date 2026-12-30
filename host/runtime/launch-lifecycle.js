@@ -171,22 +171,88 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
       }
     }
   }
-  function ancestorSummaries(projectId, parentId, depth = 2) {
+  function summarizeAncestorNode(parent, { isMergeParent = false } = {}) {
+    const report = parent?.report && typeof parent.report === 'object' ? parent.report : null;
+    const rawSummary = typeof report?.summary === 'string' && report.summary.trim()
+      ? report.summary.trim()
+      : (parent?.reportText ?? '').trim().slice(0, 600);
+    const metrics = Array.isArray(report?.metrics)
+      ? report.metrics
+        .filter((item) => item && typeof item.name === 'string' && item.name.trim())
+        .slice(0, 8)
+        .map((item) => `${item.name.trim()}=${String(item.value ?? '').trim()}${item.unit ? ` ${String(item.unit).trim()}` : ''}`)
+      : [];
+    const pickList = (list, maxItems, maxChars = 220) => (Array.isArray(list)
+      ? list
+        .filter((item) => typeof item === 'string' && item.trim())
+        .slice(0, maxItems)
+        .map((item) => item.trim().slice(0, maxChars))
+      : []);
+    return {
+      id: parent.id,
+      title: parent.title,
+      status: parent.status ?? null,
+      summary: rawSummary,
+      headCommit: parent.git?.headCommit ?? null,
+      metrics,
+      changes: pickList(report?.changes, 5),
+      next: pickList(report?.next, 3),
+      risks: pickList(report?.risks, 3),
+      blockers: pickList(report?.blockers, 3),
+      isMergeParent,
+    };
+  }
+
+  function ancestorSummaries(projectId, nodeOrParentId, depth = 4) {
     const out = [];
-    let cursor = parentId;
+    const visited = new Set();
+    const startNode = nodeOrParentId && typeof nodeOrParentId === 'object' ? nodeOrParentId : null;
+    let cursor = startNode ? startNode.parentId : nodeOrParentId;
     let guard = 0;
-    while (cursor && guard < depth) {
+    while (cursor && guard < depth && !visited.has(cursor)) {
+      visited.add(cursor);
       const parent = store.getNode(projectId, cursor);
       if (!parent) break;
-      out.push({
-        title: parent.title,
-        summary: parent.report?.summary ?? (parent.reportText ?? '').slice(0, 400),
-        headCommit: parent.git?.headCommit ?? null,
-      });
+      out.push(summarizeAncestorNode(parent));
       cursor = parent.parentId;
       guard += 1;
     }
+    const extraParentIds = Array.isArray(startNode?.parentIds)
+      ? startNode.parentIds.filter((id) => typeof id === 'string' && id && !visited.has(id))
+      : [];
+    for (const extraId of extraParentIds.slice(0, 4)) {
+      visited.add(extraId);
+      const extraParent = store.getNode(projectId, extraId);
+      if (!extraParent) continue;
+      out.push(summarizeAncestorNode(extraParent, { isMergeParent: true }));
+    }
     return out;
+  }
+
+  function formatAncestorContext(ancestors, maxTotalChars = 6_000) {
+    if (!Array.isArray(ancestors) || ancestors.length === 0) return '';
+    const blocks = [];
+    let used = 0;
+    for (let index = 0; index < ancestors.length; index += 1) {
+      const item = ancestors[index];
+      const tag = item.isMergeParent ? ', merge-parent' : '';
+      const header = `${index + 1}. [${item.id}${item.status ? `, ${item.status}` : ''}${tag} @ ${item.headCommit ?? 'n/a'}] ${item.title}`;
+      const lines = [header, `   Summary: ${item.summary || '(no report)'}`];
+      if (item.metrics.length > 0) lines.push(`   Metrics: ${item.metrics.join('; ')}`);
+      if (item.changes.length > 0) lines.push(`   Changes: ${item.changes.join(' | ')}`);
+      if (item.next.length > 0) lines.push(`   Next: ${item.next.join(' | ')}`);
+      const caveats = [...item.risks, ...item.blockers].slice(0, 4);
+      if (caveats.length > 0) lines.push(`   Risks/Blockers: ${caveats.join(' | ')}`);
+      const block = lines.join('\n');
+      if (used > 0 && used + block.length + 1 > maxTotalChars) {
+        const remaining = maxTotalChars - used - 4;
+        if (remaining > 80) blocks.push(`${block.slice(0, remaining)}...`);
+        break;
+      }
+      blocks.push(block);
+      used += block.length + 1;
+    }
+    return blocks.join('\n');
   }
 
   function workerPrompt(project, node, selection, remotePrompt = '', external = false) {
@@ -226,9 +292,8 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
       : onDemandActive
         ? `- Resources: thinking/coding session holds gpu=0 (on-demand GPU mode); on-demand GPU budget via \`gpu_job_run\`: up to ${effectiveOnDemandGpuCap} GPU${effectiveOnDemandGpuCap === 1 ? '' : 's'}${requestedGpu > 0 ? ` (requestedGpu=${requestedGpu})` : ''}${nonGpuNeeds ? `; other needs: ${nonGpuNeeds}` : ''}. Do not run GPU workloads directly in your shell or exceed this budget.`
         : `- Resources requested: ${needs}. Do not launch work beyond these.`;
-    const ancestors = ancestorSummaries(project.id, node.parentId)
-      .map((item, index) => `${index + 1}. ${item.title} — ${item.summary || '(no report)'} @ ${item.headCommit ?? 'n/a'}`)
-      .join('\n');
+    const ancestorList = ancestorSummaries(project.id, node);
+    const ancestors = formatAncestorContext(ancestorList);
     const deviceRestricted = Boolean(node.lease?.devicePolicy || project.config?.devicePolicy);
     const baseRules = deviceRestricted
       ? WORKER_RULES.replace(
@@ -264,7 +329,12 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
       node.successCriteria || "The task's code/data/artifacts are written into the working directory and are reproducible.",
       '',
       '# Reference: ancestor experiments (titles are labels; the reports carry the findings)',
-      ancestors || '(this is the root experiment)',
+      ...(ancestors
+        ? [
+            'Treat ancestor reports as working notes, not infallible ground truth: if an ancestor claims a hardware instruction, compiler feature, or optimization path is "unsupported" or "impossible" without direct empirical proof (e.g., ISA/disassembly check or minimal microbenchmark), re-verify it directly on the target device instead of inheriting the assumption.',
+            ancestors,
+          ]
+        : ['(this is the root experiment)']),
       '',
       '# Constraints',
       resourceConstraintLine,

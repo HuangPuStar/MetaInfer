@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_GC_PROMPT } from './prompts.js';
 import { assertModelSchema } from './schema-check.js';
 import { startActivation } from './subagent-compat.js';
-import { resolveModelSelection, validateModelSelection, costOfUsage } from './models.js';
+import { resolveModelSelection, capControlRoleEffort, validateModelSelection, costOfUsage } from './models.js';
 import { isAutoSpendBudgetExhausted, isAutonomousRunCurrent } from './dispatch/project-request.js';
 import { installControlRoleToolPolicy } from './experts/role-tool-policy.js';
 
@@ -220,7 +220,11 @@ export function createGcRunner({ ctx, store, orchestrator, kernel, start = start
       // spawn (worker, merge, dashboard) passes them; gc did not, so every
       // postmortem died in 1-8s with "gc stopped: error" and was never noticed
       // because the breaker only counts planning roles (bug #27, reported by 08).
-      const resolvedSelection = resolveModelSelection(ctx, project, null, 'gc');
+      const resolvedSelection = capControlRoleEffort(
+        project,
+        'gc',
+        resolveModelSelection(ctx, project, null, 'gc'),
+      );
       const selection = resolvedSelection.provider && resolvedSelection.model && ctx.llm
         ? await validateModelSelection(ctx, project, resolvedSelection)
         : resolvedSelection;

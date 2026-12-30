@@ -12,7 +12,8 @@ import { isDeferredNode, isNonBlockingSuccessor, runnableQueue, runnableSummary 
 import { isLaunchFailureHold } from './reconcile.js';
 import { createLowWaterPlanner, planningConfigOf } from './dispatch/low-water.js';
 import { isDeviceWait } from './dispatch/host-admission.js';
-import { roleTimeoutMs } from './orchestrator.js';
+import { isEmptyPollCycle, roleTimeoutMs } from './orchestrator.js';
+import { branchEventKey } from './experts/hierarchy.js';
 import { anyFits, capacityOf, nodeFits } from './kernel/capacity.js';
 import { archiveStaleDeferredOverflow, archiveConfigDriftedProposals, sweepExpiredGovernanceGates } from './experts/autonomous-hygiene.js';
 import { autoPruneTerminalCaches, autoPruneTerminalArtifacts } from './lab/disk-safety.js';
@@ -56,7 +57,11 @@ function quotaFailureOf(code, text) {
 }
 
 /** Short-lived RPM/TPM rate limits should backoff briefly instead of freezing until midnight. */
-const TRANSIENT_LEAD_FORMAT_CODES = new Set(['missing_structured_output']);
+const TRANSIENT_LEAD_FORMAT_CODES = new Set(['missing_structured_output', 'invalid_json']);
+
+function isNonCountedPersistedCycle(cycle) {
+  return Boolean(cycle && (cycle.emptyPoll === true || cycle.budgetCounted === false));
+}
 
 function rateLimitFailureOf(code, text) {
   if (quotaFailureOf(code, text)) return false;
@@ -345,7 +350,10 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         // Legacy maxCycles resumes reused startedAt, but retained lastCycleAt.
         // Without that checkpoint, subtract the count already in the snapshot.
         const finished = (store.listCycles?.(projectId, Infinity) ?? []).filter((cycle) =>
-          cycle.autoGeneration === state.startedAt && Number.isFinite(cycle.endedAt) && cycle.endedAt > state.lastCycleAt);
+          cycle.autoGeneration === state.startedAt
+          && Number.isFinite(cycle.endedAt)
+          && cycle.endedAt > state.lastCycleAt
+          && !isNonCountedPersistedCycle(cycle));
         const missing = Math.max(0, finished.length - (state.lastCycleAt ? 0 : state.cycles));
         state.cycles += missing;
         state.cyclesTotal += missing;
@@ -612,6 +620,11 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       ],
     });
     if (result.ok !== true) throw new LabError(result.code ?? 'commit_failed', result.message ?? 'auto event commit failed', 500);
+    for (const listener of autoEventListeners) {
+      Promise.resolve()
+        .then(() => listener({ projectId: project.id, type, data, status: statusOf(project.id) }))
+        .catch((fault) => reportFault('auto.eventListener', fault));
+    }
   }
 
   async function pause(projectId, reason, detail = null) {
@@ -957,6 +970,78 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     });
   }
 
+  const autoEventListeners = new Set();
+
+  function onEvent(listener) {
+    if (typeof listener !== 'function') return () => {};
+    autoEventListeners.add(listener);
+    return () => { autoEventListeners.delete(listener); };
+  }
+
+  function wallBudgetStatus(projectId, now = Date.now()) {
+    const project = projectOf(projectId);
+    const state = stateOf(projectId);
+    return wallBudgetOf(project, state, now);
+  }
+
+  async function setWatchdogGuidance(projectId, { guidance = undefined, wrapUp = undefined, by = 'watchdog' } = {}) {
+    const project = projectOf(projectId);
+    if (!project) throw new LabError('project_not_found', `unknown project: ${projectId}`, 404);
+    const state = stateOf(projectId);
+    if (!state.autonomy) {
+      throw new LabError('auto_not_autonomous', 'Watchdog guidance requires autonomous mode state on this project', 409);
+    }
+    const prev = state.autonomy.watchdogGuidance && typeof state.autonomy.watchdogGuidance === 'object'
+      ? state.autonomy.watchdogGuidance
+      : null;
+    const nextText = guidance !== undefined
+      ? String(guidance ?? '').trim().slice(0, 1500)
+      : (prev?.text ?? '');
+    const nextWrapUp = typeof wrapUp === 'boolean' ? wrapUp : (prev?.wrapUp === true);
+    const now = Date.now();
+    const nextGuidance = (nextText || nextWrapUp)
+      ? {
+          text: nextText,
+          wrapUp: nextWrapUp,
+          updatedAt: now,
+          by: typeof by === 'string' && by.trim() ? by.trim().slice(0, 80) : 'watchdog',
+        }
+      : null;
+    state.autonomy.watchdogGuidance = nextGuidance;
+    if (nextText) {
+      state.autonomy.lastDecision = nextText.slice(0, 500);
+      state.autonomy.lastAction = nextWrapUp ? `[收尾] ${nextText.slice(0, 200)}` : nextText.slice(0, 200);
+      state.autonomy.pendingDecisionFollowUp = {
+        id: `wd-guidance:${state.startedAt ?? 0}:${now}`,
+        generation: state.startedAt ?? 0,
+        attempt: 0,
+        at: now,
+      };
+      state.planSkipUntil = 0;
+    }
+    await saveEvent(project, 'auto/watchdog_guidance', {
+      wrapUp: nextWrapUp,
+      guidance: nextText,
+      cleared: nextGuidance === null,
+      by: nextGuidance?.by ?? by,
+    });
+    if (state.status === 'running' && nextText) {
+      tickOne(projectId).catch((fault) => reportFault('auto.setWatchdogGuidance', fault));
+    }
+    return { ok: true, projectId, watchdogGuidance: nextGuidance, auto: statusOf(projectId) };
+  }
+
+  function wallBudgetOf(project, state, now = Date.now()) {
+    const rawMax = project?.config?.auto?.maxWallClockMs;
+    const configured = Number.isFinite(Number(rawMax)) && Number(rawMax) > 0;
+    if (!configured) return { configured: false };
+    const maxWallClockMs = Number(rawMax);
+    const elapsedWallMs = currentWindowWallMs(state, now);
+    const remainingWallMs = Math.max(0, maxWallClockMs - elapsedWallMs);
+    const remainingRatio = maxWallClockMs > 0 ? Math.max(0, Math.min(1, remainingWallMs / maxWallClockMs)) : 0;
+    return { configured: true, maxWallClockMs, elapsedWallMs, remainingWallMs, remainingRatio };
+  }
+
   const autonomyDriver = createAutonomyDriver({
     store,
     orchestrator,
@@ -966,6 +1051,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     ensureBudget: checkBudgetOrAdvancePhase,
     handleProviderBackoff,
     reviewTimeoutMs,
+    wallBudgetOf,
     deferNode: deferNodeForRecovery,
   });
 
@@ -1491,10 +1577,11 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     return false;
   }
 
-  /** Called after user actions (approve/reject/resume) to avoid waiting a full tick. */
+  /** Called after user actions (approve/reject/resume) or node completion to avoid waiting a full tick. */
   function notifyChange(projectId) {
     if (disposed) return;
     const state = stateOf(projectId);
+    state.planSkipUntil = 0;
     if (state.status === 'waiting') {
       wakeFromWaiting(state, Date.now());
     }
@@ -1511,11 +1598,17 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       for (const id of ids) children.add(id);
     }
     const pendingParents = new Set(nodes.filter((node) => node.status === 'proposed').map((node) => node.parentId));
+    const reviewedEvents = new Set(
+      (Array.isArray(project?.branchReviews) ? project.branchReviews : [])
+        .map((row) => row?.eventKey)
+        .filter(Boolean),
+    );
     return nodes.filter((node) => {
       if (node.kind === 'gpu_job') return false;
       if (node.status !== 'completed') return false;
       if (children.has(node.id)) return false;
       if (pendingParents.has(node.id)) return false;
+      if (reviewedEvents.has(branchEventKey(node))) return false;
       return (node.review?.reviewedHeadCommit ?? null) !== (node.git?.headCommit ?? null);
     });
   }
@@ -1844,7 +1937,11 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         && state.autonomy?.pendingDecisionFollowUp?.generation === autoGeneration
         ? state.autonomy.pendingDecisionFollowUp
         : null;
-      const hasCandidateDemand = (pendingCandidates > 0 || blockedCandidates > 0)
+      const needsBlockedExplanation = blockedCandidates > 0
+        && pendingCandidates === 0
+        && running.length === 0
+        && !/blocked/i.test(String(state.lastPlanSkip ?? ''));
+      const hasCandidateDemand = (pendingCandidates > 0 || needsBlockedExplanation)
         && (capacity.canStart || running.length === 0);
       const shouldPlan = !wipFull && (actionables.length > 0 || trigger.trigger || empty || hasCandidateDemand || Boolean(pendingDecisionFollowUp));
 
@@ -1979,14 +2076,54 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
           state.autonomy.pendingDecisionFollowUp = null;
         }
         if (!current()) return;
-        state.cycles += 1;
-        state.cyclesTotal = (state.cyclesTotal ?? 0) + 1;
         state.lastCycleAt = Date.now();
         planner.endPlanning({ created: result.created.length, started: result.started.length });
         planningStarted = false;
       const progress = result.created.length + result.started.length;
+      const emptyPoll = progress === 0 && isEmptyPollCycle(result.cycle);
       const leadFailure = leadFailureInCycle(result.cycle);
       const lead = result.cycle?.lead;
+      const throttle = progress === 0 ? throttleOfCycle(result.cycle) : null;
+      const quotaErrorEarly = (Array.isArray(result.errors) ? result.errors : []).find((text) => quotaFailureOf(null, text));
+      const rateErrorEarly = (Array.isArray(result.errors) ? result.errors : []).find((text) => rateLimitFailureOf(null, text));
+      // Pre-evaluate lead failure retryability so retryable format/transport
+      // failures (e.g. malformed JSON retries) and 0.01s empty polls never
+      // burn the maxCycles budget.
+      let leadFailureMeta = null;
+      if (leadFailure) {
+        const failedLeadRun = result.cycle?.leadRunId && typeof store.getRun === 'function'
+          ? store.getRun(projectId, result.cycle.leadRunId)
+          : null;
+        const leadFailureRecord = result.cycle?.leadFailure ?? null;
+        const errorText = result.errors.find((error) => /^lead\b/.test(String(error)))
+          ?? (failedLeadRun?.failureSummary ? `lead: ${failedLeadRun.failureSummary}` : null)
+          ?? 'lead failed';
+        const rawErrorCode = leadFailureRecord?.errorCode ?? failedLeadRun?.errorCode ?? null;
+        const streak = (state.leadFailureStreak ?? 0) + 1;
+        const transientFormatRetryable = TRANSIENT_LEAD_FORMAT_CODES.has(String(rawErrorCode ?? '')) && streak <= 2;
+        const baseRetryable = leadFailureRecord?.retryable
+          ?? failedLeadRun?.retryable
+          ?? leadFailureRetryable(errorText);
+        const retryable = baseRetryable || transientFormatRetryable;
+        leadFailureMeta = {
+          errorText,
+          rawErrorCode,
+          streak,
+          retryable,
+          errorDetail: leadFailureRecord?.errorDetail ?? failedLeadRun?.errorDetail ?? null,
+        };
+      }
+      const countsTowardBudget = !emptyPoll
+        && !throttle
+        && !quotaErrorEarly
+        && !rateErrorEarly
+        && !(leadFailureMeta && leadFailureMeta.retryable);
+      if (countsTowardBudget) {
+        state.cycles += 1;
+        state.cyclesTotal = (state.cyclesTotal ?? 0) + 1;
+      } else if (throttle) {
+        state.cyclesTotal = (state.cyclesTotal ?? 0) + 1;
+      }
       if (!leadFailure && lead?.needUserDecision === true) {
         // Re-read after planning/dispatch. A user decision must not stop work already in flight.
         const live = store.listNodes(projectId);
@@ -1999,12 +2136,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
           return pause(projectId, 'needUserDecision', { note });
         }
       }
-      const throttle = progress === 0 ? throttleOfCycle(result.cycle) : null;
-      const quotaErrorEarly = (Array.isArray(result.errors) ? result.errors : []).find((text) => quotaFailureOf(null, text));
-      const rateErrorEarly = (Array.isArray(result.errors) ? result.errors : []).find((text) => rateLimitFailureOf(null, text));
       // Round 41: a throttled or rate-limited proposal is not an idle planner.
-      // Keep idleStreak untouched and defer resetting throttledStreak until we
-      // know this cycle was genuinely non-rate-limited (after the handlers below).
+      // Empty deterministic polls while work is in flight also back off right
+      // away instead of burning 3 no-op cycles every cooldown window.
       if (throttle) {
         state.throttledStreak = (state.throttledStreak ?? 0) + 1;
       } else if (progress > 0) {
@@ -2014,6 +2148,16 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         state.resumeAt = 0;
         state.quotaRemaining = null;
         state.quotaLimit = null;
+      } else if (emptyPoll) {
+        const liveAfterPoll = store.listNodes(projectId);
+        const workInFlight = liveAfterPoll.some((node) => node.kind !== 'gpu_job' && node.status === 'running')
+          || runnableQueue(liveAfterPoll, Date.now()).length > 0;
+        if (workInFlight) {
+          state.idleStreak = 0;
+          state.planSkipUntil = Date.now() + 60_000;
+        } else if (!leadFailure && !quotaErrorEarly && !rateErrorEarly) {
+          state.idleStreak += 1;
+        }
       } else if (!leadFailure && !quotaErrorEarly && !rateErrorEarly) {
         state.idleStreak += 1;
       }
@@ -2051,7 +2195,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       }
       // Any quota error (lead or worker) pauses until the provider reset instead
       // of tripping the generic error breaker.
-      const quotaError = (Array.isArray(result.errors) ? result.errors : []).find((text) => quotaFailureOf(null, text));
+      const quotaError = quotaErrorEarly;
       if (quotaError) {
         const resumeAt = nextLocalMidnight();
         state.resumeAt = resumeAt;
@@ -2060,7 +2204,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         state.lastPlanSkip = state.lastThrottle.skipReason;
         return pause(projectId, 'quota_backoff');
       }
-      const rateError = (Array.isArray(result.errors) ? result.errors : []).find((text) => rateLimitFailureOf(null, text));
+      const rateError = rateErrorEarly;
       if (rateError) {
         const streak = (state.throttledStreak ?? 0) + 1;
         state.throttledStreak = streak;
@@ -2072,26 +2216,13 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         state.lastPlanSkip = state.lastThrottle.skipReason;
         return undefined;
       }
-      if (leadFailure) {
-        const failedLeadRun = result.cycle?.leadRunId && typeof store.getRun === 'function'
-          ? store.getRun(projectId, result.cycle.leadRunId)
-          : null;
-        const leadFailureRecord = result.cycle?.leadFailure ?? null;
-        const errorText = result.errors.find((error) => /^lead\b/.test(String(error)))
-          ?? (failedLeadRun?.failureSummary ? `lead: ${failedLeadRun.failureSummary}` : null)
-          ?? 'lead failed';
-        const rawErrorCode = leadFailureRecord?.errorCode ?? failedLeadRun?.errorCode ?? null;
-        const streak = (state.leadFailureStreak ?? 0) + 1;
-        const transientFormatRetryable = TRANSIENT_LEAD_FORMAT_CODES.has(String(rawErrorCode ?? '')) && streak <= 2;
-        const baseRetryable = leadFailureRecord?.retryable
-          ?? failedLeadRun?.retryable
-          ?? leadFailureRetryable(errorText);
-        const retryable = baseRetryable || transientFormatRetryable;
+      if (leadFailureMeta) {
+        const { errorText, rawErrorCode, streak, retryable, errorDetail } = leadFailureMeta;
         state.leadFailureStreak = streak;
         state.lastLeadFailureAt = Date.now();
         state.lastLeadError = errorText;
         state.lastLeadErrorCode = rawErrorCode;
-        state.lastLeadErrorDetail = leadFailureRecord?.errorDetail ?? failedLeadRun?.errorDetail ?? null;
+        state.lastLeadErrorDetail = errorDetail;
         state.lastLeadRetryable = retryable;
         if (quotaFailureOf(state.lastLeadErrorCode, errorText)) {
           const resumeAt = nextLocalMidnight();
@@ -2459,6 +2590,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     unregisterAutoBootId(controllerBootId);
     if (timer) clearInterval(timer);
     timer = null;
+    autoEventListeners.clear();
     busy.clear();
     planners.clear();
   }
@@ -2469,6 +2601,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     resume,
     notifyChange,
     statusOf,
+    wallBudgetStatus,
+    setWatchdogGuidance,
+    onEvent,
     forget,
     tick,
     startTimer,

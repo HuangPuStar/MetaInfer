@@ -79,6 +79,8 @@ export const ACTION_CATALOG = Object.freeze({
   runs_page: 'read',
   review_claims: 'read',
   observe: 'read',
+  watchdog_wait: 'read',
+  watchdog_guidance: 'control',
   disputes: 'read',
   retention_plan: 'read',
   dispute_open: 'write',
@@ -325,6 +327,40 @@ export const PRESET_POLICIES = Object.freeze({
     allowed: Object.freeze([...READ, ...DAG, 'metrics', 'status_facts']),
     note: 'the dashboard collector is strictly read-only',
   }),
+  'lab-watchdog': Object.freeze({
+    kind: 'human',
+    allowed: Object.freeze([
+      ...READ.filter((action) => action !== 'projects' && !action.startsWith('intake_')),
+      ...DAG,
+      'approve_node',
+      'reject_node',
+      'resolve_high_review',
+      'arbitrate',
+      'dispute_open',
+      'update_node',
+      'set_priority',
+      'successor',
+      'create_merge',
+      'finish_merge',
+      'start_node',
+      'retry_node',
+      'escalate_node',
+      'cancel_node',
+      'message_node',
+      'disk_prune',
+      'ledger_update',
+      'intent_submit',
+      'intent_withdraw',
+      'update_project',
+      'auto_start',
+      'auto_stop',
+      'auto_resume',
+      'deliver_to_main',
+      'watchdog_wait',
+      'watchdog_guidance',
+    ]),
+    note: 'external autonomous watchdog acts as a human delegate within its single bound project while blocking destructive, cross-project, remote-push, and safety/budget-bypass actions',
+  }),
 });
 
 /** Actor kinds used by the kernel. Mirrors executor's ACTOR_KINDS. */
@@ -351,7 +387,11 @@ export function actorForSession(input = {}) {
   // model-driven presets (workers/schedulers/GC/intake/unlisted) never receive
   // SYSTEM kernel privileges.
   const fallbackKind = preset ? ACTOR_KIND.LEGACY : ACTOR_KIND.HUMAN;
-  const kind = input.kind ?? (policy?.kind === 'expert' ? ACTOR_KIND.EXPERT : fallbackKind);
+  const kind = input.kind ?? (
+    policy?.kind === 'expert' ? ACTOR_KIND.EXPERT
+      : policy?.kind === 'human' ? ACTOR_KIND.HUMAN
+        : fallbackKind
+  );
   const rawId = typeof input.sessionId === 'string' && input.sessionId ? input.sessionId : (preset ?? 'human');
   const session = input.session && typeof input.session === 'object' ? input.session : null;
   const actorKey = issueActorKeyForRegistration({
@@ -470,6 +510,138 @@ export function authorizeAction(actor, action) {
       message: `action "${action}" is not available to ${actor?.preset ? `preset ${actor.preset}` : 'this actor'}; allowed actions: ${allowed.join(', ')}`,
       allowed,
     };
+  }
+  return { ok: true };
+}
+
+/** Actions allowed for `lab-watchdog` without requiring a projectId (global read-only diagnostics). */
+const WATCHDOG_GLOBAL_READ_ACTIONS = new Set(['health', 'cluster', 'cluster_config']);
+
+/** Project config fields that `lab-watchdog` must never modify (hardware isolation & hard budgets). */
+const WATCHDOG_FORBIDDEN_CONFIG_KEYS = Object.freeze([
+  'devicePolicy',
+  'executionMode',
+  'resourcePools',
+  'sandbox',
+  'sandboxProfile',
+  'execution',
+]);
+const WATCHDOG_FORBIDDEN_AUTO_KEYS = Object.freeze([
+  'maxWallClockMs',
+  'maxTotalWallClockMs',
+  'maxCostUsd',
+  'maxTokens',
+  'hardWallClockStop',
+]);
+
+/**
+ * Extract the trusted bound projectId for a `lab-watchdog` DSH session.
+ *
+ * Real DSH `SessionStore.prepare()` keeps only standard `SessionHeader` fields
+ * (`version`, `id`, `createdAt`, `cwd`, `parentSession`, `isSeeded`, `origin`,
+ * `delegationDepth`, `agentPreset`) and drops custom `meta` keys, so the
+ * authoritative binding lives in the Host store (`project.watchdog.sessionId ===
+ * exec.agent.session.id`), supplied via `resolveBoundProjectId`. Never read the
+ * bound projectId from model-supplied tool arguments; if both a trusted header
+ * tag and the Host store binding are present and disagree, fail closed (`null`).
+ */
+export function watchdogBoundProjectId(exec, resolveBoundProjectId = null) {
+  const session = exec?.agent?.session;
+  const header = session?.header && typeof session.header === 'object' ? session.header : null;
+  const sources = [header?.meta, session?.meta, header, session, exec?.meta]
+    .filter((src) => src && typeof src === 'object');
+  let headerBound = null;
+  for (const src of sources) {
+    if (typeof src.watchdogProjectId === 'string' && src.watchdogProjectId.trim()) {
+      headerBound = src.watchdogProjectId.trim();
+      break;
+    }
+  }
+  const rawSessionId = typeof session?.id === 'string' && session.id.trim()
+    ? session.id.trim()
+    : (typeof header?.id === 'string' && header.id.trim()
+      ? header.id.trim()
+      : (typeof exec?.agent?.id === 'string' && exec.agent.id.trim() ? exec.agent.id.trim() : ''));
+  let storeBound = null;
+  if (rawSessionId && typeof resolveBoundProjectId === 'function') {
+    const resolved = resolveBoundProjectId(rawSessionId);
+    if (typeof resolved === 'string' && resolved.trim()) {
+      storeBound = resolved.trim();
+    }
+  }
+  if (headerBound && storeBound && headerBound !== storeBound) return null;
+  return storeBound ?? headerBound;
+}
+
+/**
+ * Validate `update_project` patches issued by `lab-watchdog` so it can never
+ * bypass user-configured hardware isolation or hard wall-clock/cost/token caps.
+ */
+export function assertWatchdogProjectPatchAllowed(args) {
+  if (!args || typeof args !== 'object') return { ok: true };
+  const config = args.config && typeof args.config === 'object' && !Array.isArray(args.config) ? args.config : null;
+  if (!config) return { ok: true };
+  for (const key of WATCHDOG_FORBIDDEN_CONFIG_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(config, key)) {
+      return {
+        ok: false,
+        code: 'forbidden_watchdog_patch',
+        message: `lab-watchdog may not modify safety boundary config.${key}`,
+      };
+    }
+  }
+  const autoCfg = config.auto && typeof config.auto === 'object' && !Array.isArray(config.auto) ? config.auto : null;
+  if (autoCfg) {
+    for (const key of WATCHDOG_FORBIDDEN_AUTO_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(autoCfg, key)) {
+        return {
+          ok: false,
+          code: 'forbidden_watchdog_patch',
+          message: `lab-watchdog may not modify hard budget config.auto.${key}`,
+        };
+      }
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * Enforce `lab-watchdog` project-scope binding and safety-boundary patch rules.
+ */
+export function authorizeWatchdogRequest(actor, args, exec, options = {}) {
+  if (actor?.preset !== 'lab-watchdog') return { ok: true };
+  const action = args?.action;
+  const resolveBoundProjectId = typeof options?.resolveBoundProjectId === 'function'
+    ? options.resolveBoundProjectId
+    : null;
+  const boundProjectId = watchdogBoundProjectId(exec, resolveBoundProjectId);
+  const requestedProjectId = typeof args?.projectId === 'string' && args.projectId.trim()
+    ? args.projectId.trim()
+    : (typeof args?.project_id === 'string' && args.project_id.trim() ? args.project_id.trim() : '');
+  if (!WATCHDOG_GLOBAL_READ_ACTIONS.has(action)) {
+    if (!boundProjectId) {
+      return {
+        ok: false,
+        code: 'forbidden_project',
+        message: 'lab-watchdog session has no trusted bound projectId',
+      };
+    }
+    if (!requestedProjectId || requestedProjectId !== boundProjectId) {
+      return {
+        ok: false,
+        code: 'forbidden_project',
+        message: `lab-watchdog is strictly bound to project "${boundProjectId}" and may not access "${requestedProjectId || '(none)'}"`,
+      };
+    }
+  } else if (boundProjectId && requestedProjectId && requestedProjectId !== boundProjectId) {
+    return {
+      ok: false,
+      code: 'forbidden_project',
+      message: `lab-watchdog is strictly bound to project "${boundProjectId}" and may not access "${requestedProjectId}"`,
+    };
+  }
+  if (action === 'update_project') {
+    return assertWatchdogProjectPatchAllowed(args);
   }
   return { ok: true };
 }

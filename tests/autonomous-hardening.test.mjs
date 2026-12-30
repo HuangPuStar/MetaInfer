@@ -7,23 +7,28 @@ import { memoryDomain, storeContext } from '../scripts/lib/memory-domain.mjs';
 import { openStore } from '../host/store.js';
 import { createKernel } from '../host/kernel/instance.js';
 import { createAutoController, transientTransportFailureOf } from '../host/auto.js';
-import { createOrchestrator } from '../host/orchestrator.js';
+import { createOrchestrator, isEmptyPollCycle } from '../host/orchestrator.js';
 import { createProposals } from '../host/experts/proposals.js';
 import { createBranches } from '../host/experts/branches.js';
 import { canAutoApprove } from '../host/experts/autonomous-approval.js';
 import { AUTONOMOUS_REVIEW_SCHEMA } from '../host/experts/autonomous-review.js';
-import { applyControlRoleToolPolicy, installControlRoleToolPolicy } from '../host/experts/role-tool-policy.js';
+import { applyControlRoleToolPolicy, installControlRoleToolPolicy, WORKER_DENIED_TOOLS } from '../host/experts/role-tool-policy.js';
 import { evaluateEscalationTriggers, isAutonomousOptimizeProject } from '../host/experts/triggers.js';
 import { createReviewPass } from '../host/experts/review-pass.js';
 import {
+  buildChildEnv,
   DEFAULT_GPU_JOB_KILL_WAIT_MS,
   DEFAULT_GPU_JOB_SETTLE_WAIT_MS,
   ensureProcessGroupDead,
+  processGroupAlive,
   resolveKillWaitMs,
   settleWaitMsFor,
 } from '../host/runtime/gpu-job-exec.js';
 import { createGpuJobRunner } from '../host/runtime/gpu-job.js';
+import { createHostLaunch } from '../host/runtime/launch-lifecycle.js';
 import { createHostTerminal } from '../host/runtime/host-terminal.js';
+import { REPORT_LIMITS, normalizeNodeReport } from '../host/runtime.js';
+import { capControlRoleEffort, resolveModelSelection, validateModelSelection } from '../host/models.js';
 import { killSessionJobs } from '../host/runtime/reaper.js';
 import { archiveStaleDeferredOverflow, archiveConfigDriftedProposals, isConfigDriftedProposal } from '../host/experts/autonomous-hygiene.js';
 import { createMergeLifecycle } from '../host/runtime/merge-lifecycle.js';
@@ -35,7 +40,7 @@ import { deviceCommand } from '../host/dispatch/device-worker.js';
 import { formatNotificationMessage } from '../host/notifier.js';
 import { autoPruneTerminalCaches } from '../host/lab/disk-safety.js';
 import { buildAutonomousPostmortem } from '../host/lab/auto-postmortem.js';
-import { classifyGcTrigger } from '../host/gc.js';
+import { classifyGcTrigger, createGcRunner } from '../host/gc.js';
 import { normalizeConfig } from '../host/lab/config.js';
 import { assertModelSchema } from '../host/schema-check.js';
 
@@ -63,8 +68,12 @@ async function makeStore(t) {
   return { root, store, kernel };
 }
 
-test('F1: control-plane tool lockdown enforces strict output_only, gc read budget, and pre-step maxSteps cap', async () => {
-  const DEFAULT_GLOBAL_TOOLS = new Set(['bash', 'read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'web_fetch', 'metainfer_lab']);
+test('F1: control-plane tool lockdown enforces strict output_only, gc read budget, worker subagent deny, and pre-step maxSteps cap', async () => {
+  const DEFAULT_GLOBAL_TOOLS = new Set([
+    'bash', 'read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'web_fetch', 'metainfer_lab',
+    'subagent', 'list_subagent_models', 'list_agents', 'wait_agent', 'send_message', 'interrupt_agent',
+    'team_task_create', 'team_task_list', 'ask_user_question',
+  ]);
   const makeAgent = (preset, { globalTools = DEFAULT_GLOBAL_TOOLS, flatHeader = false } = {}) => {
     let restricted = null;
     let guardFn = null;
@@ -80,7 +89,7 @@ test('F1: control-plane tool lockdown enforces strict output_only, gc read budge
           get(name) { return globalTools.has(name) ? { name } : undefined; },
           // Mirrors real DSH @deepseek-ai/dsh-tools ToolsService.restrict(): throws on any unknown global tool!
           restrict(spec) {
-            const unknown = (spec?.allow ?? []).filter((name) => !globalTools.has(name));
+            const unknown = [...(spec?.allow ?? []), ...(spec?.deny ?? [])].filter((name) => !globalTools.has(name));
             if (unknown.length > 0) {
               throw new Error(`tools.restrict() names unknown global tools ${unknown.join(', ')}`);
             }
@@ -130,10 +139,31 @@ test('F1: control-plane tool lockdown enforces strict output_only, gc read budge
   assert.equal((await gc.preStep(6)).kind, 'enter');
   assert.equal((await gc.preStep(7)).kind, 'reject', 'lab-gc must reject steps past maxSteps=6');
 
-  // lab-worker is unaffected.
-  const worker = makeAgent('lab-worker');
-  assert.equal(applyControlRoleToolPolicy(worker), false);
-  assert.equal(worker.restricted, null);
+  // lab-worker and lab-merge strip and guard subagent/team/ask_user_question tools
+  // while keeping normal coding, shell, metainfer_lab, and structured_output tools open.
+  for (const preset of ['lab-worker', 'lab-merge']) {
+    const worker = makeAgent(preset);
+    assert.equal(applyControlRoleToolPolicy(worker), true, `${preset} must apply worker_deny policy`);
+    assert.ok(Array.isArray(worker.restricted?.deny) && worker.restricted.deny.includes('subagent'));
+    assert.ok(worker.restricted.deny.includes('ask_user_question'));
+    assert.ok(worker.restricted.deny.includes('team_task_create'));
+    assert.equal(worker.restricted.allow, undefined, `${preset} must only use deny, never strip bash/read/write`);
+    for (const denied of WORKER_DENIED_TOOLS) {
+      assert.match(worker.call(denied), /disabled/i, `${preset} must guard against ${denied}`);
+    }
+    assert.equal(worker.call('bash'), undefined);
+    assert.equal(worker.call('read'), undefined);
+    assert.equal(worker.call('write'), undefined);
+    assert.equal(worker.call('edit'), undefined);
+    assert.equal(worker.call('metainfer_lab', { action: 'gpu_job_run' }), undefined);
+    assert.equal(worker.call('structured_output'), undefined);
+    assert.equal((await worker.preStep(50)).kind, 'enter', `${preset} must not impose control-role maxSteps cap`);
+  }
+
+  // lab-device-worker is managed by device-worker.js and untouched here.
+  const deviceWorker = makeAgent('lab-device-worker');
+  assert.equal(applyControlRoleToolPolicy(deviceWorker), false);
+  assert.equal(deviceWorker.restricted, null);
 
   // Ref-counted context installation via ctx.on('agent/created'): disposing one
   // consumer keeps the policy active until the last consumer disposes.
@@ -477,11 +507,39 @@ test('A3 + A4 + F5: bounded upward GPU/timebox escalation, evidence-gated infeas
   });
   assert.equal(infBad.action, 'continue');
 
-  // A4: plateau accepted when recent.length >= 2 and valid evidence cited.
+  // A4: optimize-mode plateau rejected when fewer than 5 completed nodes exist,
+  // and accepted once >= 5 completed nodes with goalReached and no in-flight work exist.
   nextOutput = {
     action: 'plateau', sourceId: 'n-0002', scope: 'internal',
     title: '', prompt: '', reason: 'Gains converged (<0.2%).', evidence: 'metric:0',
   };
+  const platTooEarly = await orchestrator.autonomousReview('p-rev', {
+    generation, reason: 'goalCheck', sourceId: 'n-0002', attempt: 1, isCurrent: () => true,
+  });
+  assert.equal(platTooEarly.action, 'continue', 'optimize plateau with only 2 completed nodes must be rejected');
+
+  for (const id of ['n-0005', 'n-0006', 'n-0007']) {
+    await store.saveNode('p-rev', {
+      id, projectId: 'p-rev', rev: 1, status: 'completed', title: `Iter ${id}`, prompt: 'p',
+      execution: DEFAULT_EXEC, needs: { gpu: 1 }, timeboxMs: 600_000,
+      git: { headCommit: COMMIT_2, baseCommit: BASE_COMMIT },
+      report: { summary: '4.19ms', metrics: [{ name: 'latency', value: '4.19', unit: 'ms' }], success: true },
+      timestamps: { createdAt: 10, completedAt: 20 },
+    });
+  }
+  const pRevUpdated = store.getProject('p-rev');
+  pRevUpdated.autoState.autonomy.goalReached = true;
+  await store.saveProject(pRevUpdated);
+  // While recovery node created.node.id is still planned/runnable, plateau must be rejected.
+  const platWhilePlanned = await orchestrator.autonomousReview('p-rev', {
+    generation, reason: 'goalCheck', sourceId: 'n-0002', attempt: 1, isCurrent: () => true,
+  });
+  assert.equal(platWhilePlanned.action, 'continue', 'plateau must be rejected while runnable recovery node exists');
+  // Once no runnable/running nodes remain and >= 5 completed nodes exist, plateau is accepted.
+  const plannedRec = store.getNode('p-rev', created.node.id);
+  plannedRec.status = 'completed';
+  plannedRec.report = { summary: '4.19ms', metrics: [{ name: 'latency', value: '4.19', unit: 'ms' }], success: true };
+  await store.saveNode('p-rev', plannedRec);
   const platOk = await orchestrator.autonomousReview('p-rev', {
     generation, reason: 'goalCheck', sourceId: 'n-0002', attempt: 1, isCurrent: () => true,
   });
@@ -1296,4 +1354,736 @@ test('F4 review-pass: branch-emitted new_direction alone does not wake lab-chief
   assert.ok(rolesCalled.includes('branch'));
   assert.equal(rolesCalled.includes('chief'), false, 'lab-chief must NOT be woken for branch-emitted new_direction in autonomous optimize mode');
   assert.deepEqual(cycle.hierarchy.escalations['n-0001'], []);
+});
+
+test('processGroupAlive filters Linux Z/X zombies while failing closed on live threads, D-state, and EPERM', async (t) => {
+  const procRoot = await mkdtemp(join(tmpdir(), 'mi-fake-proc-'));
+  t.after(() => rm(procRoot, { recursive: true, force: true }));
+
+  const writeStat = async (pid, comm, state, pgrp, tasks = null) => {
+    const dir = join(procRoot, String(pid));
+    await mkdir(join(dir, 'task'), { recursive: true });
+    // Standard Linux /proc/<pid>/stat layout after "(comm) ": state ppid pgrp ... (20th field = starttime)
+    const fields = [state, '1', String(pgrp), '1', '0', '-1', '0', '0', '0', '0', '0', '0', '0', '0', '0', '20', '0', '1', '0', '123456'];
+    const line = `${pid} (${comm}) ${fields.join(' ')}\n`;
+    await writeFile(join(dir, 'stat'), line, 'utf8');
+    const taskRows = tasks ?? [{ tid: pid, state }];
+    for (const row of taskRows) {
+      const tDir = join(dir, 'task', String(row.tid));
+      await mkdir(tDir, { recursive: true });
+      const tFields = [row.state, '1', String(pgrp), '1', '0', '-1', '0', '0', '0', '0', '0', '0', '0', '0', '0', '20', '0', '1', '0', '123456'];
+      await writeFile(join(tDir, 'stat'), `${row.tid} (${comm}) ${tFields.join(' ')}\n`, 'utf8');
+    }
+  };
+
+  const okKill = () => {};
+  const esrchKill = () => { const err = new Error('ESRCH'); err.code = 'ESRCH'; throw err; };
+  const epermKill = () => { const err = new Error('EPERM'); err.code = 'EPERM'; throw err; };
+
+  // 1. Pure Z-state zombie (including parentheses/spaces in comm) -> treated as dead (false)
+  await writeStat(5001, 'python3 (gpu)', 'Z', 5001);
+  await writeStat(5002, 'hip_worker', 'X', 5001);
+  assert.equal(processGroupAlive(5001, { platform: 'linux', procRoot, killFn: okKill }), false);
+
+  // 2. Z-state main thread with a sibling D-state thread still tearing down KFD -> alive (true)
+  await writeStat(5010, 'python3', 'Z', 5010, [
+    { tid: 5010, state: 'Z' },
+    { tid: 5011, state: 'D' },
+  ]);
+  assert.equal(processGroupAlive(5010, { platform: 'linux', procRoot, killFn: okKill }), true);
+
+  // 3. Mix of Z zombie and live D-state child in same pgrp -> alive (true)
+  await writeStat(5020, 'bash', 'Z', 5020);
+  await writeStat(5021, 'python3', 'D', 5020);
+  assert.equal(processGroupAlive(5020, { platform: 'linux', procRoot, killFn: okKill }), true);
+
+  // 4. ESRCH -> dead immediately; EPERM -> fail closed (true); unreadable procRoot -> fail closed (true)
+  assert.equal(processGroupAlive(5020, { platform: 'linux', procRoot, killFn: esrchKill }), false);
+  assert.equal(processGroupAlive(5020, { platform: 'linux', procRoot, killFn: epermKill }), true);
+  assert.equal(processGroupAlive(5001, { platform: 'linux', procRoot: join(procRoot, 'missing'), killFn: okKill }), true);
+});
+
+test('auto.js & orchestrator.js exclude empty 0.01s polls and malformed-JSON retries from maxCycles=50 budget', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const projectId = 'p-empty-poll-cycles';
+  await store.saveProject({
+    id: projectId,
+    name: projectId,
+    mode: 'auto',
+    revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 2, nextNodeSeq: 3, eventSeq: 0, cycles: 0 },
+    branchReviews: [{ eventKey: 'n-0001:completed:2' }],
+    config: {
+      ...normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 }, maxRunningNodes: 2 }),
+      auto: { maxCycles: 3, idleCycleLimit: 3, maxWallClockMs: 4 * 60 * 60_000 },
+      planning: { minRemainingMs: 600_000, planLatencyMs: 600_000, safetyFactor: 1, debounceMs: 0, minGapMs: 0 },
+    },
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0001',
+    projectId,
+    kind: 'experiment',
+    status: 'completed',
+    title: 'reviewed leaf without review.reviewedHeadCommit',
+    prompt: 'baseline',
+    git: { headCommit: COMMIT_1, baseCommit: BASE_COMMIT, branch: 'dshex/p/n-0001' },
+    timestamps: { createdAt: 1, completedAt: 2 },
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0002',
+    projectId,
+    kind: 'experiment',
+    status: 'running',
+    parentId: 'n-0001',
+    title: 'long running kernel job',
+    prompt: 'optimize kernel',
+    needs: { gpu: 0 },
+    timeboxMs: 30 * 60_000,
+    timestamps: { createdAt: 3, startedAt: Date.now() },
+  });
+  kernel.load(projectId);
+
+  // 1. Real orchestrator.step() with no fresh branch events / pending candidates marks cycle.emptyPoll=true
+  // and does not increment project.counters.cycles.
+  const orch = createOrchestrator({
+    ctx: {
+      agents: { get: () => ({ id: 'ctrl' }), create: async () => ({ agent: { id: 'ctrl' }, dispose: async () => {} }) },
+      agentPresets: { mount: async () => {} },
+      subagents: { startActivation: async () => { throw new Error('must not invoke LLM on empty poll'); } },
+      sessionQuery: { readSurface: async () => ({ events: [] }) },
+    },
+    store,
+    kernel,
+    git: { commitWorktree: async () => ({ head: COMMIT_1 }), tagCommit: async () => {} },
+    runtime: { start: async () => {} },
+  });
+  t.after(() => orch.dispose());
+
+  const noopRes = await orch.step(projectId, 'low_water');
+  assert.equal(isEmptyPollCycle(noopRes.cycle), true);
+  assert.equal(noopRes.cycle.emptyPoll, true);
+  assert.equal(noopRes.cycle.budgetCounted, false);
+  assert.equal(store.getProject(projectId).counters.cycles ?? 0, 0, 'empty poll must not increment persisted counters.cycles');
+
+  // 2. Repeated empty polls + malformed invalid_json retries through auto.js must NEVER consume maxCycles=3!
+  let stepMode = 'empty';
+  let stepCalls = 0;
+  const mockOrch = {
+    pendingCandidateCount: () => (stepMode === 'json_retry' || stepMode === 'real' ? 1 : 0),
+    blockedCandidateCount: () => (stepMode === 'empty' ? 2 : 0),
+    cancelProjectRuns: async () => {},
+    step: async () => {
+      stepCalls += 1;
+      if (stepMode === 'empty') {
+        return {
+          created: [],
+          started: [],
+          skipped: [{ stage: 'advisor', reason: 'no new branch events' }],
+          errors: [],
+          cycle: {
+            id: `cyc-noop-${stepCalls}`,
+            startedAt: Date.now(),
+            endedAt: Date.now(),
+            createdNodeIds: [],
+            startedNodeIds: [],
+            skipped: [{ stage: 'advisor', reason: 'no new branch events' }],
+            errors: [],
+            hierarchy: { planTrigger: 'noop', branchRuns: [] },
+            emptyPoll: true,
+            budgetCounted: false,
+          },
+        };
+      }
+      if (stepMode === 'json_retry') {
+        return {
+          created: [],
+          started: [],
+          skipped: [{ stage: 'advisor', reason: 'lead_failed' }],
+          errors: ['lead: invalid JSON [code=invalid_json; retryable=false]'],
+          cycle: {
+            id: `cyc-json-${stepCalls}`,
+            leadRunId: `run-lead-${stepCalls}`,
+            leadFailure: { errorCode: 'invalid_json', retryable: false, errorDetail: { parseError: 'Unexpected end of JSON input' } },
+            createdNodeIds: [],
+            startedNodeIds: [],
+            skipped: [{ stage: 'advisor', reason: 'lead_failed' }],
+            errors: ['lead: invalid JSON [code=invalid_json; retryable=false]'],
+          },
+        };
+      }
+      return {
+        created: ['n-0003'],
+        started: [],
+        skipped: [],
+        errors: [],
+        cycle: {
+          id: `cyc-real-${stepCalls}`,
+          leadRunId: `run-lead-real-${stepCalls}`,
+          createdNodeIds: ['n-0003'],
+          startedNodeIds: [],
+          skipped: [],
+          errors: [],
+        },
+      };
+    },
+  };
+
+  const auto = createAutoController({
+    store,
+    kernel,
+    orchestrator: mockOrch,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    intervalMs: 60_000,
+  });
+  t.after(() => auto.dispose());
+
+  await auto.start(projectId);
+  // Running node + branchReviews already covering n-0001 + blockedCandidates -> must NOT spin or burn cycles!
+  for (let i = 0; i < 6; i += 1) {
+    await auto.tick();
+  }
+  assert.equal(auto.statusOf(projectId).cycles, 0, 'waiting-period empty polls must not count toward maxCycles');
+  assert.equal(auto.statusOf(projectId).status, 'running');
+
+  // Switch to malformed JSON retry mode: invalid_json backs off cleanly without counting toward maxCycles or errorStreak
+  stepMode = 'json_retry';
+  auto.notifyChange(projectId); // clears planSkipUntil cooldown immediately
+  await auto.tick();
+  const afterJson = auto.statusOf(projectId);
+  assert.equal(afterJson.cycles, 0, 'retryable invalid_json failure must not consume maxCycles');
+  assert.equal(afterJson.errorStreak, 0, 'first invalid_json failure must back off instead of tripping errorStreak');
+  assert.equal(afterJson.lastLeadRetryable, true);
+  assert.ok(afterJson.leadBackoffUntil > Date.now(), 'invalid_json must set leadBackoffUntil');
+  assert.equal(afterJson.status, 'running');
+
+  // Switch to real productive cycle: clear backoff via stop/start and confirm real cycle DOES count!
+  stepMode = 'real';
+  await auto.stop(projectId);
+  await auto.start(projectId);
+  await auto.tick();
+  assert.equal(auto.statusOf(projectId).cycles, 1, 'real productive cycle must increment cycles');
+
+  // 3. Reload recovery skips persisted emptyPoll cycles and only counts real cycles.
+  const reloadProjectId = 'p-reload-empty-poll';
+  await store.saveProject({
+    id: reloadProjectId,
+    name: reloadProjectId,
+    mode: 'auto',
+    revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt2'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    autoState: { status: 'running', startedAt: 100, cycles: 0, lastCycleAt: 100, cyclesTotal: 0 },
+    config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+  });
+  await store.saveCycle(reloadProjectId, { id: 'c-empty-1', projectId: reloadProjectId, autoGeneration: 100, endedAt: 110, emptyPoll: true, budgetCounted: false });
+  await store.saveCycle(reloadProjectId, { id: 'c-empty-2', projectId: reloadProjectId, autoGeneration: 100, endedAt: 120, emptyPoll: true, budgetCounted: false });
+  await store.saveCycle(reloadProjectId, { id: 'c-real-1', projectId: reloadProjectId, autoGeneration: 100, endedAt: 130, leadRunId: 'r1' });
+  const reloadedAuto = createAutoController({ store, kernel, orchestrator: mockOrch, intervalMs: 60_000 });
+  t.after(() => reloadedAuto.dispose());
+  assert.equal(reloadedAuto.statusOf(reloadProjectId).cycles, 1, 'reload must skip emptyPoll cycles and count only real cycles');
+});
+
+test('W1-1: optimize mode resists 4s goalReached flash-stop while substantial wall-clock budget remains', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const projectId = 'p-opt-no-flash-stop';
+  await store.saveProject({
+    id: projectId,
+    name: projectId,
+    brief: 'Maximize GEMM throughput on DCU',
+    mode: 'manual',
+    revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT, baseBranch: 'main' },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    config: normalizeConfig({
+      executionMode: 'local',
+      resourcePools: { gpu: 2 },
+      maxNodes: 30,
+      auto: { maxCycles: 50, idleCycleLimit: 2, maxWallClockMs: 4 * 60 * 60_000 },
+    }),
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0001',
+    projectId,
+    rev: 1,
+    status: 'completed',
+    title: 'Baseline kernel passes tests',
+    prompt: 'build baseline',
+    execution: DEFAULT_EXEC,
+    needs: { gpu: 1 },
+    timeboxMs: 600_000,
+    git: { headCommit: COMMIT_1, baseCommit: BASE_COMMIT },
+    report: { summary: '1.2x baseline passes', metrics: [{ name: 'speedup', value: '1.20', unit: 'x' }], success: true },
+    timestamps: { createdAt: 1, completedAt: 10 },
+  });
+  kernel.load(projectId);
+
+  const reviewCalls = [];
+  const auto = createAutoController({
+    store,
+    kernel,
+    cluster: null,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1', leadRunId: 'r1' } }),
+      async autonomousReview(_pid, ctx) {
+        reviewCalls.push(ctx);
+        return { action: 'achieved', sourceId: ctx.sourceId, reason: 'Baseline passed.', evidence: 'metric:0', runId: `rev-${reviewCalls.length}` };
+      },
+      cancelProjectRuns: async () => {},
+    },
+  });
+  t.after(() => auto.dispose());
+
+  await auto.start(projectId, { strategy: 'autonomous', autonomy: { goal: 'Pass tests and maximize speedup', goalPolicy: 'optimize', maxRecoveries: 4 } });
+
+  // First tick: goalCheck marks goalReached=true and records bestNodeId=n-0001.
+  await auto.tick();
+  assert.equal(auto.statusOf(projectId).status, 'running');
+  assert.equal(auto.statusOf(projectId).autonomy.goalReached, true);
+
+  // Next ticks trigger idleStreak >= idleCycleLimit -> noProgress.
+  // Because >75% of the 4h wall-clock budget remains, optimize mode MUST nudge exploration
+  // instead of flash-stopping as goalReached!
+  await auto.tick();
+  await auto.tick();
+  const afterFirstNoProgress = auto.statusOf(projectId);
+  assert.equal(afterFirstNoProgress.status, 'running', 'optimize mode with 4h budget remaining must not flash-stop on first noProgress');
+  assert.equal(afterFirstNoProgress.autonomy.optimizeNudges, 1);
+  assert.match(afterFirstNoProgress.autonomy.lastDecision ?? '', /仍剩余大量墙钟预算.*提出新实验分支/);
+  assert.ok(store.getProject(projectId).autoState.autonomy.pendingDecisionFollowUp?.id);
+  assert.ok(reviewCalls.some((c) => c.reason === 'noProgress' && c.wallBudget?.configured === true && c.wallBudget?.remainingRatio > 0.9));
+
+  // Exhaust the remaining optimizeNudges (cap = maxRecoveries = 4); once nudges are
+  // exhausted without planner progress, the next noProgress settles cleanly as goalReached.
+  for (let round = 0; round < 12 && auto.statusOf(projectId).status === 'running'; round += 1) {
+    await auto.tick();
+  }
+  assert.equal(auto.statusOf(projectId).autonomy.optimizeNudges, 4);
+  assert.equal(auto.statusOf(projectId).status, 'paused');
+  assert.equal(auto.statusOf(projectId).pauseReason, 'goalReached');
+});
+
+test('W1-2: goalPlateau enforces wall-budget, sub-baseline speedup, and in-flight sibling deferral', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const projectId = 'p-plateau-guards';
+  await store.saveProject({
+    id: projectId,
+    name: projectId,
+    brief: 'Beat PyTorch baseline on K100',
+    mode: 'auto',
+    revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 6, nextNodeSeq: 7, eventSeq: 0 },
+    autoState: {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: 1000,
+      autonomy: { goal: 'Beat 1.0x PyTorch', goalPolicy: 'optimize', goalReached: false, maxRecoveries: 6 },
+    },
+    config: normalizeConfig({
+      executionMode: 'local',
+      resourcePools: { gpu: 2 },
+      auto: { maxCycles: 50, maxWallClockMs: 4 * 60 * 60_000 },
+    }),
+  });
+  for (let i = 1; i <= 5; i += 1) {
+    await store.saveNode(projectId, {
+      id: `n-000${i}`,
+      projectId,
+      rev: 1,
+      status: 'completed',
+      title: `Attempt ${i}`,
+      prompt: 'opt',
+      execution: DEFAULT_EXEC,
+      needs: { gpu: 1 },
+      timeboxMs: 600_000,
+      git: { headCommit: COMMIT_1, baseCommit: BASE_COMMIT },
+      report: {
+        summary: '0.919x slower than baseline',
+        metrics: [{ name: 'speedup_vs_pytorch', value: '0.919x', unit: 'x' }],
+        success: true,
+      },
+      timestamps: { createdAt: i, completedAt: i + 10 },
+    });
+  }
+  await store.saveNode(projectId, {
+    id: 'n-0006',
+    projectId,
+    rev: 1,
+    status: 'running',
+    title: 'In-flight sibling branch',
+    prompt: 'try mmac',
+    execution: DEFAULT_EXEC,
+    needs: { gpu: 1 },
+    timeboxMs: 600_000,
+    git: { headCommit: BASE_COMMIT, baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: 20 },
+  });
+  kernel.load(projectId);
+
+  const orchestrator = createOrchestrator({
+    ctx: {
+      get: () => null,
+      agentDefaultModel: { currentSelection: () => ({ provider: 'fake', model: 'simulated' }) },
+      agents: { get: () => ({ agent: { id: 'ctrl' } }), create: async () => ({ agent: { id: 'ctrl' } }), resume: async () => ({ agent: { id: 'ctrl' } }) },
+      agentPresets: { mount: async () => {} },
+      sessionQuery: { async readSurface() { return { events: [] }; } },
+      subagents: {
+        async startActivation() {
+          return {
+            result: Promise.resolve({
+              stopReason: 'completed',
+              structured: {
+                action: 'plateau',
+                sourceId: 'n-0005',
+                scope: 'internal',
+                title: '',
+                prompt: '',
+                reason: 'Plateaued.',
+                evidence: 'metric:0',
+              },
+            }),
+            async dispose() {},
+          };
+        },
+      },
+      on: () => () => {},
+    },
+    store,
+    kernel,
+    runtime: { start: async () => ({}), cancel: async () => ({}) },
+  });
+  t.after(() => orchestrator.dispose());
+
+  // 1. In-flight sibling running -> plateau rejected.
+  const withInFlight = await orchestrator.autonomousReview(projectId, {
+    generation: 1000,
+    reason: 'goalCheck',
+    sourceId: 'n-0005',
+    attempt: 1,
+    wallBudget: { configured: true, maxWallClockMs: 4 * 3600_000, elapsedWallMs: 3 * 3600_000, remainingWallMs: 3600_000, remainingRatio: 0.25 },
+    isCurrent: () => true,
+  });
+  assert.equal(withInFlight.action, 'continue');
+  assert.match(withInFlight.reason, /并行分支/);
+
+  // 2. Finish n-0006 -> still rejected while remainingWallRatio > 0.35 && completedCount < 10.
+  const n6 = store.getNode(projectId, 'n-0006');
+  n6.status = 'completed';
+  n6.report = { summary: '0.92x', metrics: [{ name: 'speedup_vs_pytorch', value: '0.92', unit: 'x' }], success: true };
+  await store.saveNode(projectId, n6);
+
+  const highBudget = await orchestrator.autonomousReview(projectId, {
+    generation: 1000,
+    reason: 'goalCheck',
+    sourceId: 'n-0005',
+    attempt: 1,
+    wallBudget: { configured: true, maxWallClockMs: 4 * 3600_000, elapsedWallMs: 60 * 60_000, remainingWallMs: 180 * 60_000, remainingRatio: 0.75 },
+    isCurrent: () => true,
+  });
+  assert.equal(highBudget.action, 'continue');
+  assert.match(highBudget.reason, /剩余墙钟预算/);
+
+  // 3. Even with low wall budget (0.20), sub-baseline speedup 0.919x with 6 completed (< 8) is rejected!
+  const subBaseline = await orchestrator.autonomousReview(projectId, {
+    generation: 1000,
+    reason: 'goalCheck',
+    sourceId: 'n-0005',
+    attempt: 1,
+    wallBudget: { configured: true, maxWallClockMs: 4 * 3600_000, elapsedWallMs: 3.2 * 3600_000, remainingWallMs: 0.8 * 3600_000, remainingRatio: 0.20 },
+    isCurrent: () => true,
+  });
+  assert.equal(subBaseline.action, 'continue');
+  assert.match(subBaseline.reason, /超过基线/);
+
+  // 4. Driver-level safety net: even if a mocked orchestrator returns action='plateau',
+  // autonomy.js defers pausing while any sibling node is running or runnable!
+  const runningNode = store.getNode(projectId, 'n-0006');
+  runningNode.status = 'running';
+  await store.saveNode(projectId, runningNode);
+  const pReset = store.getProject(projectId);
+  pReset.mode = 'manual';
+  pReset.autoState = { status: 'stopped' };
+  await store.saveProject(pReset);
+  const auto = createAutoController({
+    store,
+    kernel,
+    cluster: null,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c-plat', leadRunId: 'r-plat' } }),
+      autonomousReview: async () => ({ action: 'plateau', sourceId: 'n-0005', reason: 'mock plateau', evidence: 'metric:0', runId: 'r-mock' }),
+      cancelProjectRuns: async () => {},
+    },
+  });
+  t.after(() => auto.dispose());
+  await auto.start(projectId, { strategy: 'autonomous', autonomy: { goal: 'Beat 1.0x', goalPolicy: 'optimize', maxRecoveries: 4 } });
+  await auto.tick();
+  assert.equal(auto.statusOf(projectId).status, 'running', 'driver must defer goalPlateau while sibling node n-0006 is running');
+});
+
+test('W1-3: REPORT_LIMITS.summary=1200 and worker prompts carry 4-level rich ancestor context with anti-dogma guard', async (t) => {
+  assert.equal(REPORT_LIMITS.summary, 1200);
+  const normalized = normalizeNodeReport({ summary: 'x'.repeat(1350), success: true });
+  assert.equal(normalized.summary.length, 1200);
+
+  const { root, store, kernel } = await makeStore(t);
+  const projectId = 'p-rich-ancestors';
+  const wtDir = join(root, 'wt-n5');
+  await mkdir(wtDir, { recursive: true });
+  await store.saveProject({
+    id: projectId,
+    name: projectId,
+    brief: 'Optimize BW1000 GEMM',
+    mode: 'manual',
+    revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 6, nextNodeSeq: 7, eventSeq: 0 },
+    config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+  });
+  for (let i = 1; i <= 4; i += 1) {
+    await store.saveNode(projectId, {
+      id: `n-000${i}`,
+      projectId,
+      parentId: i === 1 ? null : `n-000${i - 1}`,
+      rev: 1,
+      status: 'completed',
+      title: `Gen ${i}`,
+      prompt: `step ${i}`,
+      execution: DEFAULT_EXEC,
+      needs: { gpu: 1 },
+      timeboxMs: 600_000,
+      git: { headCommit: COMMIT_1, baseCommit: BASE_COMMIT },
+      report: {
+        summary: `Summary gen ${i}: observed ISA behavior ${i}`,
+        metrics: [{ name: `ms_g${i}`, value: `${5 - i * 0.5}`, unit: 'ms' }],
+        changes: [`changed_tile_${i}`],
+        next: [`try_v_mmac_${i}`],
+        risks: [`unverified_claim_${i}`],
+        success: true,
+      },
+      timestamps: { createdAt: i, completedAt: i + 1 },
+    });
+  }
+  await store.saveNode(projectId, {
+    id: 'n-0009',
+    projectId,
+    parentId: null,
+    rev: 1,
+    status: 'completed',
+    title: 'Secondary merge parent',
+    prompt: 'side branch',
+    execution: DEFAULT_EXEC,
+    needs: { gpu: 1 },
+    timeboxMs: 600_000,
+    git: { headCommit: COMMIT_2, baseCommit: BASE_COMMIT },
+    report: { summary: 'Fast epilogue path', metrics: [{ name: 'epilogue_ms', value: '0.89', unit: 'ms' }], success: true },
+    timestamps: { createdAt: 2, completedAt: 3 },
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0005',
+    projectId,
+    parentId: 'n-0004',
+    parentIds: ['n-0004', 'n-0009'],
+    rev: 1,
+    status: 'planned',
+    title: 'Gen 5 deep kernel',
+    prompt: 'combine best kernel and verify v_mmac',
+    execution: DEFAULT_EXEC,
+    needs: { gpu: 1 },
+    timeboxMs: 600_000,
+    claim: { leaseId: 'l-rich', projectId, nodeId: 'n-0005', broker: 'local-pool', resources: { gpu: 1 } },
+    git: { baseCommit: COMMIT_1, worktreePath: wtDir },
+    timestamps: { createdAt: 10 },
+  });
+  kernel.load(projectId);
+
+  let capturedPrompt = '';
+  const launch = createHostLaunch({
+    ctx: {
+      subagents: {
+        async startActivation(opts) {
+          capturedPrompt = opts?.prompt?.[0]?.text ?? opts?.request?.prompt?.[0]?.text ?? '';
+          return { result: new Promise(() => {}), async dispose() {} };
+        },
+      },
+    },
+    store,
+    kernel,
+    git: {
+      ensureWorktree: async () => ({ worktreePath: wtDir, branch: 'dshex/p/n-0005' }),
+    },
+    active: new Map(),
+    hostAdmission: {
+      request: async () => ({ granted: true, lease: { leaseId: 'l-rich', broker: 'local-pool', resources: { gpu: 1 } } }),
+      verify: async () => true,
+      beforeEffects: async () => ({ ok: true }),
+      release: async () => ({ released: true }),
+      finalize: async () => ({ released: true }),
+    },
+    cluster: null,
+    lifetime: new AbortController(),
+    deadlines: new Map(),
+    onTerminated: () => {},
+    hostChange: async (_entry, _ev, fn) => {
+      const p = store.getProject(projectId);
+      const n = store.getNode(projectId, 'n-0005');
+      fn(n, p);
+      await store.saveNode(projectId, n);
+      return n;
+    },
+    hostLive: () => store.getNode(projectId, 'n-0005'),
+    hostNode: () => store.getNode(projectId, 'n-0005'),
+    hostResult: (_e, status) => ({ startOutcome: { status } }),
+    requireProject: (pid) => store.getProject(pid),
+    requireNode: (pid, nid) => store.getNode(pid, nid),
+    hostCleanupEntry: async () => {},
+    hostDisposeHandles: async () => ({ confirmed: true }),
+    recordActivity: async () => {},
+    prepareMerge: async () => {},
+    mergePrompt: () => '',
+    onMergeTurnEnd: async () => {},
+    hostFinish: async () => {},
+    hostEnd: async () => ({ startOutcome: { status: 'held' } }),
+    ensureAnchor: async () => ({ id: 'anchor-1' }),
+    NODE_REPORT_SCHEMA: { type: 'object', properties: {} },
+    resolveNodeSelection: async () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }),
+    selectionToAgentOptions: (s) => s,
+  });
+
+  await launch.hostStart(projectId, 'n-0005', {
+    source: 'manual',
+    decisionId: 'dec-rich',
+    lease: { leaseId: 'l-rich', projectId, nodeId: 'n-0005', broker: 'local-pool', resources: { gpu: 1 } },
+  });
+  for (const needle of [
+    'Summary gen 1', 'Summary gen 4', 'ms_g1=4.5 ms', 'changed_tile_4', 'try_v_mmac_4', 'unverified_claim_1',
+    'Fast epilogue path', 'epilogue_ms=0.89 ms', 'merge-parent', 'Treat ancestor reports as working notes',
+    'at most 1200 characters',
+  ]) {
+    assert.ok(capturedPrompt.includes(needle), `worker prompt missing expected context: ${needle}`);
+  }
+});
+
+test('W1-4: lightweight control roles cap inherited max reasoningEffort to medium while honoring explicit role pins and worker max', async (t) => {
+  const project = {
+    id: 'p-effort',
+    name: 'p-effort',
+    revision: 1,
+    repo: { path: '/tmp/p-effort' },
+    config: normalizeConfig({
+      executionMode: 'local',
+      models: {
+        default: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+        defaultEffort: 'max',
+        roles: {
+          scheduler: { reasoningEffort: 'max' },
+        },
+      },
+    }),
+  };
+  const ctx = {
+    llm: {
+      listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }],
+      resolveModelInfo: async (_p, m) => ({
+        id: m,
+        reasoning: { efforts: [{ id: 'off' }, { id: 'low' }, { id: 'max' }], defaultEffort: 'low' },
+      }),
+    },
+  };
+
+  // Worker keeps full max.
+  const workerSel = capControlRoleEffort(project, 'worker', resolveModelSelection(ctx, project, null, 'worker'));
+  assert.equal(workerSel.reasoningEffort, 'max');
+
+  // Unpinned control roles (branch/lead/chief/advisor/gc) inherit max -> capped to medium
+  // with project-default effortSource, which validateModelSelection safely steps down to low
+  // when medium is unsupported.
+  for (const role of ['branch', 'lead', 'chief', 'advisor', 'gc']) {
+    const raw = resolveModelSelection(ctx, project, null, role);
+    assert.equal(raw.reasoningEffort, 'max');
+    const capped = capControlRoleEffort(project, role, raw);
+    assert.equal(capped.reasoningEffort, 'medium', `${role} must cap inherited max -> medium`);
+    assert.equal(capped.effortSource, 'project-default');
+    const validated = await validateModelSelection(ctx, project, capped);
+    assert.equal(validated.reasoningEffort, 'low', `${role} capped medium must downgrade cleanly to low on off/low/max models`);
+  }
+
+  // Explicit role pin (scheduler: max) is preserved.
+  const schedSel = capControlRoleEffort(project, 'scheduler', resolveModelSelection(ctx, project, null, 'scheduler'));
+  assert.equal(schedSel.reasoningEffort, 'max', 'explicit role reasoningEffort pin must be preserved');
+
+  // End-to-end GC runner passes capped effort to activation.
+  const { root, store, kernel } = await makeStore(t);
+  await store.saveProject({ ...project, repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT }, counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 } });
+  await store.saveNode('p-effort', {
+    id: 'n-0001', projectId: 'p-effort', rev: 1, status: 'failed', title: 'fail', prompt: 'run',
+    execution: DEFAULT_EXEC, needs: { gpu: 1 }, timeboxMs: 600_000, currentAttempt: 1,
+    git: { worktreePath: root, baseCommit: BASE_COMMIT },
+    error: { code: 'timeout', message: 'timed out' },
+    timestamps: { createdAt: 1, completedAt: 2 },
+  });
+  kernel.load('p-effort');
+  let gcAgentOptions = null;
+  const gc = createGcRunner({
+    ctx: { on: () => () => {} },
+    store,
+    kernel,
+    orchestrator: { ensureController: async () => ({ agent: { id: 'ctrl' } }) },
+    start: async (_ctx, opts) => {
+      gcAgentOptions = opts.request.agentOptions;
+      return {
+        result: Promise.resolve({
+          structuredOutput: { cause: 'timeout', leftovers: [], cleanupRequested: false, recommendation: 'retry', summary: 'ok' },
+        }),
+      };
+    },
+  });
+  t.after(() => gc.dispose());
+  await gc.run('p-effort', 'n-0001', { kind: 'timeout', reason: 'exceeded' });
+  assert.equal(gcAgentOptions?.reasoningEffort, 'medium', 'GC runner must cap inherited max reasoningEffort to medium');
+});
+
+test('W1-5: gpu-job-exec buildChildEnv and deviceCommand preserve C++/HIP build toolchain env vars while scrubbing visibility & secrets', () => {
+  const hostEnv = {
+    PATH: '/opt/dtk/bin:/usr/bin',
+    CXX: 'hipcc',
+    CC: 'gcc',
+    CXXFLAGS: '-O3',
+    CFLAGS: '-O2',
+    PYTORCH_ROCM_ARCH: 'gfx928',
+    AMDGPU_TARGETS: 'gfx928',
+    CMAKE_BUILD_TYPE: 'Release',
+    MAX_JOBS: '8',
+    ROCR_VISIBLE_DEVICES: '0,1',
+    HYGON_VISIBLE_DEVICES: '0,1',
+    HIP_VISIBLE_DEVICES: '0',
+    GIT_DIR: '/leak/.git',
+    OPENAI_API_KEY: 'sk-secret',
+    DEEPSEEK_API_KEY: 'sk-ds-secret',
+  };
+  const childEnv = buildChildEnv('3', 'job-1', 'n-0001', 'gpu-0001', hostEnv);
+  assert.equal(childEnv.CXX, 'hipcc');
+  assert.equal(childEnv.CC, 'gcc');
+  assert.equal(childEnv.CXXFLAGS, '-O3');
+  assert.equal(childEnv.CFLAGS, '-O2');
+  assert.equal(childEnv.PYTORCH_ROCM_ARCH, 'gfx928');
+  assert.equal(childEnv.AMDGPU_TARGETS, 'gfx928');
+  assert.equal(childEnv.CMAKE_BUILD_TYPE, 'Release');
+  assert.equal(childEnv.MAX_JOBS, '8');
+  assert.equal(childEnv.HIP_VISIBLE_DEVICES, '3');
+  assert.equal(childEnv.CUDA_VISIBLE_DEVICES, '3');
+  assert.equal(childEnv.ROCR_VISIBLE_DEVICES, undefined);
+  assert.equal(childEnv.HYGON_VISIBLE_DEVICES, undefined);
+  assert.equal(childEnv.GIT_DIR, undefined);
+  assert.equal(childEnv.OPENAI_API_KEY, undefined);
+  assert.equal(childEnv.DEEPSEEK_API_KEY, undefined);
+
+  const argv = deviceCommand('/tmp/wt', [{ index: 3, kind: 'dcu', file: '/dev/dri/renderD131', hygon: true }], 'python3 bench.py', { env: hostEnv });
+  assert.ok(argv.includes('CXX=hipcc'));
+  assert.ok(argv.includes('CC=gcc'));
+  assert.ok(argv.includes('PYTORCH_ROCM_ARCH=gfx928'));
+  assert.ok(argv.includes('MAX_JOBS=8'));
+  assert.ok(!argv.some((entry) => entry.includes('sk-secret') || entry.includes('sk-ds-secret') || entry.includes('ROCR_VISIBLE_DEVICES')));
 });

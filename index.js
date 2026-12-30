@@ -506,6 +506,14 @@ export async function apply(ctx, config = {}) {
     'metainfer-research-lab: dashboard scheduler',
   );
 
+  ctx.effect(
+    () => {
+      service.startWatchdogSupervisor();
+      return () => service.disposeWatchdogSupervisor?.();
+    },
+    'metainfer-research-lab: external watchdog supervisor',
+  );
+
   ctx.effect(() => {
     const timer = setInterval(() => {
       runtime.tick().catch(error => reportFault('runtime.watchdog',error));

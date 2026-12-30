@@ -32,6 +32,7 @@ export const INTERNAL_MODE_PRESET_IDS = Object.freeze([
   'lab-chat',
   'lab-merge',
   'lab-dashboard',
+  'lab-watchdog',
 ]);
 
 /**

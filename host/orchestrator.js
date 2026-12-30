@@ -12,7 +12,7 @@ import { getVerificationLibrary } from './verification-library.js';
 import { buildLibraryChatPrompt } from './library-prompt.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { ROLE_PRESETS } from './role-presets.js';
-import { resolveModelSelection, isModelInAllowlist, validateModelSelection, costOfUsage } from './models.js';
+import { resolveModelSelection, capControlRoleEffort, isModelInAllowlist, validateModelSelection, costOfUsage } from './models.js';
 import { runnableQueue } from './kernel/runnable.js';
 import { capacityOf } from './kernel/capacity.js';
 import { isAutoGenerationCurrent, isAutoSpendBudgetExhausted, isAutonomousRunCurrent } from './dispatch/project-request.js';
@@ -58,7 +58,8 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
   const disposeControlToolPolicy = installControlRoleToolPolicy({ ctx });
 
   function roleModel(project, role, override = null) {
-    const selection = resolveModelSelection(ctx, project, override ? { model: override } : null, role);
+    const rawSelection = resolveModelSelection(ctx, project, override ? { model: override } : null, role);
+    const selection = capControlRoleEffort(project, role, rawSelection, override);
     if (selection.provider && selection.model && !isModelInAllowlist(project, selection)) {
       throw new LabError(
         'model_not_allowed',
@@ -1162,16 +1163,24 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
     await withProjectLockIfNeeded(projectId, async () => {
       const lockedProject = requireProject(projectId);
       cycle.endedAt = Date.now();
-      const counters = { cycles: (Number(lockedProject.counters?.cycles) || 0) + 1 };
+      const emptyPoll = isEmptyPollCycle(cycle);
+      if (emptyPoll) {
+        cycle.emptyPoll = true;
+        cycle.budgetCounted = false;
+      }
+      const counters = emptyPoll
+        ? undefined
+        : { cycles: (Number(lockedProject.counters?.cycles) || 0) + 1 };
       await commitMutations(projectId, [{
         op: 'cycle.put',
         cycle,
-        counters,
+        ...(counters ? { counters } : {}),
         eventType: 'cycle/finished',
         eventData: {
           created: cycle.createdNodeIds.length,
           started: cycle.startedNodeIds.length,
           errors: cycle.errors.length,
+          ...(emptyPoll ? { emptyPoll: true } : {}),
         },
       }], { causeId: `cycle:${cycle.id}:finished` });
     });
@@ -2011,6 +2020,31 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
     reviewClaims,
     dispose,
   };
+}
+
+/**
+ * True when a real orchestrator cycle completed with zero node mutations and
+ * zero fresh LLM/role activations (e.g. a deterministic `noop` or
+ * `candidate_blocked` poll while waiting for running work). Returns `false`
+ * when `cycle` is absent so minimal unit-test mocks stay unaffected.
+ */
+export function isEmptyPollCycle(cycle) {
+  if (!cycle || typeof cycle !== 'object') return false;
+  if (cycle.emptyPoll === true) return true;
+  if (Array.isArray(cycle.createdNodeIds) && cycle.createdNodeIds.length > 0) return false;
+  if (Array.isArray(cycle.startedNodeIds) && cycle.startedNodeIds.length > 0) return false;
+  const hasFreshBranchRun = (Array.isArray(cycle.branchReports) && cycle.branchReports.length > 0)
+    || (Array.isArray(cycle.hierarchy?.branchRuns) && cycle.hierarchy.branchRuns.some((row) => row && !row.stored && row.runId));
+  const hasLeadRun = Boolean(cycle.leadRunId) || Boolean(cycle.lead?.runId) || Boolean(cycle.leadFailure);
+  const hasAdvisorRun = Boolean(cycle.advisorRunId) || (Array.isArray(cycle.advisorRunIds) && cycle.advisorRunIds.length > 0);
+  const hasSchedulerRun = Boolean(cycle.schedulerRunId);
+  const hasChiefRun = Array.isArray(cycle.chiefRunIds) && cycle.chiefRunIds.length > 0;
+  const hasExpertRun = Array.isArray(cycle.expertActivations) && cycle.expertActivations.some((row) => row?.runId);
+  const hasSwept = Array.isArray(cycle.highReviewSwept) && cycle.highReviewSwept.length > 0;
+  if (hasFreshBranchRun || hasLeadRun || hasAdvisorRun || hasSchedulerRun || hasChiefRun || hasExpertRun || hasSwept) {
+    return false;
+  }
+  return Boolean(cycle.id && (cycle.hierarchy || Array.isArray(cycle.skipped) || Number.isFinite(cycle.startedAt)));
 }
 
 export { ADVISOR_SCHEMA, SCHEDULER_SCHEMA, CHIEF_SCHEMA, advisorPrompt, schedulerPrompt, mergeAdvisorOutputs, leadPromptParts };

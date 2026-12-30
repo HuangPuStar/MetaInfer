@@ -26,7 +26,7 @@ import { createExplainer } from './observability/explain.js';
 import { createDiffCache, dagGet } from './context/dag.js';
 import { createLedgerReader } from './context/ledger.js';
 import { projectArgumentDiagnostics, rejection, toActionable } from './kernel/errors.js';
-import { actorFromToolExecution, authorizeAction } from './kernel/policy.js';
+import { actorFromToolExecution, authorizeAction, authorizeWatchdogRequest } from './kernel/policy.js';
 import { DISK_PRUNE_EXEC } from './lab/disk-safety.js';
 import { leanStateNode, slimStateNode } from './lab/state-projection.js';
 export { normalizeNeeds } from './lab/config.js';
@@ -35,6 +35,7 @@ import { createDashboards } from './lab/dashboards.js';
 import { createEventsAndObservers } from './lab/events-and-observers.js';
 import { createProjectSettings } from './lab/project-settings.js';
 import { createCopilot } from './lab/copilot.js';
+import { createWatchdogManager } from './lab/watchdog.js';
 import { createIntake } from './lab/intake.js';
 import { createProjectDeletion } from './lab/project-deletion.js';
 import { createNodeActions } from './lab/node-actions.js';
@@ -544,6 +545,28 @@ function text(value, field, { required = false, max = 8000 } = {}) {
   store, orchestrator, auto,
   });
 
+  const watchdogManager = createWatchdogManager({
+    ctx,
+    store,
+    kernel,
+    auto,
+    requireProject,
+    commitProjectFields,
+    observerSnapshot,
+    waitForEvents,
+  });
+  const {
+    projectIdForSession: watchdogProjectIdForSession,
+    startWatchdog,
+    stopWatchdog,
+    updateWatchdogModel,
+    getWatchdog,
+    watchdogWait,
+    setWatchdogGuidance,
+    startSupervisor: startWatchdogSupervisor,
+    dispose: disposeWatchdogSupervisor,
+  } = watchdogManager;
+
   const {
   startIntake, readIntake, patchIntake, readyIntake, messageIntake, confirmIntake,
   discardIntake,
@@ -724,13 +747,34 @@ function text(value, field, { required = false, max = 8000 } = {}) {
   getExecutionEvents, nodeTraceCandidates, nodeTraceIndex, resolveNodeTrace,
   ensureNodeWorktree, getSessionTranscript, getTranscript, createSuccessor,
   createTraceTask, createMergeNode, pushProject, finishMerge, listRuns, listRunsPage,
-  getRun, approveProposal, rejectProposal, autoStart, autoStop, autoResume, autoStatus,
+  getRun, approveProposal, rejectProposal, autoStart: rawAutoStart, autoStop: rawAutoStop, autoResume, autoStatus,
   forgetTraceIndex,
   } = createNodeActions({
   requireProject, commitMutations, requireNode,
   authorizeIrreversibleTool: (...args) => authorizeIrreversibleTool(...args), ctx, store,
   git, runtime, transcript, orchestrator, auto,
   });
+
+  async function autoStart(projectId, options = {}) {
+    const status = await rawAutoStart(projectId, options);
+    if (options?.strategy === 'autonomous') {
+      const wdOpt = options?.watchdog;
+      if (wdOpt === true || (wdOpt && typeof wdOpt === 'object' && wdOpt.enabled === true)) {
+        const started = await startWatchdog(projectId, wdOpt === true ? { enabled: true } : wdOpt);
+        return { ...status, watchdog: started.watchdog };
+      }
+      if (wdOpt !== undefined) {
+        await stopWatchdog(projectId, { reason: 'disabled_on_start' }).catch((fault) => reportFault('lab-service.autoStart:stopWatchdog', fault));
+      }
+    }
+    return status;
+  }
+
+  async function autoStop(projectId, options = {}) {
+    const status = await rawAutoStop(projectId, options);
+    await stopWatchdog(projectId, { reason: 'auto_stopped' }).catch((fault) => reportFault('lab-service.autoStop:stopWatchdog', fault));
+    return status;
+  }
 
   const {
   dispatchOnceAction, resourceStatus, statusFacts, metricsFor, explainNode, traceExplain,
@@ -801,6 +845,12 @@ function text(value, field, { required = false, max = 8000 } = {}) {
         if (!verdict.ok && verdict.code === 'forbidden_action') {
           throw new LabError(verdict.code, verdict.message, 403);
         }
+      }
+      const watchdogVerdict = authorizeWatchdogRequest(actor, input, exec, {
+        resolveBoundProjectId: watchdogProjectIdForSession,
+      });
+      if (!watchdogVerdict.ok) {
+        throw new LabError(watchdogVerdict.code, watchdogVerdict.message, 403);
       }
     }
     if (action === 'projects') return { projects: await listProjects() };
@@ -924,7 +974,12 @@ function text(value, field, { required = false, max = 8000 } = {}) {
       removeGitRefs: input?.removeGitRefs === true,
       nodeId: input?.nodeId, exec,
     });
-    if (action === 'cancel_node') return cancelNode(input?.projectId, input?.nodeId, { exec, claim: input?.claim, chiefConfirmed: input?.chiefConfirmed });
+    if (action === 'cancel_node') return cancelNode(input?.projectId, input?.nodeId, {
+      exec,
+      claim: input?.claim,
+      chiefConfirmed: input?.chiefConfirmed,
+      ...(actor?.preset === 'lab-watchdog' ? { humanConfirmed: true } : {}),
+    });
     if (action === 'message_node') return runtime.message(input?.projectId, input?.nodeId, input?.text);
     if (action === 'node_files') return ensureNodeWorktree(input?.projectId, input?.nodeId);
     if (action === 'replay') return getReplay(input?.projectId, { limit: input?.limit, afterSeq: input?.afterSeq, nodeLimit: input?.nodeLimit });
@@ -989,6 +1044,8 @@ function text(value, field, { required = false, max = 8000 } = {}) {
     if (action === 'release_review') return reviewReleaseAction(input?.projectId, input, exec);
     if (action === 'review_claims') return reviewClaimsAction(input?.projectId);
     if (action === 'observe') return observe(input?.projectId);
+    if (action === 'watchdog_wait') return watchdogWait(input?.projectId, input, exec);
+    if (action === 'watchdog_guidance') return setWatchdogGuidance(input?.projectId, input, exec);
     if (action === 'disputes') return listDisputes(input?.projectId, { limit: input?.limit, status: input?.status ?? null });
     if (action === 'dispute_open') return openDispute(input?.projectId, input, exec);
     if (action === 'arbitrate') return arbitrate(input?.projectId, input, exec);
@@ -2411,6 +2468,15 @@ function integer(value, field, fallback, min, max) {
     openCopilot,
     retuneCopilotSessions,
     createPrivateCopilotSession,
+    getWatchdog,
+    watchdogProjectIdForSession,
+    startWatchdog,
+    stopWatchdog,
+    updateWatchdogModel,
+    watchdogWait,
+    setWatchdogGuidance,
+    startWatchdogSupervisor,
+    disposeWatchdogSupervisor,
     startIntake,
     readIntake,
     patchIntake,

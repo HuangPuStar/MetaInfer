@@ -316,7 +316,12 @@ export function createProjectSettings({
         );
       }
       if (typeof authorizeIrreversibleTool === 'function' && resolvedActor?.kind !== 'system') {
-        await authorizeIrreversibleTool(projectId, 'cancel_node', { nodeId, ...input }, exec ?? actor ?? null);
+        await authorizeIrreversibleTool(
+          projectId,
+          'cancel_node',
+          { nodeId, ...input, ...(resolvedActor?.preset === 'lab-watchdog' ? { humanConfirmed: true } : {}) },
+          exec ?? actor ?? null,
+        );
       }
       if (typeof runtime?.requeueWithNeeds !== 'function') {
         throw new LabError('unavailable', 'runtime cannot requeue this node', 503);

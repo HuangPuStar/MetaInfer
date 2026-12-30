@@ -38,11 +38,33 @@ for (const preset of declared) {
 check('every PRESET_POLICIES key is a lab role with a note', Object.entries(PRESET_POLICIES).every(([id, policy]) => id.startsWith('lab-') && typeof policy.note === 'string' && policy.note.length > 0));
 check('policy table has no stale non-lab key', Object.keys(PRESET_POLICIES).every((id) => id.startsWith('lab-')));
 
-// 2. No preset can destroy, start or cancel work.
+// 2. No internal preset can destroy, start or cancel work; the external
+// human-delegate watchdog preset is still strictly denied destructive,
+// cross-project, remote-push, and framework-admin actions.
 const DANGEROUS = ['delete_project', 'start_node', 'cancel_node', 'cluster_config_update', 'auto_start', 'auto_stop'];
+const WATCHDOG_FORBIDDEN = [
+  'delete_project',
+  'cluster_config_update',
+  'projects',
+  'create_project',
+  'intake_read',
+  'intake_patch',
+  'intake_ready',
+  'intake_start',
+  'intake_message',
+  'intake_confirm',
+  'intake_discard',
+  'push_project',
+  'advance_migration',
+  'curator_reset',
+  'expert_delete',
+  'expert_fire',
+  'gpu_job_run',
+];
 for (const preset of Object.keys(PRESET_POLICIES)) {
   const allowed = allowedActions({ preset });
-  const leaked = DANGEROUS.filter((action) => allowed.includes(action));
+  const forbiddenList = preset === 'lab-watchdog' ? WATCHDOG_FORBIDDEN : DANGEROUS;
+  const leaked = forbiddenList.filter((action) => allowed.includes(action));
   check(`${preset} cannot run dangerous actions`, leaked.length === 0, leaked.join(','));
   const unknown = allowed.filter((action) => !ALL_ACTIONS.includes(action));
   check(`${preset} allowlist names only real actions`, unknown.length === 0, unknown.join(','));

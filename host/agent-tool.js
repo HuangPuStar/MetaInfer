@@ -8,7 +8,7 @@
  * `forbidden_action` with an actionable next step instead of silently exposing
  * the full surface to a worker.
  */
-import { actorFromToolExecution, authorizeAction } from './kernel/policy.js';
+import { actorFromToolExecution, authorizeAction, authorizeWatchdogRequest } from './kernel/policy.js';
 import { rejection, toActionable } from './kernel/errors.js';
 import { publicView } from './kernel/actors.js';
 import { sanitizePayloadForModel } from './redaction.js';
@@ -26,6 +26,8 @@ const ACTION_ENUM = [
   'release_review',
   'review_claims',
   'observe',
+  'watchdog_wait',
+  'watchdog_guidance',
   'disputes',
   'dispute_open',
   'arbitrate',
@@ -157,6 +159,9 @@ export const AGENT_TOOL_PARAMETERS = {
         text: { type: 'string', description: 'message text for message_node, or natural-language placement policy for compile_placement' },
         afterSeq: { type: 'number', description: 'transcript cursor' },
         after: { type: 'number', description: 'event sequence cursor for events_page' },
+        timeoutSeconds: { type: 'number', description: 'for watchdog_wait: optional wait in seconds (default 0 for instant snapshot; max 60, ignores routine heartbeats)' },
+        guidance: { type: 'string', description: 'for watchdog_guidance: active wrap-up or direction guidance injected into MetaInfer planning (empty string clears)' },
+        wrapUp: { type: 'boolean', description: 'for watchdog_guidance: mark project as entering/exiting time-budget wrap-up convergence mode' },
         limit: { type: 'number', description: 'page size for transcript/replay/dag_query/nodes_page/events_page/runs_page (bounded by the Host)' },
         nodeLimit: { type: 'number', description: 'node page size for replay (bounded by the Host)' },
         config: { type: 'object', additionalProperties: true, description: 'config object: project config for create_project/update_project; set executionMode at creation only (local | cluster | opensandbox); devicePolicy: {allowedPhysicalDevices?: number[], physicalDevices?: number[]} at creation only, IDs are physical not logical; later changes require operator settings, cluster config patch for cluster_config_update' },
@@ -374,6 +379,12 @@ export function registerAgentTool(ctx, service) {
       const verdict = authorizeAction(actor, action);
       if (!verdict.ok) {
         return { result: JSON.stringify(sanitizePayloadForModel(rejection(verdict.code, verdict.message, { allowed: verdict.allowed, preset: actor.preset }))) };
+      }
+      const watchdogVerdict = authorizeWatchdogRequest(actor, args, exec, {
+        resolveBoundProjectId: (sessionId) => service.watchdogProjectIdForSession?.(sessionId) ?? null,
+      });
+      if (!watchdogVerdict.ok) {
+        return { result: JSON.stringify(sanitizePayloadForModel(rejection(watchdogVerdict.code, watchdogVerdict.message, { preset: actor.preset }))) };
       }
       const DEFAULT_ACTION_TIMEOUT_MS = 300_000;
       let timer = null;

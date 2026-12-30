@@ -16,6 +16,7 @@ const MAX_REVIEW_ERRORS = 3;
 const MAX_HISTORICAL_MARKERS = 128;
 const MAX_LATE_WATCH_IDS = 128;
 const MAX_GOAL_CHECKS_PER_TICK = 4;
+const OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE = 0.25;
 const invalid = (message) => { throw new LabError('bad_request', message, 400); };
 export const nodeGoalMarker = (n) => JSON.stringify([n.id, n.currentAttempt ?? 0, n.status, n.git?.headCommit ?? null]);
 const marker = nodeGoalMarker;
@@ -65,6 +66,7 @@ export function autonomyOptions(input = {}, project) {
     phase: 1,
     recoveries: 0,
     steeringDecisions: 0,
+    optimizeNudges: 0,
     reviewFailures: 0,
     retryAt: 0,
     goalReached: false,
@@ -77,6 +79,7 @@ export function autonomyOptions(input = {}, project) {
     goalScope: null,
     lastDecision: '',
     pendingDecisionFollowUp: null,
+    watchdogGuidance: null,
     lastAction: '',
   };
 }
@@ -94,6 +97,9 @@ export function restoreAutonomy(project) {
     if (!Number.isSafeInteger(restored.steeringDecisions) || restored.steeringDecisions < 0) {
       restored.steeringDecisions = 0;
     }
+    if (!Number.isSafeInteger(restored.optimizeNudges) || restored.optimizeNudges < 0) {
+      restored.optimizeNudges = 0;
+    }
     if (!Array.isArray(restored.lateWatchIds)) {
       restored.lateWatchIds = [];
     } else {
@@ -101,6 +107,20 @@ export function restoreAutonomy(project) {
     }
     if (restored.goalCursor && (typeof restored.goalCursor !== 'object' || !Number.isFinite(restored.goalCursor.time) || typeof restored.goalCursor.id !== 'string')) {
       restored.goalCursor = null;
+    }
+    if (restored.watchdogGuidance && typeof restored.watchdogGuidance === 'object' && !Array.isArray(restored.watchdogGuidance)) {
+      const text = typeof restored.watchdogGuidance.text === 'string' ? restored.watchdogGuidance.text.trim().slice(0, 1500) : '';
+      const wrapUp = restored.watchdogGuidance.wrapUp === true;
+      restored.watchdogGuidance = (text || wrapUp)
+        ? {
+            text,
+            wrapUp,
+            updatedAt: Number.isFinite(Number(restored.watchdogGuidance.updatedAt)) ? Number(restored.watchdogGuidance.updatedAt) : 0,
+            by: typeof restored.watchdogGuidance.by === 'string' ? restored.watchdogGuidance.by.slice(0, 80) : 'watchdog',
+          }
+        : null;
+    } else {
+      restored.watchdogGuidance = null;
     }
     return restored;
   } catch { return null; }
@@ -286,6 +306,22 @@ function capacityFull(project, nodes) {
   return nodes.filter(n => n.kind !== 'gpu_job' && !n.archivedAt && !isDeferredNode(n)).length >= (project.config.maxNodes ?? 1024);
 }
 
+/**
+ * True when an `optimize`-mode run still has substantial explicitly configured
+ * wall-clock budget and exploration headroom remaining, so a transient
+ * `noProgress` dip after an early baseline `goalReached` must push for a fresh
+ * optimization path instead of flash-stopping with >75% of the run unused.
+ */
+function hasSubstantialOptimizeBudget(project, policy, nodes, wallBudget) {
+  if (!policy || policy.goalPolicy !== 'optimize') return false;
+  if (!wallBudget || wallBudget.configured !== true) return false;
+  if (!(wallBudget.remainingRatio > OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE)) return false;
+  if (capacityFull(project, nodes)) return false;
+  if ((policy.recoveries ?? 0) >= (policy.maxRecoveries ?? 0)) return false;
+  const maxNudges = Math.max(2, Math.min(4, Number(policy.maxRecoveries ?? 6)));
+  return (policy.optimizeNudges ?? 0) < maxNudges;
+}
+
 /** One controller owns a project tick. An intervention either handles this
  * tick (true), or explicitly hands control back to the ordinary planner. */
 export function createAutonomyDriver({
@@ -297,6 +333,7 @@ export function createAutonomyDriver({
   ensureBudget,
   handleProviderBackoff,
   reviewTimeoutMs = null,
+  wallBudgetOf = null,
   deferNode = null,
 }) {
   async function approve(projectId, state, nodes, limit, current) {
@@ -367,6 +404,8 @@ export function createAutonomyDriver({
     // While autonomous review is in error backoff, hold off calling the ordinary
     // planner model instead of spinning tokens on fallback planning.
     if (policy.retryAt > Date.now()) return { handled: true, continueBatch: false };
+    const wallBudget = typeof wallBudgetOf === 'function' ? wallBudgetOf(project, state) : null;
+    const optimizeCanKeepExploring = hasSubstantialOptimizeBudget(project, policy, nodes, wallBudget);
     const stop = async (code, message) => {
       if (current()) {
         policy.lastAction = message;
@@ -376,7 +415,8 @@ export function createAutonomyDriver({
       return { handled: true, continueBatch: false };
     };
     if (reason === 'noProgress' && source && isAlreadyRecordedBest(policy, source)
-      && uncheckedGoalCandidates(nodes, policy).length === 0) {
+      && uncheckedGoalCandidates(nodes, policy).length === 0
+      && !optimizeCanKeepExploring) {
       return stop('goalReached', policy.lastAction || '目标已达成，当前无更多可探索的优化方案。');
     }
     if (!goalCheck && policy.recoveries >= policy.maxRecoveries) {
@@ -404,6 +444,7 @@ export function createAutonomyDriver({
       note,
       isCurrent: current,
       ...(timeoutMs ? { timeoutMs } : {}),
+      ...(wallBudget ? { wallBudget } : {}),
       ...(resumedAfterBlocked ? { operatorResumedAfterBlocked: true, operatorResumedAt: Number(resumedInfo.resumedAt) } : {}),
     };
     const backoff = async (error) => {
@@ -483,6 +524,27 @@ export function createAutonomyDriver({
       if (!alreadyBest) {
         await write('auto/goal_reached', { ...record, evidence: decision.evidence, headCommit: policy.bestHeadCommit });
       }
+      const liveNodesAfterAchieved = store.listNodes(projectId);
+      const freshWallBudget = typeof wallBudgetOf === 'function' ? wallBudgetOf(fresh, state) : wallBudget;
+      if (!goalCheck && reason === 'noProgress'
+        && hasSubstantialOptimizeBudget(fresh, policy, liveNodesAfterAchieved, freshWallBudget)) {
+        const nextNudge = (policy.optimizeNudges ?? 0) + 1;
+        policy.optimizeNudges = nextNudge;
+        policy.handled = marker(live);
+        const nudgeGuidance = `当前已有基线结果 ${live.id}，但 optimize 模式仍剩余大量墙钟预算（约 ${Math.round((freshWallBudget.remainingWallMs ?? 0) / 60_000)} 分钟）；请勿冻结停机，立即围绕更高性能算法/底层融合路径提出新实验分支。`;
+        policy.lastDecision = nudgeGuidance;
+        policy.lastAction = nudgeGuidance;
+        policy.pendingDecisionFollowUp = {
+          id: decision.runId ? `${decision.runId}:opt-nudge:${nextNudge}` : `${generation}:opt-nudge:${nextNudge}`,
+          generation,
+          attempt,
+          at: Date.now(),
+        };
+        state.idleStreak = state.errorStreak = 0;
+        state.planSkipUntil = 0;
+        await write('auto/decision', { ...record, decision: 'continue', optimizeNudge: nextNudge, note: nudgeGuidance });
+        return { handled: true, continueBatch: false };
+      }
       if (policy.goalPolicy === 'stop' || !goalCheck) {
         return stop('goalReached', explanation);
       }
@@ -491,6 +553,17 @@ export function createAutonomyDriver({
     if ((decision?.action === 'infeasible' || decision?.action === 'plateau') && decision.sourceId === live.id && decision.evidence) {
       if (goalCheck) markChecked(policy, live);
       policy.reviewFailures = 0;
+      if (decision.action === 'plateau') {
+        const liveNodesNow = store.listNodes(projectId);
+        const liveWorkInFlight = liveNodesNow.some((n) => n.kind !== 'gpu_job' && !n.archivedAt && n.status === 'running')
+          || runnableQueue(liveNodesNow).length > 0;
+        if (liveWorkInFlight) {
+          const deferredNote = `并行分支仍在运行/排队，暂缓判定收益平台期，等待在跑分支收尾评审：${explanation}`;
+          policy.lastAction = deferredNote;
+          await write('auto/goal_check', { ...record, decision: 'continue', plateauDeferredForInFlight: true, note: deferredNote });
+          return { handled: false, continueBatch: true };
+        }
+      }
       const eventType = decision.action === 'infeasible' ? 'auto/goal_infeasible' : 'auto/goal_plateau';
       const pauseCode = decision.action === 'infeasible' ? 'goalInfeasible' : 'goalPlateau';
       await write(eventType, { ...record, evidence: decision.evidence });
@@ -576,6 +649,7 @@ export function createAutonomyDriver({
       }
       policy.handled = marker(live);
       policy.operatorResumedAfterBlocked = null;
+      policy.optimizeNudges = 0;
       if (goalCheck) markChecked(policy, live);
       policy.reviewFailures = 0;
       policy.retryAt = 0;

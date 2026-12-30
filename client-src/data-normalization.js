@@ -86,6 +86,9 @@ const AUTONOMY_DEFAULT_RECOVERIES = 6;
 const AUTONOMY_MIN_EXTRA_PHASES = 0;
 const AUTONOMY_MAX_EXTRA_PHASES = 3;
 const AUTONOMY_DEFAULT_EXTRA_PHASES = 0;
+const WATCHDOG_MIN_WRAPUP_MINUTES = 5;
+const WATCHDOG_MAX_WRAPUP_MINUTES = 240;
+const WATCHDOG_DEFAULT_WRAPUP_MINUTES = 30;
 
 function autoStatusOf(auto) {
   const status = firstString(asObject(auto).status);
@@ -143,6 +146,40 @@ function autoAutonomyOf(auto, project) {
     bestNodeId,
   };
 }
+function autoWatchdogGuidanceOf(auto, project) {
+  const record = asObject(auto);
+  const nested = asObject(record.state);
+  const projectAuto = asObject(asObject(project).autoState);
+  const raw = (record.autonomy && typeof record.autonomy === 'object' ? record.autonomy : null)
+    ?? (nested.autonomy && typeof nested.autonomy === 'object' ? nested.autonomy : null)
+    ?? (projectAuto.autonomy && typeof projectAuto.autonomy === 'object' ? projectAuto.autonomy : null)
+    ?? {};
+  const guidance = raw.watchdogGuidance && typeof raw.watchdogGuidance === 'object' ? raw.watchdogGuidance : null;
+  if (!guidance) return null;
+  return {
+    text: firstString(guidance.text).trim(),
+    wrapUp: guidance.wrapUp === true,
+  };
+}
+function projectWatchdogOf(project) {
+  const raw = asObject(asObject(project).watchdog);
+  const parsedWrap = finiteNumber(raw.wrapUpMinutes);
+  const wrapUpMinutes = parsedWrap !== null
+    ? Math.min(WATCHDOG_MAX_WRAPUP_MINUTES, Math.max(WATCHDOG_MIN_WRAPUP_MINUTES, Math.trunc(parsedWrap)))
+    : WATCHDOG_DEFAULT_WRAPUP_MINUTES;
+  const model = raw.model && typeof raw.model === 'object' && Object.keys(raw.model).length > 0 ? raw.model : null;
+  const resolvedModel = raw.resolvedModel && typeof raw.resolvedModel === 'object' && Object.keys(raw.resolvedModel).length > 0
+    ? raw.resolvedModel
+    : model;
+  return {
+    sessionId: firstString(raw.sessionId) || null,
+    title: firstString(raw.title) || '',
+    enabled: raw.enabled === true,
+    model,
+    resolvedModel,
+    wrapUpMinutes,
+  };
+}
 function buildAutonomousStartPayload(projectId, draft) {
   const input = asObject(draft);
   const goal = typeof input.goal === 'string' ? input.goal.trim() : '';
@@ -164,6 +201,32 @@ function buildAutonomousStartPayload(projectId, draft) {
     return { ok: false, field: 'extraPhases', errorKey: 'ws.auto.autonomous.error.extraPhases' };
   }
   const resumeOnRestart = input.resumeOnRestart !== false;
+  let watchdogPayload;
+  if (input.watchdogEnabled === true) {
+    const wrapText = input.watchdogWrapUpMinutes === undefined || input.watchdogWrapUpMinutes === null
+      ? ''
+      : String(input.watchdogWrapUpMinutes).trim();
+    const rawWrap = wrapText === '' ? WATCHDOG_DEFAULT_WRAPUP_MINUTES : Number(wrapText);
+    if (!Number.isInteger(rawWrap) || rawWrap < WATCHDOG_MIN_WRAPUP_MINUTES || rawWrap > WATCHDOG_MAX_WRAPUP_MINUTES) {
+      return { ok: false, field: 'watchdogWrapUpMinutes', errorKey: 'ws.auto.autonomous.watchdog.error.wrapUpMinutes' };
+    }
+    const wdProvider = firstString(input.watchdogProvider).trim();
+    const wdModel = firstString(input.watchdogModel).trim();
+    const wdEffort = firstString(input.watchdogEffort).trim();
+    if ((wdProvider !== '' && wdModel === '') || (wdProvider === '' && wdModel !== '')) {
+      return { ok: false, field: 'watchdogModel', errorKey: 'ws.auto.autonomous.watchdog.error.modelPair' };
+    }
+    const model = wdProvider !== '' && wdModel !== ''
+      ? Object.assign({ provider: wdProvider, model: wdModel }, wdEffort !== '' ? { reasoningEffort: wdEffort } : {})
+      : (wdEffort !== '' ? { reasoningEffort: wdEffort } : null);
+    watchdogPayload = {
+      enabled: true,
+      wrapUpMinutes: rawWrap,
+      model,
+    };
+  } else if (input.watchdogEnabled === false && input.watchdogWasEnabled === true) {
+    watchdogPayload = { enabled: false };
+  }
   return {
     ok: true,
     payload: {
@@ -177,6 +240,7 @@ function buildAutonomousStartPayload(projectId, draft) {
         extraPhases: rawExtra,
         resumeOnRestart,
       },
+      ...(watchdogPayload !== undefined ? { watchdog: watchdogPayload } : {}),
     },
   };
 }
