@@ -7,7 +7,7 @@ import { memoryDomain, storeContext } from '../scripts/lib/memory-domain.mjs';
 import { openStore } from '../host/store.js';
 import { createKernel } from '../host/kernel/instance.js';
 import { createAutoController, transientTransportFailureOf } from '../host/auto.js';
-import { createOrchestrator } from '../host/orchestrator.js';
+import { createOrchestrator, isEmptyPollCycle } from '../host/orchestrator.js';
 import { createProposals } from '../host/experts/proposals.js';
 import { createBranches } from '../host/experts/branches.js';
 import { canAutoApprove } from '../host/experts/autonomous-approval.js';
@@ -19,6 +19,7 @@ import {
   DEFAULT_GPU_JOB_KILL_WAIT_MS,
   DEFAULT_GPU_JOB_SETTLE_WAIT_MS,
   ensureProcessGroupDead,
+  processGroupAlive,
   resolveKillWaitMs,
   settleWaitMsFor,
 } from '../host/runtime/gpu-job-exec.js';
@@ -1296,4 +1297,232 @@ test('F4 review-pass: branch-emitted new_direction alone does not wake lab-chief
   assert.ok(rolesCalled.includes('branch'));
   assert.equal(rolesCalled.includes('chief'), false, 'lab-chief must NOT be woken for branch-emitted new_direction in autonomous optimize mode');
   assert.deepEqual(cycle.hierarchy.escalations['n-0001'], []);
+});
+
+test('processGroupAlive filters Linux Z/X zombies while failing closed on live threads, D-state, and EPERM', async (t) => {
+  const procRoot = await mkdtemp(join(tmpdir(), 'mi-fake-proc-'));
+  t.after(() => rm(procRoot, { recursive: true, force: true }));
+
+  const writeStat = async (pid, comm, state, pgrp, tasks = null) => {
+    const dir = join(procRoot, String(pid));
+    await mkdir(join(dir, 'task'), { recursive: true });
+    // Standard Linux /proc/<pid>/stat layout after "(comm) ": state ppid pgrp ... (20th field = starttime)
+    const fields = [state, '1', String(pgrp), '1', '0', '-1', '0', '0', '0', '0', '0', '0', '0', '0', '0', '20', '0', '1', '0', '123456'];
+    const line = `${pid} (${comm}) ${fields.join(' ')}\n`;
+    await writeFile(join(dir, 'stat'), line, 'utf8');
+    const taskRows = tasks ?? [{ tid: pid, state }];
+    for (const row of taskRows) {
+      const tDir = join(dir, 'task', String(row.tid));
+      await mkdir(tDir, { recursive: true });
+      const tFields = [row.state, '1', String(pgrp), '1', '0', '-1', '0', '0', '0', '0', '0', '0', '0', '0', '0', '20', '0', '1', '0', '123456'];
+      await writeFile(join(tDir, 'stat'), `${row.tid} (${comm}) ${tFields.join(' ')}\n`, 'utf8');
+    }
+  };
+
+  const okKill = () => {};
+  const esrchKill = () => { const err = new Error('ESRCH'); err.code = 'ESRCH'; throw err; };
+  const epermKill = () => { const err = new Error('EPERM'); err.code = 'EPERM'; throw err; };
+
+  // 1. Pure Z-state zombie (including parentheses/spaces in comm) -> treated as dead (false)
+  await writeStat(5001, 'python3 (gpu)', 'Z', 5001);
+  await writeStat(5002, 'hip_worker', 'X', 5001);
+  assert.equal(processGroupAlive(5001, { platform: 'linux', procRoot, killFn: okKill }), false);
+
+  // 2. Z-state main thread with a sibling D-state thread still tearing down KFD -> alive (true)
+  await writeStat(5010, 'python3', 'Z', 5010, [
+    { tid: 5010, state: 'Z' },
+    { tid: 5011, state: 'D' },
+  ]);
+  assert.equal(processGroupAlive(5010, { platform: 'linux', procRoot, killFn: okKill }), true);
+
+  // 3. Mix of Z zombie and live D-state child in same pgrp -> alive (true)
+  await writeStat(5020, 'bash', 'Z', 5020);
+  await writeStat(5021, 'python3', 'D', 5020);
+  assert.equal(processGroupAlive(5020, { platform: 'linux', procRoot, killFn: okKill }), true);
+
+  // 4. ESRCH -> dead immediately; EPERM -> fail closed (true); unreadable procRoot -> fail closed (true)
+  assert.equal(processGroupAlive(5020, { platform: 'linux', procRoot, killFn: esrchKill }), false);
+  assert.equal(processGroupAlive(5020, { platform: 'linux', procRoot, killFn: epermKill }), true);
+  assert.equal(processGroupAlive(5001, { platform: 'linux', procRoot: join(procRoot, 'missing'), killFn: okKill }), true);
+});
+
+test('auto.js & orchestrator.js exclude empty 0.01s polls and malformed-JSON retries from maxCycles=50 budget', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const projectId = 'p-empty-poll-cycles';
+  await store.saveProject({
+    id: projectId,
+    name: projectId,
+    mode: 'auto',
+    revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 2, nextNodeSeq: 3, eventSeq: 0, cycles: 0 },
+    branchReviews: [{ eventKey: 'n-0001:completed:2' }],
+    config: {
+      ...normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 }, maxRunningNodes: 2 }),
+      auto: { maxCycles: 3, idleCycleLimit: 3, maxWallClockMs: 4 * 60 * 60_000 },
+      planning: { minRemainingMs: 600_000, planLatencyMs: 600_000, safetyFactor: 1, debounceMs: 0, minGapMs: 0 },
+    },
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0001',
+    projectId,
+    kind: 'experiment',
+    status: 'completed',
+    title: 'reviewed leaf without review.reviewedHeadCommit',
+    prompt: 'baseline',
+    git: { headCommit: COMMIT_1, baseCommit: BASE_COMMIT, branch: 'dshex/p/n-0001' },
+    timestamps: { createdAt: 1, completedAt: 2 },
+  });
+  await store.saveNode(projectId, {
+    id: 'n-0002',
+    projectId,
+    kind: 'experiment',
+    status: 'running',
+    parentId: 'n-0001',
+    title: 'long running kernel job',
+    prompt: 'optimize kernel',
+    needs: { gpu: 0 },
+    timeboxMs: 30 * 60_000,
+    timestamps: { createdAt: 3, startedAt: Date.now() },
+  });
+  kernel.load(projectId);
+
+  // 1. Real orchestrator.step() with no fresh branch events / pending candidates marks cycle.emptyPoll=true
+  // and does not increment project.counters.cycles.
+  const orch = createOrchestrator({
+    ctx: {
+      agents: { get: () => ({ id: 'ctrl' }), create: async () => ({ agent: { id: 'ctrl' }, dispose: async () => {} }) },
+      agentPresets: { mount: async () => {} },
+      subagents: { startActivation: async () => { throw new Error('must not invoke LLM on empty poll'); } },
+      sessionQuery: { readSurface: async () => ({ events: [] }) },
+    },
+    store,
+    kernel,
+    git: { commitWorktree: async () => ({ head: COMMIT_1 }), tagCommit: async () => {} },
+    runtime: { start: async () => {} },
+  });
+  t.after(() => orch.dispose());
+
+  const noopRes = await orch.step(projectId, 'low_water');
+  assert.equal(isEmptyPollCycle(noopRes.cycle), true);
+  assert.equal(noopRes.cycle.emptyPoll, true);
+  assert.equal(noopRes.cycle.budgetCounted, false);
+  assert.equal(store.getProject(projectId).counters.cycles ?? 0, 0, 'empty poll must not increment persisted counters.cycles');
+
+  // 2. Repeated empty polls + malformed invalid_json retries through auto.js must NEVER consume maxCycles=3!
+  let stepMode = 'empty';
+  let stepCalls = 0;
+  const mockOrch = {
+    pendingCandidateCount: () => (stepMode === 'json_retry' || stepMode === 'real' ? 1 : 0),
+    blockedCandidateCount: () => (stepMode === 'empty' ? 2 : 0),
+    cancelProjectRuns: async () => {},
+    step: async () => {
+      stepCalls += 1;
+      if (stepMode === 'empty') {
+        return {
+          created: [],
+          started: [],
+          skipped: [{ stage: 'advisor', reason: 'no new branch events' }],
+          errors: [],
+          cycle: {
+            id: `cyc-noop-${stepCalls}`,
+            startedAt: Date.now(),
+            endedAt: Date.now(),
+            createdNodeIds: [],
+            startedNodeIds: [],
+            skipped: [{ stage: 'advisor', reason: 'no new branch events' }],
+            errors: [],
+            hierarchy: { planTrigger: 'noop', branchRuns: [] },
+            emptyPoll: true,
+            budgetCounted: false,
+          },
+        };
+      }
+      if (stepMode === 'json_retry') {
+        return {
+          created: [],
+          started: [],
+          skipped: [{ stage: 'advisor', reason: 'lead_failed' }],
+          errors: ['lead: invalid JSON [code=invalid_json; retryable=false]'],
+          cycle: {
+            id: `cyc-json-${stepCalls}`,
+            leadRunId: `run-lead-${stepCalls}`,
+            leadFailure: { errorCode: 'invalid_json', retryable: false, errorDetail: { parseError: 'Unexpected end of JSON input' } },
+            createdNodeIds: [],
+            startedNodeIds: [],
+            skipped: [{ stage: 'advisor', reason: 'lead_failed' }],
+            errors: ['lead: invalid JSON [code=invalid_json; retryable=false]'],
+          },
+        };
+      }
+      return {
+        created: ['n-0003'],
+        started: [],
+        skipped: [],
+        errors: [],
+        cycle: {
+          id: `cyc-real-${stepCalls}`,
+          leadRunId: `run-lead-real-${stepCalls}`,
+          createdNodeIds: ['n-0003'],
+          startedNodeIds: [],
+          skipped: [],
+          errors: [],
+        },
+      };
+    },
+  };
+
+  const auto = createAutoController({
+    store,
+    kernel,
+    orchestrator: mockOrch,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    intervalMs: 60_000,
+  });
+  t.after(() => auto.dispose());
+
+  await auto.start(projectId);
+  // Running node + branchReviews already covering n-0001 + blockedCandidates -> must NOT spin or burn cycles!
+  for (let i = 0; i < 6; i += 1) {
+    await auto.tick();
+  }
+  assert.equal(auto.statusOf(projectId).cycles, 0, 'waiting-period empty polls must not count toward maxCycles');
+  assert.equal(auto.statusOf(projectId).status, 'running');
+
+  // Switch to malformed JSON retry mode: invalid_json backs off cleanly without counting toward maxCycles or errorStreak
+  stepMode = 'json_retry';
+  auto.notifyChange(projectId); // clears planSkipUntil cooldown immediately
+  await auto.tick();
+  const afterJson = auto.statusOf(projectId);
+  assert.equal(afterJson.cycles, 0, 'retryable invalid_json failure must not consume maxCycles');
+  assert.equal(afterJson.errorStreak, 0, 'first invalid_json failure must back off instead of tripping errorStreak');
+  assert.equal(afterJson.lastLeadRetryable, true);
+  assert.ok(afterJson.leadBackoffUntil > Date.now(), 'invalid_json must set leadBackoffUntil');
+  assert.equal(afterJson.status, 'running');
+
+  // Switch to real productive cycle: clear backoff via stop/start and confirm real cycle DOES count!
+  stepMode = 'real';
+  await auto.stop(projectId);
+  await auto.start(projectId);
+  await auto.tick();
+  assert.equal(auto.statusOf(projectId).cycles, 1, 'real productive cycle must increment cycles');
+
+  // 3. Reload recovery skips persisted emptyPoll cycles and only counts real cycles.
+  const reloadProjectId = 'p-reload-empty-poll';
+  await store.saveProject({
+    id: reloadProjectId,
+    name: reloadProjectId,
+    mode: 'auto',
+    revision: 1,
+    repo: { path: root, worktreeRoot: join(root, 'wt2'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    autoState: { status: 'running', startedAt: 100, cycles: 0, lastCycleAt: 100, cyclesTotal: 0 },
+    config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+  });
+  await store.saveCycle(reloadProjectId, { id: 'c-empty-1', projectId: reloadProjectId, autoGeneration: 100, endedAt: 110, emptyPoll: true, budgetCounted: false });
+  await store.saveCycle(reloadProjectId, { id: 'c-empty-2', projectId: reloadProjectId, autoGeneration: 100, endedAt: 120, emptyPoll: true, budgetCounted: false });
+  await store.saveCycle(reloadProjectId, { id: 'c-real-1', projectId: reloadProjectId, autoGeneration: 100, endedAt: 130, leadRunId: 'r1' });
+  const reloadedAuto = createAutoController({ store, kernel, orchestrator: mockOrch, intervalMs: 60_000 });
+  t.after(() => reloadedAuto.dispose());
+  assert.equal(reloadedAuto.statusOf(reloadProjectId).cycles, 1, 'reload must skip emptyPoll cycles and count only real cycles');
 });

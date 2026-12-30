@@ -3,6 +3,7 @@
  * on-demand `gpu_job` child executions.
  */
 import { execFile, spawn } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { redactSensitiveText } from '../redaction.js';
@@ -111,24 +112,32 @@ export async function readHostBootId() {
   }
 }
 
+function isDeadProcState(state) {
+  return state === 'Z' || state === 'X' || state === 'x';
+}
+
+function parseProcStat(raw) {
+  if (typeof raw !== 'string') return null;
+  const closeIdx = raw.lastIndexOf(')');
+  if (closeIdx < 0) return null;
+  const fields = raw.slice(closeIdx + 2).trim().split(/\s+/);
+  // After `(comm) `, index 0=state(3), 1=ppid(4), 2=pgrp(5), ..., 19=starttime(22)
+  const state = fields[0] ?? null;
+  const pgrp = Number(fields[2]);
+  const startTime = fields[19] ?? null;
+  if (!state || !startTime || !/^\d+$/.test(startTime)) return null;
+  return {
+    state,
+    pgrp: Number.isInteger(pgrp) ? pgrp : null,
+    startTime,
+  };
+}
+
 export async function readProcStatInfo(pid) {
   if (process.platform !== 'linux' || !Number.isInteger(pid) || pid <= 0) return null;
   try {
-    const raw = await readFile(`/proc/${pid}/stat`, 'utf8');
-    const closeIdx = raw.lastIndexOf(')');
-    if (closeIdx < 0) return null;
-    const fields = raw.slice(closeIdx + 2).trim().split(/\s+/);
-    // After `(comm) `, index 0=state(3), 1=ppid(4), 2=pgrp(5), ..., 19=starttime(22)
-    const state = fields[0] ?? null;
-    const pgrp = Number(fields[2]);
-    const startTime = fields[19] ?? null;
-    if (!startTime || !/^\d+$/.test(startTime)) return null;
-    return {
-      pid,
-      state,
-      pgrp: Number.isInteger(pgrp) ? pgrp : null,
-      startTime,
-    };
+    const parsed = parseProcStat(await readFile(`/proc/${pid}/stat`, 'utf8'));
+    return parsed ? { pid, ...parsed } : null;
   } catch {
     return null;
   }
@@ -172,7 +181,7 @@ export async function verifyPersistedGpuJobExited(identity) {
   }
   // Same boot: first check if the exact original leader `(pid, startTime)` is still alive
   const leaderStat = await readProcStatInfo(pid);
-  if (leaderStat && leaderStat.startTime === startTime && leaderStat.state !== 'Z') {
+  if (leaderStat && leaderStat.startTime === startTime && !isDeadProcState(leaderStat.state)) {
     return { verifiedExited: false, reason: 'leader_still_alive' };
   }
   // Scan /proc read-only for any descendant carrying our unique jobId env marker
@@ -199,9 +208,9 @@ export async function verifyPersistedGpuJobExited(identity) {
       continue;
     } catch (err) {
       if (err?.code === 'ENOENT' || err?.code === 'ESRCH') continue;
-      // Unreadable environ: fail closed if same pgrp or same uid!
+      // Unreadable environ: fail closed if same pgrp (and non-zombie) or same uid!
       pStat = await readProcStatInfo(p);
-      if (pStat && pStat.pgrp === targetPgrp) {
+      if (pStat && pStat.pgrp === targetPgrp && !isDeadProcState(pStat.state)) {
         return { verifiedExited: false, reason: 'proc_environ_unreadable_same_pgrp' };
       }
       if (myUid !== null) {
@@ -221,11 +230,76 @@ export async function verifyPersistedGpuJobExited(identity) {
   return { verifiedExited: true, reason: 'verified_exited' };
 }
 
-export function processGroupAlive(pid) {
+function procEntryHasLiveThreadSync(pid, procRoot) {
+  let tids;
+  try {
+    tids = readdirSync(`${procRoot}/${pid}/task`);
+  } catch (err) {
+    if (err?.code === 'ENOENT' || err?.code === 'ESRCH') return false;
+    // Fail closed if task dir exists but cannot be inspected.
+    return true;
+  }
+  for (const tid of tids) {
+    if (!/^\d+$/.test(tid)) continue;
+    try {
+      const parsed = parseProcStat(readFileSync(`${procRoot}/${pid}/task/${tid}/stat`, 'utf8'));
+      if (!parsed || !isDeadProcState(parsed.state)) return true;
+    } catch (err) {
+      if (err?.code === 'ENOENT' || err?.code === 'ESRCH') continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Determine whether any non-zombie process (or live thread) remains in process
+ * group `-pid`.
+ *
+ * On Linux, `kill(-pid, 0)` still succeeds when only exited `Z` (zombie) or
+ * `X` (dead) children await reaping by a parent; those hold no memory, file
+ * descriptors, or GPU/KFD contexts and cannot be killed by SIGKILL. Inspecting
+ * `/proc/<p>/stat` (and `/proc/<p>/task` when leader is `Z`) filters out pure
+ * zombies while remaining fail-closed if `/proc` is unavailable or `EPERM`.
+ */
+export function processGroupAlive(
+  pid,
+  { platform = process.platform, procRoot = '/proc', killFn = (target, sig) => process.kill(target, sig) } = {},
+) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
-    process.kill(-pid, 0);
-    return true;
+    killFn(-pid, 0);
+  } catch (err) {
+    if (err?.code === 'EPERM') return true;
+    return false;
+  }
+  if (platform !== 'linux') return true;
+  let entries;
+  try {
+    entries = readdirSync(procRoot);
+  } catch {
+    return true; // Fail closed when /proc cannot be read.
+  }
+  let matchedAny = false;
+  for (const name of entries) {
+    if (!/^\d+$/.test(name)) continue;
+    let parsed;
+    try {
+      parsed = parseProcStat(readFileSync(`${procRoot}/${name}/stat`, 'utf8'));
+    } catch (err) {
+      if (err?.code === 'ENOENT' || err?.code === 'ESRCH') continue;
+      return true; // Fail closed if an entry in /proc cannot be inspected.
+    }
+    if (!parsed || parsed.pgrp !== pid) continue;
+    matchedAny = true;
+    if (!isDeadProcState(parsed.state)) return true;
+    if (procEntryHasLiveThreadSync(name, procRoot)) return true;
+  }
+  if (matchedAny) return false;
+  // Re-probe if no /proc member matched (process group may have exited mid-scan).
+  try {
+    killFn(-pid, 0);
+    return true; // Still signaled but invisible in /proc -> fail closed.
   } catch (err) {
     return err?.code === 'EPERM';
   }
