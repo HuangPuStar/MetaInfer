@@ -374,7 +374,11 @@ function paintDag(ctx, scene, view, size, options) {
   const pad = 240;
   const visible = visibleDagItems(scene, { zoom, pan }, size, pad);
   const selectedId = options.selectedId;
+  const selectedIds = options.selectedIds instanceof Set && options.selectedIds.size > 0
+    ? options.selectedIds
+    : (selectedId !== null && selectedId !== undefined ? new Set([selectedId]) : null);
   const hoverId = options.hoverId;
+  const favoriteIds = options.favoriteIds instanceof Set ? options.favoriteIds : null;
   const highlightIds = Array.isArray(options.highlightIds)
     ? new Set(options.highlightIds)
     : (options.highlightId ? new Set([options.highlightId]) : null);
@@ -420,10 +424,17 @@ function paintDag(ctx, scene, view, size, options) {
     ctx.restore();
   }
 
-  // Nodes.
-  const dimmed = selectedId !== null;
-  for (const item of visible.items) {
-    const isSelected = item.id === selectedId;
+  // Nodes. A card being dragged in layout mode is painted at its transient
+  // position, so the move is visible before the pin is committed.
+  const dimmed = selectedIds !== null;
+  const dragPositions = options?.dragPositions ?? null;
+  for (let item of visible.items) {
+    const moved = dragPositions !== null ? dragPositions.get(item.id) : undefined;
+    if (moved !== undefined) {
+      // Copy, never mutate: the scene is shared with hit-testing and the minimap.
+      item = { ...item, x: moved.x, y: moved.y };
+    }
+    const isSelected = selectedIds !== null && selectedIds.has(item.id);
     const isHover = item.id === hoverId;
     const isRelated = !dimmed || isSelected || (related !== null && related.has(item.id));
     ctx.globalAlpha = isRelated ? 1 : 0.28;
@@ -438,6 +449,16 @@ function paintDag(ctx, scene, view, size, options) {
     ctx.lineWidth = Math.max((isSelected ? 2 : 1) / zoom, 0.75);
     roundRectPath(ctx, item.x, item.y, item.w, item.h, 8);
     ctx.stroke();
+    if (favoriteIds !== null && favoriteIds.has(item.id)) {
+      // Favorites: a small filled star at the card's top-right corner, visible at
+      // any zoom because it is drawn in world space with a zoom-scaled radius.
+      ctx.save();
+      ctx.fillStyle = theme.accent;
+      ctx.beginPath();
+      ctx.arc(item.x + item.w - 12, item.y + 12, Math.max(4 / zoom, 3), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     if (highlightIds !== null && highlightIds.has(item.id)) {
       // Search result ring: drawn outside the card so it survives the
       // selected/hover styles and is visible at any zoom.
@@ -465,6 +486,25 @@ function paintDag(ctx, scene, view, size, options) {
   }
   ctx.globalAlpha = 1;
   ctx.restore();
+
+  // Marquee: drawn in screen space, above the graph, so it reads like a rubber
+  // band even at extreme zoom levels.
+  const marquee = options.marquee;
+  if (marquee !== null && marquee !== undefined) {
+    const x = Math.min(marquee.x1, marquee.x2);
+    const y = Math.min(marquee.y1, marquee.y2);
+    const w = Math.abs(marquee.x2 - marquee.x1);
+    const h = Math.abs(marquee.y2 - marquee.y1);
+    ctx.save();
+    ctx.fillStyle = theme.alphaFill ?? 'rgba(64, 128, 255, 0.12)';
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 1;
+    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([4, 3]);
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+  }
+  if (typeof options.paintMinimap === 'function') options.paintMinimap(size, view);
   return { items: visible.items.length, edges: edgeCount, labels: detail };
 }
 // #endregion dag-canvas-scene

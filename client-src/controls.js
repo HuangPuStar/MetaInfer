@@ -1,7 +1,7 @@
 // #region primitives
 /** Component-owned stylesheet; unmounting the panel removes it again. */
 function LabStyle() {
-  return h('style', { key: 'metainfer-research-lab-styles' }, STYLE_TEXT);
+  return h('style', { key: 'metainfer-research-lab-styles' }, STYLE_TEXT.concat(STYLE_TEXT_OURS));
 }
 
 /** Small shared button. */

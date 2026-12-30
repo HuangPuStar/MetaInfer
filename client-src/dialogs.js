@@ -126,6 +126,12 @@ function DeleteProjectDialog({ projectName, busy, error, onConfirm, onCancel, ca
 
 /** Small confirmation dialog used for proposal approve/reject. */
 function ConfirmDialog({ title, body, confirmLabel, cancelLabel, danger, onConfirm, onCancel, t }) {
+  React.useEffect(() => {
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
+    const onKeyDown = (event) => { if (event?.key === 'Escape') onCancel(); };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onCancel]);
   return h(
     'div',
     { className: 'rl-overlay-layer rl-overlay-layer-confirm' },

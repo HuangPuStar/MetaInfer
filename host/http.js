@@ -92,10 +92,25 @@ export const ROUTE_POLICY = Object.freeze([
   Object.freeze({ method: 'GET', path: `${PREFIX}/trace`, policy: 'read-only' }),
   // DAG write-ahead log: cursor/range reads for schedulers and dashboards.
   Object.freeze({ method: 'GET', path: `${PREFIX}/wal`, policy: 'read-only' }),
+  // Project-scoped bookmarks: read here, mutate through POST /commands.
+  Object.freeze({ method: 'GET', path: `${PREFIX}/favorites`, policy: 'read-only' }),
+  // Global search: titles, prompts, criteria, report text, commit hashes.
+  Object.freeze({ method: 'GET', path: `${PREFIX}/search`, policy: 'read-only' }),
+  // Collections (clusters): list/read here, mutate through POST /commands.
+  Object.freeze({ method: 'GET', path: `${PREFIX}/collections`, policy: 'read-only' }),
+  // Attributes (tags) and the namespace registry.
+  Object.freeze({ method: 'GET', path: `${PREFIX}/attributes`, policy: 'read-only' }),
+  Object.freeze({ method: 'GET', path: `${PREFIX}/namespaces`, policy: 'read-only' }),
+  // Questions: list/read here, ask/answer through POST /commands (or the agent tool).
+  Object.freeze({ method: 'GET', path: `${PREFIX}/questions`, policy: 'read-only' }),
+  // Slices: saved views (selection/filter/pins).
+  Object.freeze({ method: 'GET', path: `${PREFIX}/slices`, policy: 'read-only' }),
+  // Query-based node selection (status/text/tag/kind -> ids).
+  Object.freeze({ method: 'GET', path: `${PREFIX}/node-query`, policy: 'read-only' }),
 ]);
 
 const ROUTE_POLICY_BY_KEY = new Map(ROUTE_POLICY.map((row) => [`${row.method} ${row.path}`, row]));
-if (ROUTE_POLICY.length !== 55 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
+if (ROUTE_POLICY.length !== 63 || ROUTE_POLICY_BY_KEY.size !== ROUTE_POLICY.length) {
   throw new Error(`HTTP route policy must contain exactly ${ROUTE_POLICY.length} unique method+path pairs`);
 }
 
@@ -691,6 +706,65 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
 
   // Issue #94: read one opened profiling trace. Opening/closing and node
   // materialisation stay on POST /commands, so this route cannot mutate state.
+  route(`${PREFIX}/node-query`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.queryNodes(params.get('projectId'), {
+      status: params.get('status') ?? '',
+      kind: params.get('kind') ?? '',
+      text: params.get('text') ?? '',
+      tag: params.get('tag') ?? '',
+    }));
+  });
+
+  route(`${PREFIX}/slices`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.sliceList(params.get('projectId')));
+  });
+
+  route(`${PREFIX}/questions`, ['GET'], async (request) => {
+    const params = query(request);
+    const questionId = params.get('questionId');
+    if (questionId !== null && questionId !== '') {
+      return ok(service.questionGet(params.get('projectId'), questionId));
+    }
+    return ok(service.questionList(params.get('projectId'), {
+      status: params.get('status') ?? '',
+      kind: params.get('kind') ?? '',
+    }));
+  });
+
+  route(`${PREFIX}/attributes`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.attributesOf(params.get('projectId'), params.get('subjectType') ?? 'node', params.get('subjectId') ?? ''));
+  });
+
+  route(`${PREFIX}/namespaces`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.namespaceList(params.get('projectId')));
+  });
+
+  route(`${PREFIX}/collections`, ['GET'], async (request) => {
+    const params = query(request);
+    const collectionId = params.get('collectionId');
+    if (collectionId !== null && collectionId !== '') {
+      return ok(service.getCollection(params.get('projectId'), collectionId));
+    }
+    return ok(service.listCollections(params.get('projectId')));
+  });
+
+  route(`${PREFIX}/search`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.searchProject(params.get('projectId'), {
+      q: params.get('q') ?? '',
+      limit: params.get('limit') === null ? undefined : Number(params.get('limit')),
+    }));
+  });
+
+  route(`${PREFIX}/favorites`, ['GET'], async (request) => {
+    const params = query(request);
+    return ok(service.favoritesOf(params.get('projectId')));
+  });
+
   // DAG WAL: append-only change log with a monotonic seq. `fromSeq` is exclusive
   // (pass the last seq you applied), `toSeq` inclusive; `cursor`/`limit` page it.
   route(`${PREFIX}/wal`, ['GET'], async (request) => {
@@ -803,6 +877,114 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
   route(`${PREFIX}/commands`, ['POST'], async (request, actor) => {
     const body = await readJsonBody(request);
     const type = body.type;
+    if (type === 'slice.create') {
+      return ok(await service.sliceCreate(body.projectId, body));
+    }
+    if (type === 'slice.update') {
+      return ok(await service.sliceUpdate(body.projectId, body.sliceId, body));
+    }
+    if (type === 'slice.delete') {
+      return ok(await service.sliceDelete(body.projectId, body.sliceId));
+    }
+    if (type === 'question.ask') {
+      return ok(await service.questionAsk(body.projectId, body));
+    }
+    if (type === 'question.preview') {
+      return ok(await service.questionPreview(body.projectId, body));
+    }
+    if (type === 'question.attach') {
+      return ok(await service.questionAttach(body.projectId, body.parentId ?? body.questionId, body));
+    }
+    if (type === 'question.message') {
+      return ok(await service.questionMessage(body.projectId, body.questionId, body));
+    }
+    if (type === 'question.answer') {
+      return ok(await service.questionAnswer(body.projectId, body.questionId, body));
+    }
+    if (type === 'question.resolve') {
+      return ok(await service.questionResolve(body.projectId, body.questionId, body));
+    }
+    if (type === 'formal.list') {
+      return ok(await service.formalList(body.projectId, body));
+    }
+    if (type === 'formal.get') {
+      return ok(await service.formalGet(body.projectId, body.targetId ?? body.id));
+    }
+    if (type === 'formal.files') {
+      return ok(await service.formalFiles(body.projectId, body.nodeId));
+    }
+    if (type === 'formal.create') {
+      return ok(await service.formalCreate(body.projectId, body));
+    }
+    if (type === 'formal.update') {
+      return ok(await service.formalUpdate(body.projectId, body.targetId ?? body.id, body));
+    }
+    if (type === 'formal.review') {
+      return ok(await service.formalReview(body.projectId, body.targetId ?? body.id, body));
+    }
+    if (type === 'formal.draft') {
+      return ok(await service.formalDraft(body.projectId, body.targetId ?? body.id));
+    }
+    if (type === 'formal.explain') {
+      return ok(await service.formalExplain(body.projectId, body.targetId ?? body.id, body));
+    }
+    if (type === 'formal.ask') {
+      return ok(await service.formalAsk(body.projectId, body.targetId ?? body.id, body.text ?? body.question));
+    }
+    if (type === 'library.list') {
+      return ok(await service.libraryListPoints(body.projectId, body));
+    }
+    if (type === 'library.get') {
+      return ok(await service.libraryGetPoint(body.projectId, body.pointId ?? body.id));
+    }
+    if (type === 'library.review') {
+      return ok(await service.libraryReviewPoint(body.projectId, body.pointId ?? body.id, body));
+    }
+    if (type === 'library.chat.get') {
+      return ok(await service.libraryChatGet(body.projectId));
+    }
+    if (type === 'library.chat.send') {
+      return ok(await service.libraryChatSend(body.projectId, body));
+    }
+    if (type === 'formal.patterns') {
+      return ok(await service.formalPatterns(body.projectId, body));
+    }
+    if (type === 'formal.link') {
+      return ok(await service.formalLinkPoint(body.projectId, body.targetId ?? body.id, body));
+    }
+    if (type === 'formal.checkpoint.review') {
+      return ok(await service.formalCheckpointReview(body.projectId, body.targetId ?? body.id, body));
+    }
+    if (type === 'attribute.set') {
+      return ok(await service.attributeSet(body.projectId, body));
+    }
+    if (type === 'attribute.remove') {
+      return ok(await service.attributeRemove(body.projectId, body));
+    }
+    if (type === 'namespace.register') {
+      return ok(await service.namespaceRegister(body.projectId, body));
+    }
+    if (type === 'collection.create') {
+      return ok(await service.createCollection(body.projectId, body));
+    }
+    if (type === 'collection.rename') {
+      return ok(await service.renameCollection(body.projectId, body.collectionId, body));
+    }
+    if (type === 'collection.add') {
+      return ok(await service.addCollectionMembers(body.projectId, body.collectionId, body));
+    }
+    if (type === 'collection.remove') {
+      return ok(await service.removeCollectionMembers(body.projectId, body.collectionId, body));
+    }
+    if (type === 'collection.delete') {
+      return ok(await service.deleteCollection(body.projectId, body.collectionId));
+    }
+    if (type === 'favorite.add') {
+      return ok(await service.addFavorite(body.projectId, body));
+    }
+    if (type === 'favorite.remove') {
+      return ok(await service.removeFavorite(body.projectId, body));
+    }
     if (type === 'node.priority') {
       return okResult(await service.setNodePriority(body.projectId, body.nodeId, body.priority ?? body, actor));
     }

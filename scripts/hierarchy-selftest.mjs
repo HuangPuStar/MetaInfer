@@ -58,7 +58,9 @@ const actorKindLiterals = [...orchestratorSource.matchAll(/\b(?:actor|resolvedBy
 const allKindLiterals = [...orchestratorSource.matchAll(/\bkind:\s*['"]([^'"]+)['"]/g)].map((match) => match[1]);
 // `lead_escalation` is a trigger kind recorded on the escalation record, not a
 // commit actor; the scan is a literal-level guard, so list it explicitly.
-const nonActorKindLiterals = new Set(['proposal', 'child_votes', 'merge', 'lead_escalation']);
+const nonActorKindLiterals = new Set(['proposal', 'child_votes', 'merge', 'lead_escalation', 'user']);
+// `user` is a message source kind recorded on the continuable-session user message,
+// not a commit actor. The literal scan is file-wide, so list it explicitly.
 check('Round 44: every actor kind literal in orchestrator.js is accepted by the executor', actorKindLiterals.length > 0 && actorKindLiterals.every((kind) => EXECUTOR_ACTOR_KINDS.has(kind)), JSON.stringify(actorKindLiterals));
 check('Round 44: every kind literal in orchestrator.js is a declared actor or known non-actor kind', allKindLiterals.every((kind) => EXECUTOR_ACTOR_KINDS.has(kind) || nonActorKindLiterals.has(kind)), JSON.stringify({ allKindLiterals: [...new Set(allKindLiterals)], missing: [...new Set(allKindLiterals)].filter((kind) => !EXECUTOR_ACTOR_KINDS.has(kind) && !nonActorKindLiterals.has(kind)) }));
 check('Round 44: executor, policy and trace actor enums carry chief without drifting', EXECUTOR_ACTOR_KINDS.has('chief') && TRACE_ACTOR_KINDS.includes('chief') && Object.values(ACTOR_KIND).every((kind) => EXECUTOR_ACTOR_KINDS.has(kind)) && [...EXECUTOR_ACTOR_KINDS].every((kind) => TRACE_ACTOR_KINDS.includes(kind)), JSON.stringify({ executor: [...EXECUTOR_ACTOR_KINDS], policy: Object.values(ACTOR_KIND), trace: TRACE_ACTOR_KINDS }));

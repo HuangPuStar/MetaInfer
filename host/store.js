@@ -62,6 +62,14 @@ export const DOMAIN_TABLE_NAMES = Object.freeze([
   'nodes',
   'runs',
   'cycles',
+  'favorites',
+  'collections',
+  'collection_members',
+  'attributes',
+  'namespaces',
+  'questions',
+  'formal',
+  'slices',
   'actor_keys',
 ]);
 export const STORAGE_NAME_RE = /^[a-z][a-z0-9_]*$/;
@@ -1428,6 +1436,439 @@ export async function openStore(ctx, config = {}) {
   }
 
   /** Changes since a project revision (S10). `full` means the journal cannot answer. */
+  // ---------------------------------------------------------------------------
+  // Slices: saved queries/views (selection, status filter, pins). Opaque query JSON;
+  // the UI decides how to evaluate it.
+  // ---------------------------------------------------------------------------
+  const sliceKeyOf = (projectId, id) => `${projectId}__${id}`;
+
+  function listSlices(projectId) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.slices.entries()) {
+      if (key.startsWith(prefix)) out.push(value);
+    }
+    return out.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+  }
+
+  function getSlice(projectId, id) {
+    return tables.slices.get(sliceKeyOf(projectId, id));
+  }
+
+  async function saveSlice(projectId, slice) {
+    guardWrite('saveSlice');
+    await tables.slices.put(sliceKeyOf(projectId, slice.id), slice);
+    try {
+      wal.append({ projectId, kind: slice.__created === true ? 'slice.created' : 'slice.updated', payload: { id: slice.id, name: slice.name } });
+    } catch { /* ignore */ }
+    return slice;
+  }
+
+  async function deleteSlice(projectId, id) {
+    guardWrite('deleteSlice');
+    await tables.slices.delete(sliceKeyOf(projectId, id));
+    try { wal.append({ projectId, kind: 'slice.deleted', payload: { id } }); } catch { /* ignore */ }
+    return { deleted: true };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Questions: anchored, asynchronously answered. A question references nodes and
+  // other questions (its own DAG) and records the baseline it was asked against.
+  // ---------------------------------------------------------------------------
+  const questionKeyOf = (projectId, id) => `${projectId}__${id}`;
+
+  function listQuestions(projectId, filter = {}) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.questions.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      if (filter.status !== undefined && filter.status !== null && value.status !== filter.status) continue;
+      out.push(value);
+    }
+    return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  }
+
+  function getQuestion(projectId, id) {
+    return tables.questions.get(questionKeyOf(projectId, id));
+  }
+
+  async function saveQuestion(projectId, question) {
+    guardWrite('saveQuestion');
+    await tables.questions.put(questionKeyOf(projectId, question.id), question);
+    try {
+      wal.append({
+        projectId,
+        kind: question.__created === true ? 'question.created' : 'question.updated',
+        payload: { id: question.id, status: question.status },
+      });
+    } catch { /* ignore */ }
+    return question;
+  }
+
+  async function answerQuestion(projectId, id, answer = {}) {
+    guardWrite('answerQuestion');
+    const current = tables.questions.get(questionKeyOf(projectId, id));
+    if (current === undefined) return null;
+    const next = {
+      ...current,
+      status: 'answered',
+      answer: {
+        text: String(answer.text ?? ''),
+        evidence: Array.isArray(answer.evidence) ? answer.evidence : [],
+        by: answer.by ?? null,
+        at: Date.now(),
+      },
+      answeredAt: Date.now(),
+    };
+    delete next.__created;
+    await tables.questions.put(questionKeyOf(projectId, id), next);
+    try {
+      wal.append({ projectId, kind: 'question.answered', payload: { id, by: answer.by ?? null } });
+    } catch { /* ignore */ }
+    return next;
+  }
+
+  async function deleteQuestion(projectId, id) {
+    guardWrite('deleteQuestion');
+    await tables.questions.delete(questionKeyOf(projectId, id));
+    try { wal.append({ projectId, kind: 'question.deleted', payload: { id } }); } catch { /* ignore */ }
+    return { deleted: true };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Formal review workbench: one record per human-selected target. It holds the
+  // snapshot the reviewer saw (source/disassembly), the AI/human drafts of the
+  // formal model and specification, the conversation and the human verdict.
+  // ---------------------------------------------------------------------------
+  const formalKeyOf = (projectId, id) => `${projectId}__${id}`;
+
+  function listFormal(projectId, filter = {}) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.formal.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      if (filter.nodeId !== undefined && filter.nodeId !== null && value.nodeId !== filter.nodeId) continue;
+      if (filter.status !== undefined && filter.status !== null && value.status !== filter.status) continue;
+      out.push(value);
+    }
+    return out.sort((a, b) => (Number(b.updatedAt ?? b.createdAt) || 0) - (Number(a.updatedAt ?? a.createdAt) || 0));
+  }
+
+  function getFormal(projectId, id) {
+    return tables.formal.get(formalKeyOf(projectId, id));
+  }
+
+  async function saveFormal(projectId, target) {
+    guardWrite('saveFormal');
+    const created = target.__created === true;
+    const record = { ...target };
+    delete record.__created;
+    await tables.formal.put(formalKeyOf(projectId, record.id), record);
+    try {
+      wal.append({
+        projectId,
+        kind: created ? 'formal.created' : 'formal.updated',
+        payload: { id: record.id, nodeId: record.nodeId ?? null, status: record.status ?? null },
+      });
+    } catch { /* ignore */ }
+    return record;
+  }
+
+  async function deleteFormal(projectId, id) {
+    guardWrite('deleteFormal');
+    await tables.formal.delete(formalKeyOf(projectId, id));
+    try { wal.append({ projectId, kind: 'formal.deleted', payload: { id } }); } catch { /* ignore */ }
+    return { deleted: true };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Attributes (tags): namespaced, multi-valued annotations on any subject. The
+  // namespace registry decides cardinality/visibility; the store only persists.
+  // ---------------------------------------------------------------------------
+  const attributeKeyOf = (projectId, subjectType, subjectId, key) => `${projectId}__${subjectType}__${subjectId}__${key}`;
+
+  function listNamespaces(projectId) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.namespaces.entries()) {
+      if (key.startsWith(prefix)) out.push(value);
+    }
+    return out.sort((a, b) => String(a.prefix).localeCompare(String(b.prefix)));
+  }
+
+  function getNamespace(projectId, prefix) {
+    return tables.namespaces.get(`${projectId}__${prefix}`);
+  }
+
+  async function saveNamespace(projectId, record) {
+    guardWrite('saveNamespace');
+    await tables.namespaces.put(`${projectId}__${record.prefix}`, record);
+    try { wal.append({ projectId, kind: 'namespace.registered', payload: { prefix: record.prefix } }); } catch { /* ignore */ }
+    return record;
+  }
+
+  function listAttributes(projectId, subjectType = null, subjectId = null) {
+    const prefix = projectId + '__';
+    const scoped = subjectType !== null && subjectId !== null ? `${prefix}${subjectType}__${subjectId}__` : prefix;
+    const out = [];
+    for (const [key, value] of tables.attributes.entries()) {
+      if (key.startsWith(scoped)) out.push(value);
+    }
+    return out;
+  }
+
+  async function setAttribute(projectId, entry = {}) {
+    guardWrite('setAttribute');
+    const subjectType = String(entry.subjectType ?? '');
+    const subjectId = String(entry.subjectId ?? '');
+    const key = String(entry.key ?? '');
+    if (subjectType === '' || subjectId === '' || key === '') throw new Error('attribute needs subjectType, subjectId and key');
+    const recordKey = attributeKeyOf(projectId, subjectType, subjectId, key);
+    const previous = tables.attributes.get(recordKey);
+    const incoming = Array.isArray(entry.values) ? entry.values : [entry.value];
+    const values = entry.append === true
+      ? [...new Set([...(previous?.values ?? []), ...incoming.filter((value) => value !== null && value !== undefined && value !== '')])]
+      : incoming.filter((value) => value !== null && value !== undefined && value !== '');
+    const record = {
+      projectId,
+      subjectType,
+      subjectId,
+      key,
+      values,
+      by: entry.by ?? null,
+      at: Date.now(),
+    };
+    await tables.attributes.put(recordKey, record);
+    try {
+      wal.append({
+        projectId,
+        nodeId: subjectType === 'node' ? subjectId : null,
+        kind: 'attribute.set',
+        payload: { subjectType, subjectId, key, values },
+      });
+    } catch { /* ignore */ }
+    return record;
+  }
+
+  async function removeAttribute(projectId, subjectType, subjectId, key, value) {
+    guardWrite('removeAttribute');
+    const recordKey = attributeKeyOf(projectId, subjectType, subjectId, key);
+    const previous = tables.attributes.get(recordKey);
+    let removed = false;
+    if (previous !== undefined) {
+      if (value === undefined || value === null || value === '') {
+        await tables.attributes.delete(recordKey);
+        removed = true;
+      } else {
+        const values = (previous.values ?? []).filter((entry) => entry !== value);
+        if (values.length === 0) await tables.attributes.delete(recordKey);
+        else await tables.attributes.put(recordKey, { ...previous, values, at: Date.now() });
+        removed = values.length !== (previous.values ?? []).length;
+      }
+    }
+    try {
+      wal.append({
+        projectId,
+        nodeId: subjectType === 'node' ? String(subjectId) : null,
+        kind: 'attribute.removed',
+        payload: { subjectType, subjectId, key, value: value ?? null },
+      });
+    } catch { /* ignore */ }
+    return { removed };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Collections (clusters): a named set with membership. Static collections store
+  // membership rows; dynamic ones carry a query and evaluate it on read, so they
+  // never drift. Collections can contain collections (multi-level index).
+  // ---------------------------------------------------------------------------
+  const collectionKeyOf = (projectId, id) => `${projectId}__${id}`;
+  const memberKeyOf = (projectId, collectionId, type, id) => `${projectId}__${collectionId}__${type}__${id}`;
+
+  function listCollections(projectId) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.collections.entries()) {
+      if (key.startsWith(prefix)) out.push(value);
+    }
+    return out.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+  }
+
+  function getCollection(projectId, id) {
+    return tables.collections.get(collectionKeyOf(projectId, id));
+  }
+
+  function listCollectionMembers(projectId, collectionId) {
+    const prefix = `${projectId}__${collectionId}__`;
+    const out = [];
+    for (const [key, value] of tables.collection_members.entries()) {
+      if (key.startsWith(prefix)) out.push(value);
+    }
+    return out.sort((a, b) => (Number(a.addedAt) || 0) - (Number(b.addedAt) || 0));
+  }
+
+  function collectionsOfMember(projectId, memberType, memberId) {
+    const suffix = `__${memberType}__${memberId}`;
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.collection_members.entries()) {
+      if (key.startsWith(prefix) && key.endsWith(suffix)) out.push(value);
+    }
+    return out;
+  }
+
+  /** Depth of a collection in the nesting DAG (roots are 1). */
+  function collectionDepth(projectId, id, seen = new Set()) {
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    let depth = 1;
+    for (const [key, value] of tables.collection_members.entries()) {
+      if (!key.startsWith(projectId + '__')) continue;
+      if (value.memberType !== 'collection' || value.memberId !== id) continue;
+      depth = Math.max(depth, 1 + collectionDepth(projectId, value.collectionId, seen));
+    }
+    return depth;
+  }
+
+  function collectionHasDynamic(projectId, id) {
+    const row = getCollection(projectId, id);
+    return row !== undefined && row.kind === 'dynamic';
+  }
+
+  /** True when `candidateId` is `ancestorId` or nested below it (cycle guard). */
+  function collectionReaches(projectId, candidateId, ancestorId) {
+    if (candidateId === ancestorId) return true;
+    const seen = new Set();
+    const queue = [candidateId];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (seen.has(current)) continue;
+      seen.add(current);
+      for (const member of listCollectionMembers(projectId, current)) {
+        if (member.memberType !== 'collection') continue;
+        if (member.memberId === ancestorId) return true;
+        queue.push(member.memberId);
+      }
+    }
+    return false;
+  }
+
+  async function saveCollection(projectId, collection) {
+    guardWrite('saveCollection');
+    await tables.collections.put(collectionKeyOf(projectId, collection.id), collection);
+    try {
+      wal.append({ projectId, kind: collection.__created === true ? 'collection.created' : 'collection.updated', payload: { id: collection.id, name: collection.name } });
+    } catch { /* ignore */ }
+    return collection;
+  }
+
+  async function deleteCollection(projectId, id) {
+    guardWrite('deleteCollection');
+    await tables.collections.delete(collectionKeyOf(projectId, id));
+    // Remove the collection's own members AND the rows where it is a member of a
+    // parent; leaving the latter behind made a deleted child appear in its parent.
+    const ownPrefix = `${projectId}__${id}__`;
+    for (const key of [...tables.collection_members.keys()]) {
+      if (key.startsWith(ownPrefix)) await tables.collection_members.delete(key);
+    }
+    for (const [key, value] of [...tables.collection_members.entries()]) {
+      if (!key.startsWith(projectId + '__')) continue;
+      if (value.memberType === 'collection' && String(value.memberId) === String(id)) {
+        await tables.collection_members.delete(key);
+      }
+    }
+    try {
+      wal.append({ projectId, kind: 'collection.dissolved', payload: { id } });
+    } catch { /* ignore */ }
+    return { deleted: true };
+  }
+
+  async function addCollectionMember(projectId, collectionId, memberType, memberId, addedBy = null) {
+    guardWrite('addCollectionMember');
+    if (!getCollection(projectId, collectionId)) throw new Error(`collection not found: ${collectionId}`);
+    if (memberType === 'collection') {
+      // Adding `memberId` under `collectionId` is a cycle when memberId already
+      // (transitively) contains collectionId.
+      if (collectionReaches(projectId, memberId, collectionId)) {
+        throw new Error('collection cycle: a collection cannot contain itself');
+      }
+      if (!getCollection(projectId, memberId)) throw new Error(`collection not found: ${memberId}`);
+      // Dynamic collections have no membership rows, so they cannot take part in a
+      // nesting tree; depth is capped so a view can always render the hierarchy.
+      if (collectionHasDynamic(projectId, collectionId) || collectionHasDynamic(projectId, memberId)) {
+        throw new Error('dynamic collections cannot be nested');
+      }
+      const depth = collectionDepth(projectId, collectionId) + collectionDepth(projectId, memberId);
+      if (depth > 8) throw new Error(`collection nesting too deep (${depth} > 8)`);
+    }
+    const record = {
+      projectId,
+      collectionId,
+      memberType: String(memberType),
+      memberId: String(memberId),
+      addedBy,
+      addedAt: Date.now(),
+    };
+    await tables.collection_members.put(memberKeyOf(projectId, collectionId, memberType, memberId), record);
+    try {
+      wal.append({ projectId, nodeId: memberType === 'node' ? String(memberId) : null, kind: 'collection.member.added', payload: { collectionId, memberType, memberId } });
+    } catch { /* ignore */ }
+    return record;
+  }
+
+  async function removeCollectionMember(projectId, collectionId, memberType, memberId) {
+    guardWrite('removeCollectionMember');
+    await tables.collection_members.delete(memberKeyOf(projectId, collectionId, memberType, memberId));
+    try {
+      wal.append({ projectId, nodeId: memberType === 'node' ? String(memberId) : null, kind: 'collection.member.removed', payload: { collectionId, memberType, memberId } });
+    } catch { /* ignore */ }
+    return { removed: true };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Favorites: project-scoped bookmarks (node | cluster | question | commit).
+  // ---------------------------------------------------------------------------
+  const favoriteKeyOf = (projectId, type, id) => `${projectId}__${String(type)}__${String(id)}`;
+
+  function listFavorites(projectId) {
+    const prefix = projectId + '__';
+    const out = [];
+    for (const [key, value] of tables.favorites.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      out.push(value);
+    }
+    return out.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  }
+
+  async function addFavorite(projectId, entry = {}) {
+    guardWrite('addFavorite');
+    const record = {
+      projectId,
+      type: String(entry.type ?? 'node'),
+      id: String(entry.id ?? ''),
+      note: typeof entry.note === 'string' ? entry.note : '',
+      by: entry.by ?? null,
+      at: Date.now(),
+    };
+    if (record.id === '') throw new Error('favorite requires an id');
+    await tables.favorites.put(favoriteKeyOf(projectId, record.type, record.id), record);
+    try {
+      wal.append({ projectId, nodeId: record.type === 'node' ? record.id : null, kind: 'favorite.added', payload: { type: record.type, id: record.id } });
+    } catch { /* the bookmark itself is already stored */ }
+    return record;
+  }
+
+  async function removeFavorite(projectId, type, id) {
+    guardWrite('removeFavorite');
+    const key = favoriteKeyOf(projectId, type, id);
+    const existed = tables.favorites.get(key) !== undefined;
+    await tables.favorites.delete(key);
+    try {
+      wal.append({ projectId, nodeId: type === 'node' ? String(id) : null, kind: 'favorite.removed', payload: { type, id } });
+    } catch { /* ignore */ }
+    return { removed: existed };
+  }
+
   function changesSince(projectId, sinceRevision) {
     const project = getProject(projectId);
     const revision = project?.revision ?? 0;
@@ -1706,6 +2147,36 @@ export async function openStore(ctx, config = {}) {
     }),
     legacyEventsEnabled: () => legacyEvents.enabled(),
     changesSince,
+    listFavorites,
+    addFavorite,
+    removeFavorite,
+    listSlices,
+    getSlice,
+    saveSlice,
+    deleteSlice,
+    listQuestions,
+    getQuestion,
+    saveQuestion,
+    answerQuestion,
+    deleteQuestion,
+    listFormal,
+    getFormal,
+    saveFormal,
+    deleteFormal,
+    listAttributes,
+    setAttribute,
+    removeAttribute,
+    listNamespaces,
+    getNamespace,
+    saveNamespace,
+    listCollections,
+    getCollection,
+    listCollectionMembers,
+    collectionsOfMember,
+    saveCollection,
+    deleteCollection,
+    addCollectionMember,
+    removeCollectionMember,
     /**
      * Read the DAG write-ahead log.
      * `fromSeq` is exclusive (cursor semantics); `toSeq` is inclusive.

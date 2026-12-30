@@ -34,10 +34,12 @@ for (const file of guarded) {
   for (const [index, line] of source.split('\n').entries()) {
     const trimmed = line.trim();
     if (trimmed.startsWith('*') || trimmed.startsWith('//')) continue;
-    if (pattern.test(line)) offenders.push(`${file}:${index + 1}`);
+    // `permitted(...)` and `store.withWritePermit(...)` are the sanctioned permit
+    // wrappers. Keep flagging direct writes that are not behind one of them.
+    if (pattern.test(line) && !/\b(?:permitted|withWritePermit)\s*\(/.test(line)) offenders.push(`${file}:${index + 1}`);
   }
 }
-check('no production module writes the store directly', offenders.length === 0, offenders.join(', '));
+check('no production module writes the store outside a write permit', offenders.length === 0, offenders.join(', '));
 
 const fakeCtx = { effect: () => {}, get: () => null, logger: { info() {}, warn() {} } };
 const store = await openStore(storeContext(memoryDomain()));

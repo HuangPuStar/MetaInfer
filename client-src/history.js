@@ -1,6 +1,186 @@
 // #region workspace
 /** Full workspace: top bar, node rail, DAG canvas, inspector, log and transcript drawer. */
 /** Reconstruct the visible DAG at a point in time from node/event timestamps. */
+/**
+ * Context menu rendered outside the canvas (question thread, lists).
+ *
+ * Uses the same items and CSS as the DAG menu, so a right-click in a list offers
+ * exactly what a right-click on the canvas would.
+ */
+function FloatingNodeMenu({ items, x, y, t, onClose }) {
+  const [openSubmenu, setOpenSubmenu] = React.useState(null);
+  React.useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onDown = (event) => {
+      const target = event?.target;
+      if (typeof target?.closest === 'function' && target.closest('.rl-dag-menu-floating')) return;
+      onClose();
+    };
+    const onKey = (event) => { if (event?.key === 'Escape') onClose(); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+  const level = (list, depth, style) => h(
+    'div',
+    {
+      className: 'rl-dag-menu rl-dag-menu-floating' + (depth > 0 ? ' rl-dag-menu-sub' : ''),
+      role: 'menu',
+      style,
+      onPointerDown: (event) => event?.stopPropagation(),
+    },
+    list.map((item) => {
+      if (item?.kind === 'separator') return h('div', { key: 'sep-' + depth + '-' + item.key, className: 'rl-dag-menu-sep' });
+      const children = Array.isArray(item.children) ? item.children : [];
+      const open = children.length > 0 && openSubmenu === item.key;
+      return h('div', { key: 'wrap-' + item.key, className: 'rl-dag-menu-wrap' },
+        h('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'rl-dag-menu-item' + (open ? ' rl-dag-menu-item-open' : ''),
+          onClick: (event) => {
+            if (children.length > 0) { event?.stopPropagation?.(); setOpenSubmenu(open ? null : item.key); return; }
+            onClose();
+            item.run?.();
+          },
+        },
+        h('span', { className: 'rl-dag-menu-label' }, item.label),
+        children.length > 0 ? h('span', { className: 'rl-dag-menu-arrow' }, '▸') : null),
+        open ? level(children, depth + 1, { top: 0, left: '100%' }) : null);
+    }),
+  );
+  const viewWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const viewHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const position = clampMenuPosition(x, y, 220, Math.min(480, 16 + asArray(items).length * 29), viewWidth, viewHeight);
+  return h('div', {
+    className: 'rl-floating-menu-layer',
+    'data-testid': 'floating-node-menu',
+    style: { position: 'fixed', left: position.x, top: position.y, zIndex: 100001 },
+  }, level(items, 0, { position: 'static' }));
+}
+
+/**
+ * Destructive-action confirmation.
+ *
+ * Deletions and state-closing edits ask first. The provider lives in the workspace
+ * so the dialog is always the topmost surface; components use this context instead
+ * of window.confirm (which is unavailable in the plugin webview and in probes).
+ */
+const ConfirmContext = React.createContext(null);
+
+function useConfirmRequest() {
+  return React.useContext(ConfirmContext);
+}
+
+/**
+ * Single allocator for floating-window depth.
+ *
+ * Every surface (node detail, rail, history, WAL record, favorites, collections,
+ * slices, questions) draws its z from one sequence, so "opened later" always means
+ * "on top". A second counter is how the WAL record once ended up under the history
+ * window it was opened from.
+ */
+function createZAllocator(start = 100) {
+  let current = Number.isFinite(start) ? start : 100;
+  return () => { current += 1; return current; };
+}
+
+/** Merge a drag's moves into a view's existing pins (never replace the map). */
+function mergePins(current, moves) {
+  const merged = { ...asObject(current) };
+  for (const move of asArray(moves)) {
+    const id = firstString(move?.id);
+    if (id === '' || !Number.isFinite(Number(move?.x)) || !Number.isFinite(Number(move?.y))) continue;
+    merged[id] = { x: Math.round(Number(move.x)), y: Math.round(Number(move.y)) };
+  }
+  return merged;
+}
+
+/**
+ * Selection after focusing one node.
+ *
+ * Focus (anchor) and membership are different things: focusing must add the node
+ * or keep the set, never replace it. Collapsing a multi-selection to one node was
+ * the bug — every `setSelectedId` call site did exactly that.
+ */
+function selectionAfterFocus(current, id) {
+  const next = new Set(current instanceof Set ? current : new Set(current ?? []));
+  const key = id === null || id === undefined ? '' : String(id);
+  // Seed only when the operator has nothing selected yet. Navigating to a node
+  // (search, rail, WAL) must not silently grow the set they will later act on.
+  if (key !== '' && next.size === 0) next.add(key);
+  return next;
+}
+
+/** Coordinates of `ids` in a layout, rounded, as a view's pins map. */
+function pinsForNodes(positions, ids) {
+  const pins = {};
+  if (!(positions instanceof Map)) return pins;
+  for (const id of asArray(ids)) {
+    const point = positions.get(firstString(id));
+    if (point === undefined) continue;
+    pins[firstString(id)] = { x: Math.round(point.x), y: Math.round(point.y) };
+  }
+  return pins;
+}
+
+/**
+ * Overlay a view's pins on the computed layout.
+ *
+ * Pins win only for the nodes they name; everything else keeps its automatic
+ * position. Because pins belong to a slice, the same node can sit at different
+ * coordinates in different views.
+ */
+function applyPinnedLayout(layout, pins) {
+  const points = asObject(pins);
+  const ids = Object.keys(points);
+  if (ids.length === 0) return layout;
+  const positions = new Map(layout.positions);
+  for (const id of ids) {
+    const point = asObject(points[id]);
+    if (!Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) continue;
+    if (!positions.has(id)) continue;
+    positions.set(id, { x: Number(point.x), y: Number(point.y) });
+  }
+  return { ...layout, positions };
+}
+
+/**
+ * Attention tiers for the change digest (docs/12 §8).
+ *
+ * interrupt: the operator may need to act now (a failure, a proposal, a question).
+ * summary:   worth reading on return (new conclusions, answers, clusters).
+ * fold:      everything else, collapsed by default.
+ */
+function walTierOf(entry) {
+  const kind = firstString(asObject(entry).kind);
+  const payload = asObject(asObject(entry).payload);
+  if (kind === 'node.status') {
+    const next = firstString(asObject(payload.after).status);
+    if (next === 'failed' || next === 'cancelled') return 'interrupt';
+    if (next === 'completed') return 'summary';
+    return 'fold';
+  }
+  if (kind === 'question.created') return 'interrupt';
+  if (kind === 'question.answered' || kind === 'collection.created' || kind === 'node.created') return 'summary';
+  if (kind === 'favorite.added' || kind === 'favorite.removed' || kind === 'attribute.set') return 'fold';
+  return 'fold';
+}
+
+/** Counts per tier for a list of WAL entries. */
+function summarizeWalTiers(entries) {
+  const out = { interrupt: 0, summary: 0, fold: 0, total: 0 };
+  for (const entry of asArray(entries)) {
+    const tier = walTierOf(entry);
+    out[tier] = (out[tier] ?? 0) + 1;
+    out.total += 1;
+  }
+  return out;
+}
+
 /** Kind chips offered by the WAL query form (matches host/wal.js). */
 const WAL_KIND_OPTIONS = Object.freeze([
   'node.created', 'node.status', 'node.priority', 'node.title', 'node.updated', 'node.removed', 'node.snapshot',
@@ -13,7 +193,7 @@ const WAL_KIND_OPTIONS = Object.freeze([
  * clipped there; this dialog shows the whole record: identity, the before/after
  * table for the fields that changed, and the raw payload.
  */
-function WalDetailDialog({ entry, t, onClose, onSelectNode, geometry, onGeometry }) {
+function WalDetailDialog({ entry, t, onClose, onSelectNode, geometry, onGeometry, onRaise }) {
   if (entry === null || entry === undefined) return null;
   const payload = asObject(entry.payload);
   const before = asObject(payload.before);
@@ -37,7 +217,7 @@ function WalDetailDialog({ entry, t, onClose, onSelectNode, geometry, onGeometry
     modifier: 'rl-wal-detail-window',
     onGeometry,
     onClose,
-    onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
+    onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
   }, h(
     'div',
     { className: 'rl-wal-detail-body' },
@@ -296,13 +476,50 @@ function WalLogPanel({ projectId, onSelect, onDetail, t }) {
  * one dialog, because they answer the same question from two directions
  * (what changed vs what the graph looked like at a moment).
  */
-function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, geometry, onGeometry, t }) {
+/** Process replay: the browsing/research actions in order (not node state). */
+function ProcessTimeline({ projectId, t }) {
+  const [rows, setRows] = React.useState([]);
+  const [error, setError] = React.useState('');
+  React.useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const data = await api.fetchWal(projectId, {
+          kinds: ['question.created', 'question.answered', 'collection.created', 'slice.created', 'favorite.added', 'attribute.set'],
+          limit: 200,
+          order: 'desc',
+        }, t);
+        if (cancelled) return;
+        setRows(asArray(asObject(data).entries));
+      } catch (reason) {
+        if (!cancelled && !isAbortError(reason)) setError(describeError(reason, t));
+      }
+    })();
+    return () => { cancelled = true; controller.abort(); };
+  }, [projectId, t]);
+  if (error !== '') return h('p', { className: 'rl-error-text', role: 'alert' }, error);
+  if (rows.length === 0) return h('p', { className: 'rl-hint' }, t('ws.process.empty'));
+  return h(
+    'div',
+    { className: 'rl-process-list', 'data-testid': 'process-timeline' },
+    rows.map((row) => h('div', { key: 'process-' + row.seq, className: 'rl-process-row' },
+      h('span', { className: 'rl-process-seq' }, String(row.projectSeq ?? row.seq)),
+      h('span', { className: 'rl-process-time' }, formatDateTime(Number(row.at) || 0, t)),
+      h('span', { className: 'rl-chip rl-chip-mono' }, firstString(row.kind)),
+      h('span', { className: 'rl-process-payload' }, JSON.stringify(asObject(row.payload))),
+    )),
+  );
+}
+
+function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, processPanel, geometry, onGeometry, onRaise, t }) {
   if (open !== true) return null;
   const tabs = [
     { id: 'wal', label: t('ws.history.tab.wal') },
+    { id: 'process', label: t('ws.history.tab.process') },
     { id: 'replay', label: t('ws.history.tab.replay') },
   ];
-  const active = tab === 'replay' ? 'replay' : 'wal';
+  const active = tab === 'replay' ? 'replay' : (tab === 'process' ? 'process' : 'wal');
   const box = geometry !== null && typeof geometry === 'object'
     ? geometry
     : { x: 180, y: 96, w: 820, h: 560 };
@@ -318,8 +535,8 @@ function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, geomet
     modifier: 'rl-history-window',
     onGeometry,
     onClose,
-    onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
-  }, active === 'wal' ? walPanel : replayPanel);
+    onFocus: () => { if (typeof onRaise === "function") onRaise(); },
+  }, active === 'wal' ? walPanel : (active === 'process' ? processPanel : replayPanel));
 }
 
 function replaySnapshot(data, at) {

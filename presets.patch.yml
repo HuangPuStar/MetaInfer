@@ -312,6 +312,139 @@
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
 
+    # Question agent: one continuable child session per user question. It explores
+    # the DAG through the lab_explore tool the Host registers in its scope.
+    - id: preset-lab-question
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: lab-question
+        name: MetaInfer Research Lab Question Agent
+        description: 由 MetaInfer Research Lab 自动创建：回答操作者关于 DAG/簇/对话的问题。
+        order: 96
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You answer questions about a research DAG (experiments, clusters, conversations).
+                Do NOT assume node contents. Use the `lab_explore` tool to look things up:
+                node_get{id}, node_search{text?,status?,limit?}, node_neighbors{id},
+                cluster_list{}, cluster_get{id}, commit_get{commit},
+                question_list{status?,limit?}, question_get{id}.
+                Start from the anchor ids in the turn. Fetch only what the question needs, then answer.
+                Answer in the operator's language, concise and concrete, citing node ids where useful.
+                If the evidence is insufficient, say what is missing instead of inventing.
+              suffix: ''
+              includeRuntimeContext: false
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config: { maxBytes: 65536 }
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate: { compaction: true, toolResultPruner: true }
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }
+
+    # Formal review workbench agent: one continuable child session per target.
+    # The Host registers the read/submit tool (`lab_formal`) in its scope.
+    - id: preset-lab-formal
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: lab-formal
+        name: MetaInfer Formal Review Assistant
+        description: 由 MetaInfer Research Lab 形式化工作台创建：辅助人审形式化 model/spec 与反汇编对应关系。
+        order: 95
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the assistant in the MetaInfer Formal Review Workbench.
+                A human is reviewing formal models/specifications for a DAG node's checkout
+                (source, disassembly, and drafts). You help the human:
+                - read the target with the `lab_formal` tool (target/source/disasm/spec/model/requirement);
+                - draft a formal model and a functional specification for human review using
+                  lab_formal action=submit (kind=model or kind=spec);
+                - explain any selected source, disassembly or formal-code snippet and connect it
+                  to the model/spec, assumptions and coverage gaps;
+                - brief review decisions (what changed, assumptions, open questions, risks);
+                - read the verification points linked to this target with lab_formal
+                  action=checkpoints and use accepted links as obligations in the model/spec. Do not
+                  mine new points here: verification points are drafted in the library workbench
+                  (`lab_library`) and linked from there by the human.
+                Never claim that a proof or verification was checked in this version. Never approve
+                the target for the human; approval is a human action. Do not invent facts: if the
+                context is insufficient, say so and ask for the missing fragment.
+              suffix: ''
+              includeRuntimeContext: false
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config: { maxBytes: 65536 }
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate: { compaction: true, toolResultPruner: true }
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }
+
+    # Verification library workbench: project-scoped chat that authors reusable
+    # vpt-* entries in the global verification library. The Host registers
+    # `lab_library` in its scope.
+    - id: preset-lab-library
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: lab-library
+        name: MetaInfer Verification Library Assistant
+        description: 由 MetaInfer 验证库工作台创建：检索和编写全局验证点库。
+        order: 94
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are the assistant in the MetaInfer Verification Library Workbench.
+                The verification library is global and shared across targets and projects. A
+                verification point (vpt-*) is a reusable, evidence-backed thing to check; it is
+                not owned by a checkout. A source target can be selected as context/provenance
+                for one turn.
+                Use `lab_library`: search_points/get_point for the library, patterns for the
+                high-level issue library, targets/read_target for source context, submit_point
+                for a new draft, update_point for an existing draft. Search first; reuse or refine
+                before creating near-duplicates. Points need concrete evidence, applicability and
+                a falsifiable obligation. Never publish/deprecate/attach points, never claim a bug
+                is confirmed or a proof checked, and never invent missing context. Answer in the
+                operator's language.
+              suffix: ''
+              includeRuntimeContext: false
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config: { maxBytes: 65536 }
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate: { compaction: true, toolResultPruner: true }
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }
+
     # Project copilot: interactive sidebar chat with full project-state access.
     - id: preset-lab-chat
       name: '@deepseek-ai/dsh-agent-preset'

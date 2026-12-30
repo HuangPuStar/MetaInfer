@@ -119,6 +119,7 @@ const removed = store.walQuery({ projectId, kinds: ['node.removed'] }).entries;
 check('deletion is recorded as node.removed', removed.length === 1 && removed[0].nodeId === 'n-0001');
 
 // persistence across a store restart
+await store.addFavorite(projectId, { type: 'node', id: 'n-0001', note: 'keep me' });
 const before = store.walLatestSeq(projectId);
 await store.close();
 store = await openStore(storeContext(domain), cfg);
@@ -126,6 +127,9 @@ const after = store.walLatestSeq(projectId);
 check('the log survives a store restart', after.seq === before.seq && after.count === before.count, JSON.stringify({ before, after }));
 await store.saveNode(projectId, { ...baseNode, status: 'cancelled', rev: 5, priority: { class: 'p0' }, title: 'root v2' });
 check('seq continues after a restart', store.walLatestSeq(projectId).seq === before.seq + 1);
+check('favorites survive a store restart',
+  store.listFavorites(projectId).some((row) => row.id === 'n-0001' && row.note === 'keep me'),
+  JSON.stringify(store.listFavorites(projectId)));
 
 // --- HTTP surface ------------------------------------------------------------
 {
@@ -209,6 +213,20 @@ check('pre-existing nodes are seeded as snapshots',
 const reseeded = store.walQuery({ projectId: oldProject, limit: 100 });
 check('seeding happens once', reseeded.entries.length === 3, String(reseeded.entries.length));
 
+
+// --- favorites ---------------------------------------------------------------
+{
+  const favBefore = store.walLatestSeq(projectId).seq;
+  const added = await store.addFavorite(projectId, { type: 'node', id: 'n-0001', note: 'the baseline' });
+  const listed = store.listFavorites(projectId);
+  check('a favorite is stored and listed with its note',
+    listed.length === 1 && listed[0].id === 'n-0001' && listed[0].note === 'the baseline', JSON.stringify(listed));
+  const walAfterAdd = store.walLatestSeq(projectId).seq;
+  check('favoriting appends a WAL entry', walAfterAdd === favBefore + 1, String(walAfterAdd - favBefore));
+  await store.removeFavorite(projectId, 'node', 'n-0001');
+  check('removing a favorite empties the list', store.listFavorites(projectId).length === 0);
+  check('addFavorite returns the record', added.type === 'node' && added.id === 'n-0001');
+}
 
 await store.close();
 await rm(root, { recursive: true, force: true });

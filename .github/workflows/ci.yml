@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Pinned to the pnpm major that produced pnpm-lock.yaml (v9). Keeping this
+      # explicit instead of relying on a packageManager field avoids pnpm writing
+      # its own runtime into the lockfile.
+      - run: corepack prepare pnpm@12.16.1 --activate
+      # --frozen-lockfile is the point of this job: a dependency change without a
+      # regenerated lockfile fails here instead of drifting between machines.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test

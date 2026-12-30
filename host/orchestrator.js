@@ -4,6 +4,13 @@ import { reportFault } from './observability/faults.js';
  * Step cycle. All LLM calls happen outside project locks; validation and node
  * creation happen inside them.
  */
+import { buildQuestionTurnPrompt } from './answer-prompt.js';
+import { explore } from './question-explore.js';
+import { buildFormalAskPrompt, buildFormalDraftPrompt, buildFormalExplainPrompt } from './formal-prompt.js';
+import { getFormalPattern, searchFormalPatterns } from './formal-patterns.js';
+import { getVerificationLibrary } from './verification-library.js';
+import { buildLibraryChatPrompt } from './library-prompt.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { ROLE_PRESETS } from './role-presets.js';
 import { resolveModelSelection, isModelInAllowlist, validateModelSelection, costOfUsage } from './models.js';
 import { runnableQueue } from './kernel/runnable.js';
@@ -34,12 +41,13 @@ import { createReviewPass } from './experts/review-pass.js';
 import { createBranches } from './experts/branches.js';
 import { installControlRoleToolPolicy } from './experts/role-tool-policy.js';
 
-export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }) {
+export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, library = null }) {
   /**
    * Review claims (QA Q9): one expert at a time may propose a successor for one
    * parent. The board is liveness state; durable claim events are written by
    * the intent log once the expert runtime lands.
    */
+  const verificationLibrary = library ?? getVerificationLibrary();
   const reviewClaims = createReviewClaimBoard();
   const ledgerReader = createLedgerReader({ store });
   const controllerHandles = new Map();
@@ -137,7 +145,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       let sessionId = project.controllerSessionId;
       let handle = null;
       try {
-        handle = await ctx.agents.resume({ resumeSessionId: sessionId, setup });
+        handle = await ctx.agents.resume({ resumeSessionId: sessionId, setup, agentOptions: model });
         // DSH ≥0.2.2-rc.5 refuses children under a delegated (`origin: subagent`)
         // session resumed in a new host process: it has no active runtime owner.
         // Older builds expose no rootOf and accept the resumed handle as before.
@@ -626,6 +634,357 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
   applyAdvisorOutput, ctx, store, cluster, kernel, ledgerReader,
   });
 
+  /** Commit the parent's frozen version and tag it once. */
+
+  /**
+   * Round 33: consume a branch-report candidate in the same Host commit that
+   * creates its node. Recording the nodeId is the cause/lineage link; no text
+   * comparison is involved.
+   */
+  function candidateConsumptionMutation(project, meta, nodeId) {
+    if (!meta?.candidateId) return null;
+    const record = {
+      candidateId: meta.candidateId,
+      branchId: meta.candidate?.branchId ?? null,
+      sourceNodeId: meta.candidate?.sourceNodeId ?? null,
+      kind: meta.candidate?.kind ?? null,
+      nodeId,
+      runId: meta.runId ?? null,
+      consumedAt: Date.now(),
+    };
+    return {
+      op: 'project.update',
+      set: { candidateConsumptions: [...(project.candidateConsumptions ?? []), record].slice(-MAX_CONSUMPTIONS) },
+      eventType: 'review/candidate_consumed',
+      eventData: record,
+    };
+  }
+
+  /** Create a `proposed` node (confirm mode): no worktree, parent stays unfrozen. */
+  async function createProposed(project, parent, spec, meta) {
+    const pending = store.listNodes(project.id).filter((node) => node.status === 'proposed');
+    const limit = project.config.advisor?.maxPendingProposals ?? 20;
+    if (pending.length >= limit) {
+      throw new LabError('max_pending_proposals', `maxPendingProposals=${limit} reached`, 409);
+    }
+    const now = Date.now();
+    const nodeId = `n-${String(project.counters.nextNodeSeq).padStart(4, '0')}`;
+    const node = {
+      id: nodeId,
+      projectId: project.id,
+      title: spec.title,
+      prompt: spec.prompt,
+      promptHash: promptHash(spec.prompt),
+      successCriteria: spec.successCriteria ?? '',
+      status: 'proposed',
+      parentId: parent.id,
+      createdBy: meta.createdBy,
+      createdByRunId: meta.runId ?? null,
+      ...(meta.candidateId ? { candidateId: meta.candidateId } : {}),
+      ...(meta.branchFromHistoricalState ? { branchFromHistoricalState: true } : {}),
+      ...(spec.replacesNodeId ? { replacesNodeId: spec.replacesNodeId } : {}),
+      ...(meta.reviewLevel ? { reviewLevel: meta.reviewLevel, ratifiedBy: null } : {}),
+      ...(meta.pendingHighReview ? { pendingHighReview: meta.pendingHighReview, highReview: { status: 'pending', openedAt: meta.pendingHighReview.openedAt } } : {}),
+      ...(meta.expected ? { expected: meta.expected, expectedBaseline: meta.expectedBaseline ?? null } : {}),
+      ...(spec.model ? { model: spec.model } : {}),
+      execution: executionSnapshot(spec.execution ?? resolveExecutionProfile(project, { inheritExecution: parent.execution })),
+      taskType: spec.execution?.taskType ?? '',
+      needs: spec.needs ?? {},
+      timeboxMs: spec.timeboxMinutes * 60_000,
+      anchorSessionId: newSessionId(),
+      sessionId: newSessionId(),
+      deadlineAt: null,
+      proposal: {
+        runId: meta.runId ?? null,
+        rationale: meta.rationale ?? null,
+        expectedInfoGain: meta.expectedInfoGain ?? null,
+        ...(meta.expected ? { expected: meta.expected, expectedBaseline: meta.expectedBaseline ?? null } : {}),
+        createdAt: now,
+      },
+      git: {
+        branch: `dshex/${project.id}/${nodeId}`,
+        worktreePath: path.join(project.repo.worktreeRoot, nodeId),
+        baseCommit: parent.git?.headCommit ?? null,
+        headCommit: null,
+      },
+      timestamps: { createdAt: now, lastActivityAt: null },
+    };
+    const counters = {
+      ...project.counters,
+      nextNodeSeq: (project.counters.nextNodeSeq ?? 2) + 1,
+      nodes: (project.counters.nodes ?? 0) + 1,
+    };
+    const proposalIntent = createIntent({
+      id: intentId('proposal', project.revision + 1, meta.createdBy ?? 'advisor'),
+      kind: 'proposal',
+      actor: { kind: 'expert', id: meta.createdBy ?? 'advisor' },
+      claim: {
+        action: 'propose_node',
+        parentId: parent.id,
+        title: node.title,
+        expectedInfoGain: meta.expectedInfoGain ?? null,
+        ...(meta.expected ? { expected: meta.expected } : {}),
+      },
+      basis: basisFor(project.revision, store.listNodes(project.id).length),
+      target: { nodeId, parentId: parent.id },
+      rationale: meta.rationale ?? null,
+    });
+    const mutations = [{
+      op: 'node.create',
+      node,
+      counters,
+      eventType: 'node/proposed',
+      eventData: { title: node.title, parentId: parent.id, createdBy: node.createdBy, timeboxMinutes: spec.timeboxMinutes },
+    }, intentMutation(proposalIntent)];
+    const consumption = candidateConsumptionMutation(project, meta, nodeId);
+    if (consumption) mutations.push(consumption);
+    const result = await commitMutations(project.id, mutations, { causeId: `intent:${proposalIntent.id}` });
+    if (result.ok !== true) throw new LabError(result.code ?? 'commit_failed', result.message ?? 'proposal commit failed', 500);
+    return store.getNode(project.id, nodeId);
+  }
+
+  /** Create a planned child from a completed parent, commit and seal the parent. */
+
+  /**
+   * Round 33: bind a proposal to a pending branch-report candidate. The lead is
+   * asked to echo candidateId. If it omits it, use node lineage (a candidate
+   * whose source node is the parent or an ancestor), then the parent's branch.
+   * No title/prompt text comparison is used.
+   */
+  function candidateForProposal(proposal, parent, nodes, pendingCandidates) {
+    const explicit = typeof proposal?.candidateId === 'string' ? proposal.candidateId.trim() : '';
+    if (explicit) {
+      const candidate = pendingCandidates.find((row) => row.candidateId === explicit);
+      if (candidate) return { candidate, explicit: true };
+      // Legacy advisor passes register no candidates at all (only the
+      // lead/high-review flow produces them). A model-invented id there must not
+      // kill an otherwise valid proposal: fall through to the lineage/branch
+      // matching below. When candidates DO exist, keep rejecting unknown ids so a
+      // consumed candidate cannot be re-materialized.
+      if (pendingCandidates.length > 0) return { candidate: null, explicit: true, unknown: explicit };
+    }
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const parentIdsOf = (node) => (Array.isArray(node.parentIds) && node.parentIds.length > 0 ? node.parentIds : (node.parentId ? [node.parentId] : []));
+    const parentNodeId = parent?.id ?? '';
+    // A retry's source is the failed child, not an ancestor of the parent. Match
+    // that direct failed child before falling back to lineage/branch so an
+    // omitted candidateId cannot bind a retry to an unrelated branch candidate.
+    const failedChildren = new Set(nodes
+      .filter((node) => parentNodeId && parentIdsOf(node).includes(parentNodeId) && (node.status === 'failed' || node.status === 'cancelled'))
+      .map((node) => node.id));
+    const failedChildMatch = pendingCandidates.find((row) => row.sourceNodeId && failedChildren.has(row.sourceNodeId));
+    if (failedChildMatch) return { candidate: failedChildMatch, explicit: false };
+    const ancestry = new Set();
+    const stack = [parent];
+    while (stack.length > 0) {
+      const cursor = stack.pop();
+      if (!cursor?.id || ancestry.has(cursor.id)) continue;
+      ancestry.add(cursor.id);
+      const parentIds = Array.isArray(cursor.parentIds) && cursor.parentIds.length > 0
+        ? cursor.parentIds
+        : (cursor.parentId ? [cursor.parentId] : []);
+      for (const parentId of parentIds) {
+        const ancestor = byId.get(parentId);
+        if (ancestor) stack.push(ancestor);
+      }
+    }
+    const lineageMatch = pendingCandidates.find((row) => row.sourceNodeId && ancestry.has(row.sourceNodeId));
+    if (lineageMatch) return { candidate: lineageMatch, explicit: false };
+    const branchId = parent ? branchIdOf(parent.id, byId) : null;
+    const branchMatch = pendingCandidates.find((row) => row.branchId === branchId);
+    return { candidate: branchMatch ?? null, explicit: false };
+  }
+
+  /**
+   * Round 36: remember a candidate the DAG structurally rejects. The block carries
+   * a fingerprint of the relevant parent/source/replacement chain; it expires by
+   * itself when that structure changes (for example when a live replacement
+   * fails), so a changed scope can be proposed again.
+   */
+  async function persistCandidateBlock(projectId, candidate, code, reason, cycleId) {
+    if (!candidate?.candidateId || !STRUCTURAL_REJECTION_CODES.has(code)) return;
+    const project = requireProject(projectId);
+    const nodes = store.listNodes(projectId);
+    const structureKey = candidateStructureKey(candidate, nodes);
+    const now = Date.now();
+    const blocks = project.candidateBlocks && typeof project.candidateBlocks === 'object' ? { ...project.candidateBlocks } : {};
+    blocks[candidate.candidateId] = {
+      code,
+      reason: boundedText(reason, 1000),
+      structureKey,
+      at: now,
+      cycleId,
+      branchId: candidate.branchId ?? null,
+      sourceNodeId: candidate.sourceNodeId ?? null,
+      kind: candidate.kind ?? null,
+    };
+    const trimmed = Object.fromEntries(Object.entries(blocks)
+      .sort(([, a], [, b]) => Number(b?.at ?? 0) - Number(a?.at ?? 0))
+      .slice(0, 1000));
+    await commitMutations(projectId, [{
+      op: 'project.update',
+      set: { candidateBlocks: trimmed },
+      eventType: 'review/candidate_blocked',
+      eventData: { candidateId: candidate.candidateId, code, reason: blocks[candidate.candidateId].reason, structureKey },
+    }], { causeId: `candidate-block:${candidate.candidateId}` });
+  }
+
+
+
+  // The legacy advisor cycle has been removed: every project is supervised by the
+  // expert hierarchy (or resident experts). Kept as a named predicate because the
+  // planner reads it in several places, but it is now unconditional.
+
+
+  /**
+   * B14: a pending high-review window must expire in the production tick, not
+   * only when an operator remembers to call the service. The node stays
+   * materialized; only its review status becomes `unreviewed`.
+   */
+
+  async function applyChiefActivation(projectId, node, output) {
+    const project = requireProject(projectId);
+    const decision = {
+      action: output?.decision,
+      reasonCode: typeof output?.reasonCode === 'string' ? output.reasonCode : null,
+      verifiedEvidence: Array.isArray(output?.verifiedEvidence) ? output.verifiedEvidence : [],
+      evidenceChain: Array.isArray(output?.evidenceChain) ? output.evidenceChain : (node.pendingHighReview?.evidenceChain ?? []),
+    };
+    const errors = validateChiefDecision(decision, store.listNodes(projectId));
+    if (errors.length > 0) return { ok: false, errors };
+    const now = Date.now();
+    const actor = { kind: 'chief', id: 'lab-chief' };
+    const provenance = highReviewResolution({
+      action: decision.action,
+      reasonCode: decision.reasonCode,
+      rationale: output?.rationale,
+      actor,
+      ruleName: output?.ruleName,
+      whyNotDefer: output?.whyNotDefer,
+      at: now,
+    });
+    const next = structuredClone(node);
+    next.pendingHighReview = null;
+    next.highReview = {
+      ...(node.highReview ?? {}),
+      decision: decision.action,
+      status: decision.action === 'defer' ? 'deferred' : decision.action === 'withdraw' ? 'withdrawn' : 'kept',
+      resolvedAt: now,
+      resolvedBy: { kind: 'chief', id: 'lab-chief' },
+      resolvedByRef: provenance.resolvedBy,
+      reasonCode: provenance.reasonCode,
+      rationale: provenance.rationale,
+      ...(provenance.rule ? { rule: provenance.rule } : {}),
+      evidenceChain: decision.evidenceChain,
+    };
+    if (decision.action === 'defer') next.priority = { ...(next.priority ?? {}), class: 'deferred', by: 'lab-chief', reason: `high-review veto: defer (${provenance.reasonCode})`, at: now };
+    if (decision.action === 'withdraw') {
+      next.status = 'cancelled';
+      next.cancelledAt = now;
+      next.cancelledBy = actor;
+      next.cancelReason = provenance.cancelReason;
+      next.cancelReasonText = provenance.cancelReasonText;
+    }
+    if (decision.action === 'keep') next.ratifiedBy = 'lab-chief';
+    await commitMutations(projectId, [{
+      op: 'node.put',
+      node: next,
+      eventType: 'node/high_review_resolved',
+      eventData: {
+        decision: decision.action,
+        reasonCode: provenance.reasonCode,
+        rationale: provenance.rationale,
+        resolvedBy: provenance.resolvedBy,
+        resolvedByActor: provenance.resolvedByActor,
+        ...(provenance.rule ? { rule: provenance.rule } : {}),
+        ...(next.cancelReason ? { cancelReason: next.cancelReason } : {}),
+      },
+    }], { causeId: `high-review:${node.id}:${decision.action}`, actor });
+    return { ok: true, node: next };
+  }
+
+  /**
+   * B11: a real hierarchy pass. A completed/failed branch event activates L0;
+   * only after the bounded BranchReports does L1 materialize; L2 is activated
+   * only for a routed pending window. The old advisor pass is not used in
+   * hierarchy mode, so `createdBy=lab-lead` is a real lead activation result,
+   * not a label attached to an advisor run.
+   */
+
+  /**
+   * P4 wiring: wake the hired experts whose triggers fired, collect their
+   * answers, and route proposals through the same Host validation the advisor
+   * uses. Reviewers only record a verdict; they never mutate the DAG.
+   */
+
+  /**
+   * Answer at most one open question per cycle.
+   *
+   * Questions are the asynchronous channel from the operator to the expert agents:
+   * the pass feeds the oldest (by priority, then age) open question, its anchored
+   * nodes' reports and any referenced questions to an advisor role, and stores the
+   * answer together with the evidence the model cited.
+   */
+  async function runQuestionPass(projectId, cycle) {
+    const project = requireProject(projectId);
+    const open = store.listQuestions(projectId, { status: 'open' })
+      .slice()
+      .sort((left, right) => (Number(left.priority) || 0) - (Number(right.priority) || 0) || (Number(left.at) || 0) - (Number(right.at) || 0));
+    if (open.length === 0) return;
+    const question = open[0];
+    const anchorIds = Array.isArray(question.anchors?.nodes) ? question.anchors.nodes : [];
+    const anchors = anchorIds
+      .map((nodeId) => store.getNode(projectId, nodeId))
+      .filter((node) => node !== undefined)
+      .slice(0, 6)
+      .map((node) => `- ${node.id} [${node.status}] ${node.title ?? ''}: ${String(node.report?.summary ?? node.reportText ?? '').slice(0, 400)}`);
+    const refs = (Array.isArray(question.anchors?.refs) ? question.anchors.refs : [])
+      .map((refId) => store.getQuestion(projectId, refId))
+      .filter((ref) => ref !== undefined)
+      .slice(0, 4)
+      .map((ref) => `- ${ref.id}: ${ref.text}${ref.answer?.text ? ' => ' + String(ref.answer.text).slice(0, 240) : ''}`);
+    const prompt = [
+      'You are answering an operator question about this experiment DAG. Answer ONLY from the evidence below; if it is insufficient, say what is missing.',
+      '',
+      'Question: ' + question.text,
+      '',
+      'Anchored nodes:',
+      anchors.length > 0 ? anchors.join('\n') : '(none)',
+      '',
+      'Referenced questions:',
+      refs.length > 0 ? refs.join('\n') : '(none)',
+      '',
+      'Return JSON: {"answer": string (<= 600 chars), "evidence": [{"kind":"node"|"commit"|"report","ref": string,"note": string}]}',
+    ].join('\n');
+    const schema = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        answer: { type: 'string' },
+        evidence: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: { kind: { type: 'string' }, ref: { type: 'string' }, note: { type: 'string' } },
+            required: ['kind', 'ref'],
+          },
+        },
+      },
+      required: ['answer'],
+    };
+    const snapshot = buildAdvisorSnapshot(store, project);
+    const { record, failure } = await runRole(project, 'advisor', cycle, prompt, schema, snapshot, { timeoutMs: 180_000 });
+    if (failure !== null && failure !== undefined) return;
+    const output = record?.output ?? null;
+    if (output === null || typeof output !== 'object' || typeof output.answer !== 'string' || output.answer.trim() === '') return;
+    await store.withWritePermit(() => store.answerQuestion(projectId, question.id, {
+      text: output.answer,
+      evidence: Array.isArray(output.evidence) ? output.evidence : [],
+      by: 'agent:advisor',
+    }));
+  }
+
   async function runCycle(projectId, trigger, options = {}) {
     let project = requireProject(projectId);
     const cycle = {
@@ -671,6 +1030,11 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
       } catch (error) {
         if (isAutoCycleAbortError(error)) throw error;
         cycle.errors.push(`expert pass: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      try {
+        await runQuestionPass(projectId, cycle);
+      } catch (error) {
+        cycle.errors.push(`question pass: ${error instanceof Error ? error.message : String(error)}`);
       }
     } else {
     // --- advisor pass -------------------------------------------------------
@@ -973,10 +1337,666 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
     cycleLocks.clear();
   }
 
+  const questionRuns = new Set();
+
+  /**
+   * Answer one question thread, out of band.
+   *
+   * Unlike the cycle pass this runs on demand (question.ask / question.message) so a
+   * question gets an answer even when auto mode is off. The thread is sent as context,
+   * which makes follow-ups real multi-turn conversations.
+   */
+  // -------------------------------------------------------------------------
+  // Question agent: one continuable DSH child session per question. The model
+  // gets a small tool surface and explores the DAG itself; the session keeps the
+  // multi-turn context (cache-friendly) instead of re-sending every node.
+  // -------------------------------------------------------------------------
+  const questionAgentHandles = new Map();
+
+  function questionToolDefinition(projectId) {
+    const summarizeNode = (node) => {
+      if (node === undefined || node === null) return null;
+      const parents = Array.isArray(node.parentIds) && node.parentIds.length > 0
+        ? node.parentIds : (node.parentId ? [node.parentId] : []);
+      return {
+        id: node.id,
+        title: node.title ?? '',
+        status: node.status ?? null,
+        parents,
+        children: store.listNodes(projectId).filter((child) => (Array.isArray(child.parentIds) ? child.parentIds : [child.parentId]).filter(Boolean).includes(node.id)).map((child) => child.id),
+        headCommit: node.git?.headCommit ?? null,
+        report: String(node.report?.summary ?? node.reportText ?? '').slice(0, 2000),
+        error: node.error?.message ?? null,
+      };
+    };
+    return {
+      name: 'lab_explore',
+      description: 'Read-only, batch-oriented exploration of the MetaInfer Research Lab DAG: nodes, clusters, commits and conversations. Prefer node_get{ids}, node_expand{ids,depth}, cluster_get{ids}, commit_get{commits}, question_get{ids} over one-id calls.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['node_get', 'node_search', 'node_expand', 'node_neighbors', 'cluster_list', 'cluster_get', 'commit_get', 'question_list', 'question_get', 'question_tree', 'question_search'],
+            description: 'node_get/node_expand/cluster_get/commit_get/question_get accept batches (ids/commits); node_search and question_search are paginated.',
+          },
+          ids: { type: 'array', items: { type: 'string' }, description: 'Batch ids (<=50).' },
+          id: { type: 'string' },
+          nodeIds: { type: 'array', items: { type: 'string' } },
+          clusterIds: { type: 'array', items: { type: 'string' } },
+          questionIds: { type: 'array', items: { type: 'string' } },
+          commits: { type: 'array', items: { type: 'string' } },
+          commit: { type: 'string' },
+          clusterId: { type: 'string' },
+          questionId: { type: 'string' },
+          text: { type: 'string' },
+          query: { type: 'string' },
+          status: { type: 'string' },
+          tag: { type: 'string' },
+          parentId: { type: 'string' },
+          depth: { type: 'number', description: 'node_expand depth, 1..2.' },
+          direction: { type: 'string', enum: ['both', 'up', 'down'] },
+          include: { type: 'string', enum: ['summary', 'report'] },
+          includeMembers: { type: 'boolean' },
+          limit: { type: 'number' },
+          cursor: { type: 'number' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: {
+          type: 'object',
+          properties: { result: { type: 'string' } },
+          required: ['result'],
+          additionalProperties: false,
+        },
+        render: (args, value) => [{ type: 'text', text: String(value?.result ?? JSON.stringify(value)) }],
+      },
+      timeoutMs: 30_000,
+      async execute(args) {
+        return { result: JSON.stringify(explore(store, projectId, args ?? {})) };
+      },
+    };
+  }
+
+  const userMessage = (text) => ({
+    id: randomUUID(),
+    role: 'user',
+    content: [{ type: 'text', text }],
+    source: { kind: 'user' },
+  });
+
+  async function ensureQuestionAgent(project, question) {
+    const setup = (agentCtx) => {
+      ctx.agentPresets.mount(agentCtx, 'lab-question');
+      agentCtx.tools.register(questionToolDefinition(project.id));
+    };
+    const existingId = typeof question.agentSessionId === 'string' ? question.agentSessionId : '';
+    if (existingId !== '') {
+      const live = ctx.agents.get(existingId);
+      if (live !== undefined) return live;
+      try {
+        const handle = await ctx.agents.resume({ resumeSessionId: existingId, setup, agentOptions: roleModel(project, 'advisor') });
+        questionAgentHandles.set(existingId, handle);
+        return handle.agent;
+      } catch {
+        // Fall through: start a fresh session seeded with recent history.
+      }
+    }
+    const controller = await ensureController(project);
+    const sessionId = newSessionId();
+    const handle = await ctx.agents.create({
+      sessionId,
+      meta: {
+        cwd: project.repo.path,
+        origin: 'subagent',
+        parentSession: project.controllerSessionId ?? controller?.sessionId,
+        delegationDepth: 1,
+        agentPreset: 'lab-question',
+      },
+      agentOptions: roleModel(project, 'advisor'),
+      setup,
+    });
+    questionAgentHandles.set(sessionId, handle);
+    await store.withWritePermit(() => store.saveQuestion(project.id, { ...question, agentSessionId: sessionId }));
+    return handle.agent;
+  }
+
+  async function runQuestionTurn(project, question, text) {
+    const agent = await ensureQuestionAgent(project, question);
+    await agent.whenIdle();
+    const firstSeq = agent.session.seq;
+    agent.followup(userMessage(text));
+    const subagents = ctx.get('subagents');
+    for (;;) {
+      await agent.whenIdle();
+      const idleSeq = agent.session.seq;
+      const pending = typeof subagents?.waitForChildren === 'function' ? await subagents.waitForChildren(agent) : false;
+      if (!pending && agent.status === 'idle' && agent.session.seq === idleSeq) break;
+    }
+    try { await ctx.sessions?.flush?.(agent.session); } catch { /* best effort */ }
+    let reply = '';
+    let reason = null;
+    const length = agent.session.seq;
+    for (let seq = firstSeq; seq < length; seq += 1) {
+      const event = agent.session.eventAt(seq);
+      if (event === undefined) break;
+      if (event.type === 'assistant/message') {
+        const joined = (event.data?.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
+        if (joined !== '') reply = joined;
+      }
+      if (event.type === 'turn/end') reason = event.data?.reason ?? null;
+    }
+    if (reason !== null && reason !== undefined && (reason.kind === 'error' || reason.error !== undefined)) {
+      throw new Error(reason.error?.message ?? reason.message ?? 'agent turn ended with an error');
+    }
+    return { reply: reply.trim(), reason };
+  }
+
+  async function answerQuestionNow(projectId, questionId) {
+    if (questionRuns.has(questionId)) return null;
+    questionRuns.add(questionId);
+    try {
+      const project = requireProject(projectId);
+      const question = store.getQuestion(projectId, questionId);
+      if (question === undefined) return null;
+      const messages = Array.isArray(question.messages) ? question.messages : [];
+      const lastHuman = [...messages].reverse().find((message) => message.role !== 'agent');
+      const override = typeof question.promptOverride === 'string' && question.promptOverride.trim() !== '' ? question.promptOverride : null;
+      const turnText = override ?? buildQuestionTurnPrompt(projectId, question, lastHuman?.text ?? '');
+      let reply = '';
+      let reason = null;
+      try {
+        const result = await runQuestionTurn(project, question, turnText);
+        reply = result.reply;
+        reason = result.reason;
+      } catch (error) {
+        await store.withWritePermit(() => store.saveQuestion(projectId, {
+          ...question, answerError: error instanceof Error ? error.message : String(error), updatedAt: Date.now(),
+        }));
+        return null;
+      }
+      if (reply === '') {
+        await store.withWritePermit(() => store.saveQuestion(projectId, {
+          ...question, answerError: `agent returned no answer (reason=${String(reason)})`, updatedAt: Date.now(),
+        }));
+        return null;
+      }
+      const answered = await store.withWritePermit(() => store.answerQuestion(projectId, questionId, { text: reply, evidence: [], by: 'agent:advisor' }));
+      const threadNext = [...(Array.isArray(answered?.messages) ? answered.messages : []), {
+        role: 'agent', text: reply, at: Date.now(), by: 'agent:advisor', evidence: [],
+        // What this turn actually sent; the session keeps the multi-turn context.
+        prompt: String(turnText).slice(0, 200_000),
+        promptEdited: override !== null,
+        sessionId: answered?.agentSessionId ?? null,
+      }];
+      const next = { ...answered, messages: threadNext, answerError: null };
+      if (next.promptOverride !== undefined) delete next.promptOverride;
+      await store.withWritePermit(() => store.saveQuestion(projectId, next));
+      return next;
+    } finally {
+      questionRuns.delete(questionId);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Formal review workbench: one continuable child session per target. The
+  // operator selects a target, and the agent helps draft the formal model/spec,
+  // explains selected source/disassembly/formal text, and briefs review
+  // decisions. It can propose drafts but can never approve.
+  // -------------------------------------------------------------------------
+  const formalAgentHandles = new Map();
+
+  function formalToolDefinition(projectId, targetId) {
+    const clip = (value, max) => {
+      const text = String(value ?? '');
+      return text.length > max ? `${text.slice(0, max)}\n…[truncated ${text.length - max} chars]` : text;
+    };
+    return {
+      name: 'lab_formal',
+      description: 'Read context and draft material for the formal review target: target/source/disasm/spec/model/requirement/messages read; checkpoints lists this target\'s linked verification points; submit writes a model/spec draft. Mining happens in the library workbench. Never approve.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['target', 'source', 'disasm', 'spec', 'model', 'requirement', 'messages', 'checkpoints', 'submit'],
+          },
+          kind: { type: 'string', enum: ['spec', 'model', 'risk', 'property', 'assumption', 'coverage', 'fidelity'] },
+          content: { type: 'string', description: 'Complete draft text for submit.' },
+          rationale: { type: 'string' },
+          maxChars: { type: 'number' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: {
+          type: 'object',
+          properties: { result: { type: 'string' } },
+          required: ['result'],
+          additionalProperties: false,
+        },
+        render: (args, value) => [{ type: 'text', text: String(value?.result ?? JSON.stringify(value)) }],
+      },
+      timeoutMs: 30_000,
+      async execute(args) {
+        const action = String(args?.action ?? '');
+        const current = store.getFormal(projectId, targetId);
+        if (current === undefined) return { result: JSON.stringify({ error: 'target not found' }) };
+        if (action === 'submit') {
+          const kind = args?.kind === 'spec' ? 'spec' : (args?.kind === 'model' ? 'model' : null);
+          const content = typeof args?.content === 'string' ? args.content : '';
+          if (kind === null || content.trim() === '') return { result: JSON.stringify({ error: 'kind and content are required' }) };
+          if (content.length > 200_000) return { result: JSON.stringify({ error: 'content too large' }) };
+          const next = {
+            ...current,
+            [kind]: {
+              text: content,
+              author: 'agent',
+              at: Date.now(),
+              revision: (Number(current[kind]?.revision) || 0) + 1,
+              rationale: typeof args?.rationale === 'string' ? args.rationale.slice(0, 4000) : '',
+            },
+            status: current.status === 'draft' ? 'reviewing' : current.status,
+            updatedAt: Date.now(),
+          };
+          await store.withWritePermit(() => store.saveFormal(projectId, next));
+          return { result: JSON.stringify({ ok: true, kind, revision: next[kind].revision }) };
+        }
+        if (action === 'checkpoints') {
+          const rows = (Array.isArray(current.checkpoints) ? current.checkpoints : []).slice(-50).map((row) => ({
+            id: row.id, title: row.title, status: row.status, kind: row.kind, category: row.category,
+            evidence: row.evidence, suggestedObligation: row.suggestedObligation, patternId: row.patternId ?? null,
+          }));
+          return { result: JSON.stringify({ checkpoints: rows }) };
+        }
+        const maxChars = Math.max(1000, Math.min(60_000, Number.isFinite(Number(args?.maxChars)) ? Number(args.maxChars) : 30_000));
+        if (action === 'target') {
+          return {
+            result: JSON.stringify({
+              id: current.id, nodeId: current.nodeId, nodeTitle: current.nodeTitle ?? '', commit: current.commit ?? '',
+              title: current.title ?? '', requirement: clip(current.requirement ?? '', 4000), status: current.status,
+              checkpoints: { total: Array.isArray(current.checkpoints) ? current.checkpoints.length : 0,
+                accepted: (Array.isArray(current.checkpoints) ? current.checkpoints : []).filter((row) => row.status === 'accepted').length },
+              direction: current.direction ?? '',
+              source: { path: current.source?.path ?? null, chars: String(current.source?.text ?? '').length },
+              disasm: { path: current.disasm?.path ?? null, chars: String(current.disasm?.text ?? '').length },
+              spec: { chars: String(current.spec?.text ?? '').length, revision: current.spec?.revision ?? 0, author: current.spec?.author ?? null },
+              model: { chars: String(current.model?.text ?? '').length, revision: current.model?.revision ?? 0, author: current.model?.author ?? null },
+            }),
+          };
+        }
+        if (action === 'messages') {
+          const messages = (Array.isArray(current.messages) ? current.messages : []).slice(-8).map((message) => ({
+            role: message.role ?? 'human', kind: message.kind ?? 'ask', text: clip(message.text ?? '', 1500), pane: message.pane ?? null,
+          }));
+          return { result: JSON.stringify({ messages }) };
+        }
+        if (action === 'source') return { result: JSON.stringify({ section: 'source', path: current.source?.path ?? null, text: clip(current.source?.text ?? '', maxChars) }) };
+        if (action === 'disasm') return { result: JSON.stringify({ section: 'disasm', path: current.disasm?.path ?? null, text: clip(current.disasm?.text ?? '', maxChars) }) };
+        if (action === 'spec') return { result: JSON.stringify({ section: 'spec', text: clip(current.spec?.text ?? '', maxChars), revision: current.spec?.revision ?? 0, author: current.spec?.author ?? null }) };
+        if (action === 'model') return { result: JSON.stringify({ section: 'model', text: clip(current.model?.text ?? '', maxChars), revision: current.model?.revision ?? 0, author: current.model?.author ?? null }) };
+        if (action === 'requirement') return { result: JSON.stringify({ section: 'requirement', text: clip(current.requirement ?? '', maxChars) }) };
+        return { result: JSON.stringify({ error: 'unknown action' }) };
+      },
+    };
+  }
+
+  async function ensureFormalAgent(project, target) {
+    const setup = (agentCtx) => {
+      ctx.agentPresets.mount(agentCtx, 'lab-formal');
+      agentCtx.tools.register(formalToolDefinition(project.id, target.id));
+    };
+    const current = store.getFormal(project.id, target.id) ?? target;
+    const existingId = typeof current.agentSessionId === 'string' ? current.agentSessionId : '';
+    if (existingId !== '') {
+      const live = ctx.agents.get(existingId);
+      if (live !== undefined) return live;
+      try {
+        const handle = await ctx.agents.resume({ resumeSessionId: existingId, setup, agentOptions: roleModel(project, 'advisor') });
+        formalAgentHandles.set(existingId, handle);
+        return handle.agent;
+      } catch {
+        // Fall through to a fresh session; the target context is reconstructable.
+      }
+    }
+    const controller = await ensureController(project);
+    const sessionId = newSessionId();
+    const handle = await ctx.agents.create({
+      sessionId,
+      meta: {
+        cwd: project.repo.path,
+        origin: 'subagent',
+        parentSession: project.controllerSessionId ?? controller?.sessionId,
+        delegationDepth: 1,
+        agentPreset: 'lab-formal',
+      },
+      agentOptions: roleModel(project, 'advisor'),
+      setup,
+    });
+    formalAgentHandles.set(sessionId, handle);
+    const latest = store.getFormal(project.id, target.id) ?? current;
+    await store.withWritePermit(() => store.saveFormal(project.id, { ...latest, agentSessionId: sessionId, updatedAt: Date.now() }));
+    return handle.agent;
+  }
+
+  async function runFormalTurn(project, target, text) {
+    const agent = await ensureFormalAgent(project, target);
+    await agent.whenIdle();
+    const firstSeq = agent.session.seq;
+    agent.followup(userMessage(text));
+    const subagents = ctx.get('subagents');
+    for (;;) {
+      await agent.whenIdle();
+      const idleSeq = agent.session.seq;
+      const pending = typeof subagents?.waitForChildren === 'function' ? await subagents.waitForChildren(agent) : false;
+      if (!pending && agent.status === 'idle' && agent.session.seq === idleSeq) break;
+    }
+    try { await ctx.sessions?.flush?.(agent.session); } catch { /* best effort */ }
+    let reply = '';
+    let reason = null;
+    const length = agent.session.seq;
+    for (let seq = firstSeq; seq < length; seq += 1) {
+      const event = agent.session.eventAt(seq);
+      if (event === undefined) break;
+      if (event.type === 'assistant/message') {
+        const joined = (event.data?.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
+        if (joined !== '') reply = joined;
+      }
+      if (event.type === 'turn/end') reason = event.data?.reason ?? null;
+    }
+    if (reason !== null && reason !== undefined && (reason.kind === 'error' || reason.error !== undefined)) {
+      throw new Error(reason.error?.message ?? reason.message ?? 'agent turn ended with an error');
+    }
+    return { reply: reply.trim(), reason };
+  }
+
+  // -------------------------------------------------------------------------
+  // Global verification-library workbench: a project-scoped chat session that
+  // reads and writes the cross-project library. A target can be selected as a
+  // source for one turn, but the resulting vpt-* points are library-owned.
+  // -------------------------------------------------------------------------
+  const libraryAgentHandles = new Map();
+
+  function libraryToolDefinition(projectId) {
+    const clip = (value, max) => {
+      const text = String(value ?? '');
+      return text.length > max ? `${text.slice(0, max)}\n…[truncated ${text.length - max} chars]` : text;
+    };
+    const targetSources = new Map();
+    return {
+      name: 'lab_library',
+      description: 'Global verification-point library and issue-pattern tools: search_points/get_point, patterns, targets/read_target, submit_point (draft vpt-*), update_point (draft only). Never publish or attach points for the human.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['search_points', 'get_point', 'patterns', 'targets', 'read_target', 'submit_point', 'update_point'],
+          },
+          query: { type: 'string' },
+          pointId: { type: 'string' },
+          kind: { type: 'string', enum: ['risk', 'property', 'assumption', 'coverage', 'fidelity'] },
+          status: { type: 'string', enum: ['draft', 'published', 'deprecated'] },
+          limit: { type: 'number' },
+          targetId: { type: 'string' },
+          section: { type: 'string', enum: ['summary', 'source', 'disasm', 'links'] },
+          sourceTargetId: { type: 'string' },
+          title: { type: 'string' },
+          category: { type: 'string' },
+          description: { type: 'string' },
+          evidence: { type: 'string' },
+          obligation: { type: 'string' },
+          appliesWhen: { type: 'string' },
+          notAppliesWhen: { type: 'string' },
+          severity: { type: 'string', enum: ['low', 'medium', 'high'] },
+          confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
+          patternId: { type: 'string' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      output: {
+        schema: { type: 'object', properties: { result: { type: 'string' } }, required: ['result'], additionalProperties: false },
+        render: (args, value) => [{ type: 'text', text: String(value?.result ?? JSON.stringify(value)) }],
+      },
+      timeoutMs: 30_000,
+      async execute(args) {
+        const action = String(args?.action ?? '');
+        if (action === 'search_points') {
+          const points = await verificationLibrary.searchPoints(String(args?.query ?? ''), {
+            limit: Number(args?.limit) || 20,
+            status: ['draft', 'published', 'deprecated'].includes(args?.status) ? args.status : '',
+            kind: ['risk', 'property', 'assumption', 'coverage', 'fidelity'].includes(args?.kind) ? args.kind : '',
+          });
+          return { result: JSON.stringify({ points: points.map((point) => ({
+            id: point.id, title: point.title, status: point.status, kind: point.kind, category: point.category,
+            description: point.description, evidence: point.evidence, obligation: point.obligation,
+            appliesWhen: point.appliesWhen, notAppliesWhen: point.notAppliesWhen,
+            source: point.source, patternId: point.patternId ?? null, revision: point.revision,
+            references: point.references,
+          })) }) };
+        }
+        if (action === 'get_point') {
+          const point = await verificationLibrary.getPoint(String(args?.pointId ?? ''));
+          return { result: JSON.stringify(point === undefined ? { error: 'point not found' } : { point }) };
+        }
+        if (action === 'patterns') {
+          const rows = searchFormalPatterns(String(args?.query ?? ''), args?.limit).map((pattern) => ({
+            id: pattern.id, title: pattern.title, category: pattern.category, kind: pattern.kind,
+            summary: pattern.summary, checkQuestion: pattern.checkQuestion,
+            appliesWhen: pattern.appliesWhen, notAppliesWhen: pattern.notAppliesWhen,
+            suggestedObligation: pattern.suggestedObligation, references: pattern.references,
+          }));
+          return { result: JSON.stringify({ patterns: rows }) };
+        }
+        if (action === 'targets') {
+          const rows = store.listFormal(projectId).slice(0, 50).map((target) => ({
+            id: target.id, nodeId: target.nodeId, nodeTitle: target.nodeTitle ?? '', title: target.title ?? '',
+            commit: target.commit ?? '', status: target.status ?? 'draft',
+            links: (Array.isArray(target.checkpoints) ? target.checkpoints : []).length,
+            linksAccepted: (Array.isArray(target.checkpoints) ? target.checkpoints : []).filter((row) => row.status === 'accepted').length,
+          }));
+          return { result: JSON.stringify({ targets: rows }) };
+        }
+        if (action === 'read_target') {
+          const target = store.getFormal(projectId, String(args?.targetId ?? ''));
+          if (target === undefined) return { result: JSON.stringify({ error: 'target not found' }) };
+          const section = String(args?.section ?? 'summary');
+          if (section === 'source') return { result: JSON.stringify({ section, targetId: target.id, path: target.source?.path ?? null, text: clip(target.source?.text ?? '', 20000) }) };
+          if (section === 'disasm') return { result: JSON.stringify({ section, targetId: target.id, path: target.disasm?.path ?? null, text: clip(target.disasm?.text ?? '', 20000) }) };
+          if (section === 'links') {
+            return { result: JSON.stringify({ section, targetId: target.id, links: (Array.isArray(target.checkpoints) ? target.checkpoints : []).slice(-50).map((row) => ({
+              id: row.id, pointId: row.pointId ?? null, pointRevision: row.pointRevision ?? null, title: row.title, status: row.status, kind: row.kind,
+            })) }) };
+          }
+          return { result: JSON.stringify({ section, targetId: target.id, title: target.title ?? '', nodeId: target.nodeId ?? '', commit: target.commit ?? '',
+            requirement: clip(target.requirement ?? '', 4000), status: target.status ?? 'draft',
+            source: { path: target.source?.path ?? null, chars: String(target.source?.text ?? '').length },
+            disasm: { path: target.disasm?.path ?? null, chars: String(target.disasm?.text ?? '').length } }) };
+        }
+        if (action === 'submit_point') {
+          const title = String(args?.title ?? '').trim().slice(0, 300);
+          const evidence = String(args?.evidence ?? '').trim().slice(0, 6000);
+          if (title === '' || evidence === '') return { result: JSON.stringify({ error: 'title and evidence are required' }) };
+          const pattern = typeof args?.patternId === 'string' && args.patternId !== '' ? getFormalPattern(args.patternId) : undefined;
+          const sourceTargetId = String(args?.sourceTargetId ?? '');
+          let source = null;
+          if (sourceTargetId !== '') {
+            const sourceTarget = store.getFormal(projectId, sourceTargetId);
+            if (sourceTarget === undefined) return { result: JSON.stringify({ error: 'source target not found' }) };
+            source = {
+              projectId, targetId: sourceTarget.id, nodeId: sourceTarget.nodeId ?? null, commit: sourceTarget.commit ?? null,
+              path: sourceTarget.source?.path ?? null, at: Date.now(),
+            };
+          }
+          try {
+            const point = await verificationLibrary.createPoint({
+              title,
+              category: String(args?.category ?? pattern?.category ?? 'general').slice(0, 80),
+              kind: ['risk', 'property', 'assumption', 'coverage', 'fidelity'].includes(args?.kind) ? args.kind : (pattern?.kind ?? 'risk'),
+              description: String(args?.description ?? pattern?.summary ?? '').slice(0, 4000),
+              evidence,
+              obligation: String(args?.obligation ?? pattern?.suggestedObligation ?? '').slice(0, 4000),
+              appliesWhen: String(args?.appliesWhen ?? pattern?.appliesWhen ?? '').slice(0, 2000),
+              notAppliesWhen: String(args?.notAppliesWhen ?? pattern?.notAppliesWhen ?? '').slice(0, 2000),
+              severity: ['low', 'medium', 'high'].includes(args?.severity) ? args.severity : (pattern?.severityHint ?? 'medium'),
+              confidence: ['low', 'medium', 'high'].includes(args?.confidence) ? args.confidence : 'medium',
+              patternId: pattern?.id ?? null,
+              patternTitle: pattern?.title ?? '',
+              references: Array.isArray(pattern?.references) ? pattern.references : [],
+            }, { by: 'agent', source });
+            return { result: JSON.stringify({ ok: true, id: point.id, status: point.status, revision: point.revision }) };
+          } catch (error) {
+            return { result: JSON.stringify({ error: error instanceof Error ? error.message : String(error), duplicate: error?.code === 'point_duplicate', pointId: error?.pointId ?? null }) };
+          }
+        }
+        if (action === 'update_point') {
+          const point = await verificationLibrary.getPoint(String(args?.pointId ?? ''));
+          if (point === undefined) return { result: JSON.stringify({ error: 'point not found' }) };
+          if (point.status !== 'draft') return { result: JSON.stringify({ error: 'only draft points can be edited; ask the human to move it back to draft' }) };
+          const pattern = typeof args?.patternId === 'string' && args.patternId !== '' ? getFormalPattern(args.patternId) : undefined;
+          const patch = {};
+          for (const [field, max] of [['title', 300], ['category', 80], ['description', 4000], ['evidence', 6000], ['obligation', 4000], ['appliesWhen', 2000], ['notAppliesWhen', 2000]]) {
+            if (typeof args?.[field] === 'string') patch[field] = args[field].slice(0, max);
+          }
+          if (['risk', 'property', 'assumption', 'coverage', 'fidelity'].includes(args?.kind)) patch.kind = args.kind;
+          else if (pattern !== undefined) patch.kind = pattern.kind;
+          if (['low', 'medium', 'high'].includes(args?.severity)) patch.severity = args.severity;
+          if (['low', 'medium', 'high'].includes(args?.confidence)) patch.confidence = args.confidence;
+          if (pattern !== undefined) {
+            patch.patternId = pattern.id;
+            patch.patternTitle = pattern.title;
+            patch.references = pattern.references;
+            if (patch.category === undefined) patch.category = pattern.category;
+            if (patch.description === undefined) patch.description = pattern.summary;
+            if (patch.obligation === undefined) patch.obligation = pattern.suggestedObligation;
+            if (patch.appliesWhen === undefined) patch.appliesWhen = pattern.appliesWhen;
+            if (patch.notAppliesWhen === undefined) patch.notAppliesWhen = pattern.notAppliesWhen;
+          }
+          try {
+            const nextPoint = await verificationLibrary.updatePoint(point.id, patch, { by: 'agent' });
+            return { result: JSON.stringify({ ok: true, id: nextPoint.id, revision: nextPoint.revision, title: nextPoint.title }) };
+          } catch (error) {
+            return { result: JSON.stringify({ error: error instanceof Error ? error.message : String(error) }) };
+          }
+        }
+        return { result: JSON.stringify({ error: 'unknown action' }) };
+      },
+    };
+  }
+
+  async function ensureLibraryAgent(project, chat) {
+    const setup = (agentCtx) => {
+      ctx.agentPresets.mount(agentCtx, 'lab-library');
+      agentCtx.tools.register(libraryToolDefinition(project.id));
+    };
+    const current = await verificationLibrary.getChat(project.id);
+    const existingId = typeof current.sessionId === 'string' ? current.sessionId : (typeof chat?.sessionId === 'string' ? chat.sessionId : '');
+    if (existingId !== '') {
+      const live = ctx.agents.get(existingId);
+      if (live !== undefined) return live;
+      try {
+        const handle = await ctx.agents.resume({ resumeSessionId: existingId, setup, agentOptions: roleModel(project, 'advisor') });
+        libraryAgentHandles.set(existingId, handle);
+        return handle.agent;
+      } catch { /* fall through to a fresh session */ }
+    }
+    const controller = await ensureController(project);
+    const sessionId = newSessionId();
+    const handle = await ctx.agents.create({
+      sessionId,
+      meta: {
+        cwd: project.repo.path, origin: 'subagent',
+        parentSession: project.controllerSessionId ?? controller?.sessionId,
+        delegationDepth: 1, agentPreset: 'lab-library',
+      },
+      agentOptions: roleModel(project, 'advisor'),
+      setup,
+    });
+    libraryAgentHandles.set(sessionId, handle);
+    const latest = await verificationLibrary.getChat(project.id);
+    await verificationLibrary.saveChat(project.id, { ...latest, sessionId });
+    return handle.agent;
+  }
+
+  async function runLibraryTurn(project, chat, text) {
+    const agent = await ensureLibraryAgent(project, chat);
+    await agent.whenIdle();
+    const firstSeq = agent.session.seq;
+    agent.followup(userMessage(text));
+    const subagents = ctx.get('subagents');
+    for (;;) {
+      await agent.whenIdle();
+      const idleSeq = agent.session.seq;
+      const pending = typeof subagents?.waitForChildren === 'function' ? await subagents.waitForChildren(agent) : false;
+      if (!pending && agent.status === 'idle' && agent.session.seq === idleSeq) break;
+    }
+    try { await ctx.sessions?.flush?.(agent.session); } catch { /* best effort */ }
+    let reply = '';
+    let reason = null;
+    const length = agent.session.seq;
+    for (let seq = firstSeq; seq < length; seq += 1) {
+      const event = agent.session.eventAt(seq);
+      if (event === undefined) break;
+      if (event.type === 'assistant/message') {
+        const joined = (event.data?.message?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('');
+        if (joined !== '') reply = joined;
+      }
+      if (event.type === 'turn/end') reason = event.data?.reason ?? null;
+    }
+    if (reason !== null && reason !== undefined && (reason.kind === 'error' || reason.error !== undefined)) {
+      throw new Error(reason.error?.message ?? 'library agent turn ended with an error');
+    }
+    return { reply: reply.trim(), reason };
+  }
+
+  async function libraryChat(projectId, payload = {}) {
+    const project = requireProject(projectId);
+    const chat = await verificationLibrary.getChat(project.id);
+    const prompt = buildLibraryChatPrompt({
+      project,
+      text: payload?.text ?? '',
+      sourceTargetId: payload?.sourceTargetId ?? (chat.sourceTargetId ?? ''),
+    });
+    const result = await runLibraryTurn(project, chat, prompt);
+    return { reply: result.reply, reason: result.reason };
+  }
+
+  async function formalDraft(projectId, targetId) {
+    const project = requireProject(projectId);
+    const target = store.getFormal(projectId, targetId);
+    if (target === undefined) throw new LabError('not_found', 'formal target not found', 404);
+    const result = await runFormalTurn(project, target, buildFormalDraftPrompt(target));
+    return { reply: result.reply, reason: result.reason };
+  }
+
+  async function formalExplain(projectId, targetId, payload = {}) {
+    const project = requireProject(projectId);
+    const target = store.getFormal(projectId, targetId);
+    if (target === undefined) throw new LabError('not_found', 'formal target not found', 404);
+    const prompt = payload?.mode === 'ask'
+      ? buildFormalAskPrompt(target, payload?.question ?? '')
+      : buildFormalExplainPrompt(target, payload);
+    const result = await runFormalTurn(project, target, prompt);
+    return { reply: result.reply, reason: result.reason };
+  }
+
+  async function formalAsk(projectId, targetId, text) {
+    return formalExplain(projectId, targetId, { mode: 'ask', question: String(text ?? '') });
+  }
+
   return {
     step,
     autonomousReview,
     createRecoveryNode,
+    answerQuestionNow,
+    formalDraft,
+    formalExplain,
+    formalAsk,
+    libraryChat,
     createSuccessor,
     createMergeNode,
     mergeTimeboxMinutes,

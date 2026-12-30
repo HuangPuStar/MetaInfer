@@ -204,6 +204,7 @@ Local 和本机 Cluster 指定卡号时使用 DSH 工作进程。机器须支持
 | [docs/04-mvp-plan.md](docs/04-mvp-plan.md) | MVP 范围（做什么/不做什么）、里程碑、验收场景、风险、待拍板问题 | 想排期或验收 |
 | [docs/06-multi-tenant-and-model-routing.md](docs/06-multi-tenant-and-model-routing.md) | V3 设计与实现：轻量多实例整卡 GPU 协调器、节点级模型/强度、成本预算；第 9 节为协调器使用/可视化/多协调器治理手册 | 想部署集群或做模型路由 |
 | [cluster.example.json](cluster.example.json) | 协调器/client 配置样例（默认关闭） | 部署多机共享 GPU |
+| [docs/10-verification-library.md](docs/10-verification-library.md) | 全局验证库（vpt）/验证点模式（chk）与 target 关联的三层模型、存储位置和使用流程 | 想复用历史验证点或改验证库工作台 |
 
 ## 设计结论速览（TL;DR）
 

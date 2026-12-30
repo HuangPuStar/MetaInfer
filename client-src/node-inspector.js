@@ -812,6 +812,9 @@ function NodeInspector({ project, nodes, edges = [], node: summary, now, busyKey
       ),
     ),
 
+    section === null || section === 'summary'
+      ? h(NodeTags, { projectId: project?.id ?? '', nodeId: nodeIdOf(node), t })
+      : null,
     ...visibleSections,
     lineagePreview !== null
       ? h(LineageModal, {

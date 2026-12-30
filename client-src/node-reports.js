@@ -29,6 +29,83 @@ function LineageModal({ open, report, geometry, onGeometry, onClose, onDownload,
   }, h('div', { className: 'rl-md' }, content));
 }
 
+/**
+ * Tags of one node: namespaced, editable inline. `key=value` adds a tag; the ✕
+ * removes the whole key. Prefixes must be registered (user:, agent:, topic: …).
+ */
+function NodeTags({ projectId, nodeId, t }) {
+  const [state, setState] = React.useState({ phase: 'loading', rows: [] });
+  const [draft, setDraft] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [pendingRemove, setPendingRemove] = React.useState(null);
+  const reload = React.useCallback(async (signal) => {
+    try {
+      const data = await api.fetchAttributes(projectId, 'node', nodeId, signal, t);
+      setState({ phase: 'ready', rows: asArray(asObject(data).attributes) });
+    } catch (reason) {
+      if (isAbortError(reason)) return;
+      setState({ phase: 'ready', rows: [] });
+    }
+  }, [projectId, nodeId, t]);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    void reload(controller.signal);
+    return () => controller.abort();
+  }, [reload]);
+  const add = async () => {
+    const text = draft.trim();
+    if (text === '') return;
+    const at = text.indexOf('=');
+    const key = (at >= 0 ? text.slice(0, at) : text).trim();
+    const value = at >= 0 ? text.slice(at + 1).trim() : 'true';
+    if (key === '') return;
+    setError('');
+    try {
+      await api.command({ type: 'attribute.set', projectId, subjectType: 'node', subjectId: nodeId, key, value }, undefined, t);
+      setDraft('');
+      void reload();
+    } catch (reason) {
+      setError(describeError(reason, t));
+    }
+  };
+  const remove = async (key) => {
+    setError('');
+    try {
+      await api.command({ type: 'attribute.remove', projectId, subjectType: 'node', subjectId: nodeId, key }, undefined, t);
+      void reload();
+    } catch (reason) {
+      setError(describeError(reason, t));
+    }
+  };
+  return h(
+    'div',
+    { className: 'rl-node-tags', 'data-testid': 'node-tags' },
+    // Keyed children: without keys the input is remounted whenever the chip list
+    // grows, which drops focus and loses the in-flight value.
+    h('span', { key: 'label', className: 'rl-node-tags-label' }, t('ws.tags.title')),
+    h('span', { key: 'chips', className: 'rl-node-tags-chips' },
+      state.rows.map((row) => h('span', { key: 'tag-' + row.key, className: 'rl-node-tag' + (pendingRemove === row.key ? ' rl-node-tag-confirm' : '') },
+        h('span', { className: 'rl-node-tag-text' }, row.key + (asArray(row.values).length > 0 ? '=' + asArray(row.values).join(',') : '')),
+        pendingRemove === row.key
+          ? h('span', { className: 'rl-node-tag-confirm-actions' },
+              h('button', { type: 'button', className: 'rl-row-confirm-danger', onClick: () => { setPendingRemove(null); void remove(row.key); } }, t('ws.confirm.remove')),
+              h('button', { type: 'button', className: 'rl-row-confirm-cancel', onClick: () => setPendingRemove(null) }, t('ws.confirm.cancel')))
+          : h('button', { type: 'button', className: 'rl-node-tag-remove', title: t('ws.tags.remove'), onClick: () => setPendingRemove(row.key) }, '×')))),
+    h('input', {
+      key: 'input',
+      className: 'rl-node-tag-input',
+      value: draft,
+      placeholder: t('ws.tags.placeholder'),
+      'aria-label': t('ws.tags.placeholder'),
+      onInput: (event) => setDraft(event.target.value),
+      onChange: (event) => setDraft(event.target.value),
+      onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); void add(); } },
+    }),
+    h('button', { key: 'add', type: 'button', className: 'rl-link-btn', onClick: () => { void add(); } }, t('ws.tags.add')),
+    error === '' ? null : h('span', { key: 'error', className: 'rl-error-text' }, error),
+  );
+}
+
 /** Structured NodeReport card: summary, blockers, metrics and lists. */
 function ReportCard({ report, t }) {
   const record = asObject(report);

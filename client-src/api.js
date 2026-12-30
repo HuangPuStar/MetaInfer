@@ -588,6 +588,52 @@ const api = {
   fetchReplayAll(projectId, signal, t, options) {
     return fetchReplayAll(projectId, signal, t, options);
   },
+  /** Query-based node selection. */
+  fetchNodeQuery(projectId, query, signal, t) {
+    const search = new URLSearchParams({ projectId });
+    for (const key of ['status', 'kind', 'text', 'tag']) {
+      if (typeof query?.[key] === 'string' && query[key] !== '') search.set(key, query[key]);
+    }
+    return requestJson(ROUTES.nodeQuery + '?' + search.toString(), { signal }, t);
+  },
+  /** Saved slices (views) of a project. */
+  fetchSlices(projectId, signal, t) {
+    return requestJson(ROUTES.slices + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+  },
+  /** Questions of a project (optionally filtered by status). */
+  fetchQuestions(projectId, status, signal, t) {
+    const search = new URLSearchParams({ projectId });
+    if (typeof status === 'string' && status !== '') search.set('status', status);
+    return requestJson(ROUTES.questions + '?' + search.toString(), { signal }, t);
+  },
+  /** One question (thread + status) for the live thread window. */
+  fetchQuestion(projectId, questionId, signal, t) {
+    const search = new URLSearchParams({ projectId, questionId });
+    return requestJson(ROUTES.questions + '?' + search.toString(), { signal }, t);
+  },
+  /** Attributes (tags) of one subject. */
+  fetchAttributes(projectId, subjectType, subjectId, signal, t) {
+    const search = new URLSearchParams({ projectId, subjectType, subjectId });
+    return requestJson(ROUTES.attributes + '?' + search.toString(), { signal }, t);
+  },
+  /** Collections (clusters) of a project. */
+  fetchCollections(projectId, signal, t) {
+    return requestJson(ROUTES.collections + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+  },
+  /** Newest WAL sequence for a project (one row, descending). */
+  fetchWalLatest(projectId, signal, t) {
+    const search = new URLSearchParams({ projectId, limit: '1', order: 'desc' });
+    return requestJson(ROUTES.wal + '?' + search.toString(), { signal }, t);
+  },
+  /** Global search across a project's records. */
+  fetchSearch(projectId, query, signal, t) {
+    const search = new URLSearchParams({ projectId, q: String(query ?? '') });
+    return requestJson(ROUTES.search + '?' + search.toString(), { signal }, t);
+  },
+  /** Project-scoped bookmarks. */
+  fetchFavorites(projectId, signal, t) {
+    return requestJson(ROUTES.favorites + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+  },
   /** DAG write-ahead log: cursor/range read. */
   fetchWal(projectId, query = {}, t) {
     const search = new URLSearchParams({ projectId });

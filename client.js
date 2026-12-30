@@ -40,6 +40,14 @@ window.__ModuleLoader__.load({
       events: 'api/metainfer-research-lab/events',
       replay: 'api/metainfer-research-lab/replay',
       wal: 'api/metainfer-research-lab/wal',
+      favorites: 'api/metainfer-research-lab/favorites',
+      search: 'api/metainfer-research-lab/search',
+      collections: 'api/metainfer-research-lab/collections',
+      attributes: 'api/metainfer-research-lab/attributes',
+      questions: 'api/metainfer-research-lab/questions',
+      slices: 'api/metainfer-research-lab/slices',
+      nodeQuery: 'api/metainfer-research-lab/node-query',
+      namespaces: 'api/metainfer-research-lab/namespaces',
       commands: 'api/metainfer-research-lab/commands',
       runs: 'api/metainfer-research-lab/runs',
       execution: 'api/metainfer-research-lab/execution',
@@ -1004,6 +1012,12 @@ window.__ModuleLoader__.load({
       "ws.attempts.stopReason": "终止：{reason}",
       "ws.attempts.title": "尝试记录",
       "ws.attempts.tokens": "Tokens",
+      "ws.attention.dismiss": "全部已读",
+      "ws.attention.fold": "⚪ 其他 {count}",
+      "ws.attention.interrupt": "🔴 需处理 {count}",
+      "ws.attention.open": "查看",
+      "ws.attention.summary": "🟡 摘要 {count}",
+      "ws.attention.title": "离开期间 {count} 条变更",
       "ws.audit.disputes": "争议",
       "ws.audit.highReview.deadline": "截止 {at}",
       "ws.audit.highReview.empty": "还没有高审记录；高审触发后会出现在这里。",
@@ -1132,7 +1146,14 @@ window.__ModuleLoader__.load({
       "ws.canvas.gpuJobsToggleHint": "切换画布上已完成的按需 GPU 子任务卡片（运行中或未确认释放的 GPU 任务始终保持可见）",
       "ws.canvas.hideGpuJobs": "折叠 GPU 子任务 ({count})",
       "ws.canvas.hint": "拖拽平移 · 滚轮缩放 · 点击节点查看详情",
+      "ws.canvas.hint2": "拖动=框选 · 空格/中键拖动=平移 · Esc=清空选择",
       "ws.canvas.label": "实验 DAG 画布",
+      "ws.canvas.mode.normal": "普通",
+      "ws.canvas.mode.normalHint": "点击节点只选中它；空白处拖动平移；拖动节点移动。适合浏览",
+      "ws.canvas.mode.pan": "平移",
+      "ws.canvas.mode.panHint": "左键拖动平移；中键/右键/空格随时可平移；Ctrl+滚轮缩放",
+      "ws.canvas.mode.select": "选择",
+      "ws.canvas.mode.selectHint": "点击节点加入选择；拖动空白框选；Shift 追加、Alt 减选；Cmd/Ctrl 切换",
       "ws.canvas.searchGo": "定位",
       "ws.canvas.searchHint": "输入节点号（或标题片段）后回车定位；快捷键 / 或 Ctrl+F",
       "ws.canvas.searchHit": "已定位 {id}",
@@ -1345,6 +1366,12 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.urlHint": "客户端角色需要填写协调器地址，例如 {example}",
       "ws.clusterConfig.userId": "userId",
       "ws.clusterConfig.warning.title": "警告",
+      "ws.collections.create": "建簇",
+      "ws.collections.delete": "删除簇",
+      "ws.collections.empty": "还没有簇。框选节点后点「建簇」。",
+      "ws.collections.namePlaceholder": "簇名称",
+      "ws.collections.short": "簇",
+      "ws.collections.title": "簇",
       "ws.compact.nodes": "{count}/{max}",
       "ws.compact.pending": "待确认 {count}",
       "ws.composer.disabled.notLeaf": "该节点已有后继节点，对话已封存只读。",
@@ -1364,9 +1391,26 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveTitle": "批准该提案？",
       "ws.confirm.cancel": "取消",
       "ws.confirm.close": "关闭确认",
+      "ws.confirm.delete": "删除",
+      "ws.confirm.deleteCollectionBody": "簇会被删除，成员节点保留。此操作不可撤销。",
+      "ws.confirm.deleteCollectionInline": "删除簇「{name}」？",
+      "ws.confirm.deleteCollectionTitle": "删除簇「{name}」？",
+      "ws.confirm.deleteSliceBody": "切片保存的选择与坐标会被删除，节点本身不受影响。此操作不可撤销。",
+      "ws.confirm.deleteSliceInline": "删除「{name}」？",
+      "ws.confirm.deleteSliceTitle": "删除切片「{name}」？",
       "ws.confirm.reject": "拒绝",
       "ws.confirm.rejectBody": "提案将被删除，父节点保持可继续对话。",
       "ws.confirm.rejectTitle": "拒绝该提案？",
+      "ws.confirm.remove": "移除",
+      "ws.confirm.removeInline": "移除收藏？",
+      "ws.confirm.removeTagBody": "标签会从该节点删除，可随时重新添加。",
+      "ws.confirm.removeTagTitle": "移除标签「{key}」？",
+      "ws.confirm.resolve": "标记已解决",
+      "ws.confirm.resolveBody": "问题会离开待办视图，回答与证据仍保留。",
+      "ws.confirm.resolveInline": "标记已解决？",
+      "ws.confirm.resolveTitle": "标记问题已解决？",
+      "ws.confirm.unfavoriteBody": "该节点将从收藏夹移除，节点本身不受影响。",
+      "ws.confirm.unfavoriteTitle": "取消收藏「{name}」？",
       "ws.copilot.assistant": "Copilot",
       "ws.copilot.busy": "Copilot 正在处理上一轮消息，请稍候。",
       "ws.copilot.close": "关闭项目对话",
@@ -1600,6 +1644,9 @@ window.__ModuleLoader__.load({
       "ws.facts.retry": "重试",
       "ws.facts.running": "运行 {count}",
       "ws.facts.title": "Host 计算的状态",
+      "ws.fav.empty": "还没有收藏。选中节点按 * 或右键收藏。",
+      "ws.fav.jump": "定位",
+      "ws.fav.title": "收藏夹",
       "ws.files.download": "下载",
       "ws.files.downloadError": "文件下载失败",
       "ws.files.downloadHint": "下载当前预览的 worktree 文件",
@@ -1623,6 +1670,114 @@ window.__ModuleLoader__.load({
       "ws.fleet.workerHint": "worker 会自动使用 Host 在 worktree 生成的 .dshex-run/remote.sh / launch.sh 包装脚本在远程机器上执行；这些脚本由 Host 维护，请勿手动修改。",
       "ws.followUps.head": "提交 {commit}",
       "ws.followUps.title": "后续对话",
+      "ws.formal.aiDecision": "AI 决策建议",
+      "ws.formal.aiDraft": "AI 起草模型/规范",
+      "ws.formal.approve": "批准通过",
+      "ws.formal.assistantHelp": "先选择目标，再让 AI 起草；选中任意代码提问，最后在下方做人工审批。",
+      "ws.formal.author.agent": "AI 草稿",
+      "ws.formal.author.human": "人类编辑",
+      "ws.formal.author.none": "未填写",
+      "ws.formal.back": "返回",
+      "ws.formal.checkpoint.accept": "接受",
+      "ws.formal.checkpoint.acceptedCount": "接受 {count}",
+      "ws.formal.checkpoint.details": "证据与建议检查",
+      "ws.formal.checkpoint.direction": "验证方向（人给或留空让 AI 自定）",
+      "ws.formal.checkpoint.directionPlaceholder": "例如：检查异步拷贝同步、浮点容差、尾部形状",
+      "ws.formal.checkpoint.discuss": "在对话中完善",
+      "ws.formal.checkpoint.dismiss": "忽略",
+      "ws.formal.checkpoint.dismissedCount": "忽略 {count}",
+      "ws.formal.checkpoint.empty": "还没有检查点。点“AI 挖掘检查点”，或到“问题库”采用一条高位问题。",
+      "ws.formal.checkpoint.evidence": "证据",
+      "ws.formal.checkpoint.kind.assumption": "假设",
+      "ws.formal.checkpoint.kind.coverage": "覆盖缺口",
+      "ws.formal.checkpoint.kind.fidelity": "规范忠实性",
+      "ws.formal.checkpoint.kind.property": "待证性质",
+      "ws.formal.checkpoint.kind.risk": "风险假设",
+      "ws.formal.checkpoint.libraryHint": "本地高位问题库（P1 不联网）。采用后进入当前目标的“待检查点”，由人类确认是否保留。",
+      "ws.formal.checkpoint.mine": "AI 挖掘检查点",
+      "ws.formal.checkpoint.note": "备注：{note}",
+      "ws.formal.checkpoint.obligation": "建议检查/证明",
+      "ws.formal.checkpoint.patternsEmpty": "没有匹配的高位问题。",
+      "ws.formal.checkpoint.patternsLoading": "正在载入问题库…",
+      "ws.formal.checkpoint.proposedCount": "待定 {count}",
+      "ws.formal.checkpoint.reopen": "重置待定",
+      "ws.formal.checkpoint.search": "检索",
+      "ws.formal.checkpoint.searchPlaceholder": "检索问题库，例如 race / tolerance / layout / spec",
+      "ws.formal.checkpoint.severity.high": "高",
+      "ws.formal.checkpoint.severity.low": "低",
+      "ws.formal.checkpoint.severity.medium": "中",
+      "ws.formal.checkpoint.status.accepted": "已接受",
+      "ws.formal.checkpoint.status.dismissed": "已忽略",
+      "ws.formal.checkpoint.status.proposed": "待定",
+      "ws.formal.checkpoint.suggest": "AI 建议方向",
+      "ws.formal.checkpoint.tabCheckpoints": "检查点",
+      "ws.formal.checkpoint.tabPatterns": "问题库",
+      "ws.formal.checkpoint.title": "验证点（{count}）",
+      "ws.formal.checkpoint.usePattern": "采用到当前目标",
+      "ws.formal.clearSelection": "清除",
+      "ws.formal.create": "创建并打开",
+      "ws.formal.createCopy": "选择要验证的 DAG 节点结果（一个 checkout）。验证与 DAG 推进异步进行；之后可以随时回到验证点页继续挖掘。",
+      "ws.formal.createKicker": "开始",
+      "ws.formal.currentRequirement": "验证要求",
+      "ws.formal.disasmFile": "反汇编/PTX 快照",
+      "ws.formal.disasmPane": "反汇编（SASS / PTX）",
+      "ws.formal.disasmPlaceholder": "这里显示反汇编/PTX 快照；可在创建目标时从 worktree 选择文件，或直接粘贴。",
+      "ws.formal.enterQuestion": "请输入问题，或先选中一段代码。",
+      "ws.formal.explainSelected": "解释选中",
+      "ws.formal.eyebrow": "形式化验证 · 人机共审",
+      "ws.formal.footerHint": "记录：AI 起草/解释只供人审，不构成证明检查；人类批准只表示当前 draft 的审阅结论。",
+      "ws.formal.inputPlaceholder": "就选中的内容提问，或直接向 AI 提问…",
+      "ws.formal.model": "形式化模型（model）",
+      "ws.formal.modelPlaceholder": "形式化模型（AI 起草后可在此审阅、修改）。",
+      "ws.formal.newTarget": "新建验证目标",
+      "ws.formal.noDisasmFile": "不导入反汇编",
+      "ws.formal.noMessages": "选中任意源码/反汇编/形式化代码后，点“解释选中”，或直接提问。AI 起草结果也会出现在这里。",
+      "ws.formal.noSourceFile": "不导入源码",
+      "ws.formal.noTargets": "还没有纳入验证的节点结果。点“新建验证目标”，由人类选择要验证的 DAG checkout。",
+      "ws.formal.noWorktree": "节点没有可用 worktree",
+      "ws.formal.node": "DAG 节点",
+      "ws.formal.pasted": "手工粘贴",
+      "ws.formal.pending": "AI 正在工作…",
+      "ws.formal.pending.draft": "AI 正在起草形式化模型与规范…",
+      "ws.formal.pending.explain": "AI 正在分析选中的内容…",
+      "ws.formal.pending.mine": "AI 正在挖掘验证点…",
+      "ws.formal.reject": "拒绝",
+      "ws.formal.requestChanges": "需修改",
+      "ws.formal.requirement": "验证要求 / 关注点",
+      "ws.formal.requirementPlaceholder": "人类想确认什么？例如：反汇编与数学规范一致、无越界、浮点误差在容差内",
+      "ws.formal.reviewNote": "审阅备注（批准/退回/拒绝时记录）",
+      "ws.formal.save": "保存草稿",
+      "ws.formal.saved": "已保存",
+      "ws.formal.selectFirst": "请先在源码、反汇编或形式化代码中选中一段文本。",
+      "ws.formal.selectNode": "选择节点…",
+      "ws.formal.selectTarget": "选择验证目标…",
+      "ws.formal.selection": "已选",
+      "ws.formal.send": "发送",
+      "ws.formal.sourceFile": "源码快照",
+      "ws.formal.sourcePane": "源码 / checkout 快照",
+      "ws.formal.sourcePlaceholder": "这里显示所选源码快照；可以在创建目标时导入，也可以直接粘贴或编辑。",
+      "ws.formal.spec": "形式化规范（spec）",
+      "ws.formal.specPlaceholder": "功能规范（AI 起草后可在此审阅、修改）。",
+      "ws.formal.status.approved": "已批准",
+      "ws.formal.status.changes": "需修改",
+      "ws.formal.status.draft": "草稿",
+      "ws.formal.status.rejected": "已拒绝",
+      "ws.formal.status.reviewing": "审阅中",
+      "ws.formal.stepAssistant": "与 AI 讨论",
+      "ws.formal.stepCode": "源码与反汇编",
+      "ws.formal.stepFormal": "形式化模型与规范",
+      "ws.formal.tabCheckpoints": "验证点（{count}）",
+      "ws.formal.tabDisasm": "反汇编",
+      "ws.formal.tabModel": "模型",
+      "ws.formal.tabReview": "审阅",
+      "ws.formal.tabSource": "源码",
+      "ws.formal.tabSpec": "规范",
+      "ws.formal.targets": "验证目标",
+      "ws.formal.title": "形式化验证工作台 · 人机共审",
+      "ws.formal.titleLabel": "目标标题（可选）",
+      "ws.formal.titlePlaceholder": "例如：Dense FFN SiLU kernel 正确性",
+      "ws.formal.worktreeUnavailable": "无法读取该节点的 checkout 文件（{reason}）。仍可创建目标，然后在工作台粘贴源码/反汇编。",
+      "ws.formal.you": "你",
       "ws.gc.cause": "原因",
       "ws.gc.cleanupRequested": "已请求清理",
       "ws.gc.empty": "无",
@@ -1684,9 +1839,11 @@ window.__ModuleLoader__.load({
       "ws.history.open": "历史",
       "ws.history.openHint": "打开变更日志（WAL）与 DAG 生长回放",
       "ws.history.replayHint": "回放按时间重建当时的 DAG；拖动时间轴或在下方标签页里切换。",
+      "ws.history.tab.process": "过程",
       "ws.history.tab.replay": "DAG 回放",
       "ws.history.tab.wal": "变更日志",
       "ws.history.title": "历史：变更日志与回放",
+      "ws.ideas.placeholder": "记一条灵感…",
       "ws.inspector.baseCommit": "基准提交",
       "ws.inspector.branch": "分支",
       "ws.inspector.cancelReason": "撤销原因",
@@ -1726,6 +1883,42 @@ window.__ModuleLoader__.load({
       "ws.inspector.updatedAt": "更新",
       "ws.inspector.worktree": "worktree 路径",
       "ws.inspector.worktreeRoot": "worktree 根目录",
+      "ws.library.appliesWhen": "适用条件",
+      "ws.library.chatEmpty": "可以让我检索验证库/问题库，或从来源 target 挖掘新的验证点。验证点以 vpt 草稿写入全局库，由你发布。",
+      "ws.library.chatHint": "通过对话检索验证库/问题库，或指定来源 target 挖掘新的可复用验证点（vpt）。",
+      "ws.library.decoupledHint": "验证库是全局、跨项目的；来源 target 只作为本轮上下文与证据来源，验证点不属于该 target。AI 只起草草稿，人类发布/关联。",
+      "ws.library.deprecate": "弃用",
+      "ws.library.empty": "验证库里还没有匹配的验证点。",
+      "ws.library.filter.all": "全部状态",
+      "ws.library.footerHint": "验证点是全局知识资产，不是某个 target 私有；AI 不能发布/关联/批准。",
+      "ws.library.global": "GLOBAL",
+      "ws.library.hint": "跨项目复用；人类审阅后发布。",
+      "ws.library.inputPlaceholder": "例如：检索 race/tolerance 相关验证点；从当前来源 target 提炼 2 条新的 vpt；把 vpt-xxxx 收窄",
+      "ws.library.loading": "正在载入验证库…",
+      "ws.library.messageCount": "{count} 条对话",
+      "ws.library.noSource": "无来源（只检索/整理验证库）",
+      "ws.library.notAppliesWhen": "不适用条件",
+      "ws.library.pending": "AI 正在检索/编写验证库…",
+      "ws.library.prompt.directions": "请给出 3-5 个值得关注的验证方向，说明适用条件与相关 pattern id；不要直接发布验证点。",
+      "ws.library.prompt.mine": "请以当前来源 target 为证据来源，检索验证库与问题库，提交 2-4 条新的可复用验证点草稿（vpt）；每条必须有证据、适用范围、检查义务与 pattern id（如有）。如果缺少上下文请说明。",
+      "ws.library.prompt.search": "请检索全局验证库和问题库，结合可选的来源 target，列出最相关的验证点/模式、适用条件与来源；不要创建重复条目。",
+      "ws.library.publish": "发布",
+      "ws.library.quickDirections": "建议验证方向",
+      "ws.library.quickMine": "从来源 target 挖掘",
+      "ws.library.quickSearch": "检索验证库",
+      "ws.library.reopen": "转为草稿",
+      "ws.library.search": "检索",
+      "ws.library.searchPlaceholder": "检索验证库…",
+      "ws.library.source": "来源：{target} / {node}",
+      "ws.library.sourceLabel": "来源 target（可选）",
+      "ws.library.status.deprecated": "已弃用",
+      "ws.library.status.draft": "草稿",
+      "ws.library.status.published": "已发布",
+      "ws.library.statusLabel": "状态",
+      "ws.library.title": "全局验证库",
+      "ws.library.usage": "被引用",
+      "ws.library.workbenchHeading": "验证库工作台",
+      "ws.library.workbenchTitle": "验证库工作台 · 全局验证点",
       "ws.lineage.ancestors": "祖先链（根 → 父）",
       "ws.lineage.attempts": "尝试",
       "ws.lineage.busy": "生成中…",
@@ -1756,26 +1949,42 @@ window.__ModuleLoader__.load({
       "ws.log.expand": "展开",
       "ws.log.openRun": "查看运行",
       "ws.log.title": "活动日志",
+      "ws.menu.addToSelection": "加入选择",
       "ws.menu.approve": "批准提案",
+      "ws.menu.ask": "提问（{count} 个选中）…",
+      "ws.menu.askNode": "提问此节点…",
+      "ws.menu.batchTag": "批量打标签…",
       "ws.menu.cancel": "■ 取消运行",
       "ws.menu.clearSelection": "取消选中",
+      "ws.menu.cluster": "建簇…",
       "ws.menu.continue": "继续对话",
       "ws.menu.copyId": "复制节点 ID",
+      "ws.menu.copySelection": "复制选中 ID",
       "ws.menu.createChild": "创建子节点",
       "ws.menu.createMerge": "创建合并节点",
       "ws.menu.detail": "打开详情窗口",
       "ws.menu.escalate": "升级模型重试",
+      "ws.menu.favorite": "收藏节点",
+      "ws.menu.favoriteSelection": "收藏选中",
       "ws.menu.files": "查看文件",
       "ws.menu.fit": "适应视图",
+      "ws.menu.focusSelection": "聚焦选中",
+      "ws.menu.idea": "记灵感…",
       "ws.menu.native": "打开原生会话",
+      "ws.menu.onlyThis": "只选中此节点",
       "ws.menu.priority": "优先级",
       "ws.menu.priorityLower": "降低优先级",
       "ws.menu.priorityRaise": "提升优先级",
       "ws.menu.prioritySet": "设为 {class}",
+      "ws.menu.querySelect": "按查询选择…",
       "ws.menu.reject": "拒绝提案",
+      "ws.menu.removeFromSelection": "从选择中移除",
       "ws.menu.retry": "重试",
+      "ws.menu.saveView": "保存视图…",
+      "ws.menu.selection": "选择",
       "ws.menu.start": "▶ 启动节点",
       "ws.menu.trace": "查看 Profile 追踪",
+      "ws.menu.unfavorite": "取消收藏",
       "ws.menu.zoomIn": "放大",
       "ws.menu.zoomOut": "缩小",
       "ws.merge.badge": "⊕ 合并",
@@ -1821,6 +2030,28 @@ window.__ModuleLoader__.load({
       "ws.merge.state.pending": "待合并",
       "ws.merge.submit": "创建合并节点",
       "ws.merge.title": "合并状态",
+      "ws.mining.chatHint": "对话会保留多轮上下文。可以让我检索数据（问题库、项目历史检查点、目标源码/反汇编），也可以让我挖掘或完善验证点；我不会替你批准。",
+      "ws.mining.checkpointCount": "{count} 个检查点",
+      "ws.mining.emptyChat": "开始对话吧：可以让我检索问题库/历史验证点，或者针对当前 target 挖掘新的验证点。",
+      "ws.mining.eyebrow": "验证点挖掘 · 对话检索与提炼",
+      "ws.mining.footerHint": "聊天检索/挖掘是辅助；接受的检查点、模型与规范仍由人决定。",
+      "ws.mining.inputPlaceholder": "例如：检索 TMEM/异步拷贝相关的历史验证点；把 cp-xxxx 的证据和证明建议再收窄一点",
+      "ws.mining.messageCount": "{count} 条对话",
+      "ws.mining.noTarget": "左侧选择一个验证目标，然后通过对话检索问题库/历史检查点，或挖掘、完善新的验证点。",
+      "ws.mining.noTargets": "还没有验证目标。请先在“形式化验证工作台”中创建 target。",
+      "ws.mining.pending.chat": "AI 正在检索/分析…",
+      "ws.mining.prompt.directions": "请给出 3-5 个最值得优先验证的方向，说明理由、相关 pattern id，以及每个方向第一步检查什么。",
+      "ws.mining.prompt.mine": "请分析当前 target，检索问题库和历史检查点后，提交新的验证点候选；每条都要有具体证据和可检查的问题/证明义务。",
+      "ws.mining.prompt.mineWithDirection": "请按以下验证方向检索数据并提交新的验证点候选，每条带具体证据和证明义务：{direction}",
+      "ws.mining.prompt.refine": "请完善验证点 {id}：",
+      "ws.mining.prompt.search": "请检索与当前 target 相关的数据：问题库、本项目历史检查点，以及当前 target 的源码/反汇编。列出命中的 pattern id / ckp id，并说明为什么适用于这里。",
+      "ws.mining.quickDirections": "建议验证方向",
+      "ws.mining.quickMine": "挖掘新验证点",
+      "ws.mining.quickSearch": "检索相关数据",
+      "ws.mining.refresh": "刷新",
+      "ws.mining.send": "发送",
+      "ws.mining.targets": "验证目标",
+      "ws.mining.title": "验证点挖掘工作台 · 对话检索与提炼",
       "ws.mode": "模式",
       "ws.mode.auto": "自动",
       "ws.mode.autoHint": "自动挡在后续阶段提供",
@@ -1929,6 +2160,64 @@ window.__ModuleLoader__.load({
       "ws.operator.missing": "暂时无法获取写权限凭据。只读页面仍可使用。",
       "ws.operator.nextStep": "请重试获取当前凭据，再明确重做本次操作；此前的操作不会自动重放。",
       "ws.operator.reload": "刷新",
+      "ws.planes.addSelection": "加入当前选择",
+      "ws.planes.allLayers": "全部",
+      "ws.planes.anchors": "锚定 {count}",
+      "ws.planes.askCluster": "对簇提问",
+      "ws.planes.askSelectedQuestions": "对选中的 {count} 个对话提问",
+      "ws.planes.child": "建子簇",
+      "ws.planes.clear": "清除",
+      "ws.planes.close": "关闭",
+      "ws.planes.clusterLayer": "簇",
+      "ws.planes.code": "代码",
+      "ws.planes.codeEmpty": "还没有提交记录。",
+      "ws.planes.codeHint": "代码平面：提交与使用它的记录。",
+      "ws.planes.collapse": "折叠",
+      "ws.planes.commitNodes": "{count} 个节点",
+      "ws.planes.controls3d": "WASD 移动摄像机 · 拖动鼠标：远景绕模型旋转，近景第一人称环视 · 单击选中 · 滚轮前后推进（可穿过平面）",
+      "ws.planes.copiedId": "已复制 ✓",
+      "ws.planes.copyId": "复制 ID",
+      "ws.planes.createMeta": "针对所选提问新建对话",
+      "ws.planes.dagLayer": "DAG 任务图",
+      "ws.planes.drillIn": "下钻",
+      "ws.planes.expand": "展开",
+      "ws.planes.expandMembers": "展开成员",
+      "ws.planes.family": "族",
+      "ws.planes.familyChildCreate": "建子簇",
+      "ws.planes.familyChildTitle": "用当前选择建子簇",
+      "ws.planes.familyEmpty": "还没有簇。选中节点后可以建簇。",
+      "ws.planes.familyHint": "簇可以嵌套：一个簇本身可以作为上层簇的成员。",
+      "ws.planes.focusLayer": "聚焦层",
+      "ws.planes.front": "正面",
+      "ws.planes.gitLayer": "Git 分支图",
+      "ws.planes.gotoRecords": "在记录平面选中这些节点",
+      "ws.planes.inquiry": "问询",
+      "ws.planes.inquiryEmpty": "还没有问题。选中节点后提问。",
+      "ws.planes.inquiryHint": "问题可以引用问题（已选 {count} 个）。",
+      "ws.planes.inquiryLayer": "对话",
+      "ws.planes.inquiryMetaTitle": "针对所选提问",
+      "ws.planes.layerStack": "图层目录",
+      "ws.planes.members": "节点 {nodes} · 子簇 {clusters}",
+      "ws.planes.mode3d": "3D",
+      "ws.planes.modeOverlay": "叠加",
+      "ws.planes.modeStacked": "分层",
+      "ws.planes.modeTabs": "平面",
+      "ws.planes.opacity": "透明度",
+      "ws.planes.openList": "簇列表",
+      "ws.planes.overlayHint": "层透明度",
+      "ws.planes.parentCluster": "建高级簇",
+      "ws.planes.parentClusterTitle": "用选中的簇创建一个更高级的簇",
+      "ws.planes.pickQuestion": "选择该问题",
+      "ws.planes.records": "记录",
+      "ws.planes.recordsFinal": "记录（DAG · 最终级）",
+      "ws.planes.reset": "复位",
+      "ws.planes.rootLevel": "根层",
+      "ws.planes.selectMembers": "选中成员",
+      "ws.planes.selectNodes": "选中节点",
+      "ws.planes.selectedClusters": "已选 {count} 个簇",
+      "ws.planes.showInDag": "在DAG中显示",
+      "ws.planes.title": "平面",
+      "ws.planes.trailHint": "点击平面进入 · 记录/DAG 为最末级",
       "ws.poll.nextRetry": "下一次重试约 {seconds}s 后",
       "ws.poll.offline": "连接中断，正在重试…",
       "ws.poll.retry": "立即重试",
@@ -1936,12 +2225,16 @@ window.__ModuleLoader__.load({
       "ws.priority.deferred": "deferred（变体）",
       "ws.priority.lower": "↓ 降低优先级",
       "ws.priority.raise": "↑ 提高优先级",
+      "ws.process.empty": "还没有可回放的过程操作（提问、建簇、切片、收藏、标签）。",
       "ws.project.unknown": "未命名项目",
       "ws.projectMenu": "项目操作",
       "ws.projectMenu.close": "关闭项目菜单",
       "ws.projectMenu.cluster": "集群状态",
       "ws.projectMenu.clusterConfig": "集群设置",
       "ws.projectMenu.delete": "删除项目",
+      "ws.projectMenu.formal": "形式化验证工作台",
+      "ws.projectMenu.library": "验证库工作台",
+      "ws.projectMenu.mining": "验证点挖掘工作台",
       "ws.projectMenu.push": "推送分支与 tag",
       "ws.proposed.approve": "✓ 批准",
       "ws.proposed.badge": "待确认",
@@ -1965,6 +2258,36 @@ window.__ModuleLoader__.load({
       "ws.push.stdout": "输出",
       "ws.push.submit": "推送",
       "ws.push.title": "推送分支与 tag",
+      "ws.query.add": "追加到选择",
+      "ws.query.addOne": "加入选择",
+      "ws.query.alreadyIn": "已选",
+      "ws.query.count": "匹配 {count} 个节点",
+      "ws.query.more": "仅显示前 100 个，另有 {count} 个",
+      "ws.query.notRun": "尚未查询",
+      "ws.query.preview": "预览",
+      "ws.query.replace": "选中匹配",
+      "ws.query.running": "查询中…",
+      "ws.query.status": "状态",
+      "ws.query.status.any": "全部",
+      "ws.query.tag": "标签",
+      "ws.query.tagPlaceholder": "user:topic 或 user:topic=tn",
+      "ws.query.text": "文本",
+      "ws.query.textPlaceholder": "标题/ID/prompt/报告…",
+      "ws.query.title": "按查询选择",
+      "ws.questions.anchors": "锚定 {count} 个节点",
+      "ws.questions.ask": "提问",
+      "ws.questions.empty": "还没有问题。框选节点后点「提问」。",
+      "ws.questions.evidence": "证据 {count} 条",
+      "ws.questions.openThread": "对话",
+      "ws.questions.placeholder": "对这一组节点提问…",
+      "ws.questions.resolve": "标记已解决",
+      "ws.questions.status.answered": "已回答",
+      "ws.questions.status.open": "待回答",
+      "ws.questions.status.resolved": "已解决",
+      "ws.questions.tab.all": "全部",
+      "ws.questions.tab.idea": "灵感",
+      "ws.questions.tab.question": "问题",
+      "ws.questions.title": "问题",
       "ws.rail.empty": "还没有节点",
       "ws.rail.hide": "隐藏列表",
       "ws.rail.loadMore": "加载更多（还有 {count} 个）",
@@ -2050,6 +2373,27 @@ window.__ModuleLoader__.load({
       "ws.sealed": "已封存",
       "ws.sealed.readonly": "该节点已封存，对话只读。",
       "ws.sealed.successorHint": "在已封存基线上添加后继（从当前 HEAD 分叉）。",
+      "ws.search.empty": "没有匹配的记录",
+      "ws.search.hint": "↑↓ 选择 · Enter 跳转 · Esc 关闭",
+      "ws.search.placeholder": "搜索标题、ID、prompt、报告、提交…",
+      "ws.search.title": "搜索实验记录",
+      "ws.select.ask": "提问",
+      "ws.select.clear": "清除",
+      "ws.select.cluster": "建簇",
+      "ws.select.copy": "复制 ID",
+      "ws.select.count": "已选 {count} 个",
+      "ws.select.empty": "还没有选中任何节点。在画布上点选，或用下面的查询批量加入。",
+      "ws.select.favorite": "收藏",
+      "ws.select.focus": "聚焦",
+      "ws.select.idea": "记灵感",
+      "ws.select.lock": "锁定",
+      "ws.select.openHint": "打开选择面板",
+      "ws.select.pill": "已选 {count}",
+      "ws.select.removeOne": "从选择中移除",
+      "ws.select.slice": "保存视图",
+      "ws.select.tag": "打标签",
+      "ws.select.unlock": "解锁",
+      "ws.select.windowTitle": "选中的节点",
       "ws.sessions.allNodes": "全部节点",
       "ws.sessions.attempt": "第 {index} 次尝试",
       "ws.sessions.collapse": "收起",
@@ -2247,6 +2591,14 @@ window.__ModuleLoader__.load({
       "ws.settings.section.reviewers": "异构评审组",
       "ws.settings.section.routing": "路由与升级",
       "ws.settings.title": "项目设置",
+      "ws.slices.autoView": "自动布局",
+      "ws.slices.defaultName": "默认",
+      "ws.slices.delete": "删除视图",
+      "ws.slices.dragHint": "布局模式：拖动节点固定位置",
+      "ws.slices.empty": "还没有保存的视图。拖动节点会自动保存到「默认」，也可以选中节点后点「保存视图」。",
+      "ws.slices.namePlaceholder": "视图名称",
+      "ws.slices.short": "视图",
+      "ws.slices.title": "视图",
       "ws.state.more": "继续加载",
       "ws.state.partial": "已加载 {shown} / {total} 个节点，继续加载",
       "ws.successor.action": "＋ 添加后继",
@@ -2283,6 +2635,32 @@ window.__ModuleLoader__.load({
       "ws.tabs.sessions": "会话记录",
       "ws.tabs.settings": "设置",
       "ws.tabs.trace": "Profile 追踪",
+      "ws.tag.batchApply": "应用",
+      "ws.tag.batchDone": "已为 {count} 个节点打上 {key}",
+      "ws.tag.batchPlaceholder": "user:topic=tn（对 {count} 个节点生效）",
+      "ws.tag.batchTitle": "批量打标签",
+      "ws.tags.add": "添加",
+      "ws.tags.placeholder": "前缀:名称=值（如 user:topic=tn）",
+      "ws.tags.remove": "移除标签",
+      "ws.tags.title": "标签",
+      "ws.targetPoints.attach": "关联到本目标",
+      "ws.targetPoints.current": "本目标的待检查点（{count}）",
+      "ws.targetPoints.currentHint": "这里只是关联和人工审阅状态；验证点正文在全局验证库中维护。",
+      "ws.targetPoints.library": "从验证库关联",
+      "ws.targetPoints.libraryHint": "全局验证库，跨 target / 项目复用；先检索，再关联到本目标。",
+      "ws.targetPoints.linked": "已关联",
+      "ws.targetPoints.loading": "正在载入验证库…",
+      "ws.targetPoints.noResults": "没有匹配的验证点。请换关键词，或到“验证库工作台”通过聊天挖掘。",
+      "ws.targetPoints.none": "还没有关联验证点。从左侧验证库检索引擎条后点“关联到本目标”。",
+      "ws.targetPoints.openLibrary": "打开验证库工作台",
+      "ws.targetPoints.point": "{id}@r{revision}",
+      "ws.targetPoints.pointStatus": "库状态：{status}",
+      "ws.targetPoints.refresh": "更新关联",
+      "ws.targetPoints.search": "检索",
+      "ws.targetPoints.searchPlaceholder": "检索验证点，例如 race / tolerance / layout / spec",
+      "ws.targetPoints.source": "来源：{target} / {node} @ {commit}",
+      "ws.targetPoints.stale": "库条目已更新",
+      "ws.targetPoints.usedBy": "被 {count} 个目标使用",
       "ws.termination.gpuFreed": "GPU 已释放",
       "ws.termination.jobs": "终止任务",
       "ws.termination.killedAt": "终止时间",
@@ -2296,6 +2674,28 @@ window.__ModuleLoader__.load({
       "ws.termination.title": "终止记录",
       "ws.termination.verifiedClean": "已验证无残留",
       "ws.termination.yes": "是",
+      "ws.thread.agent": "agent",
+      "ws.thread.anchors": "锚定节点（{count}）",
+      "ws.thread.clusters": "{count} 个簇锚点",
+      "ws.thread.debugPrompt": "查看这条消息对应的提示词",
+      "ws.thread.failed": "回答失败",
+      "ws.thread.human": "我",
+      "ws.thread.intro": "针对当前 {count} 个节点提问。每个问题都有独立的对话线程与回答 agent，可以继续追问。",
+      "ws.thread.new": "新提问",
+      "ws.thread.noAnchors": "这个问题没有锚定节点",
+      "ws.thread.nodes": "对话节点（锚定 {count} · 证据 {evidence}）",
+      "ws.thread.placeholder": "输入问题…",
+      "ws.thread.preview": "预览",
+      "ws.thread.previewCancel": "取消",
+      "ws.thread.previewLoading": "正在生成提示词…",
+      "ws.thread.previewOpen": "预览要发送的问题",
+      "ws.thread.previewSystem": "系统提示词（固定）",
+      "ws.thread.previewTitle": "将发送给 LLM 的提示词（可修改）",
+      "ws.thread.selectAnchors": "选中这些节点",
+      "ws.thread.send": "发送",
+      "ws.thread.sendHint": "⌘/Ctrl+Enter 发送",
+      "ws.thread.title": "提问",
+      "ws.thread.waiting": "等待回答中…（agent 正在读取锚定节点）",
       "ws.trace.action.ask": "自由提问",
       "ws.trace.action.bound": "是否 compute / memory bound",
       "ws.trace.action.call-context": "完整代码调用上下文",
@@ -2417,6 +2817,10 @@ window.__ModuleLoader__.load({
       "ws.usage.output": "输出 {count}",
       "ws.usage.title": "Token 用量",
       "ws.usage.total": "总计 {count}",
+      "ws.views.auto": "默认",
+      "ws.views.current": "视图：{name}",
+      "ws.views.currentHint": "当前视图；点击打开视图列表。还没保存时拖动节点会自动写入「默认」视图",
+      "ws.views.title": "视图",
       "ws.wal.after": "变更后",
       "ws.wal.at": "时间",
       "ws.wal.before": "变更前",
@@ -3229,6 +3633,12 @@ window.__ModuleLoader__.load({
       "ws.attempts.stopReason": "Stop: {reason}",
       "ws.attempts.title": "Attempt history",
       "ws.attempts.tokens": "Tokens",
+      "ws.attention.dismiss": "Mark read",
+      "ws.attention.fold": "⚪ other {count}",
+      "ws.attention.interrupt": "🔴 action {count}",
+      "ws.attention.open": "Open",
+      "ws.attention.summary": "🟡 digest {count}",
+      "ws.attention.title": "{count} changes while you were away",
       "ws.audit.disputes": "Disputes",
       "ws.audit.highReview.deadline": "Due {at}",
       "ws.audit.highReview.empty": "No high-review records yet. They appear when a review is triggered.",
@@ -3357,7 +3767,14 @@ window.__ModuleLoader__.load({
       "ws.canvas.gpuJobsToggleHint": "Toggle historical on-demand GPU job child cards on the DAG canvas (running/unconfirmed jobs always stay visible)",
       "ws.canvas.hideGpuJobs": "Hide GPU jobs ({count})",
       "ws.canvas.hint": "Drag to pan · scroll to zoom · click a node for details",
+      "ws.canvas.hint2": "Drag = marquee · Space/middle-drag = pan · Esc = clear selection",
       "ws.canvas.label": "experiment DAG canvas",
+      "ws.canvas.mode.normal": "Pointer",
+      "ws.canvas.mode.normalHint": "Click a node to select only it; drag blank space to pan; drag a node to move it",
+      "ws.canvas.mode.pan": "Pan",
+      "ws.canvas.mode.panHint": "Left-drag pans; middle/right/space also pan; Ctrl+wheel zooms",
+      "ws.canvas.mode.select": "Select",
+      "ws.canvas.mode.selectHint": "Click adds to the selection; drag blank space to marquee; Shift add, Alt subtract, Cmd/Ctrl toggle",
       "ws.canvas.searchGo": "Go",
       "ws.canvas.searchHint": "Type a node id (or part of a title) and press Enter; shortcut / or Ctrl+F",
       "ws.canvas.searchHit": "Located {id}",
@@ -3570,6 +3987,12 @@ window.__ModuleLoader__.load({
       "ws.clusterConfig.urlHint": "The client role needs a coordinator URL, e.g. {example}",
       "ws.clusterConfig.userId": "userId",
       "ws.clusterConfig.warning.title": "Warnings",
+      "ws.collections.create": "Create",
+      "ws.collections.delete": "Delete collection",
+      "ws.collections.empty": "No collection yet. Select nodes and press Cluster.",
+      "ws.collections.namePlaceholder": "Collection name",
+      "ws.collections.short": "Clusters",
+      "ws.collections.title": "Collections",
       "ws.compact.nodes": "{count}/{max}",
       "ws.compact.pending": "{count} pending",
       "ws.composer.disabled.notLeaf": "This node already has successors, so its conversation is sealed read-only.",
@@ -3589,9 +4012,26 @@ window.__ModuleLoader__.load({
       "ws.confirm.approveTitle": "Approve this proposal?",
       "ws.confirm.cancel": "Cancel",
       "ws.confirm.close": "Close confirmation",
+      "ws.confirm.delete": "Delete",
+      "ws.confirm.deleteCollectionBody": "The collection is deleted; member nodes are kept. This cannot be undone.",
+      "ws.confirm.deleteCollectionInline": "Delete “{name}”?",
+      "ws.confirm.deleteCollectionTitle": "Delete collection “{name}”?",
+      "ws.confirm.deleteSliceBody": "The saved selection and coordinates are deleted. Nodes themselves are untouched. This cannot be undone.",
+      "ws.confirm.deleteSliceInline": "Delete “{name}”?",
+      "ws.confirm.deleteSliceTitle": "Delete slice “{name}”?",
       "ws.confirm.reject": "Reject",
       "ws.confirm.rejectBody": "The proposal is deleted and the parent stays unsealed.",
       "ws.confirm.rejectTitle": "Reject this proposal?",
+      "ws.confirm.remove": "Remove",
+      "ws.confirm.removeInline": "Remove favorite?",
+      "ws.confirm.removeTagBody": "The tag is removed from this node and can be added again later.",
+      "ws.confirm.removeTagTitle": "Remove tag “{key}”?",
+      "ws.confirm.resolve": "Mark resolved",
+      "ws.confirm.resolveBody": "It leaves the open list; the answer and its evidence are kept.",
+      "ws.confirm.resolveInline": "Mark resolved?",
+      "ws.confirm.resolveTitle": "Mark the question resolved?",
+      "ws.confirm.unfavoriteBody": "The node leaves the favorites list; the node itself is untouched.",
+      "ws.confirm.unfavoriteTitle": "Remove “{name}” from favorites?",
       "ws.copilot.assistant": "Copilot",
       "ws.copilot.busy": "Copilot is still working on the previous turn; please wait.",
       "ws.copilot.close": "Close project chat",
@@ -3825,6 +4265,9 @@ window.__ModuleLoader__.load({
       "ws.facts.retry": "Retry",
       "ws.facts.running": "running {count}",
       "ws.facts.title": "Host-computed status",
+      "ws.fav.empty": "No favorites yet. Select a node and press * or use the context menu.",
+      "ws.fav.jump": "Locate",
+      "ws.fav.title": "Favorites",
       "ws.files.download": "Download",
       "ws.files.downloadError": "File download failed",
       "ws.files.downloadHint": "Download the currently previewed worktree file",
@@ -3848,6 +4291,114 @@ window.__ModuleLoader__.load({
       "ws.fleet.workerHint": "The worker automatically uses the Host-generated .dshex-run/remote.sh / launch.sh wrappers on the remote machines; these scripts are Host-managed and must not be edited manually.",
       "ws.followUps.head": "commit {commit}",
       "ws.followUps.title": "Follow-up conversations",
+      "ws.formal.aiDecision": "AI review brief",
+      "ws.formal.aiDraft": "AI draft model/spec",
+      "ws.formal.approve": "Approve",
+      "ws.formal.assistantHelp": "Draft with AI, select any code to ask about it, then make the human review decision below.",
+      "ws.formal.author.agent": "AI draft",
+      "ws.formal.author.human": "human edit",
+      "ws.formal.author.none": "empty",
+      "ws.formal.back": "Back",
+      "ws.formal.checkpoint.accept": "Accept",
+      "ws.formal.checkpoint.acceptedCount": "accepted {count}",
+      "ws.formal.checkpoint.details": "Evidence & suggested check",
+      "ws.formal.checkpoint.direction": "Verification direction (human-given, or leave empty for the AI to choose)",
+      "ws.formal.checkpoint.directionPlaceholder": "e.g. async-copy synchronization, floating-point tolerance, tail shapes",
+      "ws.formal.checkpoint.discuss": "Refine in chat",
+      "ws.formal.checkpoint.dismiss": "Dismiss",
+      "ws.formal.checkpoint.dismissedCount": "dismissed {count}",
+      "ws.formal.checkpoint.empty": "No checkpoints yet. Use “AI mine checkpoints”, or adopt a high-level pattern from the issue library.",
+      "ws.formal.checkpoint.evidence": "Evidence",
+      "ws.formal.checkpoint.kind.assumption": "assumption",
+      "ws.formal.checkpoint.kind.coverage": "coverage gap",
+      "ws.formal.checkpoint.kind.fidelity": "spec fidelity",
+      "ws.formal.checkpoint.kind.property": "property",
+      "ws.formal.checkpoint.kind.risk": "risk hypothesis",
+      "ws.formal.checkpoint.libraryHint": "Local high-level issue library (P1, offline). Adopting a pattern adds a checkpoint instance for human triage.",
+      "ws.formal.checkpoint.mine": "AI mine checkpoints",
+      "ws.formal.checkpoint.note": "Note: {note}",
+      "ws.formal.checkpoint.obligation": "Suggested check / obligation",
+      "ws.formal.checkpoint.patternsEmpty": "No matching high-level patterns.",
+      "ws.formal.checkpoint.patternsLoading": "Loading the issue library…",
+      "ws.formal.checkpoint.proposedCount": "open {count}",
+      "ws.formal.checkpoint.reopen": "Reopen",
+      "ws.formal.checkpoint.search": "Search",
+      "ws.formal.checkpoint.searchPlaceholder": "Search the issue library: race / tolerance / layout / spec",
+      "ws.formal.checkpoint.severity.high": "high",
+      "ws.formal.checkpoint.severity.low": "low",
+      "ws.formal.checkpoint.severity.medium": "medium",
+      "ws.formal.checkpoint.status.accepted": "accepted",
+      "ws.formal.checkpoint.status.dismissed": "dismissed",
+      "ws.formal.checkpoint.status.proposed": "open",
+      "ws.formal.checkpoint.suggest": "AI suggest directions",
+      "ws.formal.checkpoint.tabCheckpoints": "Checkpoints",
+      "ws.formal.checkpoint.tabPatterns": "Issue library",
+      "ws.formal.checkpoint.title": "Verification points ({count})",
+      "ws.formal.checkpoint.usePattern": "Adopt for this target",
+      "ws.formal.clearSelection": "Clear",
+      "ws.formal.create": "Create and open",
+      "ws.formal.createCopy": "Choose the result of one DAG node (a checkout) to verify. Verification runs asynchronously from DAG progress; you can return to the verification points tab later.",
+      "ws.formal.createKicker": "Start",
+      "ws.formal.currentRequirement": "Requirement",
+      "ws.formal.disasmFile": "Disassembly / PTX snapshot",
+      "ws.formal.disasmPane": "Disassembly (SASS / PTX)",
+      "ws.formal.disasmPlaceholder": "The disassembly/PTX snapshot appears here; pick a worktree file when creating the target or paste it.",
+      "ws.formal.enterQuestion": "Enter a question, or select some code first.",
+      "ws.formal.explainSelected": "Explain selection",
+      "ws.formal.eyebrow": "Formal verification · human review",
+      "ws.formal.footerHint": "Record: AI drafts/explanations are review aids, not proof checking. Human approval covers the reviewed draft only.",
+      "ws.formal.inputPlaceholder": "Ask about the selection, or ask the AI anything…",
+      "ws.formal.model": "Formal model",
+      "ws.formal.modelPlaceholder": "Formal model (draft with AI, then review and edit here).",
+      "ws.formal.newTarget": "New verification target",
+      "ws.formal.noDisasmFile": "No disassembly file",
+      "ws.formal.noMessages": "Select any source/disassembly/formal text and press “Explain selection”, or ask a question. AI drafts land here too.",
+      "ws.formal.noSourceFile": "No source file",
+      "ws.formal.noTargets": "No checkout has been selected for verification. Use “New verification target” to pick a DAG checkout.",
+      "ws.formal.noWorktree": "node has no available worktree",
+      "ws.formal.node": "DAG node",
+      "ws.formal.pasted": "pasted",
+      "ws.formal.pending": "AI is working…",
+      "ws.formal.pending.draft": "AI is drafting the formal model and specification…",
+      "ws.formal.pending.explain": "AI is analysing the selection…",
+      "ws.formal.pending.mine": "AI is mining verification checkpoints…",
+      "ws.formal.reject": "Reject",
+      "ws.formal.requestChanges": "Needs changes",
+      "ws.formal.requirement": "Verification requirement / focus",
+      "ws.formal.requirementPlaceholder": "What should the human confirm? e.g. disassembly matches the math spec, no OOB, FP error within tolerance",
+      "ws.formal.reviewNote": "Review note (recorded with approve/changes/reject)",
+      "ws.formal.save": "Save drafts",
+      "ws.formal.saved": "Saved",
+      "ws.formal.selectFirst": "Select some text in the source, disassembly or formal panes first.",
+      "ws.formal.selectNode": "Select a node…",
+      "ws.formal.selectTarget": "Select a target…",
+      "ws.formal.selection": "Selected",
+      "ws.formal.send": "Send",
+      "ws.formal.sourceFile": "Source snapshot",
+      "ws.formal.sourcePane": "Source / checkout snapshot",
+      "ws.formal.sourcePlaceholder": "The checkout's source snapshot appears here; import it when creating the target or paste/edit it.",
+      "ws.formal.spec": "Functional specification",
+      "ws.formal.specPlaceholder": "Functional specification (draft with AI, then review and edit here).",
+      "ws.formal.status.approved": "approved",
+      "ws.formal.status.changes": "needs changes",
+      "ws.formal.status.draft": "draft",
+      "ws.formal.status.rejected": "rejected",
+      "ws.formal.status.reviewing": "reviewing",
+      "ws.formal.stepAssistant": "Discuss with AI",
+      "ws.formal.stepCode": "Source and disassembly",
+      "ws.formal.stepFormal": "Formal model and specification",
+      "ws.formal.tabCheckpoints": "Verification points ({count})",
+      "ws.formal.tabDisasm": "Disassembly",
+      "ws.formal.tabModel": "Model",
+      "ws.formal.tabReview": "Review",
+      "ws.formal.tabSource": "Source",
+      "ws.formal.tabSpec": "Specification",
+      "ws.formal.targets": "Targets",
+      "ws.formal.title": "Formal review workbench · human + AI",
+      "ws.formal.titleLabel": "Target title (optional)",
+      "ws.formal.titlePlaceholder": "e.g. Dense FFN SiLU kernel correctness",
+      "ws.formal.worktreeUnavailable": "Cannot read this node's checkout files ({reason}). You can still create a target and paste source/disassembly in the workbench.",
+      "ws.formal.you": "You",
       "ws.gc.cause": "Cause",
       "ws.gc.cleanupRequested": "Cleanup requested",
       "ws.gc.empty": "none",
@@ -3909,9 +4460,11 @@ window.__ModuleLoader__.load({
       "ws.history.open": "History",
       "ws.history.openHint": "Open the DAG change log (WAL) and the growth replay",
       "ws.history.replayHint": "Replay rebuilds the graph at a past moment; scrub the timeline below.",
+      "ws.history.tab.process": "Process",
       "ws.history.tab.replay": "DAG replay",
       "ws.history.tab.wal": "Change log",
       "ws.history.title": "History: change log and replay",
+      "ws.ideas.placeholder": "Capture an idea…",
       "ws.inspector.baseCommit": "Base commit",
       "ws.inspector.branch": "Branch",
       "ws.inspector.cancelReason": "Cancellation reason",
@@ -3951,6 +4504,42 @@ window.__ModuleLoader__.load({
       "ws.inspector.updatedAt": "Updated",
       "ws.inspector.worktree": "Worktree path",
       "ws.inspector.worktreeRoot": "Worktree root",
+      "ws.library.appliesWhen": "Applies when",
+      "ws.library.chatEmpty": "Ask me to search the library/issue patterns, or mine new points from the source target. Points become draft vpt entries for you to publish.",
+      "ws.library.chatHint": "Use chat to search the library/issue patterns, or specify a source target to mine reusable verification points (vpt).",
+      "ws.library.decoupledHint": "The library is global and cross-project. A source target is context/provenance only; points are not owned by it. The AI drafts; humans publish and link.",
+      "ws.library.deprecate": "Deprecate",
+      "ws.library.empty": "No matching verification points in the library.",
+      "ws.library.filter.all": "All statuses",
+      "ws.library.footerHint": "Verification points are global knowledge, not target-owned; the AI cannot publish, link or approve them.",
+      "ws.library.global": "GLOBAL",
+      "ws.library.hint": "Shared across projects; human review publishes.",
+      "ws.library.inputPlaceholder": "e.g. search race/tolerance points; mine 2 new vpt entries from this source target; tighten vpt-xxxx",
+      "ws.library.loading": "Loading the verification library…",
+      "ws.library.messageCount": "{count} messages",
+      "ws.library.noSource": "No source (library browsing/curation only)",
+      "ws.library.notAppliesWhen": "Does not apply when",
+      "ws.library.pending": "AI is searching/writing the library…",
+      "ws.library.prompt.directions": "Suggest 3-5 verification directions with applicability and relevant pattern ids; do not publish any verification point.",
+      "ws.library.prompt.mine": "Use the current source target as provenance, search the library and issue patterns, and submit 2-4 new reusable verification point drafts (vpt). Each needs concrete evidence, applicability, an obligation and a pattern id if relevant. Say what is missing if context is insufficient.",
+      "ws.library.prompt.search": "Search the global verification library and issue patterns, using the optional source target as context. List the most relevant points/patterns with applicability and provenance; do not create duplicates.",
+      "ws.library.publish": "Publish",
+      "ws.library.quickDirections": "Suggest directions",
+      "ws.library.quickMine": "Mine from source target",
+      "ws.library.quickSearch": "Search library",
+      "ws.library.reopen": "Back to draft",
+      "ws.library.search": "Search",
+      "ws.library.searchPlaceholder": "Search the verification library…",
+      "ws.library.source": "Source: {target} / {node}",
+      "ws.library.sourceLabel": "Source target (optional)",
+      "ws.library.status.deprecated": "deprecated",
+      "ws.library.status.draft": "draft",
+      "ws.library.status.published": "published",
+      "ws.library.statusLabel": "Status",
+      "ws.library.title": "Global verification library",
+      "ws.library.usage": "Used by",
+      "ws.library.workbenchHeading": "Verification library workbench",
+      "ws.library.workbenchTitle": "Verification library workbench · global points",
       "ws.lineage.ancestors": "Ancestor chain (root → parent)",
       "ws.lineage.attempts": "attempts",
       "ws.lineage.busy": "Building…",
@@ -3981,26 +4570,42 @@ window.__ModuleLoader__.load({
       "ws.log.expand": "Expand",
       "ws.log.openRun": "View run",
       "ws.log.title": "Activity log",
+      "ws.menu.addToSelection": "Add to selection",
       "ws.menu.approve": "Approve proposal",
+      "ws.menu.ask": "Ask about {count} selected…",
+      "ws.menu.askNode": "Ask about this node…",
+      "ws.menu.batchTag": "Batch tag…",
       "ws.menu.cancel": "■ Cancel run",
       "ws.menu.clearSelection": "Clear selection",
+      "ws.menu.cluster": "New collection…",
       "ws.menu.continue": "Continue conversation",
       "ws.menu.copyId": "Copy node id",
+      "ws.menu.copySelection": "Copy selected ids",
       "ws.menu.createChild": "Create child node",
       "ws.menu.createMerge": "Create merge node",
       "ws.menu.detail": "Open details",
       "ws.menu.escalate": "Escalate model",
+      "ws.menu.favorite": "Add to favorites",
+      "ws.menu.favoriteSelection": "Favorite selection",
       "ws.menu.files": "Browse files",
       "ws.menu.fit": "Fit view",
+      "ws.menu.focusSelection": "Focus selection",
+      "ws.menu.idea": "Capture idea…",
       "ws.menu.native": "Open native session",
+      "ws.menu.onlyThis": "Select only this node",
       "ws.menu.priority": "Priority",
       "ws.menu.priorityLower": "Lower priority",
       "ws.menu.priorityRaise": "Raise priority",
       "ws.menu.prioritySet": "Set to {class}",
+      "ws.menu.querySelect": "Select by query…",
       "ws.menu.reject": "Reject proposal",
+      "ws.menu.removeFromSelection": "Remove from selection",
       "ws.menu.retry": "Retry",
+      "ws.menu.saveView": "Save view…",
+      "ws.menu.selection": "Selection",
       "ws.menu.start": "▶ Start node",
       "ws.menu.trace": "View profile trace",
+      "ws.menu.unfavorite": "Remove from favorites",
       "ws.menu.zoomIn": "Zoom in",
       "ws.menu.zoomOut": "Zoom out",
       "ws.merge.badge": "⊕ merge",
@@ -4046,6 +4651,28 @@ window.__ModuleLoader__.load({
       "ws.merge.state.pending": "Pending",
       "ws.merge.submit": "Create merge node",
       "ws.merge.title": "Merge state",
+      "ws.mining.chatHint": "The chat keeps multi-turn context. Ask me to search data (issue library, project checkpoints, target source/disassembly) or to mine/refine verification points; I never approve for you.",
+      "ws.mining.checkpointCount": "{count} checkpoints",
+      "ws.mining.emptyChat": "Start the conversation: ask me to search the issue library / past verification points, or mine new ones for this target.",
+      "ws.mining.eyebrow": "Verification point mining · chat retrieval and refinement",
+      "ws.mining.footerHint": "Chat retrieval/mining is an aid; accepted checkpoints, models and specs remain human decisions.",
+      "ws.mining.inputPlaceholder": "e.g. search TMEM/async-copy checkpoints; tighten the evidence and proof suggestion for cp-xxxx",
+      "ws.mining.messageCount": "{count} messages",
+      "ws.mining.noTarget": "Pick a target on the left, then use chat to search the issue library/project checkpoints or mine/refine verification points.",
+      "ws.mining.noTargets": "No targets yet. Create one in the formal review workbench first.",
+      "ws.mining.pending.chat": "AI is searching/analysing…",
+      "ws.mining.prompt.directions": "Suggest the 3-5 most valuable verification directions, with reasons, relevant pattern ids and the first check for each.",
+      "ws.mining.prompt.mine": "Analyse the current target and, after searching the issue library and project checkpoints, submit new verification checkpoint candidates. Give concrete evidence and a checkable question/obligation for each.",
+      "ws.mining.prompt.mineWithDirection": "Search the data and submit new checkpoint candidates for this verification direction, each with concrete evidence and an obligation: {direction}",
+      "ws.mining.prompt.refine": "Please refine checkpoint {id}: ",
+      "ws.mining.prompt.search": "Search data relevant to the current target: the issue library, this project's checkpoints, and the target's source/disassembly. List the matching pattern ids / ckp ids and explain why they apply here.",
+      "ws.mining.quickDirections": "Suggest directions",
+      "ws.mining.quickMine": "Mine new checkpoints",
+      "ws.mining.quickSearch": "Search related data",
+      "ws.mining.refresh": "Refresh",
+      "ws.mining.send": "Send",
+      "ws.mining.targets": "Targets",
+      "ws.mining.title": "Checkpoint mining workbench · chat retrieval and refinement",
       "ws.mode": "Mode",
       "ws.mode.auto": "Auto",
       "ws.mode.autoHint": "Auto mode arrives in a later phase",
@@ -4154,6 +4781,64 @@ window.__ModuleLoader__.load({
       "ws.operator.missing": "The write credential is unavailable. Read-only views remain available.",
       "ws.operator.nextStep": "Retry to obtain the current credential, then repeat your action explicitly. The previous action will not be replayed.",
       "ws.operator.reload": "Reload",
+      "ws.planes.addSelection": "Add selection",
+      "ws.planes.allLayers": "All",
+      "ws.planes.anchors": "{count} anchored",
+      "ws.planes.askCluster": "Ask about clusters",
+      "ws.planes.askSelectedQuestions": "Ask about {count} selected conversations",
+      "ws.planes.child": "New child",
+      "ws.planes.clear": "Clear",
+      "ws.planes.close": "Close",
+      "ws.planes.clusterLayer": "Clusters",
+      "ws.planes.code": "Code",
+      "ws.planes.codeEmpty": "No commit recorded yet.",
+      "ws.planes.codeHint": "Code plane: commits and the records that used them.",
+      "ws.planes.collapse": "Collapse",
+      "ws.planes.commitNodes": "{count} nodes",
+      "ws.planes.controls3d": "WASD move the camera · drag: orbit the model from afar, first-person look when inside · click to select · wheel moves forward/back",
+      "ws.planes.copiedId": "Copied ✓",
+      "ws.planes.copyId": "Copy id",
+      "ws.planes.createMeta": "Ask about the selected questions",
+      "ws.planes.dagLayer": "DAG",
+      "ws.planes.drillIn": "Drill in",
+      "ws.planes.expand": "Expand",
+      "ws.planes.expandMembers": "Expand members",
+      "ws.planes.family": "Family",
+      "ws.planes.familyChildCreate": "Create",
+      "ws.planes.familyChildTitle": "Create a child cluster from the selection",
+      "ws.planes.familyEmpty": "No cluster yet. Select nodes to create one.",
+      "ws.planes.familyHint": "Clusters nest: a cluster can be a member of a higher-level cluster.",
+      "ws.planes.focusLayer": "Focus",
+      "ws.planes.front": "Front",
+      "ws.planes.gitLayer": "Git graph",
+      "ws.planes.gotoRecords": "Select these records in the records plane",
+      "ws.planes.inquiry": "Inquiry",
+      "ws.planes.inquiryEmpty": "No question yet. Select nodes and ask.",
+      "ws.planes.inquiryHint": "Questions can reference questions ({count} selected).",
+      "ws.planes.inquiryLayer": "Conversations",
+      "ws.planes.inquiryMetaTitle": "About the selected questions",
+      "ws.planes.layerStack": "Layers",
+      "ws.planes.members": "{nodes} nodes · {clusters} clusters",
+      "ws.planes.mode3d": "3D",
+      "ws.planes.modeOverlay": "Overlay",
+      "ws.planes.modeStacked": "Stacked",
+      "ws.planes.modeTabs": "Tabs",
+      "ws.planes.opacity": "opacity",
+      "ws.planes.openList": "Cluster list",
+      "ws.planes.overlayHint": "Layer opacity",
+      "ws.planes.parentCluster": "Group into parent",
+      "ws.planes.parentClusterTitle": "Create a higher-level cluster from the selected clusters",
+      "ws.planes.pickQuestion": "Select this question",
+      "ws.planes.records": "Records",
+      "ws.planes.recordsFinal": "Records (DAG · final level)",
+      "ws.planes.reset": "Reset",
+      "ws.planes.rootLevel": "Root level",
+      "ws.planes.selectMembers": "Select members",
+      "ws.planes.selectNodes": "Select nodes",
+      "ws.planes.selectedClusters": "{count} clusters selected",
+      "ws.planes.showInDag": "Show in DAG",
+      "ws.planes.title": "Planes",
+      "ws.planes.trailHint": "Click a plane to enter · the DAG is the final level",
       "ws.poll.nextRetry": "next retry in ~{seconds}s",
       "ws.poll.offline": "Connection lost — retrying…",
       "ws.poll.retry": "Retry now",
@@ -4161,12 +4846,16 @@ window.__ModuleLoader__.load({
       "ws.priority.deferred": "deferred (variant)",
       "ws.priority.lower": "↓ Lower priority",
       "ws.priority.raise": "↑ Raise priority",
+      "ws.process.empty": "No process actions yet (questions, clusters, slices, favorites, tags).",
       "ws.project.unknown": "Untitled project",
       "ws.projectMenu": "Project actions",
       "ws.projectMenu.close": "Close project menu",
       "ws.projectMenu.cluster": "Cluster status",
       "ws.projectMenu.clusterConfig": "Cluster settings",
       "ws.projectMenu.delete": "Delete project",
+      "ws.projectMenu.formal": "Formal verification workbench",
+      "ws.projectMenu.library": "Verification library workbench",
+      "ws.projectMenu.mining": "Checkpoint mining workbench",
       "ws.projectMenu.push": "Push branches & tags",
       "ws.proposed.approve": "✓ Approve",
       "ws.proposed.badge": "Pending approval",
@@ -4190,6 +4879,36 @@ window.__ModuleLoader__.load({
       "ws.push.stdout": "Output",
       "ws.push.submit": "Push",
       "ws.push.title": "Push branches & tags",
+      "ws.query.add": "Add to selection",
+      "ws.query.addOne": "Add to selection",
+      "ws.query.alreadyIn": "in",
+      "ws.query.count": "{count} matching nodes",
+      "ws.query.more": "showing the first 100; {count} more",
+      "ws.query.notRun": "not run yet",
+      "ws.query.preview": "Preview",
+      "ws.query.replace": "Select matches",
+      "ws.query.running": "querying…",
+      "ws.query.status": "Status",
+      "ws.query.status.any": "any",
+      "ws.query.tag": "Tag",
+      "ws.query.tagPlaceholder": "user:topic or user:topic=tn",
+      "ws.query.text": "Text",
+      "ws.query.textPlaceholder": "title/id/prompt/report…",
+      "ws.query.title": "Select by query",
+      "ws.questions.anchors": "{count} anchored nodes",
+      "ws.questions.ask": "Ask",
+      "ws.questions.empty": "No questions yet. Select nodes and press Ask.",
+      "ws.questions.evidence": "{count} evidence items",
+      "ws.questions.openThread": "Thread",
+      "ws.questions.placeholder": "Ask about this selection…",
+      "ws.questions.resolve": "Mark resolved",
+      "ws.questions.status.answered": "answered",
+      "ws.questions.status.open": "open",
+      "ws.questions.status.resolved": "resolved",
+      "ws.questions.tab.all": "All",
+      "ws.questions.tab.idea": "Ideas",
+      "ws.questions.tab.question": "Questions",
+      "ws.questions.title": "Questions",
       "ws.rail.empty": "No nodes yet",
       "ws.rail.hide": "Hide list",
       "ws.rail.loadMore": "Load more ({count} remaining)",
@@ -4275,6 +4994,27 @@ window.__ModuleLoader__.load({
       "ws.sealed": "Sealed",
       "ws.sealed.readonly": "This node is sealed; the conversation is read-only.",
       "ws.sealed.successorHint": "Add a successor on the sealed baseline (forks from the current HEAD).",
+      "ws.search.empty": "No matching record",
+      "ws.search.hint": "↑↓ to move · Enter to open · Esc to close",
+      "ws.search.placeholder": "Search titles, ids, prompts, reports, commits…",
+      "ws.search.title": "Search experiment records",
+      "ws.select.ask": "Ask",
+      "ws.select.clear": "Clear",
+      "ws.select.cluster": "Cluster",
+      "ws.select.copy": "Copy ids",
+      "ws.select.count": "{count} selected",
+      "ws.select.empty": "Nothing selected yet. Click on the canvas, or add matches with the query below.",
+      "ws.select.favorite": "Favorite",
+      "ws.select.focus": "Focus",
+      "ws.select.idea": "Idea",
+      "ws.select.lock": "Lock",
+      "ws.select.openHint": "Open the selection panel",
+      "ws.select.pill": "{count} selected",
+      "ws.select.removeOne": "Remove from selection",
+      "ws.select.slice": "Save view",
+      "ws.select.tag": "Tag",
+      "ws.select.unlock": "Unlock",
+      "ws.select.windowTitle": "Selected nodes",
       "ws.sessions.allNodes": "All nodes",
       "ws.sessions.attempt": "Attempt {index}",
       "ws.sessions.collapse": "Collapse",
@@ -4472,6 +5212,14 @@ window.__ModuleLoader__.load({
       "ws.settings.section.reviewers": "Heterogeneous reviewers",
       "ws.settings.section.routing": "Routing & escalation",
       "ws.settings.title": "Project settings",
+      "ws.slices.autoView": "auto layout",
+      "ws.slices.defaultName": "Default",
+      "ws.slices.delete": "Delete view",
+      "ws.slices.dragHint": "layout mode: drag a node to pin it",
+      "ws.slices.empty": "No saved view yet. Dragging saves into Default, or select nodes and press Save view.",
+      "ws.slices.namePlaceholder": "View name",
+      "ws.slices.short": "Views",
+      "ws.slices.title": "Views",
       "ws.state.more": "Load more",
       "ws.state.partial": "Loaded {shown} / {total} nodes — continue loading",
       "ws.successor.action": "＋ Add successor",
@@ -4508,6 +5256,32 @@ window.__ModuleLoader__.load({
       "ws.tabs.sessions": "Sessions",
       "ws.tabs.settings": "Settings",
       "ws.tabs.trace": "Profiling",
+      "ws.tag.batchApply": "Apply",
+      "ws.tag.batchDone": "Tagged {count} nodes with {key}",
+      "ws.tag.batchPlaceholder": "user:topic=tn (applies to {count} nodes)",
+      "ws.tag.batchTitle": "Batch tag",
+      "ws.tags.add": "Add",
+      "ws.tags.placeholder": "prefix:name=value (e.g. user:topic=tn)",
+      "ws.tags.remove": "Remove tag",
+      "ws.tags.title": "Tags",
+      "ws.targetPoints.attach": "Link to this target",
+      "ws.targetPoints.current": "This target's checkpoints ({count})",
+      "ws.targetPoints.currentHint": "Only links and human triage live here; the point text is maintained in the global library.",
+      "ws.targetPoints.library": "Link from the verification library",
+      "ws.targetPoints.libraryHint": "Global library, shared across targets/projects. Search, then link to this target.",
+      "ws.targetPoints.linked": "Linked",
+      "ws.targetPoints.loading": "Loading the verification library…",
+      "ws.targetPoints.noResults": "No matching verification points. Try another query, or mine one in the library workbench.",
+      "ws.targetPoints.none": "No linked verification points yet. Search on the left and use “Link to this target”.",
+      "ws.targetPoints.openLibrary": "Open library workbench",
+      "ws.targetPoints.point": "{id}@r{revision}",
+      "ws.targetPoints.pointStatus": "library: {status}",
+      "ws.targetPoints.refresh": "Refresh link",
+      "ws.targetPoints.search": "Search",
+      "ws.targetPoints.searchPlaceholder": "Search verification points: race / tolerance / layout / spec",
+      "ws.targetPoints.source": "Source: {target} / {node} @ {commit}",
+      "ws.targetPoints.stale": "Library entry updated",
+      "ws.targetPoints.usedBy": "used by {count} targets",
       "ws.termination.gpuFreed": "GPU released",
       "ws.termination.jobs": "Killed jobs",
       "ws.termination.killedAt": "Terminated at",
@@ -4521,6 +5295,28 @@ window.__ModuleLoader__.load({
       "ws.termination.title": "Termination record",
       "ws.termination.verifiedClean": "Verified clean",
       "ws.termination.yes": "yes",
+      "ws.thread.agent": "agent",
+      "ws.thread.anchors": "Anchored nodes ({count})",
+      "ws.thread.clusters": "{count} clusters",
+      "ws.thread.debugPrompt": "Show the prompt behind this message",
+      "ws.thread.failed": "answer failed",
+      "ws.thread.human": "me",
+      "ws.thread.intro": "Ask about the {count} selected node(s). Every question gets its own thread and agent, and you can follow up.",
+      "ws.thread.new": "new",
+      "ws.thread.noAnchors": "This question has no anchored nodes",
+      "ws.thread.nodes": "Conversation nodes ({count} anchored · {evidence} evidence)",
+      "ws.thread.placeholder": "Type your question…",
+      "ws.thread.preview": "Preview",
+      "ws.thread.previewCancel": "Cancel",
+      "ws.thread.previewLoading": "Building the prompt…",
+      "ws.thread.previewOpen": "Preview the outgoing prompt",
+      "ws.thread.previewSystem": "System prompt (fixed)",
+      "ws.thread.previewTitle": "Prompt that will be sent to the LLM (editable)",
+      "ws.thread.selectAnchors": "Select these nodes",
+      "ws.thread.send": "Send",
+      "ws.thread.sendHint": "⌘/Ctrl+Enter to send",
+      "ws.thread.title": "Ask",
+      "ws.thread.waiting": "waiting for the answer… (the agent is reading the anchored nodes)",
       "ws.trace.action.ask": "Ask a question",
       "ws.trace.action.bound": "Compute or memory bound?",
       "ws.trace.action.call-context": "Full code call context",
@@ -4642,6 +5438,10 @@ window.__ModuleLoader__.load({
       "ws.usage.output": "output {count}",
       "ws.usage.title": "Token usage",
       "ws.usage.total": "total {count}",
+      "ws.views.auto": "Default",
+      "ws.views.current": "View: {name}",
+      "ws.views.currentHint": "Current view; click to open the list. Until you save one, dragging writes into the Default view",
+      "ws.views.title": "Views",
       "ws.wal.after": "After",
       "ws.wal.at": "Time",
       "ws.wal.before": "Before",
@@ -5286,6 +6086,1399 @@ window.__ModuleLoader__.load({
       '.rl-modal-note { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 17px; }',
       '.rl-overlay-layer-top { z-index: 44; }',
       '.rl-overlay-layer-confirm { z-index: 46; }',
+      '.rl-modal-narrow { width: min(480px, 100%); }',
+      '.rl-confirm-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
+      '.rl-auto-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
+      '.rl-auto-chip-running { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); }',
+      '.rl-auto-chip-paused, .rl-auto-chip-waiting { border-color: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary); }',
+      '.rl-auto-chip-autonomous { border-width: 1px; }',
+      '.rl-auto-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-auto-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
+      '.rl-segment-item-autonomous { color: var(--dsw-alias-state-warn-primary, #c98a12); }',
+      '.rl-segment-active-autonomous { background: var(--dsw-alias-state-warn-primary, #c98a12); color: #ffffff; }',
+      '.rl-modal-autonomy { width: min(560px, 100%); }',
+      '.rl-autonomy-notice { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-state-warn-primary, #c98a12); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-autonomy-notice-title { margin: 0; color: var(--dsw-alias-state-warn-primary, #c98a12); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-autonomy-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }',
+      '.rl-autonomy-bar { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; flex: none; padding: 5px 12px; border-bottom: 0.5px solid var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 18px; }',
+      '.rl-autonomy-bar-paused, .rl-autonomy-bar-waiting { border-bottom-color: var(--dsw-alias-state-warn-primary, #c98a12); }',
+      '.rl-autonomy-bar-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; flex: 1 1 auto; }',
+      '.rl-autonomy-bar-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }',
+      '.rl-autonomy-bar-actions .rl-btn { height: 22px; padding: 0 8px; font-size: 11px; }',
+      '.rl-autonomy-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; background: var(--dsw-alias-state-warn-primary, #c98a12); color: #ffffff; font-size: 10.5px; font-weight: 500; line-height: 16px; white-space: nowrap; }',
+      '.rl-autonomy-status { color: var(--dsw-alias-label-primary); font-weight: 500; white-space: nowrap; }',
+      '.rl-autonomy-pill { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 4px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 10.5px; line-height: 16px; white-space: nowrap; }',
+      '.rl-autonomy-pill-goal { border-color: var(--dsw-alias-state-success-primary, #2f9e63); color: var(--dsw-alias-state-success-primary, #2f9e63); }',
+      '.rl-autonomy-pill-warn { border-color: var(--dsw-alias-state-warn-primary, #c98a12); color: var(--dsw-alias-state-warn-primary, #c98a12); }',
+      '.rl-autonomy-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; }',
+      '.rl-autonomy-node-btn { box-sizing: border-box; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-brand-primary); border-radius: 4px; background: transparent; color: var(--dsw-alias-brand-primary); font: inherit; font-size: 10.5px; line-height: 16px; cursor: pointer; white-space: nowrap; }',
+      '.rl-autonomy-node-btn:hover { background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-autonomy-node-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-autonomy-action { min-width: 0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 11px; }',
+      '.rl-chip-autonomous { border: 0.5px solid var(--dsw-alias-state-warn-primary, #c98a12); color: var(--dsw-alias-state-warn-primary, #c98a12); }',
+      '.rl-budget-list { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0 0 0 16px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
+      '.rl-chip-warn { border: 0.5px solid var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary); }',
+      '.rl-proposal-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 0.5px dashed var(--dsw-alias-state-warn-primary); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-proposal-title { margin: 0; color: var(--dsw-alias-state-warn-primary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-settings-section { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-settings-section-title { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-settings-model-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr) 96px; gap: 8px; align-items: end; }',
+      '.rl-settings-model-role { padding-bottom: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
+      '.rl-settings-details { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-settings-details > summary { padding: 6px 10px; color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 17px; cursor: pointer; list-style-position: inside; }',
+      '.rl-settings-details > summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-settings-details-body { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-settings-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }',
+      '.rl-gc-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 0.5px dashed var(--dsw-alias-state-warn-primary); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-gc-title { margin: 0; color: var(--dsw-alias-state-warn-primary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-project-row-wrap { display: flex; align-items: stretch; gap: 6px; min-width: 0; }',
+      '.rl-project-row-wrap > .rl-project-row { flex: 1 1 auto; min-width: 0; }',
+      '.rl-project-delete { box-sizing: border-box; flex: none; width: 32px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 14px; line-height: 18px; cursor: pointer; }',
+      '.rl-project-delete:hover { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }',
+      '.rl-project-delete:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-project-delete:disabled { opacity: 0.5; cursor: not-allowed; }',
+      '.rl-menu-wrap { position: relative; display: inline-flex; flex: none; }',
+      '.rl-topbar-menu-open { overflow: visible; z-index: 30; }',
+      '.rl-topbar-menu-open .rl-menu { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28); }',
+      '.rl-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 12; display: flex; flex-direction: column; gap: 2px; min-width: 140px; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-menu-item { box-sizing: border-box; display: flex; align-items: center; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 18px; text-align: left; cursor: pointer; white-space: nowrap; }',
+      '.rl-menu-item:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-menu-item-danger { color: var(--dsw-alias-state-error-primary); }',
+      '.rl-menu-item:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -1px; }',
+      '.rl-delete-option { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; cursor: pointer; }',
+      '.rl-delete-option input { width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-brand-primary); flex: none; }',
+      '.rl-delete-warning { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }',
+      '.rl-node-merge { border-color: var(--dsw-alias-brand-primary); }',
+      '.rl-chip-merge { border: 0.5px solid var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); }',
+      '.rl-chip-usage { font-family: ' + MONO + '; }',
+      '.rl-merge-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-brand-primary); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-merge-title { margin: 0; color: var(--dsw-alias-brand-primary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-merge-conflicts { margin: 0; padding-left: 16px; color: var(--dsw-alias-state-error-primary); font-size: 11.5px; line-height: 17px; overflow-wrap: anywhere; }',
+      '.rl-merge-parent { display: flex; flex-direction: column; gap: 1px; padding: 4px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; }',
+      '.rl-merge-parent-title { color: var(--dsw-alias-label-primary); font-size: 11.5px; line-height: 17px; overflow-wrap: anywhere; }',
+      '.rl-merge-parent-meta { color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 10.5px; line-height: 16px; overflow-wrap: anywhere; }',
+      '.rl-merge-node-list { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow: auto; padding: 2px; }',
+      '.rl-merge-option { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; cursor: pointer; }',
+      '.rl-merge-option:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-merge-option input { width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-brand-primary); flex: none; }',
+      '.rl-merge-option-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }',
+      '.rl-merge-option-id { color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 10.5px; line-height: 15px; }',
+      '.rl-reviewer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 132px auto; gap: 6px; align-items: end; }',
+      '.rl-reviewer-actions { display: flex; align-items: flex-end; }',
+      '.rl-model-option-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr) 118px minmax(0, 1fr) 88px 88px auto; gap: 6px; align-items: end; }',
+      '.rl-settings-checkbox-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }',
+      '.rl-checkbox { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; cursor: pointer; user-select: none; }',
+      '.rl-checkbox input[type=checkbox] { width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-brand-primary); flex: none; cursor: pointer; }',
+      '.rl-model-picker { display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-node-waiting { border-style: dashed; }',
+      '.rl-wait-panel { border-color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-brand-primary)); }',
+      '.rl-wait-hint { margin: 0; }',
+      '.rl-attempts { display: flex; flex-direction: column; gap: 4px; }',
+      '.rl-attempt { display: flex; flex-direction: column; gap: 2px; padding: 5px 7px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
+      '.rl-attempt-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }',
+      '.rl-attempt-index { color: var(--dsw-alias-label-primary); font-size: 11.5px; font-weight: 500; line-height: 17px; }',
+      '.rl-attempt-meta { display: flex; flex-wrap: wrap; gap: 10px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-attempt-error { color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }',
+      '.rl-cluster-body { display: flex; flex-direction: column; gap: 8px; }',
+      '.rl-cluster-line { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 17px; overflow-wrap: anywhere; }',
+      '.rl-cluster-mono { font-family: ' + MONO + '; color: var(--dsw-alias-label-primary); }',
+      '.rl-cluster-card { display: flex; flex-direction: column; gap: 1px; padding: 5px 7px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
+      '.rl-device-list { display: flex; flex-direction: column; gap: 3px; margin-top: 3px; }',
+      '.rl-device-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 4px 7px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
+      '.rl-device-row .rl-device-id { color: var(--dsw-alias-label-primary); font-family: ' + MONO + '; overflow-wrap: anywhere; }',
+      '.rl-device-row .rl-device-model { color: var(--dsw-alias-label-primary); font-weight: 510; }',
+      '.rl-device-row .rl-device-memory { margin-left: auto; white-space: nowrap; }',
+      '.rl-cluster-config { display: flex; flex-direction: column; gap: 10px; }',
+      '.rl-page-head .rl-btn { flex: none; }',
+      '.rl-config-section { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
+      '.rl-config-section-title { margin: 0; color: var(--dsw-alias-label-primary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }',
+      '.rl-config-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }',
+      '.rl-config-check-row { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; }',
+      '.rl-config-device-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px auto; gap: 6px; align-items: end; }',
+      '.rl-config-status { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-config-warning { margin: 0; padding-left: 16px; color: var(--dsw-alias-state-error-primary); font-size: 11.5px; line-height: 17px; overflow-wrap: anywhere; }',
+      '.rl-config-success { margin: 0; color: var(--dsw-alias-state-success-primary); font-size: 12px; line-height: 18px; }',
+      '.rl-config-token-row { display: flex; align-items: flex-end; gap: 8px; }',
+      '.rl-config-token-row > .rl-field { flex: 1 1 auto; min-width: 0; }',
+      '.rl-config-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }',
+      '.rl-config-actions-meta { margin-left: auto; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-config-machine { background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-config-machine-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
+      '.rl-node-fleet { box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary); }',
+      '.rl-fleet-panel { border-color: var(--dsw-alias-brand-primary); }',
+      '.rl-native-attempt { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }',
+      '.rl-push-result { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-state-success-primary); border-radius: 8px; }',
+      '.rl-push-result-title { margin: 0; color: var(--dsw-alias-state-success-primary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-push-stdout { margin: 0; max-height: 160px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-family: ' + MONO + '; font-size: 11px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '@media (max-width: 1180px) { .rl-workspace-grid { grid-template-columns: 210px minmax(0, 1fr) 300px; } }',
+      '@media (max-width: 980px) { .rl-workspace-grid { grid-template-columns: minmax(0, 1fr) minmax(250px, 30vw); } .rl-rail { display: none; } }',
+      '@media (max-width: 760px) { .rl-workspace-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(170px, 42vh); overflow: auto; } .rl-inspector { grid-column: 1; grid-row: 2; max-height: 42vh; border-left: 0; border-top: 0.5px solid var(--dsw-alias-border-l2); } .rl-canvas { min-height: 260px; } .rl-copilot-native-layer { padding: 8px; } .rl-copilot-native { width: calc(100vw - 16px); max-width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: calc(100vh - 16px); border-radius: 0; } .rl-copilot-native-head { padding: 8px 10px; } .rl-copilot-native-hint { flex: 1 1 100%; margin-left: 0; white-space: normal; } }',
+      '@media (max-width: 1720px) { .rl-topbar-branch { display: none; } }',
+            '@media (max-width: 640px) { .rl-settings-model-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-settings-model-role { grid-column: 1 / -1; padding: 0; } .rl-reviewer-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-model-option-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-config-device-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rl-config-grid, .rl-config-grid-3 { grid-template-columns: minmax(0, 1fr); } .rl-reviewer-row .rl-reviewer-actions, .rl-model-option-row > :last-child { grid-column: 1 / -1; } .rl-drawer { width: 100%; min-width: 0; } .rl-modal, .rl-modal-wide, .rl-modal-narrow { width: 100%; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); } .rl-modal-body { padding: 10px 12px; } .rl-modal-head, .rl-modal-foot { padding: 10px 12px; } .rl-log-row, .rl-log-row-btn { grid-template-columns: 46px 62px minmax(0, 1fr); gap: 6px; font-size: 11px; } .rl-topbar { height: 42px; padding: 0 8px; } .rl-topbar-tabs { padding: 0 8px; } .rl-workspace-grid { grid-template-rows: minmax(0, 1fr) minmax(190px, 46vh); } .rl-inspector { max-height: 46vh; } }',
+      '@media (max-width: 420px) { .rl-settings-model-row, .rl-reviewer-row, .rl-model-option-row, .rl-config-device-row { grid-template-columns: minmax(0, 1fr); } .rl-reviewer-row .rl-reviewer-actions, .rl-model-option-row > :last-child { grid-column: auto; } .rl-node-actions { opacity: 1; } .rl-canvas-hint { display: none; } }',
+      '.rl-guide-layer { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: clamp(8px, 2vw, 24px); pointer-events: none; }',
+      '.rl-guide-backdrop { position: fixed; inset: 0; z-index: 89; background: var(--dsw-alias-bg-mask-2, transparent); pointer-events: auto; }',
+      '.rl-guide-card { position: relative; z-index: 90; box-sizing: border-box; display: flex; flex-direction: column; width: min(1440px, 100%); height: min(900px, 100%); max-height: 100%; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 16px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 20px; pointer-events: auto; }',
+      '.rl-guide-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 10px 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-guide-eyebrow { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
+      '.rl-guide-count { margin-left: auto; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; font-variant-numeric: tabular-nums; }',
+      '.rl-guide-body { display: grid; grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr); gap: clamp(12px, 2.4vw, 28px); flex: 1 1 auto; min-height: 0; padding: clamp(14px, 2.4vw, 28px); overflow: auto; }',
+      '.rl-guide-text { display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow: auto; animation: rlGuideRise 0.35s ease both; }',
+      '.rl-guide-kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }',
+      '.rl-guide-benefit { display: inline-flex; align-items: center; padding: 2px 10px; border: 0.5px solid var(--dsw-alias-brand-primary); border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-brand-primary); font-size: 11.5px; line-height: 18px; }',
+      '.rl-guide-chip { align-self: flex-start; padding: 2px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-brand-primary); font-size: 11.5px; line-height: 18px; }',
+      '.rl-guide-page-title { margin: 0; max-width: 34em; font-size: clamp(19px, 1.8vw, 26px); font-weight: 500; line-height: 1.25; letter-spacing: -0.01em; }',
+      '.rl-guide-lead { margin: 0; max-width: 38em; color: var(--dsw-alias-label-secondary); font-size: 13.5px; line-height: 1.65; }',
+      '.rl-guide-points { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 0; padding: 0; list-style: none; }',
+      '.rl-guide-points li { position: relative; padding-left: 18px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }',
+      '.rl-guide-points li::before { content: ""; position: absolute; left: 3px; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: var(--dsw-alias-brand-primary); }',
+      '.rl-guide-visual { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; padding: clamp(6px, 1.4vw, 16px); border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--dsw-alias-bg-layer-2); animation: rlGuideRise 0.45s ease both; }',
+      '.rl-guide-svg { display: block; width: 100%; height: auto; max-height: min(58vh, 500px); }',
+      '.rl-guide-foot { display: flex; align-items: center; gap: 12px; flex: none; flex-wrap: wrap; padding: 10px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-guide-dots { display: flex; align-items: center; gap: 4px; }',
+      '.rl-guide-dot { width: 10px; height: 10px; padding: 0; border: 0; border-radius: 50%; background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2)); cursor: pointer; }',
+      '.rl-guide-dot-active { background: var(--dsw-alias-brand-primary); transform: scale(1.2); }',
+      '.rl-guide-dot:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }',
+      '.rl-guide-swipe { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 18px; }',
+      '.rl-guide-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }',
+      '.rl-guide-box { fill: var(--dsw-alias-bg-layer-2); stroke: var(--dsw-alias-border-l2); stroke-width: 1; }',
+      '.rl-guide-box-accent { fill: var(--dsw-alias-brand-primary); fill-opacity: 0.14; stroke: var(--dsw-alias-brand-primary); }',
+      '.rl-guide-label { fill: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12px; font-weight: 500; }',
+      '.rl-guide-sub { fill: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 10.5px; }',
+      '.rl-guide-line { fill: none; stroke: var(--dsw-alias-label-tertiary); stroke-width: 1.4; opacity: 0.75; }',
+      '.rl-guide-flow { stroke-dasharray: 5 7; animation: rlGuideDash 1.6s linear infinite; }',
+      '.rl-guide-token { fill: var(--dsw-alias-brand-primary); }',
+      '.rl-guide-token-success { fill: var(--dsw-alias-state-success-primary); }',
+      '.rl-guide-track { fill: var(--dsw-alias-bg-layer-2); stroke: var(--dsw-alias-border-l2); stroke-width: 0.5; }',
+      '.rl-guide-progress { fill: var(--dsw-alias-brand-primary); transform-box: fill-box; transform-origin: left center; animation: rlGuideProgress 3.2s ease-in-out infinite alternate; }',
+      '.rl-guide-clock { fill: var(--dsw-alias-bg-layer-2); stroke: var(--dsw-alias-brand-primary); stroke-width: 2; }',
+      '.rl-guide-clock-hand { stroke: var(--dsw-alias-brand-primary); stroke-width: 2; transform-box: fill-box; transform-origin: bottom center; animation: rlGuideSpin 4s linear infinite; }',
+      '.rl-guide-center { fill: var(--dsw-alias-brand-primary); fill-opacity: 0.12; stroke: var(--dsw-alias-brand-primary); stroke-width: 1; stroke-dasharray: 4 4; }',
+      '.rl-guide-rise { animation: rlGuideRise 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) both; transform-box: fill-box; transform-origin: center; }',
+      '.rl-guide-float { animation: rlGuideFloat 3.6s ease-in-out infinite; }',
+      '.rl-guide-breathe { animation: rlGuideBreathe 2.4s ease-in-out infinite; }',
+      '.rl-guide-emit { animation: rlGuideEmit 2.8s ease-in-out infinite; }',
+      '.rl-guide-seq { animation: rlGuideSeq 4.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }',
+      '.rl-guide-orbit { animation: rlGuideOrbit 12s linear infinite; transform-box: view-box; }',
+      '.rl-guide-arch-zone { fill: var(--dsw-alias-bg-layer-2); fill-opacity: 0.5; stroke: var(--dsw-alias-border-l2); stroke-width: 0.8; stroke-dasharray: 4 5; }',
+      '.rl-guide-arch-zone-label { fill: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }',
+      '.rl-guide-arch-packet { fill: var(--dsw-alias-brand-primary); animation: rlGuideSeq 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }',
+      '.rl-guide-motion-dot { fill: var(--dsw-alias-brand-primary); filter: drop-shadow(0 0 3px var(--dsw-alias-brand-primary)); }',
+      '.rl-guide-orbit-ring { fill: none; stroke: var(--dsw-alias-brand-primary); stroke-width: 1; stroke-dasharray: 5 7; opacity: 0.45; animation: rlGuideOrbit 18s linear infinite; transform-box: view-box; }',
+      '.rl-guide-scan { fill: var(--dsw-alias-brand-primary); fill-opacity: 0.18; animation: rlGuideScanX 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }',
+      '.rl-guide-queue-dot { fill: var(--dsw-alias-brand-primary); animation: rlGuideQueueX 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }',
+      '.rl-guide-fade { opacity: 0.75; }',
+      '.rl-guide-pulse { animation: rlGuidePulse 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }',
+      '@keyframes rlGuideDash { to { stroke-dashoffset: -24; } }',
+      '@keyframes rlGuideRise { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }',
+      '@keyframes rlGuideFade { from { opacity: 0; } to { opacity: 0.75; } }',
+      '@keyframes rlGuidePulse { 0%, 100% { opacity: 0.55; transform: scale(0.96); } 50% { opacity: 1; transform: scale(1.06); } }',
+      '@keyframes rlGuideProgress { from { transform: scaleX(0.18); } to { transform: scaleX(1); } }',
+      '@keyframes rlGuideSpin { to { transform: rotate(360deg); } }',
+      '@keyframes rlGuideFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }',
+      '@keyframes rlGuideBreathe { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }',
+      '@keyframes rlGuideEmit { 0%, 8% { opacity: 0; transform: translateY(8px); } 28%, 78% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-7px); } }',
+      '@keyframes rlGuideSeq { 0%, 12% { opacity: 0.2; transform: scale(0.82); } 30%, 72% { opacity: 1; transform: scale(1); } 100% { opacity: 0.2; transform: scale(0.82); } }',
+      '@keyframes rlGuideOrbit { to { transform: rotate(360deg); } }',
+      '@keyframes rlGuideScanX { 0%, 12% { opacity: 0; transform: translateX(-60px); } 30%, 70% { opacity: 1; } 100% { opacity: 0; transform: translateX(60px); } }',
+      '@keyframes rlGuideQueueX { 0% { opacity: 0; transform: translateX(-10px); } 20%, 78% { opacity: 1; } 100% { opacity: 0; transform: translateX(52px); } }',
+      '.rl-arch-walk { display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; min-height: 0; }',
+      '.rl-arch-stage { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 0; overflow: hidden; }',
+      '.rl-arch-svg { display: block; width: 100%; height: auto; max-height: 100%; }',
+      '.rl-arch-step-panel { display: flex; flex-direction: column; gap: 5px; flex: none; padding: 7px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 9px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-arch-step-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }',
+      '.rl-arch-step-index { flex: none; color: var(--dsw-alias-brand-primary); font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }',
+      '.rl-arch-step-title { min-width: 0; color: var(--dsw-alias-label-primary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-arch-step-actions { display: flex; gap: 5px; margin-left: auto; flex-wrap: wrap; }',
+      '.rl-arch-step-desc { max-height: 4.8em; margin: 0; overflow: auto; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.55; }',
+      '.rl-arch-step-dots { display: flex; gap: 4px; align-items: center; }',
+      '.rl-arch-step-dots .rl-guide-dot { width: 7px; height: 7px; }',
+      '.rl-arch-zone { fill: var(--dsw-alias-bg-layer-2); fill-opacity: 0.45; stroke: var(--dsw-alias-border-l2); stroke-width: 0.8; stroke-dasharray: 4 5; }',
+      '.rl-arch-zone-label { fill: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; }',
+      '.rl-arch-node { stroke-width: 1; transition: opacity 180ms ease, stroke 180ms ease, fill 180ms ease; }',
+      '.rl-arch-node-dim { fill: var(--dsw-alias-bg-layer-2); stroke: var(--dsw-alias-border-l2); opacity: 0.38; }',
+      '.rl-arch-node-active { fill: var(--dsw-alias-brand-primary); fill-opacity: 0.16; stroke: var(--dsw-alias-brand-primary); stroke-width: 1.4; opacity: 1; }',
+      '.rl-arch-node-label { fill: var(--dsw-alias-label-primary); font-family: inherit; font-size: 10.5px; font-weight: 500; }',
+      '.rl-arch-node-sub { fill: var(--dsw-alias-label-tertiary); font-family: inherit; font-size: 8.5px; }',
+      '.rl-arch-active-dot { fill: var(--dsw-alias-brand-primary); animation: rlGuidePulse 2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }',
+      '.rl-arch-link { fill: none; stroke: var(--dsw-alias-border-l2); stroke-width: 1; opacity: 0.3; }',
+      '.rl-arch-link-active { stroke: var(--dsw-alias-brand-primary); stroke-width: 1.8; opacity: 1; stroke-dasharray: 5 5; animation: rlGuideDash 1.1s linear infinite; }',
+      '.rl-guide-body-arch { grid-template-columns: minmax(240px, 0.55fr) minmax(0, 1.45fr); }',
+      '.rl-guide-visual-arch { align-items: stretch; padding: 8px; }',
+      '.rl-guide-visual-arch .rl-arch-svg { max-height: min(48vh, 440px); }',
+      '.rl-guide-body-demo { grid-template-columns: minmax(220px, 0.5fr) minmax(0, 1.5fr); }',
+      '.rl-guide-visual-demo { align-items: stretch; padding: 8px; overflow: hidden; }',
+      '.rl-demo-walk { display: flex; flex-direction: column; gap: 7px; width: 100%; height: 100%; min-height: 0; }',
+      '.rl-demo-shell { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 300px; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-base); }',
+      '.rl-demo-topbar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; flex: none; padding: 6px 9px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-demo-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); font-size: 11.5px; font-weight: 500; }',
+      '.rl-demo-mock { flex: none; padding: 1px 6px; border: 0.5px dashed var(--dsw-alias-border-l2); border-radius: 999px; color: var(--dsw-alias-label-tertiary); font-size: 9.5px; }',
+      '.rl-demo-mode { flex: none; padding: 1px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; color: var(--dsw-alias-label-secondary); font-size: 9.5px; }',
+      '.rl-demo-mode-auto { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); }',
+      '.rl-demo-running { color: var(--dsw-alias-state-success-primary); font-size: 10px; font-variant-numeric: tabular-nums; }',
+      '.rl-demo-top-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; }',
+      '.rl-demo-main { position: relative; display: grid; grid-template-columns: 108px minmax(0, 1fr) 170px; flex: 1 1 auto; min-height: 0; }',
+      '.rl-demo-rail { display: flex; flex-direction: column; gap: 3px; min-height: 0; padding: 6px; overflow: auto; border-right: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-demo-rail-head { padding: 2px 4px; color: var(--dsw-alias-label-tertiary); font-size: 9px; line-height: 14px; }',
+      '.rl-demo-rail-row { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 4px 5px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 10px; line-height: 15px; text-align: left; cursor: pointer; }',
+      '.rl-demo-rail-row:hover, .rl-demo-rail-row-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }',
+      '.rl-demo-rail-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--dsw-alias-label-tertiary); }',
+      '.rl-demo-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--dsw-alias-bg-base); }',
+      '.rl-demo-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }',
+      '.rl-demo-edge { fill: none; stroke: var(--dsw-alias-border-l2); stroke-width: 1; opacity: 0.5; vector-effect: non-scaling-stroke; }',
+      '.rl-demo-node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; width: clamp(70px, 14%, 96px); transform: translate(-50%, -50%); padding: 5px 7px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; text-align: left; cursor: pointer; animation: rlDemoPop 0.35s ease both; }',
+      '.rl-demo-node:hover, .rl-demo-node-selected { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-demo-node-planned { border-style: dashed; }',
+      '.rl-demo-node-running { border-color: var(--dsw-alias-brand-primary); }',
+      '.rl-demo-node-completed { border-color: var(--dsw-alias-state-success-primary); }',
+      '.rl-demo-node-proposed { border-style: dashed; border-color: var(--dsw-alias-state-warn-primary); }',
+      '.rl-demo-node-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 500; line-height: 15px; }',
+      '.rl-demo-node-status { color: var(--dsw-alias-label-tertiary); font-size: 8.5px; line-height: 13px; }',
+      '.rl-demo-node-running .rl-demo-node-status { color: var(--dsw-alias-brand-primary); }',
+      '.rl-demo-node-completed .rl-demo-node-status { color: var(--dsw-alias-state-success-primary); }',
+      '.rl-demo-rail-dot.rl-demo-node-running { background: var(--dsw-alias-brand-primary); box-shadow: 0 0 0 3px var(--dsw-alias-bg-layer-2); }',
+      '.rl-demo-rail-dot.rl-demo-node-completed { background: var(--dsw-alias-state-success-primary); }',
+      '.rl-demo-inspector { display: flex; flex-direction: column; gap: 5px; min-height: 0; padding: 7px; overflow: auto; border-left: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-demo-panel-title { color: var(--dsw-alias-label-tertiary); font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; }',
+      '.rl-demo-inspector-title { color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; }',
+      '.rl-demo-info-row { display: flex; flex-direction: column; gap: 1px; padding-top: 4px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-demo-info-key { color: var(--dsw-alias-label-tertiary); font-size: 9px; }',
+      '.rl-demo-info-value { color: var(--dsw-alias-label-secondary); font-size: 9.5px; overflow-wrap: anywhere; }',
+      '.rl-demo-log { display: flex; align-items: center; gap: 10px; flex: none; min-height: 28px; padding: 4px 9px; overflow: auto; border-top: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); white-space: nowrap; }',
+      '.rl-demo-log-head { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 9px; text-transform: uppercase; }',
+      '.rl-demo-log-row { display: inline-flex; align-items: baseline; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 9.5px; }',
+      '.rl-demo-log-time { color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; }',
+      '.rl-demo-trace { position: absolute; right: 8px; top: 8px; bottom: 8px; z-index: 4; display: flex; flex-direction: column; gap: 6px; width: min(270px, 58%); padding: 8px; overflow: auto; border: 0.5px solid var(--dsw-alias-brand-primary); border-radius: 9px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-demo-trace-head { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-primary); font-size: 10.5px; }',
+      '.rl-demo-trace-close { margin-left: auto; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }',
+      '.rl-demo-trace-line { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 9.5px; line-height: 1.45; }',
+      '.rl-demo-trace-mono { font-family: ' + MONO + '; overflow-wrap: anywhere; }',
+      '.rl-demo-step-panel { display: flex; flex-direction: column; gap: 4px; flex: none; padding: 6px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 9px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-demo-step-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }',
+      '.rl-demo-step-index { color: var(--dsw-alias-brand-primary); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }',
+      '.rl-demo-step-title { min-width: 0; color: var(--dsw-alias-label-primary); font-size: 11.5px; font-weight: 500; line-height: 17px; }',
+      '.rl-demo-step-actions { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }',
+      '.rl-demo-step-desc { max-height: 3.2em; margin: 0; overflow: auto; color: var(--dsw-alias-label-secondary); font-size: 10.5px; line-height: 1.55; }',
+      '@keyframes rlDemoPop { from { opacity: 0; transform: translate(-50%, -50%) scale(0.86); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }',
+      '@media (max-width: 1100px) { .rl-demo-main { grid-template-columns: 92px minmax(0, 1fr) 150px; } }',
+      '@media (max-width: 820px) { .rl-guide-body-demo { grid-template-columns: minmax(0, 1fr); } .rl-demo-main { grid-template-columns: minmax(0, 1fr); } .rl-demo-rail, .rl-demo-inspector { display: none; } .rl-demo-canvas { min-height: 270px; } .rl-demo-trace { width: min(300px, 80%); } .rl-demo-log { flex-wrap: wrap; } }',
+      '@media (max-width: 820px) { .rl-guide-card { height: calc(100dvh - 16px); max-height: calc(100vh - 16px); } .rl-guide-body { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 10px 12px; overflow: auto; } .rl-guide-visual { order: -1; min-height: 190px; } .rl-guide-svg { max-height: 32vh; } .rl-guide-text { overflow: visible; } .rl-guide-page-title { font-size: 19px; } .rl-guide-swipe { display: none; } .rl-guide-foot { padding: 8px 12px; } }',
+      '@media (max-width: 520px) { .rl-guide-layer { padding: 6px; } .rl-guide-card { height: calc(100dvh - 12px); border-radius: 10px; } .rl-guide-head { padding: 8px 10px; } .rl-guide-count { display: none; } .rl-guide-visual { min-height: 160px; } .rl-guide-actions { width: 100%; justify-content: flex-end; } }',
+      '@media (prefers-reduced-motion: reduce) { .rl-spinner { animation: none; } .rl-dot-running { animation: none; } .rl-node { transition: none; } .rl-node-actions { transition: none; } }',
+      '.rl-trace-page { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; padding: 12px 16px 16px; overflow: hidden; }',
+      '.rl-trace-head { display: flex; align-items: flex-start; gap: 12px; flex: none; }',
+      '.rl-trace-head > div { min-width: 0; flex: 1 1 auto; }',
+      '.rl-trace-openbar { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; }',
+      '.rl-trace-recent { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: wrap; }',
+      '.rl-trace-recent-item { cursor: pointer; }',
+      '.rl-trace-recent-active { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); }',
+      '.rl-trace-openbar .rl-input { width: clamp(220px, 38vw, 520px); }',
+      '.rl-trace-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }',
+      '.rl-trace-sep { color: var(--dsw-alias-label-tertiary); }',
+      '.rl-trace-picker { display: flex; flex-direction: column; gap: 6px; flex: none; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-trace-picker-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }',
+      '.rl-trace-node-select { max-width: min(420px, 46vw); }',
+      '.rl-trace-candidates { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow: auto; }',
+      '.rl-trace-candidate { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 11.5px; color: var(--dsw-alias-label-secondary); cursor: pointer; }',
+      '.rl-trace-candidate:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-trace-candidate-on { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }',
+      '.rl-trace-candidate-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--dsw-alias-font-mono, monospace); }',
+      '.rl-trace-candidate-actions, .rl-node-traces-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
+      '.rl-node-traces-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }',
+      '.rl-trace-compare { display: flex; flex-direction: column; gap: 8px; flex: none; padding: 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-trace-compare-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }',
+      '.rl-trace-compare-totals { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
+      '.rl-trace-compare-table-wrap { max-height: 320px; overflow: auto; }',
+      '.rl-trace-compare-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }',
+      '.rl-trace-compare-table th, .rl-trace-compare-table td { padding: 4px 8px; text-align: right; border-bottom: 0.5px solid var(--dsw-alias-border-l2); white-space: nowrap; }',
+      '.rl-trace-compare-table th:first-child, .rl-trace-compare-table td:first-child { text-align: left; }',
+      '.rl-trace-compare-name { max-width: 420px; overflow: hidden; text-overflow: ellipsis; font-family: var(--dsw-alias-font-mono, monospace); }',
+      '.rl-trace-compare-fast { color: var(--dsw-alias-label-primary); font-weight: 600; }',
+      '.rl-trace-summary { display: flex; align-items: baseline; gap: 10px; flex: none; flex-wrap: wrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }',
+      '.rl-trace-summary strong { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600; }',
+      '.rl-trace-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 30vw, 380px); gap: 12px; flex: 1 1 auto; min-height: 0; }',
+      '.rl-trace-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }',
+      '.rl-trace-timeline-wrap { display: flex; flex-direction: column; gap: 6px; flex: 0 1 46%; min-height: 150px; overflow: hidden; }',
+      '.rl-trace-stage { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }',
+      '.rl-trace-stagebar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }',
+      '.rl-trace-stagebar-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }',
+      '.rl-trace-frame-wrap { position: relative; flex: 1 1 auto; min-height: 320px; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-trace-frame { display: block; width: 100%; height: 100%; min-height: 320px; border: 0; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-trace-frame-fallback { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-trace-rail { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-trace-rail-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none; padding: 8px 10px 4px; }',
+      '.rl-trace-rail-head .rl-input { width: 100%; }',
+      '.rl-trace-klist { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 6px 8px; }',
+      '.rl-trace-krow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 11.5px; text-align: left; cursor: pointer; }',
+      '.rl-trace-krow:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-trace-krow-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }',
+      '.rl-trace-kmeta { flex: none; color: var(--dsw-alias-label-tertiary); font-variant-numeric: tabular-nums; font-size: 10.5px; }',
+      '.rl-trace-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none; }',
+      '.rl-trace-chip { padding: 1px 7px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; color: var(--dsw-alias-label-secondary); font-size: 10.5px; white-space: nowrap; }',
+      '.rl-trace-canvas { flex: 1 1 auto; min-height: 0; overflow: auto; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-trace-canvas-inner { position: relative; padding: 4px 0; }',
+      '.rl-trace-lane { display: flex; align-items: center; gap: 6px; padding: 1px 6px; box-sizing: border-box; }',
+      '.rl-trace-lane-label { flex: none; width: 86px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-size: 10px; font-family: ' + MONO + '; }',
+      '.rl-trace-lane-track { position: relative; flex: 1 1 auto; height: 18px; border-radius: 4px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-trace-span { position: absolute; top: 2px; height: 14px; padding: 0; border: 0; border-radius: 3px; background: var(--dsw-alias-brand-primary); opacity: 0.62; cursor: pointer; }',
+      '.rl-trace-span:hover { opacity: 0.9; }',
+      '.rl-trace-span-selected { opacity: 1; box-shadow: 0 0 0 1px var(--dsw-alias-label-primary); }',
+      '.rl-trace-span:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-trace-table-wrap { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; overflow: hidden; }',
+      '.rl-trace-table-head { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; }',
+      '.rl-trace-table-head .rl-input { width: clamp(160px, 24vw, 320px); }',
+      '.rl-trace-table { flex: 1 1 auto; min-height: 0; overflow: auto; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-trace-row { display: grid; grid-template-columns: minmax(0, 1fr) 60px 92px 92px 56px; gap: 8px; align-items: center; width: 100%; padding: 5px 10px; border: 0; border-bottom: 0.5px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font-size: 11.5px; text-align: left; font-variant-numeric: tabular-nums; }',
+      'button.rl-trace-row { cursor: pointer; }',
+      'button.rl-trace-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-trace-row-head { color: var(--dsw-alias-label-tertiary); font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }',
+      '.rl-trace-row-selected { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }',
+      '.rl-trace-kname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ' + MONO + '; font-size: 11px; }',
+      '.rl-trace-detail { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; }',
+      '.rl-trace-stack { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: 18px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; overflow-wrap: anywhere; }',
+      '.rl-trace-neighbours { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 0; }',
+      '.rl-trace-actions { display: flex; flex-wrap: wrap; gap: 6px; }',
+      '.rl-trace-actions .rl-btn { font-size: 11.5px; }',
+      '.rl-trace-ask { display: flex; align-items: center; gap: 6px; margin-top: 6px; }',
+      '.rl-trace-ask .rl-input { flex: 1 1 auto; }',
+      '.rl-trace-chat { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 0.5px solid var(--dsw-alias-border-l1); }',
+      '.rl-trace-chat-row { display: flex; gap: 6px; font-size: 11.5px; line-height: 16px; }',
+      '.rl-trace-chat-text { min-width: 0; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }',
+      '.rl-trace-chat-user .rl-trace-chat-text { color: var(--dsw-alias-label-primary); }',
+      '.rl-trace-chat-role { flex: none; }',
+      '.rl-error-diagnostic { margin-top: 4px; font-size: 11px; color: var(--dsw-alias-label-secondary); }',
+      '.rl-error-diagnostic summary { cursor: pointer; user-select: none; color: var(--dsw-alias-label-tertiary); }',
+      '.rl-error-diagnostic code { display: block; margin-top: 4px; padding: 4px 6px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); overflow-wrap: anywhere; white-space: pre-wrap; }',
+      '.rl-node-gpujob { border-style: dashed; }',
+      '.rl-gpumode-scope { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }',
+      '@media (max-width: 1100px) { .rl-trace-grid { grid-template-columns: minmax(0, 1fr); } .rl-trace-detail { max-height: 320px; } }',
+    ].join('\n');
+    // #endregion
+
+    /**
+     * Component-scoped CSS. `rl-` is this plugin's class prefix; the sheet is
+     * emitted from inside the panel and removed with it. Chrome colors use only
+     * `--dsw-alias-*` theme tokens; geometry stays literal.
+     */
+    const STYLE_TEXT_OURS = [
+      '.rl-landing { box-sizing: border-box; height: 100%; width: 100%; overflow: auto; padding: 28px clamp(20px, 3.5vw, 44px) 48px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 20px; }',
+      '.rl-page-head { box-sizing: border-box; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; width: 100%; max-width: 1280px; margin: 0 auto; }',
+      '.rl-page-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }',
+      '.rl-page-title { margin: 0; font-size: 20px; font-weight: 500; line-height: 28px; }',
+      '.rl-page-subtitle { margin: 0; max-width: 760px; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
+      '.rl-badge { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 18px; white-space: nowrap; flex: none; }',
+      '.rl-badge-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--dsw-alias-brand-primary); flex: none; }',
+      '.rl-landing-list { width: 100%; max-width: 1280px; margin: 20px auto 0; container: rl-project-list / inline-size; }',
+      '.rl-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-left: auto; }',
+      '.rl-card.rl-card-embedded { border: 0; background: transparent; padding: 0; }',
+      '.rl-card { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }',
+      '.rl-card-title { margin: 0; font-size: 14px; font-weight: 500; line-height: 22px; }',
+      '.rl-card-meta { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 18px; white-space: nowrap; }',
+      '.rl-chip { box-sizing: border-box; display: inline-flex; align-items: center; max-width: 100%; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.rl-chip-mono { font-family: ' + MONO + '; }',
+      '.rl-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; flex: none; }',
+      '.rl-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-btn:disabled { opacity: 0.5; cursor: not-allowed; }',
+      '.rl-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-btn-primary { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary-inverted, var(--dsw-alias-bg-base)); }',
+      '.rl-btn-primary:hover:not(:disabled) { background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); opacity: 0.92; }',
+      '.rl-btn-ghost { border-color: transparent; }',
+      '.rl-btn-ghost:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-btn-sm { height: 24px; padding: 0 9px; font-size: 11.5px; }',
+      '.rl-input, .rl-textarea, .rl-select { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; line-height: 18px; outline: none; }',
+      '.rl-input:focus, .rl-textarea:focus, .rl-select:focus { border-color: var(--dsw-alias-brand-primary); box-shadow: inset 0 0 0 0.5px var(--dsw-alias-brand-primary); }',
+      '.rl-input:disabled, .rl-textarea:disabled, .rl-select:disabled { opacity: 0.6; cursor: not-allowed; }',
+      '.rl-textarea { min-height: 76px; line-height: 20px; resize: vertical; }',
+      '.rl-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }',
+      '.rl-label { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
+      '.rl-hint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-error-text { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }',
+      '.rl-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }',
+      '.rl-device-policy { display: grid; gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--dsw-alias-border-l1); }',
+      '.rl-device-policy .rl-btn { justify-self: start; }',
+      '.rl-execution-choice { display: flex; align-items: flex-start; gap: 8px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); padding: 10px; cursor: pointer; min-width: 0; }',
+      '.rl-execution-choice[data-selected="true"] { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-execution-choice input { margin: 3px 0 0; accent-color: var(--dsw-alias-brand-primary); flex: none; }',
+      '.rl-execution-choice .rl-hint { display: block; margin: 4px 0 0; }',
+      '.rl-cleanup-report { flex: none; max-height: 35vh; overflow: auto; padding: 12px 16px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size: 13px; overflow-wrap: anywhere; }',
+      '.rl-cleanup-report p { margin: 4px 0; white-space: pre-wrap; }',
+      '.rl-form-row { display: flex; align-items: flex-end; gap: 8px; }',
+      '.rl-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }',
+      '.rl-files-actions { display: flex; margin: 8px 0; }',
+      '.rl-files-button { flex: 1 1 auto; width: 100%; height: auto; min-height: 28px; padding: 5px 10px; white-space: normal; line-height: 18px; }',
+      '.rl-file-download { white-space: nowrap; }',
+      '.rl-execution-events { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; margin-top: 8px; padding: 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-execution-event { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 6px; align-items: start; padding: 4px 6px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }',
+      '.rl-execution-event:last-child { border-bottom: 0; }',
+      '.rl-execution-seq { color: var(--dsw-alias-label-tertiary); font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; }',
+      '.rl-execution-type { color: var(--dsw-alias-label-secondary); font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }',
+      '.rl-execution-text { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--dsw-alias-label-primary); font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; }',
+      '.rl-workspace-shell { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }',
+      '.rl-dash-overlay { position: fixed; z-index: 80; inset: 0; padding: 18px; background: color-mix(in srgb, #080a0e 72%, transparent); -webkit-backdrop-filter: blur(18px) saturate(1.1); backdrop-filter: blur(18px) saturate(1.1); }',
+      '.rl-dash-window { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; border: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2) 78%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 72%, transparent); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.36); overflow: hidden; }',
+      '.rl-dash-head { display: flex; align-items: center; gap: 10px; flex: none; min-height: 44px; padding: 8px 12px; border-bottom: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2) 70%, transparent); background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); }',
+      '.rl-dash-head-title { font-size: 14px; font-weight: 500; color: var(--dsw-alias-label-primary); }',
+      '.rl-dash-badge { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11px; line-height: 18px; border: 1px solid var(--dsw-alias-border-l2); }',
+      '.rl-dash-badge-stale { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-dash-badge-fresh { color: var(--dsw-alias-label-primary); }',
+      '.rl-dash-facts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-dash-facts-label { font-size: 11px; font-weight: 600; }',
+      '.rl-dash-fact { font-size: 11px; color: var(--dsw-alias-label-secondary); }',
+      '.rl-dash-facts-at { margin-left: auto; font-size: 11px; color: var(--dsw-alias-label-secondary); }',
+      '.rl-dash-alert { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warning-primary) 45%, transparent); background: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 10%, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); font-size: 12px; }',
+      '.rl-dash-alert-text { flex: 1 1 auto; min-width: 0; }',
+      '.rl-dash-alert-degraded { color: var(--dsw-alias-state-error-primary); }',
+      '.rl-dash-alert-dismiss { flex: none; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 4px; }',
+      '.rl-dash-commentary-tag { margin-left: 8px; font-size: 10px; font-weight: 400; color: var(--dsw-alias-label-secondary); }',
+      '.rl-dw-source { flex: none; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 16px; border: 1px solid var(--dsw-alias-border-l2); }',
+      '.rl-dw-source-host { color: var(--dsw-alias-label-primary); }',
+      '.rl-dw-source-agent { color: var(--dsw-alias-label-secondary); }',
+      '.rl-dw-degraded { margin: 8px; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }',
+      '.rl-dw-stale { flex: none; font-size: 10px; color: var(--dsw-alias-label-secondary); }',
+      '.rl-dash-head-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-dash-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }',
+      '.rl-dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) 310px; flex: 1 1 auto; min-height: 0; min-width: 0; }',
+      '.rl-dash-canvas { position: relative; min-width: 0; min-height: 260px; overflow: auto; background-image: radial-gradient(color-mix(in srgb, var(--dsw-alias-border-l1) 60%, transparent) 0.5px, transparent 0.5px); background-size: 18px 18px; }',
+      '.rl-dash-canvas-empty { display: flex; align-items: center; justify-content: center; background-image: none; background: var(--dsw-alias-bg-base); }',
+      '.rl-dash-empty { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: min(560px, calc(100% - 48px)); min-height: 120px; margin: 24px; padding: 24px; border: 1px dashed color-mix(in srgb, var(--dsw-alias-border-l2) 75%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 86%, transparent); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 20px; text-align: center; }',
+      '.rl-dw { position: absolute; display: flex; flex-direction: column; min-width: 0; border: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2) 88%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 82%, transparent); box-shadow: 0 8px 24px rgba(0,0,0,.18); overflow: hidden; }',
+      '.rl-dw-dragging { z-index: 5; box-shadow: 0 18px 46px rgba(0,0,0,.32); opacity: .94; }',
+      '.rl-dw-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 45%, color-mix(in srgb, var(--dsw-alias-label-tertiary) 60%, transparent) 46% 55%, transparent 56% 65%, color-mix(in srgb, var(--dsw-alias-label-tertiary) 60%, transparent) 66% 75%, transparent 76%); }',
+      '.rl-dw-head { display: flex; align-items: center; gap: 6px; flex: none; min-height: 30px; padding: 5px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); cursor: grab; user-select: none; touch-action: none; }',
+      '.rl-dw-head:active { cursor: grabbing; }',
+      '.rl-dw-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--dsw-alias-label-primary); }',
+      '.rl-dw-config { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s ease; flex: none; }',
+      '.rl-dw-head:hover .rl-dw-config, .rl-dw-config:focus-visible { opacity: 1; }',
+      '.rl-dw-config:hover { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); }',
+      '.rl-dw-type { flex: none; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 80%, transparent); color: var(--dsw-alias-label-tertiary); font: 10px/14px ui-monospace, SFMono-Regular, Menlo, monospace; }',
+      '.rl-dw-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 10px; }',
+      '.rl-dw-metric { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-dw-value { font: 600 24px/30px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }',
+      '.rl-dw-ok { color: var(--dsw-alias-state-success-primary, #22c55e); }',
+      '.rl-dw-warn { color: var(--dsw-alias-state-warning-primary, #f59e0b); }',
+      '.rl-dw-error { color: var(--dsw-alias-state-error-primary); }',
+      '.rl-dw-idle { color: var(--dsw-alias-label-secondary); }',
+      '.rl-dw-unit { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-dw-detail, .rl-dw-text { margin: 4px 0 0; color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-dw-list { margin: 0; padding-left: 16px; color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 18px; }',
+      '.rl-dw-chart { display: flex; flex-direction: column; gap: 4px; min-height: 0; }',
+      '.rl-dw-chart svg { width: 100%; height: auto; min-height: 72px; display: block; }',
+      '.rl-dw-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--dsw-alias-label-tertiary); font-size: 10px; line-height: 14px; }',
+      '.rl-dw-legend-item { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-dw-legend-dot { width: 7px; height: 7px; border-radius: 2px; flex: none; display: inline-block; }',
+      '.rl-dw-activity { display: flex; flex-direction: column; gap: 3px; }',
+      '.rl-dw-activity-row { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-dash-chat { display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 10px; border-left: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2) 70%, transparent); background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 68%, transparent); }',
+      '.rl-dash-chat-title { margin: 0; font-size: 13px; color: var(--dsw-alias-label-primary); }',
+      '.rl-dash-chat-list { flex: 1 1 auto; min-height: 80px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px; }',
+      '.rl-dash-msg { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 80%, transparent); }',
+      '.rl-dash-msg-user { border: 0.5px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent); }',
+      '.rl-dash-msg-pending { opacity: .75; border: 0.5px dashed color-mix(in srgb, var(--dsw-alias-border-l2) 90%, transparent); }',
+      '.rl-dash-msg-error { border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, transparent); }',
+      '.rl-dash-msg-role { color: var(--dsw-alias-label-tertiary); font: 10px/14px ui-monospace, SFMono-Regular, Menlo, monospace; }',
+      '.rl-dash-msg-text { color: var(--dsw-alias-label-primary); font-size: 11.5px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-dash-error { margin: 0; padding: 6px 12px; color: var(--dsw-alias-state-error-primary); font-size: 11.5px; }',
+      '.rl-dw-mech-overlay { position: absolute; z-index: 20; inset: 0; display: flex; align-items: center; justify-content: center; padding: 18px; background: color-mix(in srgb, #080a0e 58%, transparent); backdrop-filter: blur(8px); }',
+      '.rl-dw-mech { width: min(620px, 100%); max-height: 82%; overflow: auto; padding: 14px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 20px 60px rgba(0,0,0,.35); }',
+      '.rl-dw-mech-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }',
+      '.rl-dw-mech-title { font-size: 15px; font-weight: 500; color: var(--dsw-alias-label-primary); }',
+      '.rl-dw-mech-subtitle { margin: 12px 0 4px; font-size: 12px; color: var(--dsw-alias-label-secondary); }',
+      '.rl-dw-mech-code { margin: 0; max-height: 180px; overflow: auto; padding: 8px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-dash-window .rl-log { flex: none; max-height: clamp(120px, 20vh, 240px); margin: 0; border: 0; border-top: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2) 70%, transparent); border-radius: 0; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 78%, transparent); }',
+      '@media (max-width: 760px) { .rl-dash-overlay { padding: 6px; } .rl-dash-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(180px, 34vh); } .rl-dash-chat { border-left: 0; border-top: 0.5px solid var(--dsw-alias-border-l2); } .rl-dash-head-hint { display: none; } }',
+      '.rl-form-row > .rl-input { flex: 1 1 auto; }',
+      '.rl-form-row > .rl-input[type=number] { flex: 0 0 96px; }',
+      '.rl-form-row > .rl-btn { flex: none; }',
+      '.rl-repo-info { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-repo-info-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }',
+      '.rl-info-row { display: grid; grid-template-columns: minmax(76px, auto) minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 12px; line-height: 18px; }',
+      '.rl-info-label { color: var(--dsw-alias-label-tertiary); }',
+      '.rl-info-value { min-width: 0; overflow-wrap: anywhere; }',
+      '.rl-mono { font-family: ' + MONO + '; }',
+      '.rl-project-row { box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 10px; border: 0.5px solid transparent; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }',
+      '.rl-project-row:hover { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l2); }',
+      '.rl-project-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-project-main { display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-width: 0; }',
+      '.rl-project-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; }',
+      '.rl-project-id { display: block; color: var(--dsw-alias-label-secondary); font: 11px/15px ' + MONO + '; overflow-wrap: anywhere; }',
+      '.rl-project-title { font-size: 13px; font-weight: 500; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-topbar-name, .rl-topbar-title .rl-project-id { display: block; overflow: hidden; text-overflow: ellipsis; }',
+      '.rl-device-wait { display: block; box-sizing: border-box; min-width: 0; padding: 5px 9px; border-inline-start: 3px solid var(--dsw-alias-state-warning-primary, var(--dsw-alias-brand-primary)); border-radius: 4px; background: color-mix(in srgb, var(--dsw-alias-state-warning-primary, var(--dsw-alias-brand-primary)) 12%, transparent); color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }',
+      '.rl-device-wait strong { font-size: 13px; font-weight: 600; }',
+      '.rl-workspace-device-wait { flex: none; max-height: max(76px, 24vh); overflow: auto; margin: 6px 12px; }',
+      '.rl-queue-device-wait { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--dsw-alias-label-primary); }',
+      '@container rl-project-list (max-width: 560px) { .rl-project-row { flex-direction: column; align-items: stretch; gap: 6px; } .rl-project-row .rl-project-side { flex-direction: row; flex-wrap: wrap; justify-content: space-between; } }',
+      '.rl-project-path { color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-project-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }',
+      '.rl-project-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-project-open { color: var(--dsw-alias-brand-primary); font-size: 11.5px; }',
+      '.rl-project-open { color: var(--dsw-alias-brand-primary); font-size: 11.5px; }',
+      '.rl-loading-row { display: flex; align-items: center; gap: 10px; padding: 8px 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
+      '.rl-empty-state { box-sizing: border-box; padding: 18px 12px; border: 0.5px dashed var(--dsw-alias-border-l2); border-radius: 10px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; text-align: center; }',
+      '.rl-spinner { box-sizing: border-box; flex: none; width: 14px; height: 14px; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-brand-primary); border-radius: 50%; animation: rl-spin 900ms linear infinite; }',
+      '@keyframes rl-spin { to { transform: rotate(360deg); } }',
+      '.rl-workspace { position: relative; box-sizing: border-box; display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 20px; }',
+      '.rl-canvas-replay { position: absolute; z-index: 30; left: 8px; right: 8px; bottom: 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 9px; overflow: hidden; box-shadow: 0 10px 28px rgba(0,0,0,.22); }',
+      '.rl-replay-bar { flex: none; min-height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 88%, transparent); backdrop-filter: blur(10px); color: var(--dsw-alias-label-secondary); font-size: 12px; }',
+      '.rl-replay-label { font-weight: 500; color: var(--dsw-alias-label-primary); white-space: nowrap; }',
+      '.rl-replay-play { width: 28px; height: 24px; padding: 0; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); cursor: pointer; font-size: 11px; }',
+      '.rl-replay-range { flex: 1; min-width: 160px; accent-color: var(--dsw-alias-brand-primary); cursor: pointer; }',
+      '.rl-replay-bound { color: var(--dsw-alias-label-tertiary); font: 10.5px/14px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }',
+      '.rl-replay-now { color: var(--dsw-alias-label-primary); font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }',
+      '.rl-replay-time { min-width: 150px; color: var(--dsw-alias-label-primary); font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }',
+      '.rl-replay-hint { color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; }',
+      '.rl-replay-error { color: var(--dsw-alias-state-error-primary); font-size: 11px; white-space: nowrap; }',
+      '.rl-topbar { position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; height: 42px; padding: 0 12px; overflow: hidden; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-topbar-project { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; }',
+      '.rl-topbar-title { flex: 1 1 auto; margin: 0; max-width: min(32vw, 320px); font-size: 13px; font-weight: 500; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-topbar-branch { flex: none; max-width: 170px; height: 18px; padding: 0 6px; font-size: 10px; line-height: 16px; }',
+      '.rl-topbar-spacer { flex: 1 1 auto; min-width: 0; }',
+      '.rl-topbar-actions { display: flex; align-items: center; gap: 4px; flex: none; min-width: 0; }',
+      '.rl-topbar-auto-actions { display: inline-flex; align-items: center; gap: 2px; }',
+      '.rl-topbar .rl-btn { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; }',
+      '.rl-topbar-mode { flex: none; height: 22px; padding: 1px; }',
+      '.rl-topbar-mode .rl-segment-item { padding: 0 6px; line-height: 18px; }',
+      '.rl-compact-status { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 340px; height: 22px; padding: 0 7px; overflow: hidden; border: 0; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; line-height: 18px; white-space: nowrap; cursor: pointer; }',
+      '.rl-compact-status:hover { color: var(--dsw-alias-label-primary); }',
+      '.rl-compact-status:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }',
+      '.rl-compact-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-success-primary, #2f9e63); }',
+      '.rl-compact-status-paused .rl-compact-dot { background: var(--dsw-alias-state-warning-primary, #c98a12); }',
+      '.rl-compact-status-waiting .rl-compact-dot { background: var(--dsw-alias-state-warning-primary, #c98a12); }',
+      '.rl-compact-status-off .rl-compact-dot { background: var(--dsw-alias-label-tertiary); }',
+      '.rl-compact-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }',
+      '.rl-compact-metric { flex: none; color: var(--dsw-alias-label-tertiary); }',
+      '.rl-compact-metric + .rl-compact-metric { padding-left: 6px; border-left: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-compact-status-wrap { position: relative; display: inline-flex; align-items: center; gap: 2px; flex: none; }',
+      '.rl-copilot-model { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 520px; }',
+      '.rl-copilot-model .rl-select { max-width: 240px; }',
+      '.rl-md { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; font-size: 12px; line-height: 18px; }',
+      '.rl-md-h { margin: 8px 0 2px; font-size: 13px; line-height: 20px; }',
+      '.rl-md-p { margin: 0; color: var(--dsw-alias-label-secondary); }',
+      '.rl-md-li { color: var(--dsw-alias-label-secondary); padding-left: 12px; }',
+      '.rl-md code { font-family: ' + MONO + '; font-size: 11px; background: var(--dsw-alias-bg-layer-2); padding: 0 3px; border-radius: 3px; }',
+      '.rl-lineage-window .rl-node-window-panel { overflow: auto; }',
+      '.rl-compact-running-toggle { width: 20px; height: 22px; padding: 0; }',
+      '.rl-running-menu { position: absolute; top: 26px; right: 0; z-index: 32; min-width: 240px; max-width: 360px; max-height: 320px; overflow: auto; }',
+      '.rl-menu-item-node { display: flex; gap: 6px; align-items: baseline; text-align: left; white-space: nowrap; }',
+      '.rl-running-title { overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-label-tertiary); }',
+      '.rl-topbar-tabs { box-sizing: border-box; display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; height: 30px; padding: 0 12px; overflow: hidden; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-topbar-secondary { display: flex; align-items: center; gap: 2px; flex: none; }',
+      '.rl-topbar-secondary .rl-btn { width: 26px; height: 24px; padding: 0; }',
+      '.rl-segment { display: inline-flex; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
+      '.rl-segment-item { padding: 1px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11.5px; line-height: 18px; cursor: pointer; }',
+      '.rl-segment-item:disabled { opacity: 0.6; cursor: not-allowed; }',
+      '.rl-segment-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }',
+      '.rl-workspace-main { position: relative; display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }',
+      '.rl-workspace-main > .rl-workspace-grid { flex: 1 1 auto; min-width: 0; }',
+      '.rl-project-tabs { box-sizing: border-box; display: flex; align-items: stretch; gap: 2px; flex: 1 1 auto; min-width: 0; height: 30px; overflow-x: auto; overflow-y: hidden; padding: 0; border-bottom: 0; background: transparent; scrollbar-width: thin; }',
+      '.rl-project-tab { box-sizing: border-box; position: relative; flex: none; height: 26px; margin: 0; padding: 3px 8px; border: 0; border-radius: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 20px; white-space: nowrap; cursor: pointer; }',
+      '.rl-project-tab:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-project-tab-active { color: var(--dsw-alias-label-primary); font-weight: 500; }',
+      '.rl-project-tab-active::after { content: ""; position: absolute; right: 6px; bottom: 0; left: 6px; height: 2px; border-radius: 2px 2px 0 0; background: var(--dsw-alias-brand-primary); }',
+      '.rl-project-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -3px; border-radius: 6px; }',
+      '.rl-project-panel { box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }',
+      '.rl-project-panel[hidden] { display: none; }',
+      '.rl-project-panel > .rl-workspace-grid { flex: 1 1 auto; min-width: 0; min-height: 0; }',
+      '.rl-project-panel > .rl-obs-embedded { flex: 1 1 auto; min-height: 0; }',
+      '.rl-tab-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 720px; margin: 0 auto; padding: 40px 24px; }',
+      '.rl-tab-empty-title { margin: 0; font-size: 18px; font-weight: 500; line-height: 26px; }',
+      '.rl-obs-embedded { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; }',
+      '.rl-experts-page { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; gap: 12px; overflow: auto; padding: 16px 18px 24px; }',
+      '.rl-experts-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }',
+      '.rl-experts-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }',
+      '.rl-expert-ttl { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; }',
+      '.rl-expert-ttl .rl-input { width: 74px; }',
+      '.rl-expert-list { display: flex; flex-direction: column; gap: 10px; }',
+      '.rl-expert-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-expert-card-editing { border-color: var(--dsw-alias-brand-primary); }',
+      '.rl-expert-card-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }',
+      '.rl-expert-card-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }',
+      '.rl-expert-id { font-size: 12.5px; font-weight: 600; }',
+      '.rl-expert-card-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-left: auto; }',
+      '.rl-expert-meta, .rl-expert-flags, .rl-expert-metrics { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--dsw-alias-label-secondary); font-size: 11px; }',
+      '.rl-expert-metrics { gap: 14px; }',
+      '.rl-chip-lifecycle-active { color: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); }',
+      '.rl-chip-lifecycle-draining { color: #d97706; }',
+      '.rl-chip-lifecycle-retired { opacity: 0.65; }',
+      '.rl-expert-drain-hint { margin: 0; padding: 5px 8px; border-left: 2px solid #d97706; background: var(--dsw-alias-bg-layer-2); border-radius: 0 6px 6px 0; }',
+      '.rl-expert-decisions { display: flex; flex-direction: column; gap: 3px; padding-top: 7px; border-top: 0.5px dashed var(--dsw-alias-border-l2); }',
+      '.rl-expert-decisions-title { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; font-weight: 500; }',
+      '.rl-expert-decision { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 11px; }',
+      '.rl-expert-decision .rl-hint { min-width: 0; flex: 1 1 120px; }',
+      '.rl-expert-empty { display: flex; flex-direction: column; gap: 5px; padding: 14px 16px; border: 0.5px dashed var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-expert-empty .rl-tab-empty-title { font-size: 15px; line-height: 22px; }',
+      '.rl-expert-editor { display: flex; flex-direction: column; gap: 9px; margin-top: 4px; padding: 12px; border: 0.5px solid var(--dsw-alias-brand-primary); border-radius: 10px; background: var(--dsw-alias-bg-base); }',
+      '.rl-expert-editor-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }',
+      '.rl-expert-editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 12px; }',
+      '.rl-expert-inline { display: flex; gap: 6px; flex-wrap: wrap; }',
+      '.rl-expert-inline .rl-input { min-width: 0; flex: 1 1 88px; }',
+      '.rl-expert-tools, .rl-expert-triggers { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 4px 10px; }',
+      '.rl-expert-check { display: inline-flex; align-items: flex-start; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 11px; }',
+      '.rl-expert-check input { margin-top: 2px; }',
+      '.rl-expert-check-copy { display: inline-flex; flex-direction: column; gap: 1px; min-width: 0; }',
+      '.rl-expert-check-copy .rl-hint { margin: 0; font-size: 10px; line-height: 1.3; }',
+      '.rl-expert-budget-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }',
+      '.rl-expert-budget-grid .rl-input { min-width: 0; }',
+      '.rl-model-free { display: flex; flex-direction: column; gap: 3px; }',
+      '.rl-expert-errors { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-expert-diff { display: flex; flex-direction: column; gap: 4px; }',
+      '.rl-expert-diff-table { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-expert-diff-row { display: grid; grid-template-columns: minmax(80px, 0.6fr) minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; align-items: start; padding: 3px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); font-size: 11px; }',
+      '.rl-expert-diff-label { color: var(--dsw-alias-label-secondary); }',
+      '.rl-expert-diff-before { color: var(--dsw-alias-label-tertiary); text-decoration: line-through; overflow-wrap: anywhere; }',
+      '.rl-expert-diff-arrow { color: var(--dsw-alias-label-tertiary); }',
+      '.rl-expert-diff-after { color: var(--dsw-alias-brand-primary); overflow-wrap: anywhere; }',
+      '.rl-form-actions { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }',
+      '.rl-settings-tab { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; gap: 12px; overflow: auto; padding: 16px 18px 24px; }',
+      '.rl-settings-page { display: flex; flex: 0 0 auto; flex-direction: column; }',
+      '.rl-settings-panel { display: flex; flex-direction: column; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); overflow: hidden; }',
+      '.rl-settings-head { display: flex; flex-direction: column; gap: 3px; padding: 14px 16px 10px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-settings-body { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px; }',
+      '.rl-settings-foot { display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap; padding: 10px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-migration-panel { margin: 0; padding: 14px 16px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-sessions-page, .rl-audit-page { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; gap: 12px; overflow: auto; padding: 16px 18px 24px; }',
+      '.rl-sessions-section { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-session-list, .rl-session-table, .rl-audit-table, .rl-audit-ledger { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-session-row { display: grid; grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.4fr) minmax(110px, 0.5fr) auto; gap: 8px; align-items: center; padding: 6px 2px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); font-size: 11.5px; }',
+      '.rl-session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-row-actions { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }',
+      '.rl-session-run-row { display: grid; grid-template-columns: 100px minmax(0, 1fr) 86px 82px minmax(100px, 0.9fr) minmax(100px, 1fr) auto; gap: 7px; align-items: center; padding: 5px 2px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); font-size: 11px; }',
+      '.rl-audit-row { display: grid; grid-template-columns: 110px minmax(0, 1.6fr) 100px minmax(0, 1fr) minmax(80px, 0.6fr) auto; gap: 8px; align-items: center; padding: 6px 2px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); font-size: 11.5px; }',
+      '.rl-audit-hypothesis { overflow-wrap: anywhere; min-width: 0; }',
+      '.rl-audit-ledger-group { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }',
+      '.rl-audit-ledger .rl-audit-row { grid-template-columns: 110px minmax(0, 1.6fr) 100px minmax(0, 1fr) 110px; }',
+      '.rl-dash-embedded { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; }',
+      '.rl-dash-window-embedded { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }',
+      // One column: both the node list and the detail live in floating windows.
+      '.rl-workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 auto; min-width: 0; min-height: 0; }',
+      '.rl-copilot-native-layer { position: fixed; inset: 0; z-index: 60; display: flex; align-items: stretch; justify-content: stretch; padding: 16px; pointer-events: none; }',
+      '.rl-copilot-native-backdrop { position: fixed; inset: 0; z-index: 59; background: var(--dsw-alias-bg-mask-2, transparent); pointer-events: auto; }',
+      '.rl-copilot-native { position: relative; z-index: 60; box-sizing: border-box; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; width: min(96vw, calc(100vw - 32px)); max-width: calc(100vw - 32px); height: min(96vh, calc(100vh - 32px)); height: min(96vh, calc(100dvh - 32px)); max-height: calc(100vh - 32px); margin: auto; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 0; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 20px; pointer-events: auto; overflow: hidden; }',
+      '.rl-copilot-native-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; row-gap: 6px; flex: none; padding: 10px 14px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-copilot-native-title { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; line-height: 20px; }',
+      '.rl-copilot-native-hint { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-copilot-native-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }',
+      '.rl-copilot-native-view { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; height: 100%; overflow: hidden; }',
+      '.rl-copilot-native-view > [data-conversation-content] { flex: 1 1 auto; min-height: 0; height: 100%; }',
+      '.rl-copilot-native-view [data-conversation-scroll] { flex: 1 1 auto; min-height: 0; overflow-y: auto !important; justify-content: flex-start !important; }',
+      '.rl-copilot-native-view [data-composer-seat] { position: sticky !important; inset-block-end: 0 !important; inset-inline: 0 !important; z-index: 8; flex: 0 0 auto !important; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-copilot-probe { margin: 0; padding: 8px 14px; max-height: 38vh; overflow: auto; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 16px; white-space: pre; }',
+      '.rl-copilot-native-loading { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; padding: 24px; }',
+      '.rl-copilot-native-fallback { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; padding: 18px; overflow: auto; }',
+      '.rl-copilot { box-sizing: border-box; display: flex; flex-direction: column; flex: none; width: 380px; max-width: 42%; min-width: 300px; height: 100%; border-left: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-copilot-head { display: flex; align-items: center; gap: 8px; flex: none; padding: 9px 12px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-copilot-title { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; line-height: 20px; }',
+      '.rl-copilot-status { width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-label-tertiary); flex: none; }',
+      '.rl-copilot-status-running { background: var(--dsw-alias-brand-primary); }',
+      '.rl-copilot-body { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; padding: 10px 12px; overflow: auto; }',
+      '.rl-copilot-empty { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }',
+      '.rl-copilot-intro { margin: 0; color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 19px; }',
+      '.rl-copilot-message { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-copilot-message-user { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-copilot-message-error { border-color: var(--dsw-alias-state-error-primary); }',
+      '.rl-copilot-message-head { display: flex; align-items: center; gap: 8px; }',
+      '.rl-copilot-message-role { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-copilot-time { margin-left: auto; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 15px; }',
+      '.rl-copilot-message-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-copilot-thinking { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
+      '.rl-copilot-error { margin: 0; }',
+      '.rl-copilot-foot { display: flex; flex-direction: column; gap: 6px; flex: none; padding: 9px 12px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-expert-chip { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }',
+      '.rl-expert-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-brand-primary); }',
+      '.rl-expert-meta { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 15px; }',
+      '.rl-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
+      '.rl-expert-library { display: flex; flex-direction: column; gap: 8px; }',
+      '.rl-expert-library-row { border: 1px solid var(--dsw-alias-border-secondary); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-expert-library-main { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-expert-lifecycle-actions { display: flex; gap: 6px; flex-wrap: wrap; }',
+      '.rl-chip-lifecycle-catalog { opacity: 0.75; }',
+      '.rl-chip-lifecycle-active { color: var(--dsw-alias-label-primary); }',
+      '.rl-chip-lifecycle-draining { color: var(--dsw-alias-label-secondary); }',
+      '.rl-chip-lifecycle-retired { opacity: 0.55; }',
+      '.rl-expert-library-id { font-size: 12px; }',
+      '.rl-run-row-wrap { display: flex; align-items: stretch; gap: 6px; }',
+      '.rl-run-row-wrap > .rl-run-row { flex: 1 1 auto; min-width: 0; }',
+      '.rl-run-row-wrap > .rl-run-row-actions { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; }',
+      '.rl-run-row-running { border-left: 2px solid var(--dsw-alias-brand-primary); }',
+      '.rl-rail { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 10px; border-right: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow: auto; }',
+      '.rl-rail-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px; }',
+      '.rl-rail-group { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-rail-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 2px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-rail-row { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 18px; text-align: left; cursor: pointer; }',
+      '.rl-rail-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-rail-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -1px; }',
+      '.rl-rail-row-active { background: var(--dsw-alias-bg-layer-2); box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary); }',
+      '.rl-rail-row-main { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }',
+      '.rl-rail-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-rail-row-sub { color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 11px; line-height: 15px; }',
+      '.rl-rail-row-meta { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-empty-note { margin: 0; padding: 6px 6px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
+      '.rl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-label-tertiary); }',
+      '.rl-dot-proposed { background: var(--dsw-alias-state-warn-primary); }',
+      '.rl-dot-running { background: var(--dsw-alias-brand-primary); animation: rl-pulse 2s ease-in-out infinite; }',
+      '.rl-dot-completed { background: var(--dsw-alias-state-success-primary); }',
+      '.rl-dot-failed { background: var(--dsw-alias-state-error-primary); }',
+      '.rl-dot-cancelled { background: var(--dsw-alias-state-idle-primary); }',
+      '@keyframes rl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }',
+      '.rl-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--dsw-alias-bg-base); cursor: default; touch-action: none; }',
+      '.rl-dag-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }',
+      '.rl-dag-canvas:focus-visible { outline: 2px solid var(--dsw-alias-border-accent, #4aa3ff); outline-offset: -2px; }',
+      '.rl-dag-menu { position: absolute; z-index: 20; min-width: 176px; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); display: flex; flex-direction: column; gap: 1px; }',
+      '.rl-dag-menu-head { padding: 4px 8px 6px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; font-family: var(--dsw-alias-font-mono, monospace); border-bottom: 0.5px solid var(--dsw-alias-border-l2); margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-dag-menu-item { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 12px; line-height: 18px; text-align: left; cursor: pointer; white-space: nowrap; }',
+      '.rl-dag-menu-item:hover, .rl-dag-menu-item-open { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-dag-menu-wrap { position: relative; }',
+      '.rl-dag-menu-label { flex: 1 1 auto; }',
+      '.rl-dag-menu-arrow { margin-left: 12px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10px; }',
+      '.rl-dag-menu-item { display: flex; align-items: center; justify-content: space-between; }',
+      '.rl-dag-menu-sep { height: 1px; margin: 3px 6px; background: var(--dsw-alias-border-l2); }',
+      '.rl-dag-menu-sub { position: absolute; z-index: 21; min-width: 190px; }',
+      '.rl-dag-menu-sub-flip { left: auto; right: 100%; }',
+      '.rl-rail-window-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
+      '.rl-node-windows { position: absolute; inset: 0; z-index: 30; pointer-events: none; }',
+      '.rl-selection-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 7px 12px; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 88%, transparent); backdrop-filter: blur(10px); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); font-size: 12px; }',
+      '.rl-selection-count { font-weight: 600; white-space: nowrap; }',
+      '.rl-selection-chips { color: var(--dsw-alias-label-secondary); white-space: nowrap; }',
+      '.rl-selection-ids { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-selection-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }',
+      '.rl-palette { width: min(640px, 100%); max-height: 70vh; }',
+      '.rl-palette-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-palette-input { flex: 1 1 auto; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; }',
+      '.rl-palette-list { display: flex; flex-direction: column; gap: 1px; padding: 6px; max-height: 52vh; overflow: auto; }',
+      '.rl-palette-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 78px minmax(0, 1.2fr); gap: 8px; align-items: center; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-palette-row-active { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-palette-kind { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-palette-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-palette-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-palette-snippet { color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-palette-foot { padding: 6px 12px 10px; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-collections-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
+      '.rl-collection-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
+      '.rl-collection-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-collection-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-collection-count { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-selection-naming { display: flex; align-items: center; gap: 4px; }',
+      '.rl-selection-naming .rl-input { width: 180px; height: 24px; font-size: 12px; }',
+      '.rl-questions-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; }',
+      '.rl-questions-tabs { display: flex; gap: 4px; }',
+      '.rl-question-row { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-question-head { display: flex; align-items: center; gap: 6px; }',
+      '.rl-question-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-question-text { margin: 0; font-size: 12px; line-height: 1.5; }',
+      '.rl-question-answer { padding-top: 4px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-question-answer-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }',
+      '.rl-question-evidence { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-node-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 12px 0; }',
+      '.rl-node-tags-label { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-node-tag { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; border: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-node-tag-remove { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 1; cursor: pointer; padding: 0 0 0 2px; }',
+      '.rl-node-tag-input { width: 150px; height: 22px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 11px; }',
+      '.rl-attention-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent); font-size: 12px; }',
+      '.rl-attention-title { font-weight: 600; }',
+      '.rl-attention-tier { color: var(--dsw-alias-label-secondary); }',
+      '.rl-attention-interrupt { color: var(--dsw-alias-state-error-primary); font-weight: 600; }',
+      '.rl-attention-summary { color: var(--dsw-alias-label-primary); }',
+      '.rl-attention-actions { display: flex; gap: 4px; margin-left: auto; }',
+      '.rl-slices-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
+      '.rl-slice-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
+      '.rl-slice-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-slice-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-slice-count { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-process-list { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-process-row { display: grid; grid-template-columns: 56px 132px 150px minmax(0, 1fr); gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; font-size: 11.5px; }',
+      '.rl-process-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-process-seq { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); }',
+      '.rl-process-time { color: var(--dsw-alias-label-secondary); }',
+      '.rl-process-payload { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-row-confirm { display: inline-flex; align-items: center; gap: 4px; }',
+      '.rl-row-confirm-text { color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }',
+      '.rl-row-confirm-danger { border: 0.5px solid var(--dsw-alias-state-error-primary, #e5484d); border-radius: 6px; padding: 1px 7px; background: transparent; color: var(--dsw-alias-state-error-primary, #e5484d); font: inherit; font-size: 11px; cursor: pointer; }',
+      '.rl-row-confirm-cancel { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; padding: 1px 7px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11px; cursor: pointer; }',
+      '.rl-node-tag-confirm { border-color: var(--dsw-alias-state-error-primary, #e5484d); }',
+      '.rl-node-tag-confirm-actions { display: inline-flex; gap: 3px; }',
+      '.rl-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
+      '.rl-mode-switch .rl-btn { padding: 1px 7px; font-size: 12px; line-height: 18px; min-width: 24px; }',
+      '.rl-view-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-plane-view-switch { margin-left: auto; display: flex; gap: 2px; padding-left: 10px; border-left: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-stack-shell { position: relative; display: flex; flex-direction: column; min-height: 0; height: 100%; }',
+      '.rl-stack-band { position: relative; display: flex; flex-direction: column; min-height: 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); overflow: hidden; }',
+      '.rl-stack-band-title { position: absolute; left: 10px; top: 4px; z-index: 2; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; letter-spacing: 0.04em; }',
+      '.rl-stack-band-body { position: relative; flex: 1 1 auto; min-height: 0; }',
+      '.rl-stack-card { position: absolute; display: inline-flex; align-items: center; gap: 5px; max-width: 220px; padding: 2px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 10.5px; cursor: pointer; }',
+      '.rl-stack-question { border-color: color-mix(in srgb, #10b981 55%, var(--dsw-alias-border-l2)); }',
+      '.rl-stack-family { border-color: color-mix(in srgb, #8b5cf6 55%, var(--dsw-alias-border-l2)); }',
+      '.rl-stack-code { border-color: color-mix(in srgb, #f59e0b 55%, var(--dsw-alias-border-l2)); }',
+      '.rl-stack-card-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-stack-badge { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 9.5px; }',
+      '.rl-stack-empty { position: absolute; left: 10px; top: 22px; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-stack-records-band { border-bottom: 0; }',
+      '.rl-stack-records { position: absolute; inset: 0; }',
+      '.rl-planes-records-host { position: absolute; inset: 0; display: flex; min-width: 0; min-height: 0; }',
+      '.rl-planes-records-host > * { flex: 1 1 auto; min-width: 0; min-height: 0; }',
+      '.rl-planes-records-host .rl-canvas { width: 100%; height: 100%; }',
+      '.rl-stack-records .rl-workspace-grid { height: 100%; flex: none; }',
+      '.rl-stack-records .rl-canvas { height: 100%; }',
+      '.rl-stack-tick { position: absolute; width: 1px; background: color-mix(in srgb, #10b981 55%, transparent); pointer-events: none; }',
+      '.rl-overlay-shell { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }',
+      '.rl-overlay-records { position: absolute; inset: 0; }',
+      '.rl-overlay-records .rl-workspace-grid { height: 100%; }',
+      '.rl-overlay-lines { position: absolute; inset: 0; pointer-events: none; }',
+      '.rl-overlay-marker { position: absolute; transform: translate(-50%, -50%); padding: 1px 5px; border: 1px solid; border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 80%, transparent); color: var(--dsw-alias-label-primary); font: inherit; font-size: 9.5px; cursor: pointer; z-index: 3; backdrop-filter: blur(2px); }',
+      '.rl-overlay-marker:hover { opacity: 1; z-index: 4; }',
+      '.rl-overlay-controls { position: absolute; right: 10px; top: 10px; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 5px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 90%, transparent); }',
+      '.rl-overlay-title { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-overlay-slider { display: inline-flex; align-items: center; gap: 4px; color: var(--dsw-alias-label-secondary); font-size: 10.5px; }',
+      '.rl-overlay-slider input { width: 64px; }',
+      '.rl-space3d { position: relative; flex: 1 1 auto; min-height: 0; }',
+      '.rl-space3d-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }',
+      '.rl-space3d-tools { position: absolute; right: 10px; top: 8px; z-index: 2; display: flex; gap: 4px; }',
+      '.rl-layer-shell { position: relative; padding-right: 172px; }',
+      '.rl-layer-rail { position: absolute; right: 0; top: 0; bottom: 0; width: 168px; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-left: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow-y: auto; }',
+      '.rl-rail-group { display: flex; flex-direction: column; gap: 1px; }',
+      '.rl-rail-group-title { color: var(--dsw-alias-label-tertiary); font-size: 10px; letter-spacing: 0.05em; padding: 2px 4px 4px; }',
+      '.rl-rail-item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11.5px; cursor: pointer; text-align: left; }',
+      '.rl-rail-item:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); }',
+      '.rl-rail-item.is-active { background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 16%, transparent); color: var(--dsw-alias-label-primary); }',
+      '.rl-rail-item-label { flex: 1 1 auto; }',
+      '.rl-rail-item-count { color: var(--dsw-alias-label-tertiary); font-size: 10px; }',
+      '.rl-rail-node { display: flex; align-items: center; gap: 1px; min-width: 0; }',
+      '.rl-rail-chevron { flex: 0 0 14px; width: 14px; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 9px; cursor: pointer; }',
+      '.rl-rail-chevron:disabled { visibility: hidden; }',
+      '.rl-rail-tree { display: block; width: 100%; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10.5px; text-align: left; padding: 2px 4px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-rail-tree:hover { color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent); }',
+      '.rl-rail-tree.is-highlight { outline: 1px solid color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 70%, transparent); outline-offset: -1px; }',
+      '.rl-rail-tree.is-active { color: var(--dsw-alias-label-primary); background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 14%, transparent); }',
+      '.rl-rail-tree-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-rail-sub { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 10.5px; text-align: left; padding: 3px 4px; border-radius: 5px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-rail-sub:hover { color: var(--dsw-alias-label-primary); }',
+      '.rl-rail-sub.is-active { color: var(--dsw-alias-label-primary); font-weight: 600; }',
+      '.rl-rail-views { margin-top: auto; display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-rail-view { flex: 1 1 46%; padding: 3px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 10px; cursor: pointer; }',
+      '.rl-rail-view.is-active { background: color-mix(in srgb, var(--dsw-alias-accent, #4aa3ff) 18%, transparent); color: var(--dsw-alias-label-primary); }',
+      '.rl-layer-canvas { position: relative; flex: 1 1 auto; min-height: 0; }',
+      '.rl-layer-canvas-surface { width: 100%; height: 100%; display: block; }',
+      '.rl-layer-menu { position: fixed; z-index: 100000; display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 6px 18px rgba(0,0,0,0.25); }',
+      '.rl-layer-menu-title { color: var(--dsw-alias-label-tertiary); font-size: 10px; padding: 2px 4px 4px; }',
+      '.rl-plane-trail { display: flex; align-items: center; gap: 2px; padding: 3px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow-x: auto; white-space: nowrap; flex: 0 0 auto; }',
+      '.rl-plane-trail-title { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; letter-spacing: 0.04em; margin-right: 4px; }',
+      '.rl-plane-trail-chips { display: inline-flex; gap: 2px; margin-left: 6px; padding-left: 6px; border-left: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-plane-trail-crumbs { display: inline-flex; align-items: center; margin-left: 4px; }',
+      '.rl-plane-trail-hint { margin-left: auto; padding-left: 12px; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-plane-crumb-final { color: var(--dsw-alias-label-tertiary); }',
+      '.rl-plane-crumb { border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11.5px; padding: 2px 5px; border-radius: 5px; cursor: pointer; }',
+      '.rl-plane-crumb:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); color: var(--dsw-alias-label-primary); }',
+      '.rl-plane-crumb-wrap { display: inline-flex; align-items: center; }',
+      '.rl-plane-crumb-sep { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-planes-shell { display: flex; flex-direction: column; min-height: 0; height: 100%; }',
+      '.rl-planes-shell > .rl-workspace-grid { flex: 1 1 auto; min-height: 0; }',
+      '.rl-plane-bar { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-plane-bar-title { color: var(--dsw-alias-label-tertiary); font-size: 11px; margin-right: 6px; }',
+      '.rl-plane { display: flex; flex-direction: column; gap: 2px; padding: 10px; overflow: auto; min-height: 0; flex: 1 1 auto; }',
+      '.rl-plane-head { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; }',
+      '.rl-plane-head > span { flex: 1 1 auto; }',
+      '.rl-plane-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; min-height: 28px; }',
+      '.rl-plane-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-plane-row-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-plane-chevron { width: 16px; height: 20px; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 11px; cursor: pointer; padding: 0; }',
+      '.rl-plane-row-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; white-space: nowrap; }',
+      '.rl-plane-row-actions { margin-left: auto; display: flex; gap: 4px; }',
+      '.rl-mono { font-family: var(--dsw-alias-font-mono, monospace); }',
+      '.rl-query-body { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }',
+      '.rl-query-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--dsw-alias-label-secondary); font-size: 12px; }',
+      '.rl-query-row select.rl-input { height: 28px; padding: 2px 6px; }',
+      '.rl-query-count { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }',
+      '.rl-selection-pill { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 8; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 90%, transparent); backdrop-filter: blur(10px); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); font-size: 12px; }',
+      '.rl-selection-pill-count { border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; cursor: pointer; }',
+      '.rl-selection-pill-clear { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; font-size: 13px; line-height: 1; }',
+      '.rl-selection-window { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; min-height: 0; flex: 1 1 auto; overflow: auto; }',
+      '.rl-selection-list-tall { flex: 0 1 auto; min-height: 80px; max-height: 46vh; overflow: auto; }',
+      '.rl-selection-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-selection-matches { display: flex; flex-direction: column; gap: 4px; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; min-height: 0; }',
+      '.rl-selection-match-head { display: flex; align-items: center; gap: 8px; }',
+      '.rl-selection-match-count { flex: 1 1 auto; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }',
+      '.rl-selection-in { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-selection-add { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 1; padding: 1px 6px; cursor: pointer; }',
+      '.rl-selection-query { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; }',
+      '.rl-selection-query .rl-input { height: 26px; font-size: 12px; min-width: 0; }',
+      '.rl-selection-query select.rl-input { flex: 0 0 auto; min-width: 108px; max-width: 140px; padding: 2px 6px; }',
+      '.rl-selection-query input.rl-input { flex: 1 1 120px; }',
+      '.rl-selection-query .rl-btn { flex: 0 0 auto; }',
+      '.rl-selection-query-count { flex: 1 1 100%; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-selection-foot { display: flex; justify-content: flex-end; }',
+      '.rl-selection-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }',
+      '.rl-selection-list { display: flex; flex-direction: column; gap: 1px; max-height: 108px; overflow: auto; min-width: 180px; }',
+      '.rl-selection-row { display: flex; align-items: center; gap: 6px; }',
+      '.rl-selection-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; padding: 1px 0; }',
+      '.rl-selection-remove { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; font-size: 12px; line-height: 1; }',
+      '.rl-selection-more { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-thread-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; flex: 1 1 auto; }',
+      '.rl-formal-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; height: 100%; box-sizing: border-box; }',
+      '.rl-formal-layout { display: flex; gap: 10px; flex: 1 1 auto; min-height: 0; }',
+      '.rl-formal-sidebar { width: 210px; flex: 0 0 210px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }',
+      '.rl-formal-side-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }',
+      '.rl-formal-target-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; min-height: 0; }',
+      '.rl-formal-target { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 6px 8px; border: 1px solid var(--dsw-alias-border-l2, #444); background: transparent; color: inherit; border-radius: 6px; cursor: pointer; }',
+      '.rl-formal-target:hover { background: rgba(255,255,255,0.05); }',
+      '.rl-formal-target-active { border-color: var(--dsw-alias-brand-primary, #7c9cff); background: rgba(124,156,255,0.10); }',
+      '.rl-formal-target-title { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }',
+      '.rl-formal-target-meta { font-size: 9px; opacity: 0.65; font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }',
+      '.rl-formal-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-formal-create { display: flex; flex-direction: column; gap: 8px; max-width: 620px; }',
+      '.rl-formal-create label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; }',
+      '.rl-formal-create input, .rl-formal-create select, .rl-formal-create textarea { font-size: 12px; padding: 5px 7px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 4px; }',
+      '.rl-formal-create-actions { display: flex; gap: 6px; }',
+      '.rl-formal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }',
+      '.rl-formal-header-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }',
+      '.rl-formal-title-input { font-size: 15px; font-weight: 600; background: transparent; border: 0; color: inherit; padding: 0; width: 100%; }',
+      '.rl-formal-meta { font-size: 10px; opacity: 0.65; font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-formal-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }',
+      '.rl-formal-pending { color: var(--dsw-alias-brand-primary, #7c9cff); }',
+      '.rl-formal-error { color: #ff8a80; font-size: 11px; }',
+      '.rl-formal-columns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; flex: 1 1 auto; min-height: 0; }',
+      '.rl-formal-pane { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }',
+      '.rl-formal-pane > label, .rl-formal-field > label { font-size: 10px; opacity: 0.7; }',
+      '.rl-formal-code { flex: 1 1 auto; min-height: 70px; width: 100%; resize: none; font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; line-height: 1.35; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 4px; padding: 5px; box-sizing: border-box; }',
+      '.rl-formal-field { display: flex; flex-direction: column; gap: 3px; min-height: 0; flex: 1 1 0; }',
+      '.rl-formal-requirement-row { display: flex; align-items: center; gap: 6px; }',
+      '.rl-formal-requirement-row label { font-size: 10px; opacity: 0.7; white-space: nowrap; }',
+      '.rl-formal-requirement-row input { flex: 1 1 auto; font-size: 11px; padding: 4px 6px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 4px; }',
+      '.rl-formal-checkpoints { display: flex; flex-direction: column; gap: 5px; min-width: 0; min-height: 0; border-left: 1px solid var(--dsw-alias-border-l2, #444); padding-left: 8px; }',
+      '.rl-formal-checkpoints-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }',
+      '.rl-formal-checkpoint-tabs { display: flex; gap: 2px; }',
+      '.rl-formal-checkpoint-tab { border: 1px solid transparent; background: transparent; color: inherit; font-size: 10px; padding: 2px 5px; border-radius: 4px; cursor: pointer; opacity: 0.75; }',
+      '.rl-formal-checkpoint-tab.is-active { border-color: var(--dsw-alias-border-l2, #444); opacity: 1; background: rgba(255,255,255,0.05); }',
+      '.rl-formal-direction-label { font-size: 10px; opacity: 0.7; }',
+      '.rl-formal-direction-row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }',
+      '.rl-formal-direction-row input, .rl-formal-pattern-search input { flex: 1 1 100px; font-size: 10.5px; padding: 4px 5px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 4px; }',
+      '.rl-formal-checkpoint-counts { font-size: 9.5px; opacity: 0.65; }',
+      '.rl-formal-checkpoint-list, .rl-formal-pattern-list { display: flex; flex-direction: column; gap: 5px; overflow: auto; min-height: 0; flex: 1 1 auto; padding-right: 2px; }',
+      '.rl-formal-checkpoint, .rl-formal-pattern { border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 5px; padding: 5px; display: flex; flex-direction: column; gap: 3px; background: rgba(255,255,255,0.02); }',
+      '.rl-formal-checkpoint-title, .rl-formal-pattern-title { font-size: 11px; font-weight: 600; line-height: 1.3; }',
+      '.rl-formal-checkpoint-tags { display: flex; flex-wrap: wrap; gap: 3px; }',
+      '.rl-formal-tag { font-size: 8.5px; padding: 0 4px; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 999px; opacity: 0.75; white-space: nowrap; }',
+      '.rl-formal-tag-ref { font-family: var(--dsw-alias-font-mono, monospace); }',
+      '.rl-formal-checkpoint-desc { font-size: 10px; line-height: 1.35; opacity: 0.9; white-space: pre-wrap; }',
+      '.rl-formal-checkpoint-label { font-size: 9px; opacity: 0.6; font-weight: 600; }',
+      '.rl-formal-checkpoint-evidence { margin: 0; font-family: var(--dsw-alias-font-mono, monospace); font-size: 9px; white-space: pre-wrap; word-break: break-word; max-height: 70px; overflow: auto; background: rgba(0,0,0,0.15); padding: 3px; border-radius: 3px; }',
+      '.rl-formal-checkpoint-note { font-size: 9.5px; opacity: 0.75; }',
+      '.rl-formal-checkpoint-actions { display: flex; gap: 3px; flex-wrap: wrap; }',
+      '.rl-formal-pattern-question { font-size: 10px; opacity: 0.8; font-style: italic; }',
+      '.rl-formal-pattern-search { display: flex; gap: 4px; align-items: center; }',
+      '.rl-formal-checkpoint-empty { font-size: 11px; }',
+      '.rl-formal-chat { border-top: 1px solid var(--dsw-alias-border-l2, #444); padding-top: 6px; display: flex; flex-direction: column; gap: 6px; height: 255px; flex: 0 0 auto; }',
+      '.rl-formal-selection { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; }',
+      '.rl-formal-messages { flex: 1 1 auto; min-height: 60px; overflow: auto; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 4px; padding: 5px; font-size: 11px; display: flex; flex-direction: column; gap: 5px; }',
+      '.rl-formal-msg { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-formal-msg-role { font-size: 9px; font-weight: 600; opacity: 0.65; }',
+      '.rl-formal-msg-selection { font-size: 9px; opacity: 0.6; font-family: var(--dsw-alias-font-mono, monospace); white-space: pre-wrap; }',
+      '.rl-formal-msg-text { white-space: pre-wrap; word-break: break-word; }',
+      '.rl-formal-msg-error { color: #ff8a80; }',
+      '.rl-formal-input-row { display: flex; align-items: flex-end; gap: 6px; }',
+      '.rl-formal-input { flex: 1 1 auto; resize: none; font-size: 11px; padding: 4px 6px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 4px; }',
+      '.rl-formal-review-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
+      '.rl-formal-review-row input { flex: 1 1 160px; font-size: 11px; padding: 4px 6px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 4px; }',
+      '.rl-fw { display: flex; flex-direction: column; gap: 12px; padding: 16px; min-height: 0; height: 100%; box-sizing: border-box; overflow: hidden; }',
+      '.rl-fw .rl-btn { font-size: 13px; padding: 6px 12px; border-radius: 6px; }',
+      '.rl-fw-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding-bottom: 10px; border-bottom: 1px solid var(--dsw-alias-border-l2, #444); flex: 0 0 auto; }',
+      '.rl-fw-top-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-fw-eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; }',
+      '.rl-fw-target-row { display: flex; align-items: center; gap: 8px; }',
+      '.rl-fw-target-select { width: 460px; max-width: 60%; font-size: 15px; padding: 8px 10px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; }',
+      '.rl-fw-meta { font-size: 12px; opacity: 0.7; font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-fw-title-input { font-size: 22px; font-weight: 650; background: transparent; border: 0; color: inherit; padding: 2px 0; width: 100%; }',
+      '.rl-fw-requirement { display: flex; align-items: center; gap: 8px; }',
+      '.rl-fw-requirement-label { font-size: 11px; opacity: 0.65; white-space: nowrap; flex: 0 0 auto; }',
+      '.rl-fw-requirement .rl-fw-requirement-input { flex: 1 1 auto; width: auto; }',
+      '.rl-formal-checkpoint-details { border-top: 1px solid var(--dsw-alias-border-l2, #444); padding-top: 4px; display: flex; flex-direction: column; gap: 3px; }',
+      '.rl-formal-checkpoint-details summary { cursor: pointer; font-size: 11px; font-weight: 600; opacity: 0.8; margin-bottom: 2px; }',
+      '.rl-fw-requirement-input { font-size: 13.5px; padding: 8px 10px; background: rgba(0,0,0,0.15); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; width: 100%; box-sizing: border-box; }',
+      '.rl-fw-top-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; flex: 0 0 auto; }',
+      '.rl-fw-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--dsw-alias-border-l2, #444); padding-bottom: 4px; flex: 0 0 auto; }',
+      '.rl-fw-tab { background: transparent; border: 0; color: inherit; font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 6px; cursor: pointer; opacity: 0.65; }',
+      '.rl-fw-tab.is-active { background: rgba(124,156,255,0.16); opacity: 1; }',
+      '.rl-fw-pending { color: var(--dsw-alias-brand-primary, #7c9cff); font-size: 13px; flex: 0 0 auto; }',
+      '.rl-fw-error { color: #ff8a80; font-size: 13px; flex: 0 0 auto; }',
+      '.rl-fw-review { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(420px, 0.75fr); gap: 14px; flex: 1 1 auto; min-height: 0; }',
+      '.rl-fw-left { display: flex; flex-direction: column; gap: 12px; min-height: 0; }',
+      '.rl-fw-panel { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 10px; padding: 12px; background: rgba(255,255,255,0.025); min-height: 0; flex: 1 1 0; }',
+      '.rl-fw-panel-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }',
+      '.rl-fw-step { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgba(124,156,255,0.18); font-size: 12px; font-weight: 700; flex: 0 0 auto; }',
+      '.rl-fw-panel-title { font-size: 14px; font-weight: 650; flex: 1 1 auto; min-width: 0; }',
+      '.rl-fw-panel-meta { font-size: 12px; opacity: 0.65; font-family: var(--dsw-alias-font-mono, monospace); white-space: pre-wrap; word-break: break-all; flex: 0 0 auto; }',
+      '.rl-fw-panel-help { font-size: 12.5px; line-height: 1.45; opacity: 0.75; margin: 0; flex: 0 0 auto; }',
+      '.rl-fw-seg { display: flex; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; overflow: hidden; margin-left: auto; flex: 0 0 auto; }',
+      '.rl-fw-seg button { border: 0; background: transparent; color: inherit; padding: 5px 12px; font-size: 12px; cursor: pointer; opacity: 0.7; }',
+      '.rl-fw-seg button.is-active { background: rgba(124,156,255,0.18); opacity: 1; font-weight: 600; }',
+      '.rl-fw-code { flex: 1 1 auto; width: 100%; min-height: 120px; resize: none; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; padding: 10px; font-family: var(--dsw-alias-font-mono, monospace); font-size: 13.5px; line-height: 1.55; background: rgba(0,0,0,0.18); color: inherit; box-sizing: border-box; }',
+      '.rl-fw-assistant { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 10px; padding: 12px; background: rgba(255,255,255,0.025); min-height: 0; }',
+      '.rl-fw-messages { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 10px; background: rgba(0,0,0,0.14); }',
+      '.rl-fw-empty { font-size: 12.5px; line-height: 1.5; opacity: 0.7; padding: 8px; }',
+      '.rl-fw-msg { display: flex; flex-direction: column; gap: 3px; }',
+      '.rl-fw-msg-role { font-size: 10.5px; font-weight: 650; opacity: 0.6; }',
+      '.rl-fw-msg-selection { font-size: 10.5px; opacity: 0.6; font-family: var(--dsw-alias-font-mono, monospace); white-space: pre-wrap; }',
+      '.rl-fw-msg-text { font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }',
+      '.rl-fw-msg.is-error { color: #ff8a80; }',
+      '.rl-fw-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid rgba(124,156,255,0.35); border-radius: 6px; padding: 8px 10px; background: rgba(124,156,255,0.10); font-size: 12px; flex: 0 0 auto; }',
+      '.rl-fw-selection-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-fw-input-row { display: flex; align-items: flex-end; gap: 8px; flex: 0 0 auto; }',
+      '.rl-fw-input { flex: 1 1 auto; min-height: 62px; resize: vertical; font-size: 13.5px; padding: 8px 10px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; box-sizing: border-box; }',
+      '.rl-fw-review-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--dsw-alias-border-l2, #444); padding-top: 10px; flex: 0 0 auto; }',
+      '.rl-fw-review-row input { flex: 1 1 100%; font-size: 12.5px; padding: 8px 10px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; box-sizing: border-box; }',
+      '.rl-tp { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }',
+      '.rl-tp-col { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 10px; padding: 14px; min-height: 0; background: rgba(255,255,255,0.02); }',
+      '.rl-tp-head { display: flex; flex-direction: column; gap: 3px; flex: 0 0 auto; }',
+      '.rl-tp-head strong { font-size: 15px; }',
+      '.rl-tp-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
+      '.rl-tp-sub { font-size: 11.5px; opacity: 0.7; line-height: 1.4; }',
+      '.rl-tp-search, .rl-libpanel-search { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }',
+      '.rl-tp-search input, .rl-libpanel-search input { flex: 1 1 auto; min-width: 0; font-size: 13px; padding: 8px 10px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; }',
+      '.rl-libpanel-search select { font-size: 12.5px; padding: 8px 6px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; }',
+      '.rl-tp-list, .rl-libpanel-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 8px; }',
+      '.rl-tp-card { display: flex; flex-direction: column; gap: 7px; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 8px; padding: 10px; background: rgba(255,255,255,0.025); }',
+      '.rl-tp-card-title { font-size: 13.5px; font-weight: 650; line-height: 1.35; }',
+      '.rl-tp-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }',
+      '.rl-tp .rl-formal-checkpoint-evidence, .rl-libpanel .rl-formal-checkpoint-evidence { font-size: 11px; max-height: 110px; }',
+      '.rl-tp .rl-formal-checkpoint-desc, .rl-libpanel .rl-formal-checkpoint-desc { font-size: 12px; }',
+      '.rl-tp .rl-formal-tag, .rl-libpanel .rl-formal-tag { font-size: 10px; padding: 2px 6px; }',
+      '.rl-libpanel { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; width: 100%; }',
+      '.rl-libpanel-head { display: flex; flex-direction: column; gap: 3px; flex: 0 0 auto; }',
+      '.rl-libpanel-head strong { font-size: 15px; }',
+      '.rl-lib-source-row { display: flex; align-items: center; gap: 8px; }',
+      '.rl-lib-source-row label { font-size: 12px; opacity: 0.7; white-space: nowrap; }',
+      '.rl-lib-source-row .rl-fw-target-select { font-size: 13px; padding: 6px 8px; max-width: 420px; }',
+      '.rl-tag-warn { color: #ffd180; border-color: rgba(255,209,128,0.4); }',
+      '.rl-fw-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11px; opacity: 0.65; flex: 0 0 auto; }',
+      '.rl-fw-saved { opacity: 0.9; }',
+      '.rl-fw-create-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 16px; }',
+      '.rl-fw-create-card { width: min(760px, 92%); display: flex; flex-direction: column; gap: 12px; padding: 26px; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 14px; background: rgba(255,255,255,0.03); box-shadow: 0 18px 50px rgba(0,0,0,0.22); }',
+      '.rl-fw-create-kicker { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; }',
+      '.rl-fw-create-card h2 { font-size: 22px; margin: 0; }',
+      '.rl-fw-create-copy { font-size: 13px; line-height: 1.55; opacity: 0.8; margin: 0; }',
+      '.rl-fw-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; }',
+      '.rl-fw-field input, .rl-fw-field select, .rl-fw-field textarea { font-size: 13px; font-weight: 400; padding: 8px 10px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 6px; }',
+      '.rl-fw-create-files { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }',
+      '.rl-fw-create-actions { display: flex; gap: 8px; align-items: center; margin-top: 4px; }',
+      '.rl-fw-warn { color: #ffd180; }',
+      '.rl-fw-checkpoints-view { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoints { flex: 1 1 auto; border-left: 0; padding-left: 0; gap: 10px; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoints-head strong { font-size: 16px; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoint-tab { font-size: 12px; padding: 5px 10px; }',
+      '.rl-fw-checkpoints-view .rl-formal-direction-label { font-size: 12px; }',
+      '.rl-fw-checkpoints-view .rl-formal-direction-row input, .rl-fw-checkpoints-view .rl-formal-pattern-search input { font-size: 13px; padding: 8px 10px; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoint-list, .rl-fw-checkpoints-view .rl-formal-pattern-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 10px; align-content: start; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoint, .rl-fw-checkpoints-view .rl-formal-pattern { padding: 10px; gap: 6px; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoint-title, .rl-fw-checkpoints-view .rl-formal-pattern-title { font-size: 13px; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoint-desc { font-size: 12px; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoint-evidence { font-size: 11px; max-height: 90px; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoint-label { font-size: 10.5px; }',
+      '.rl-fw-checkpoints-view .rl-formal-tag { font-size: 10px; padding: 2px 6px; }',
+      '.rl-fw-checkpoints-view .rl-formal-checkpoint-counts { font-size: 11.5px; }',
+      '.rl-fw-checkpoints-view .rl-formal-pattern-question { font-size: 11.5px; }',
+      '.rl-mining-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; height: 100%; box-sizing: border-box; }',
+      '.rl-mining-layout { display: flex; gap: 10px; flex: 1 1 auto; min-height: 0; }',
+      '.rl-mining-targets { width: 210px; flex: 0 0 210px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }',
+      '.rl-mining-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }',
+      '.rl-mining-target-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; min-height: 0; }',
+      '.rl-mining-chat { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-mining-chat-head { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-mining-chat-title { font-size: 14px; font-weight: 600; }',
+      '.rl-mining-chat-meta { font-size: 10px; opacity: 0.65; font-family: var(--dsw-alias-font-mono, monospace); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-mining-quick { display: flex; gap: 5px; flex-wrap: wrap; }',
+      '.rl-mining-messages { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 5px; padding: 8px; display: flex; flex-direction: column; gap: 7px; background: rgba(0,0,0,0.12); }',
+      '.rl-mining-pending { color: var(--dsw-alias-brand-primary, #7c9cff); }',
+      '.rl-mining-input-row { display: flex; align-items: flex-end; gap: 6px; }',
+      '.rl-mining-input { flex: 1 1 auto; resize: none; font-size: 12px; padding: 6px 8px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 5px; }',
+      '.rl-mining-right { width: 410px; flex: 0 0 410px; min-height: 0; display: flex; }',
+      '.rl-mining-right .rl-formal-checkpoints { flex: 1 1 auto; }',
+      '.rl-mining-hint { padding: 12px; }',
+      '.rl-mw { display: flex; flex-direction: column; gap: 14px; padding: 16px; height: 100%; box-sizing: border-box; min-height: 0; overflow: hidden; }',
+      '.rl-mw .rl-btn { font-size: 13px; padding: 6px 12px; border-radius: 6px; }',
+      '.rl-mw-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding-bottom: 10px; border-bottom: 1px solid var(--dsw-alias-border-l2, #444); flex: 0 0 auto; }',
+      '.rl-mw-top-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-mw-empty { flex: 1 1 auto; display: grid; place-items: center; font-size: 14px; opacity: 0.75; padding: 40px; text-align: center; }',
+      '.rl-mw-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(440px, 520px); gap: 16px; flex: 1 1 auto; min-height: 0; }',
+      '.rl-mw-chat { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }',
+      '.rl-mw-chat-head { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }',
+      '.rl-mw-chat-title { font-size: 20px; font-weight: 650; }',
+      '.rl-mw-quick { display: flex; gap: 8px; flex-wrap: wrap; flex: 0 0 auto; }',
+      '.rl-mw-messages { flex: 1 1 auto; min-height: 160px; overflow: auto; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 12px; background: rgba(0,0,0,0.14); }',
+      '.rl-mw-input-row { display: flex; align-items: flex-end; gap: 8px; flex: 0 0 auto; }',
+      '.rl-mw-input { flex: 1 1 auto; min-height: 80px; resize: vertical; font-size: 13.5px; padding: 10px 12px; background: rgba(0,0,0,0.18); color: inherit; border: 1px solid var(--dsw-alias-border-l2, #444); border-radius: 8px; box-sizing: border-box; }',
+      '.rl-mw-panel { min-width: 0; min-height: 0; display: flex; border-left: 1px solid var(--dsw-alias-border-l2, #444); padding-left: 16px; }',
+      '.rl-mw-panel .rl-formal-checkpoints { flex: 1 1 auto; border-left: 0; padding-left: 0; gap: 8px; }',
+      '.rl-mw-panel .rl-formal-checkpoints-head strong { font-size: 15px; }',
+      '.rl-mw-panel .rl-formal-checkpoint-tab { font-size: 12px; padding: 4px 8px; }',
+      '.rl-mw-panel .rl-formal-checkpoint-title, .rl-mw-panel .rl-formal-pattern-title { font-size: 12.5px; }',
+      '.rl-mw-panel .rl-formal-checkpoint-desc { font-size: 11.5px; }',
+      '.rl-mw-panel .rl-formal-checkpoint-evidence { font-size: 10.5px; }',
+      '.rl-mw-panel .rl-formal-tag { font-size: 9.5px; }',
+      '.rl-mw-panel .rl-formal-direction-label { font-size: 11px; }',
+      '.rl-mw-panel .rl-formal-direction-row input, .rl-mw-panel .rl-formal-pattern-search input { font-size: 12px; padding: 6px 8px; }',
+      '.rl-mw-panel .rl-formal-checkpoint-counts { font-size: 10.5px; }',
+      '.rl-formal-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 9.5px; opacity: 0.65; }',
+      '.rl-thread-debug-btn { align-self: flex-start; margin-top: 3px; padding: 0 5px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 5px; background: transparent; color: var(--dsw-alias-label-tertiary); font-size: 10px; cursor: pointer; }',
+      '.rl-thread-prompt { margin: 4px 0 0; padding: 6px 8px; max-height: 180px; overflow: auto; white-space: pre-wrap; font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,0.15)); border-radius: 6px; }',
+      '.rl-thread-preview-wrap { position: relative; display: inline-flex; }',
+      '.rl-thread-preview-menu { position: absolute; right: 0; bottom: 26px; z-index: 5; min-width: 180px; padding: 4px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-layer-1); box-shadow: 0 5px 16px rgba(0,0,0,0.25); }',
+      '.rl-thread-preview-item { display: block; width: 100%; padding: 5px 7px; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 11px; text-align: left; cursor: pointer; }',
+      '.rl-thread-preview-item:hover { background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); }',
+      '.rl-thread-preview-panel { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-thread-preview-head { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-thread-preview-text { width: 100%; min-height: 120px; max-height: 240px; resize: vertical; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,0.12)); color: var(--dsw-alias-label-primary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-thread-preview-actions { display: flex; justify-content: flex-end; gap: 6px; }',
+      '.rl-thread-messages { display: flex; flex-direction: column; gap: 8px; overflow: auto; flex: 1 1 auto; min-height: 120px; }',
+      '.rl-thread-message { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border-radius: 8px; border: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-thread-human { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-thread-agent { background: transparent; border-color: var(--dsw-alias-border-l2); }',
+      '.rl-thread-role { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; }',
+      '.rl-thread-text { margin: 0; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; }',
+      '.rl-thread-anchors { display: flex; flex-direction: column; gap: 4px; border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 8px; }',
+      '.rl-thread-anchors-head { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 11.5px; }',
+      '.rl-thread-anchors-actions { margin-left: auto; }',
+      '.rl-thread-anchors-list { display: flex; flex-direction: column; gap: 1px; max-height: 140px; overflow: auto; }',
+      '.rl-thread-waiting { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }',
+      '.rl-thread-evidence { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-thread-compose { display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-thread-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; }',
+      '.rl-thread-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }',
+      '.rl-thread-hint { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }',
+      '.rl-minimap { position: absolute; right: 12px; bottom: 12px; z-index: 7; border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(8px); cursor: crosshair; }',
+      '.rl-favorites-body { display: flex; flex-direction: column; gap: 2px; padding: 6px; }',
+      '.rl-favorite-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; }',
+      '.rl-favorite-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-favorite-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }',
+      '.rl-favorite-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-node-window { position: absolute; display: flex; flex-direction: column; min-width: 320px; max-width: calc(100% - 16px); border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 82%, transparent); backdrop-filter: blur(10px); color: var(--dsw-alias-label-primary); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent); pointer-events: auto; overflow: hidden; }',
+      '.rl-wal-detail-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: auto; min-height: 0; }',
+      '.rl-history-window .rl-node-window-panel { padding: 12px; }',
+      '.rl-node-window-busy { user-select: none; }',
+      '.rl-node-window-head { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; border-bottom: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); cursor: grab; touch-action: none; }',
+      '.rl-node-window-busy .rl-node-window-head { cursor: grabbing; }',
+      '.rl-node-window-grip { color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-node-window-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }',
+      '.rl-node-window-id { color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-alias-font-mono, monospace); font-size: 10.5px; }',
+      '.rl-node-window-btn { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1; cursor: pointer; }',
+      '.rl-node-window-btn:hover { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); }',
+      '.rl-node-window-tabs { display: flex; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-node-window-tab { padding: 4px 10px; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; cursor: pointer; }',
+      '.rl-node-window-tab:hover { color: var(--dsw-alias-label-primary); }',
+      '.rl-node-window-tab-active { border-bottom-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); font-weight: 600; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-node-window-tab-active::after { content: \"●\"; margin-left: 4px; font-size: 8px; color: var(--dsw-alias-brand-primary); }',
+      '.rl-node-window-main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }',
+      '.rl-node-window-panel { flex: 1 1 auto; min-height: 0; overflow: auto; }',
+      '.rl-node-window-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--dsw-alias-border-l2) 50%); }',
+      '.rl-inspector-sectioned { width: auto; max-width: none; border: 0; padding: 0 12px 12px; background: transparent; }',
+      '.rl-explain-list { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }',
+      '.rl-explain-subtitle { margin: 8px 0 0; font-size: 12px; opacity: 0.8; }',
+      '.rl-explain-kind { font-weight: 600; margin-right: 6px; }',
+      '.rl-explain-time, .rl-explain-detail { margin-right: 6px; opacity: 0.85; }',
+      '.rl-host-badge { flex: 0 0 auto; padding: 0 5px; border-radius: 4px; background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-base); font-family: var(--dsw-font-mono, monospace); font-size: 9.5px; letter-spacing: 0.08em; }',
+      '.rl-canvas-window { position: absolute; right: 10px; bottom: 52px; z-index: 3; padding: 2px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 5px; background: var(--dsw-alias-bg-elevated); color: var(--dsw-alias-label-tertiary); font-family: var(--dsw-font-mono, monospace); font-size: 10px; cursor: default; }',
+      '.rl-rail-more { margin: 4px 6px 10px; padding: 4px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: none; color: var(--dsw-alias-label-secondary); font-size: 11px; cursor: pointer; }',
+      '.rl-canvas-pan, .rl-canvas-pan .rl-dag-canvas { cursor: grab; }',
+      '.rl-canvas-hover .rl-dag-canvas { cursor: pointer; }',
+      '.rl-canvas-drag-pan, .rl-canvas-drag-pan .rl-dag-canvas { cursor: grabbing; }',
+      '.rl-canvas-drag-marquee, .rl-canvas-drag-marquee .rl-dag-canvas { cursor: crosshair; }',
+      '.rl-canvas-drag-node, .rl-canvas-drag-node .rl-dag-canvas { cursor: move; }',
+      '.rl-canvas-inner { position: absolute; left: 0; top: 0; will-change: transform; }',
+      '.rl-canvas-svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }',
+      '.rl-edge { fill: none; stroke: var(--dsw-alias-border-l2); stroke-width: 1.5; }',
+      '.rl-edge-active { stroke: var(--dsw-alias-brand-primary); stroke-width: 2; }',
+      '.rl-node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; overflow: hidden; padding: 9px 11px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-family: inherit; text-align: left; cursor: pointer; transition: border-color 120ms ease, background 120ms ease; }',
+      '.rl-node:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-node:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-node-selected { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-node-dim { opacity: 0.45; }',
+      '.rl-node-running { border-color: var(--dsw-alias-brand-primary); }',
+      '.rl-node-proposed { border-style: dashed; border-color: var(--dsw-alias-state-warn-primary); }',
+      '.rl-node-failed { border-color: var(--dsw-alias-state-error-primary); }',
+      '.rl-node-cancelled { opacity: 0.6; }',
+      '.rl-node-head { display: flex; align-items: center; gap: 6px; min-width: 0; }',
+      '.rl-node-id { flex: none; color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 11px; line-height: 16px; }',
+      '.rl-node-title { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 500; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-node-sub { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-node-chips { display: flex; align-items: center; gap: 4px; margin-top: auto; overflow: hidden; }',
+      '.rl-canvas-search { box-sizing: border-box; width: 132px; height: 24px; padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 11px; line-height: 22px; }',
+      '.rl-canvas-search:focus { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-canvas-search-note { position: absolute; top: 44px; right: 12px; z-index: 2; padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; pointer-events: none; }',
+      '.rl-canvas-toolbar { position: absolute; top: 12px; right: 12px; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 3px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-canvas-zoom { min-width: 40px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; text-align: center; }',
+      '.rl-canvas-hint { position: absolute; bottom: 12px; left: 12px; z-index: 2; padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; pointer-events: none; }',
+      '.rl-canvas-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; text-align: center; }',
+      '.rl-inspector { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 14px 16px; border-left: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); overflow: auto; }',
+      '.rl-inspector-head { display: flex; flex-direction: column; gap: 4px; }',
+      '.rl-inspector-title { margin: 0; font-size: 14px; font-weight: 500; line-height: 22px; overflow-wrap: anywhere; }',
+      '.rl-inspector-id { color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 11px; line-height: 16px; }',
+      '.rl-inspector-empty { padding: 24px 4px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
+      '.rl-section { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-section-title { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-status-pill { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; height: 20px; padding: 0 8px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
+      '.rl-status-failed { color: var(--dsw-alias-state-error-primary); }',
+      '.rl-notice { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-saved { color: var(--dsw-alias-state-success-primary); font-size: 11px; line-height: 16px; }',
+      '.rl-banner { box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: none; padding: 6px 16px; border-bottom: 0.5px solid var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
+      '.rl-banner-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-state-error-primary); }',
+      '.rl-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }',
+      '.rl-banner-meta { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-operator-shell { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; }',
+      '.rl-operator-main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }',
+      '.rl-operator-main > * { flex: 1 1 auto; min-height: 0; }',
+      '.rl-workspace-center { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 0; padding: 24px; }',
+      '.rl-center-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 460px; padding: 18px 20px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-log { display: flex; flex-direction: column; flex: none; max-height: clamp(96px, 18vh, 200px); min-height: 34px; border-top: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-log-head { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 16px; }',
+      '.rl-log-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; }',
+      '.rl-log-toggle:hover { color: var(--dsw-alias-label-primary); }',
+      '.rl-log-toggle:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-log-latest { min-width: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-log-list { display: flex; flex-direction: column; gap: 1px; min-height: 0; margin: 0; padding: 0 8px 8px; overflow: auto; list-style: none; }',
+      '.rl-log-list-item { margin: 0; padding: 0; }',
+      '.rl-log-row, .rl-log-row-btn { box-sizing: border-box; display: grid; grid-template-columns: 64px 96px minmax(0, 1fr); gap: 10px; align-items: baseline; width: 100%; padding: 2px 8px; border-radius: 6px; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11.5px; line-height: 18px; text-align: left; }',
+      '.rl-log-row-btn { border: 0; background: transparent; cursor: pointer; }',
+      '.rl-log-row:hover, .rl-log-row-btn:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-log-row-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -1px; }',
+      '.rl-log-time { color: var(--dsw-alias-label-tertiary); font-family: ' + MONO + '; font-size: 11px; font-variant-numeric: tabular-nums; }',
+      '.rl-log-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-log-detail { color: var(--dsw-alias-label-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-log-empty { margin: 0; padding: 2px 16px 12px; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 18px; }',
+      '.rl-node { cursor: pointer; }',
+      '.rl-node-completed { border-color: var(--dsw-alias-state-success-primary); }',
+      '.rl-node-cancelled { border-color: var(--dsw-alias-border-l2); }',
+      '.rl-node-actions { position: absolute; top: 5px; right: 5px; z-index: 2; display: flex; align-items: center; gap: 3px; opacity: 0; pointer-events: none; transition: opacity 120ms ease; }',
+      '.rl-node:hover .rl-node-actions, .rl-node:focus-within .rl-node-actions { opacity: 1; pointer-events: auto; }',
+      '.rl-node-action { box-sizing: border-box; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 5px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font: inherit; font-size: 10px; line-height: 15px; white-space: nowrap; cursor: pointer; }',
+      '.rl-node-action:hover:not(:disabled) { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); }',
+      '.rl-node-action:disabled { opacity: 0.5; cursor: not-allowed; }',
+      '.rl-node-action:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-countdown { color: var(--dsw-alias-brand-primary); font-variant-numeric: tabular-nums; }',
+      '.rl-countdown-overdue { color: var(--dsw-alias-state-error-primary); }',
+      '.rl-inspector-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }',
+      '.rl-running-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-brand-primary); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-running-head { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-primary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-running-time { color: var(--dsw-alias-brand-primary); font-family: ' + MONO + '; font-size: 12px; font-variant-numeric: tabular-nums; }',
+      '.rl-running-time-overdue { color: var(--dsw-alias-state-error-primary); }',
+      '.rl-report { display: flex; flex-direction: column; gap: 8px; }',
+      '.rl-report-status { display: inline-flex; align-items: center; align-self: flex-start; height: 20px; padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
+      '.rl-report-status-ok { border-color: var(--dsw-alias-state-success-primary); color: var(--dsw-alias-state-success-primary); }',
+      '.rl-report-status-bad { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }',
+      '.rl-report-summary { margin: 0; color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-report-section { display: flex; flex-direction: column; gap: 2px; }',
+      '.rl-report-section-title { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-report-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: 16px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }',
+      '.rl-report-blockers { color: var(--dsw-alias-state-error-primary); }',
+      '.rl-metrics { width: 100%; border-collapse: collapse; font-size: 12px; }',
+      '.rl-metrics th, .rl-metrics td { padding: 3px 6px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); text-align: left; }',
+      '.rl-metrics th { color: var(--dsw-alias-label-tertiary); font-weight: 500; }',
+      '.rl-metrics td { color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }',
+      '.rl-text-prewrap { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-termination { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-state-error-primary); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-termination-title { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; font-weight: 500; line-height: 18px; }',
+      '.rl-followups { display: flex; flex-direction: column; gap: 8px; }',
+      '.rl-followup { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-followup-head { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-followup-user { margin: 0; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-followup-assistant { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-action-error { box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: none; padding: 6px 16px; border-bottom: 0.5px solid var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
+      '.rl-action-error-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }',
+      '.rl-drawer-layer { position: absolute; inset: 0; z-index: 6; display: flex; justify-content: flex-end; pointer-events: none; }',
+      '.rl-drawer { box-sizing: border-box; display: flex; flex-direction: column; pointer-events: auto; width: min(580px, 90%); min-width: min(340px, 100%); max-width: 100%; height: 100%; border-left: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-drawer-head { display: flex; align-items: center; gap: 8px; flex: none; padding: 10px 14px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-drawer-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 500; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-drawer-meta { flex: none; display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-drawer-body { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; padding: 10px 14px; overflow: auto; }',
+      '.rl-drawer-foot { display: flex; flex-direction: column; gap: 8px; flex: none; padding: 10px 14px; border-top: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }',
+      '.rl-transcript-row { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border: 0.5px solid transparent; border-radius: 8px; }',
+      '.rl-transcript-row-user { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-transcript-row-tool, .rl-transcript-row-tool-result { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-transcript-row-reasoning { opacity: 0.8; }',
+      '.rl-transcript-kind { display: flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 16px; }',
+      '.rl-transcript-kind-user { color: var(--dsw-alias-brand-primary); }',
+      '.rl-transcript-text { margin: 0; color: var(--dsw-alias-label-primary); font-size: 12.5px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }',
+      '.rl-transcript-text-reasoning { color: var(--dsw-alias-label-tertiary); font-style: italic; }',
+      '.rl-transcript-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 18px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }',
+      '.rl-transcript-toggle:hover { color: var(--dsw-alias-brand-primary); }',
+      '.rl-transcript-toggle:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-transcript-pre { margin: 2px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-family: ' + MONO + '; font-size: 11px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }',
+      '.rl-transcript-empty { padding: 18px 4px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; text-align: center; }',
+      '.rl-transcript-error { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-state-error-primary); border-radius: 8px; }',
+      '.rl-drawer-foot-hint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-drawer-foot-warn { margin: 0; color: var(--dsw-alias-state-warn-primary); font-size: 11px; line-height: 16px; }',
+      '.rl-composer-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }',
+      '.rl-btn .rl-spinner { width: 12px; height: 12px; border-width: 2px; }',
+      '.rl-step-banner { box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: none; padding: 6px 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }',
+      '.rl-step-banner-error { border-bottom-color: var(--dsw-alias-state-error-primary); }',
+      '.rl-step-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }',
+      '.rl-step-banner-meta { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-step-banner-ok { color: var(--dsw-alias-state-success-primary); }',
+      '.rl-sealed-banner { box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 17px; }',
+      '.rl-lock-badge { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-overlay-layer { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: clamp(10px, 3vw, 24px); background: var(--dsw-alias-bg-mask-2, transparent); pointer-events: auto; }',
+      '.rl-overlay-layer-drawer-above { z-index: 42; }',
+      '.rl-modal { box-sizing: border-box; display: flex; flex-direction: column; width: min(760px, 100%); max-height: 100%; min-height: 0; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; line-height: 20px; }',
+      '.rl-modal-wide { width: min(880px, 100%); }',
+      '.rl-modal-head { display: flex; align-items: center; gap: 10px; flex: none; padding: 12px 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-modal-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; font-weight: 500; line-height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.rl-modal-body { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; min-height: 0; padding: 14px 16px; overflow: auto; }',
+      '.rl-modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; padding: 10px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-modal-tabs { display: flex; gap: 2px; flex: none; padding: 6px 12px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.rl-modal-tab { padding: 5px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; cursor: pointer; }',
+      '.rl-modal-tab:hover { color: var(--dsw-alias-label-primary); }',
+      '.rl-modal-tab-active { border-bottom-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }',
+      '.rl-wal-panel { display: flex; flex-direction: column; gap: 10px; min-height: 0; }',
+      '.rl-wal-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }',
+      '.rl-wal-kinds { display: flex; flex-wrap: wrap; gap: 4px; }',
+      '.rl-wal-kinds .rl-chip { cursor: pointer; border: 0.5px solid var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-secondary); }',
+      '.rl-wal-kinds .rl-chip-active { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }',
+      '.rl-wal-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }',
+      '.rl-wal-table { display: flex; flex-direction: column; min-height: 0; overflow: auto; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
+      '.rl-wal-row { display: grid; grid-template-columns: 64px 132px 118px 96px minmax(0, 1fr); gap: 8px; align-items: center; padding: 5px 10px; border-top: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2) 60%, transparent); font-size: 12px; }',
+      '.rl-wal-row:first-child { border-top: 0; }',
+      '.rl-wal-row-head { position: sticky; top: 0; z-index: 1; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-tertiary); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }',
+      '.rl-wal-seq { font-family: var(--dsw-alias-font-mono, monospace); color: var(--dsw-alias-label-secondary); }',
+      '.rl-wal-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); }',
+      '.rl-wal-summary-btn { display: block; width: 100%; padding: 0; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }',
+      '.rl-wal-summary-btn:hover { color: var(--dsw-alias-label-primary); text-decoration: underline; }',
+      '.rl-wal-row { grid-template-columns: 64px 132px 118px 96px minmax(0, 1fr) 44px; }',
+      '.rl-wal-diff { display: flex; flex-direction: column; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; overflow: hidden; }',
+      '.rl-wal-diff-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 5px 10px; border-top: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2) 60%, transparent); font-size: 12px; word-break: break-word; }',
+      '.rl-wal-diff-row:first-child { border-top: 0; }',
+      '.rl-wal-diff-head { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.rl-wal-diff-field { font-family: var(--dsw-alias-font-mono, monospace); color: var(--dsw-alias-label-secondary); }',
+      '.rl-wal-json { max-height: 260px; margin: 0; padding: 10px; overflow: auto; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); font-family: var(--dsw-alias-font-mono, monospace); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }',
+      '.rl-history-replay { display: flex; flex-direction: column; gap: 10px; }',
+      '.rl-modal-foot-note { flex: 1 1 auto; margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-tabs { display: inline-flex; gap: 2px; padding: 2px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; align-self: flex-start; }',
+      '.rl-tab { padding: 1px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 11.5px; line-height: 18px; cursor: pointer; }',
+      '.rl-tab-active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }',
+      '.rl-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-run-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }',
+      '.rl-run-row { box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; text-align: left; cursor: pointer; }',
+      '.rl-run-row:hover { background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-run-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-run-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }',
+      '.rl-run-role { font-size: 12.5px; font-weight: 500; line-height: 18px; }',
+      '.rl-run-status { display: inline-flex; align-items: center; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
+      '.rl-run-status-running { color: var(--dsw-alias-brand-primary); }',
+      '.rl-run-status-failed { color: var(--dsw-alias-state-error-primary); }',
+      '.rl-run-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }',
+      '.rl-run-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }',
+      '.rl-run-error { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 11.5px; line-height: 17px; overflow-wrap: anywhere; }',
+      '.rl-cycle-row { box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; }',
+      '.rl-cycle-ids { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }',
+      '.rl-json { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-2); }',
+      '.rl-json > summary { padding: 6px 10px; color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 17px; cursor: pointer; list-style-position: inside; }',
+      '.rl-json > summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }',
+      '.rl-json-pre { margin: 0; padding: 8px 10px; border-top: 0.5px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); font-family: ' + MONO + '; font-size: 11px; line-height: 16px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }',
+      '.rl-successor-needs { display: flex; flex-direction: column; gap: 6px; }',
+      '.rl-need-row { display: flex; align-items: flex-end; gap: 8px; }',
+      '.rl-need-row > .rl-input { flex: 1 1 auto; }',
+      '.rl-need-row > .rl-input[type=number] { flex: 0 0 96px; }',
+      '.rl-modal-note { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 17px; }',
+      '.rl-overlay-layer-top { z-index: 9; }',
+      '.rl-overlay-layer-palette { z-index: 99999; }',
+      '.rl-overlay-layer-confirm { z-index: 100000; }',
       '.rl-modal-narrow { width: min(480px, 100%); }',
       '.rl-confirm-text { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12.5px; line-height: 20px; }',
       '.rl-auto-chip { box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }',
@@ -6639,6 +8832,52 @@ window.__ModuleLoader__.load({
       fetchReplayAll(projectId, signal, t, options) {
         return fetchReplayAll(projectId, signal, t, options);
       },
+      /** Query-based node selection. */
+      fetchNodeQuery(projectId, query, signal, t) {
+        const search = new URLSearchParams({ projectId });
+        for (const key of ['status', 'kind', 'text', 'tag']) {
+          if (typeof query?.[key] === 'string' && query[key] !== '') search.set(key, query[key]);
+        }
+        return requestJson(ROUTES.nodeQuery + '?' + search.toString(), { signal }, t);
+      },
+      /** Saved slices (views) of a project. */
+      fetchSlices(projectId, signal, t) {
+        return requestJson(ROUTES.slices + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+      },
+      /** Questions of a project (optionally filtered by status). */
+      fetchQuestions(projectId, status, signal, t) {
+        const search = new URLSearchParams({ projectId });
+        if (typeof status === 'string' && status !== '') search.set('status', status);
+        return requestJson(ROUTES.questions + '?' + search.toString(), { signal }, t);
+      },
+      /** One question (thread + status) for the live thread window. */
+      fetchQuestion(projectId, questionId, signal, t) {
+        const search = new URLSearchParams({ projectId, questionId });
+        return requestJson(ROUTES.questions + '?' + search.toString(), { signal }, t);
+      },
+      /** Attributes (tags) of one subject. */
+      fetchAttributes(projectId, subjectType, subjectId, signal, t) {
+        const search = new URLSearchParams({ projectId, subjectType, subjectId });
+        return requestJson(ROUTES.attributes + '?' + search.toString(), { signal }, t);
+      },
+      /** Collections (clusters) of a project. */
+      fetchCollections(projectId, signal, t) {
+        return requestJson(ROUTES.collections + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+      },
+      /** Newest WAL sequence for a project (one row, descending). */
+      fetchWalLatest(projectId, signal, t) {
+        const search = new URLSearchParams({ projectId, limit: '1', order: 'desc' });
+        return requestJson(ROUTES.wal + '?' + search.toString(), { signal }, t);
+      },
+      /** Global search across a project's records. */
+      fetchSearch(projectId, query, signal, t) {
+        const search = new URLSearchParams({ projectId, q: String(query ?? '') });
+        return requestJson(ROUTES.search + '?' + search.toString(), { signal }, t);
+      },
+      /** Project-scoped bookmarks. */
+      fetchFavorites(projectId, signal, t) {
+        return requestJson(ROUTES.favorites + '?projectId=' + encodeURIComponent(projectId), { signal }, t);
+      },
       /** DAG write-ahead log: cursor/range read. */
       fetchWal(projectId, query = {}, t) {
         const search = new URLSearchParams({ projectId });
@@ -6971,6 +9210,7 @@ window.__ModuleLoader__.load({
       return firstString(record?.sessionId, record?.anchorSessionId);
     }
     // #region node-actions
+
     /**
      * Single source of truth for "what may the operator do with this node".
      *
@@ -6982,6 +9222,153 @@ window.__ModuleLoader__.load({
      * @param {{status: string, childCount?: number, sealed?: boolean, isMerge?: boolean}} input
      * @returns {string[]} action ids in menu order
      */
+    /** WASD travel speed: 2x the old base, accelerating while the key is held. */
+    function cameraTravelSpeed(base, heldFrames) {
+      return base * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
+    }
+
+    /** Camera rotation M = Rx(tilt) * Ry(yaw), applied to a world vector. */
+    function cameraRotate(yaw, tilt, v) {
+      const cy = Math.cos(yaw); const sy = Math.sin(yaw);
+      const cx = Math.cos(tilt); const sx = Math.sin(tilt);
+      const rx = v.x * cy + v.z * sy;
+      const rz = -v.x * sy + v.z * cy;
+      const ry = v.y * cx - rz * sx;
+      const depth = v.y * sx + rz * cx;
+      return { x: rx, y: ry, z: depth };
+    }
+
+    /** Inverse camera rotation M^T, applied to a camera-space vector. */
+    function cameraUnrotate(yaw, tilt, v) {
+      const cy = Math.cos(yaw); const sy = Math.sin(yaw);
+      const cx = Math.cos(tilt); const sx = Math.sin(tilt);
+      const py = v.y * cx + v.z * sx;
+      const rz = -v.y * sx + v.z * cx;
+      const px = v.x * cy - rz * sy;
+      const pz = v.x * sy + rz * cy;
+      return { x: px, y: py, z: pz };
+    }
+
+    /**
+     * Perspective projection of a plane point.
+     *
+     * Returns camera-space depth and visibility; anything with depth <= near is behind
+     * the camera, which is what makes a passed plane disappear instead of scaling.
+     */
+    function projectPlanePoint(camera, point, width, height) {
+      const cy = Math.cos(camera.yaw); const sy = Math.sin(camera.yaw);
+      const cx = Math.cos(camera.tilt); const sx = Math.sin(camera.tilt);
+      const px = (point.x - camera.cx) * 1.6;
+      const py = (point.y - camera.cy) * 1.2;
+      const pz = (point.z - camera.cz) * 0.6;
+      const rx = px * cy + pz * sy;
+      const rz = -px * sy + pz * cy;
+      const ry = py * cx - rz * sx;
+      const depth = py * sx + rz * cx;
+      const cameraDepth = camera.dist - depth;
+      const near = 0.02;
+      const focal = Math.min(width, height) * 0.62 * 3;
+      const factor = focal / Math.max(near, cameraDepth);
+      return {
+        x: width / 2 + rx * factor + (camera.panX || 0),
+        y: height / 2 + ry * factor + (camera.panY || 0),
+        depth: cameraDepth,
+        visible: cameraDepth > near,
+      };
+    }
+
+    /** Keep a menu fully on screen: flip/clamp instead of spilling over the edge. */
+    function clampMenuPosition(x, y, menuWidth, menuHeight, viewWidth, viewHeight) {
+      const margin = 8;
+      const left = Math.max(margin, Math.min(Number(x) || 0, Math.max(margin, viewWidth - menuWidth - margin)));
+      const top = Math.max(margin, Math.min(Number(y) || 0, Math.max(margin, viewHeight - menuHeight - margin)));
+      return { x: left, y: top };
+    }
+
+    /**
+     * Items of a node's context menu, shared by the canvas and the question thread.
+     *
+     * `actions` carries the callbacks: askNode/askSelection/only/add/remove for the
+     * selection level, and the node operations. The canvas passes its own handlers, so
+     * a menu opened from a list behaves exactly like the one from the DAG.
+     */
+    function nodeMenuItemsOf({ node, nodeId, favoriteIds, selection, selectionCount, t, actions }) {
+      const status = node === null ? 'planned' : nodeStatusOf(node);
+      const childCount = node?.childCount ?? 0;
+      const sealed = node === null ? false : nodeSealedFlagOf(node);
+      const isMerge = node === null ? false : nodeIsMergeOf(node);
+      const currentPriority = node === null ? '' : nodePriorityClassOf(node);
+      const act = actions ?? {};
+      const call = (name, ...args) => { if (typeof act[name] === 'function') act[name](...args); };
+      const builders = {
+        child: () => ({ label: t('ws.menu.createChild'), run: () => call('successor', nodeId) }),
+        files: () => ({ label: t('ws.menu.files'), run: () => call('files', nodeId) }),
+        detail: () => ({ label: t('ws.menu.detail'), run: () => call('detail', nodeId) }),
+        trace: () => ({ label: t('ws.menu.trace'), run: () => call('trace', nodeId) }),
+        native: () => ({ label: t('ws.menu.native'), run: () => call('native', nodeId) }),
+        start: () => ({ label: t('ws.menu.start'), run: () => call('nodeAction', 'node.start', nodeId) }),
+        cancel: () => ({ label: t('ws.menu.cancel'), run: () => call('nodeAction', 'node.cancel', nodeId) }),
+        continue: () => ({ label: t('ws.menu.continue'), run: () => call('continue', nodeId) }),
+        merge: () => ({ label: t('ws.menu.createMerge'), run: () => call('merge', nodeId) }),
+        approve: () => ({ label: t('ws.menu.approve'), run: () => call('proposalAction', 'approve', nodeId) }),
+        reject: () => ({ label: t('ws.menu.reject'), run: () => call('proposalAction', 'reject', nodeId) }),
+        retry: () => ({ label: t('ws.menu.retry'), run: () => call('retry', nodeId) }),
+        escalate: () => ({ label: t('ws.menu.escalate'), run: () => call('escalate', nodeId) }),
+        favorite: () => ({
+          label: (favoriteIds instanceof Set && favoriteIds.has(nodeId)) ? t('ws.menu.unfavorite') : t('ws.menu.favorite'),
+          run: () => call('favorite', nodeId),
+        }),
+        copy: () => ({ label: t('ws.menu.copyId'), run: () => { void copyTextToClipboard(nodeId); } }),
+        priority: () => ({
+          label: t('ws.menu.priority'),
+          children: [
+            { key: 'raise', label: t('ws.menu.priorityRaise'), run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'raise') } }) },
+            { key: 'lower', label: t('ws.menu.priorityLower'), run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'lower') } }) },
+            { key: 'sep', kind: 'separator' },
+            ...PRIORITY_ORDER.map((cls) => ({
+              key: 'set-' + cls,
+              label: (cls === currentPriority ? '✓ ' : '') + t('ws.menu.prioritySet', { class: t('priority.' + cls) }),
+              run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: cls } }),
+            })),
+          ],
+        }),
+      };
+      const isGpuJob = node === null ? false : nodeKindOf(node) === 'gpu_job';
+      const actionsList = nodeActionsOf({ status, childCount, sealed, isMerge, isGpuJob });
+      const items = actionsList.map((id) => {
+        const build = builders[id];
+        if (typeof build !== 'function') return null;
+        return { key: id, ...build() };
+      }).filter(Boolean);
+      const inSelection = (selection instanceof Set ? selection : new Set(selection ?? [])).has(nodeId);
+      if (selectionCount > 0) {
+        items.push({
+          key: 'selection-actions',
+          label: t('ws.menu.selection'),
+          children: [
+            { key: 'sel-cluster', label: t('ws.menu.cluster'), run: () => call('cluster') },
+            { key: 'sel-save-view', label: t('ws.menu.saveView'), run: () => call('saveView') },
+            { key: 'sel-tag', label: t('ws.menu.batchTag'), run: () => call('batchTag') },
+            { key: 'sel-idea', label: t('ws.menu.idea'), run: () => call('idea') },
+            { key: 'sel-copy', label: t('ws.menu.copySelection'), run: () => call('copySelection') },
+            { key: 'sel-sep', kind: 'separator' },
+            { key: 'sel-clear', label: t('ws.menu.clearSelection'), run: () => call('clearSelection') },
+          ],
+        });
+      }
+      if (inSelection) {
+        items.unshift({ key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => call('askSelection') });
+      } else {
+        items.unshift({ key: 'ask', label: t('ws.menu.askNode'), run: () => call('askNode', nodeId) });
+        if (selectionCount > 0) items.unshift({ key: 'ask-selection', label: t('ws.menu.ask', { count: selectionCount }), run: () => call('askSelection') });
+      }
+      items.unshift(inSelection
+        ? { key: 'only', label: t('ws.menu.onlyThis'), run: () => call('only', nodeId) }
+        : { key: 'add', label: t('ws.menu.addToSelection'), run: () => call('add', nodeId) });
+      if (inSelection) items.unshift({ key: 'remove', label: t('ws.menu.removeFromSelection'), run: () => call('remove', nodeId) });
+      return items;
+    }
+
     function nodeActionsOf({ status, childCount = 0, sealed = false, isMerge = false, queued = false, isGpuJob = false } = {}) {
       if (isGpuJob === true) {
         const actions = ['detail'];
@@ -6990,8 +9377,8 @@ window.__ModuleLoader__.load({
         return actions;
       }
       const leaf = childCount === 0;
-      const actions = ['detail', 'child', 'files', 'trace', 'native'];
-      if (status === 'planned') actions.push(queued ? 'cancel' : 'start');
+      const actions = ['detail', 'child', 'files', 'trace', 'native', 'favorite'];
+      if (status === 'planned') actions.push('start');
       if (status === 'running') {
         actions.push('cancel');
         if (isMerge) actions.push('continue');
@@ -10254,7 +12641,7 @@ window.__ModuleLoader__.load({
     // #region primitives
     /** Component-owned stylesheet; unmounting the panel removes it again. */
     function LabStyle() {
-      return h('style', { key: 'metainfer-research-lab-styles' }, STYLE_TEXT);
+      return h('style', { key: 'metainfer-research-lab-styles' }, STYLE_TEXT.concat(STYLE_TEXT_OURS));
     }
 
     /** Small shared button. */
@@ -11899,6 +14286,11 @@ window.__ModuleLoader__.load({
       if (!payload?.config || typeof payload?.config !== 'object') payload.config = {};
       return payload;
     }
+
+    // #region create-project wizard
+    // Merged tree: CreateProjectWizard/IntakeModal live in project-intake.js;
+    // the execution-mode helpers live in execution-choice.js. This unit is kept
+    // only so the build manifest keeps its slot.
 
     /**
      * Two-section wizard: preview a local directory or prepare a remote repository and collect the
@@ -13875,6 +16267,186 @@ window.__ModuleLoader__.load({
     // #region workspace
     /** Full workspace: top bar, node rail, DAG canvas, inspector, log and transcript drawer. */
     /** Reconstruct the visible DAG at a point in time from node/event timestamps. */
+    /**
+     * Context menu rendered outside the canvas (question thread, lists).
+     *
+     * Uses the same items and CSS as the DAG menu, so a right-click in a list offers
+     * exactly what a right-click on the canvas would.
+     */
+    function FloatingNodeMenu({ items, x, y, t, onClose }) {
+      const [openSubmenu, setOpenSubmenu] = React.useState(null);
+      React.useEffect(() => {
+        if (typeof document === 'undefined') return undefined;
+        const onDown = (event) => {
+          const target = event?.target;
+          if (typeof target?.closest === 'function' && target.closest('.rl-dag-menu-floating')) return;
+          onClose();
+        };
+        const onKey = (event) => { if (event?.key === 'Escape') onClose(); };
+        document.addEventListener('pointerdown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+          document.removeEventListener('pointerdown', onDown);
+          document.removeEventListener('keydown', onKey);
+        };
+      }, [onClose]);
+      const level = (list, depth, style) => h(
+        'div',
+        {
+          className: 'rl-dag-menu rl-dag-menu-floating' + (depth > 0 ? ' rl-dag-menu-sub' : ''),
+          role: 'menu',
+          style,
+          onPointerDown: (event) => event?.stopPropagation(),
+        },
+        list.map((item) => {
+          if (item?.kind === 'separator') return h('div', { key: 'sep-' + depth + '-' + item.key, className: 'rl-dag-menu-sep' });
+          const children = Array.isArray(item.children) ? item.children : [];
+          const open = children.length > 0 && openSubmenu === item.key;
+          return h('div', { key: 'wrap-' + item.key, className: 'rl-dag-menu-wrap' },
+            h('button', {
+              type: 'button',
+              role: 'menuitem',
+              className: 'rl-dag-menu-item' + (open ? ' rl-dag-menu-item-open' : ''),
+              onClick: (event) => {
+                if (children.length > 0) { event?.stopPropagation?.(); setOpenSubmenu(open ? null : item.key); return; }
+                onClose();
+                item.run?.();
+              },
+            },
+            h('span', { className: 'rl-dag-menu-label' }, item.label),
+            children.length > 0 ? h('span', { className: 'rl-dag-menu-arrow' }, '▸') : null),
+            open ? level(children, depth + 1, { top: 0, left: '100%' }) : null);
+        }),
+      );
+      const viewWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
+      const viewHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+      const position = clampMenuPosition(x, y, 220, Math.min(480, 16 + asArray(items).length * 29), viewWidth, viewHeight);
+      return h('div', {
+        className: 'rl-floating-menu-layer',
+        'data-testid': 'floating-node-menu',
+        style: { position: 'fixed', left: position.x, top: position.y, zIndex: 100001 },
+      }, level(items, 0, { position: 'static' }));
+    }
+
+    /**
+     * Destructive-action confirmation.
+     *
+     * Deletions and state-closing edits ask first. The provider lives in the workspace
+     * so the dialog is always the topmost surface; components use this context instead
+     * of window.confirm (which is unavailable in the plugin webview and in probes).
+     */
+    const ConfirmContext = React.createContext(null);
+
+    function useConfirmRequest() {
+      return React.useContext(ConfirmContext);
+    }
+
+    /**
+     * Single allocator for floating-window depth.
+     *
+     * Every surface (node detail, rail, history, WAL record, favorites, collections,
+     * slices, questions) draws its z from one sequence, so "opened later" always means
+     * "on top". A second counter is how the WAL record once ended up under the history
+     * window it was opened from.
+     */
+    function createZAllocator(start = 100) {
+      let current = Number.isFinite(start) ? start : 100;
+      return () => { current += 1; return current; };
+    }
+
+    /** Merge a drag's moves into a view's existing pins (never replace the map). */
+    function mergePins(current, moves) {
+      const merged = { ...asObject(current) };
+      for (const move of asArray(moves)) {
+        const id = firstString(move?.id);
+        if (id === '' || !Number.isFinite(Number(move?.x)) || !Number.isFinite(Number(move?.y))) continue;
+        merged[id] = { x: Math.round(Number(move.x)), y: Math.round(Number(move.y)) };
+      }
+      return merged;
+    }
+
+    /**
+     * Selection after focusing one node.
+     *
+     * Focus (anchor) and membership are different things: focusing must add the node
+     * or keep the set, never replace it. Collapsing a multi-selection to one node was
+     * the bug — every `setSelectedId` call site did exactly that.
+     */
+    function selectionAfterFocus(current, id) {
+      const next = new Set(current instanceof Set ? current : new Set(current ?? []));
+      const key = id === null || id === undefined ? '' : String(id);
+      // Seed only when the operator has nothing selected yet. Navigating to a node
+      // (search, rail, WAL) must not silently grow the set they will later act on.
+      if (key !== '' && next.size === 0) next.add(key);
+      return next;
+    }
+
+    /** Coordinates of `ids` in a layout, rounded, as a view's pins map. */
+    function pinsForNodes(positions, ids) {
+      const pins = {};
+      if (!(positions instanceof Map)) return pins;
+      for (const id of asArray(ids)) {
+        const point = positions.get(firstString(id));
+        if (point === undefined) continue;
+        pins[firstString(id)] = { x: Math.round(point.x), y: Math.round(point.y) };
+      }
+      return pins;
+    }
+
+    /**
+     * Overlay a view's pins on the computed layout.
+     *
+     * Pins win only for the nodes they name; everything else keeps its automatic
+     * position. Because pins belong to a slice, the same node can sit at different
+     * coordinates in different views.
+     */
+    function applyPinnedLayout(layout, pins) {
+      const points = asObject(pins);
+      const ids = Object.keys(points);
+      if (ids.length === 0) return layout;
+      const positions = new Map(layout.positions);
+      for (const id of ids) {
+        const point = asObject(points[id]);
+        if (!Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) continue;
+        if (!positions.has(id)) continue;
+        positions.set(id, { x: Number(point.x), y: Number(point.y) });
+      }
+      return { ...layout, positions };
+    }
+
+    /**
+     * Attention tiers for the change digest (docs/12 §8).
+     *
+     * interrupt: the operator may need to act now (a failure, a proposal, a question).
+     * summary:   worth reading on return (new conclusions, answers, clusters).
+     * fold:      everything else, collapsed by default.
+     */
+    function walTierOf(entry) {
+      const kind = firstString(asObject(entry).kind);
+      const payload = asObject(asObject(entry).payload);
+      if (kind === 'node.status') {
+        const next = firstString(asObject(payload.after).status);
+        if (next === 'failed' || next === 'cancelled') return 'interrupt';
+        if (next === 'completed') return 'summary';
+        return 'fold';
+      }
+      if (kind === 'question.created') return 'interrupt';
+      if (kind === 'question.answered' || kind === 'collection.created' || kind === 'node.created') return 'summary';
+      if (kind === 'favorite.added' || kind === 'favorite.removed' || kind === 'attribute.set') return 'fold';
+      return 'fold';
+    }
+
+    /** Counts per tier for a list of WAL entries. */
+    function summarizeWalTiers(entries) {
+      const out = { interrupt: 0, summary: 0, fold: 0, total: 0 };
+      for (const entry of asArray(entries)) {
+        const tier = walTierOf(entry);
+        out[tier] = (out[tier] ?? 0) + 1;
+        out.total += 1;
+      }
+      return out;
+    }
+
     /** Kind chips offered by the WAL query form (matches host/wal.js). */
     const WAL_KIND_OPTIONS = Object.freeze([
       'node.created', 'node.status', 'node.priority', 'node.title', 'node.updated', 'node.removed', 'node.snapshot',
@@ -13887,7 +16459,7 @@ window.__ModuleLoader__.load({
      * clipped there; this dialog shows the whole record: identity, the before/after
      * table for the fields that changed, and the raw payload.
      */
-    function WalDetailDialog({ entry, t, onClose, onSelectNode, geometry, onGeometry }) {
+    function WalDetailDialog({ entry, t, onClose, onSelectNode, geometry, onGeometry, onRaise }) {
       if (entry === null || entry === undefined) return null;
       const payload = asObject(entry.payload);
       const before = asObject(payload.before);
@@ -13911,7 +16483,7 @@ window.__ModuleLoader__.load({
         modifier: 'rl-wal-detail-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
       }, h(
         'div',
         { className: 'rl-wal-detail-body' },
@@ -14170,13 +16742,50 @@ window.__ModuleLoader__.load({
      * one dialog, because they answer the same question from two directions
      * (what changed vs what the graph looked like at a moment).
      */
-    function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, geometry, onGeometry, t }) {
+    /** Process replay: the browsing/research actions in order (not node state). */
+    function ProcessTimeline({ projectId, t }) {
+      const [rows, setRows] = React.useState([]);
+      const [error, setError] = React.useState('');
+      React.useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+        (async () => {
+          try {
+            const data = await api.fetchWal(projectId, {
+              kinds: ['question.created', 'question.answered', 'collection.created', 'slice.created', 'favorite.added', 'attribute.set'],
+              limit: 200,
+              order: 'desc',
+            }, t);
+            if (cancelled) return;
+            setRows(asArray(asObject(data).entries));
+          } catch (reason) {
+            if (!cancelled && !isAbortError(reason)) setError(describeError(reason, t));
+          }
+        })();
+        return () => { cancelled = true; controller.abort(); };
+      }, [projectId, t]);
+      if (error !== '') return h('p', { className: 'rl-error-text', role: 'alert' }, error);
+      if (rows.length === 0) return h('p', { className: 'rl-hint' }, t('ws.process.empty'));
+      return h(
+        'div',
+        { className: 'rl-process-list', 'data-testid': 'process-timeline' },
+        rows.map((row) => h('div', { key: 'process-' + row.seq, className: 'rl-process-row' },
+          h('span', { className: 'rl-process-seq' }, String(row.projectSeq ?? row.seq)),
+          h('span', { className: 'rl-process-time' }, formatDateTime(Number(row.at) || 0, t)),
+          h('span', { className: 'rl-chip rl-chip-mono' }, firstString(row.kind)),
+          h('span', { className: 'rl-process-payload' }, JSON.stringify(asObject(row.payload))),
+        )),
+      );
+    }
+
+    function HistoryModal({ open, tab, onTab, onClose, walPanel, replayPanel, processPanel, geometry, onGeometry, onRaise, t }) {
       if (open !== true) return null;
       const tabs = [
         { id: 'wal', label: t('ws.history.tab.wal') },
+        { id: 'process', label: t('ws.history.tab.process') },
         { id: 'replay', label: t('ws.history.tab.replay') },
       ];
-      const active = tab === 'replay' ? 'replay' : 'wal';
+      const active = tab === 'replay' ? 'replay' : (tab === 'process' ? 'process' : 'wal');
       const box = geometry !== null && typeof geometry === 'object'
         ? geometry
         : { x: 180, y: 96, w: 820, h: 560 };
@@ -14192,8 +16801,8 @@ window.__ModuleLoader__.load({
         modifier: 'rl-history-window',
         onGeometry,
         onClose,
-        onFocus: () => { if (typeof onGeometry === 'function') onGeometry({}); },
-      }, active === 'wal' ? walPanel : replayPanel);
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
+      }, active === 'wal' ? walPanel : (active === 'process' ? processPanel : replayPanel));
     }
 
     function replaySnapshot(data, at) {
@@ -14827,11 +17436,1329 @@ window.__ModuleLoader__.load({
       }, typeof inspector === 'function' ? inspector(tab) : null);
     }
 
+    function TargetLibraryPanel({ projectId, target, disabled, t, onLink, onRefreshLink, onReview, onOpenLibrary }) {
+      const [query, setQuery] = React.useState('');
+      const [points, setPoints] = React.useState(null);
+      const [busy, setBusy] = React.useState('');
+      const [error, setError] = React.useState('');
+      const links = asArray(target?.checkpoints);
+      const linkedIds = new Set(links.map((row) => row.pointId).filter((id) => typeof id === 'string' && id !== ''));
+      const staleIds = new Set(links.filter((row) => row.stale === true).map((row) => row.pointId));
+
+      async function searchPoints(nextQuery) {
+        const text = firstString(nextQuery ?? query);
+        setBusy('search');
+        setError('');
+        try {
+          const data = await api.command({ type: 'library.list', projectId, query: text, limit: 30 }, undefined, t);
+          setPoints(asArray(asObject(data).points));
+        } catch (reason) {
+          setError(describeError(reason, t));
+        } finally {
+          setBusy('');
+        }
+      }
+
+      React.useEffect(() => {
+        setPoints(null);
+        void searchPoints('');
+      }, [target?.id]);
+
+      const locked = disabled || busy !== '';
+
+      return h(
+        'div',
+        { className: 'rl-tp', 'data-testid': 'formal-checkpoints' },
+        error !== '' ? h('div', { className: 'rl-fw-error', role: 'alert' }, error) : null,
+        h(
+          'section',
+          { className: 'rl-tp-col' },
+          h('div', { className: 'rl-tp-head' },
+            h('div', { className: 'rl-tp-head-row' },
+              h('strong', null, t('ws.targetPoints.library')),
+              typeof onOpenLibrary === 'function' ? h(LabButton, { label: t('ws.targetPoints.openLibrary'), variant: 'ghost', testId: 'formal-open-library', onClick: onOpenLibrary }) : null),
+            h('span', { className: 'rl-tp-sub' }, t('ws.targetPoints.libraryHint'))),
+          h('div', { className: 'rl-tp-search' },
+            h('input', {
+              type: 'text', value: query, disabled: locked, 'data-testid': 'formal-library-query',
+              placeholder: t('ws.targetPoints.searchPlaceholder'),
+              onChange: (event) => setQuery(firstString(event?.target?.value)),
+              onKeyDown: (event) => { if (event?.key === 'Enter') { event.preventDefault?.(); void searchPoints(); } },
+            }),
+            h(LabButton, { label: t('ws.targetPoints.search'), disabled: locked, testId: 'formal-library-search', onClick: () => { void searchPoints(); } })),
+          h(
+            'div',
+            { className: 'rl-tp-list', 'data-testid': 'formal-library-results' },
+            points === null
+              ? h('p', { className: 'rl-hint' }, t('ws.targetPoints.loading'))
+              : points.length === 0
+                ? h('p', { className: 'rl-hint' }, t('ws.targetPoints.noResults'))
+                : points.map((point) => h('div', { key: point.id, className: 'rl-tp-card', 'data-testid': 'formal-library-result-' + point.id },
+                  h('div', { className: 'rl-tp-card-title' }, String(point.title ?? '')),
+                  h('div', { className: 'rl-formal-checkpoint-tags' },
+                    h('span', { className: 'rl-formal-tag rl-formal-tag-ref' }, String(point.id ?? '')),
+                    h('span', { className: 'rl-formal-tag' }, t('ws.library.status.' + firstString(point.status || 'draft'))),
+                    h('span', { className: 'rl-formal-tag' }, t('ws.formal.checkpoint.kind.' + firstString(point.kind || 'risk'))),
+                    h('span', { className: 'rl-formal-tag' }, firstString(point.category)),
+                    point.usageCount > 0 ? h('span', { className: 'rl-formal-tag' }, t('ws.targetPoints.usedBy', { count: point.usageCount })) : null),
+                  h('div', { className: 'rl-formal-checkpoint-desc' }, String(point.description ?? '')),
+                  h('div', { className: 'rl-tp-card-actions' },
+                    point.pointId ?? null,
+                    h(LabButton, {
+                      label: linkedIds.has(point.id) ? (staleIds.has(point.id) ? t('ws.targetPoints.refresh') : t('ws.targetPoints.linked')) : t('ws.targetPoints.attach'),
+                      variant: linkedIds.has(point.id) ? 'ghost' : 'primary',
+                      disabled: locked || (linkedIds.has(point.id) && !staleIds.has(point.id)),
+                      testId: 'formal-library-attach-' + point.id,
+                      onClick: () => {
+                        if (linkedIds.has(point.id)) { if (typeof onRefreshLink === 'function') onRefreshLink(point.id); }
+                        else if (typeof onLink === 'function') onLink(point.id);
+                      },
+                    })),
+                  h('details', { className: 'rl-formal-checkpoint-details' },
+                    h('summary', null, t('ws.formal.checkpoint.details')),
+                    h('pre', { className: 'rl-formal-checkpoint-evidence' }, String(point.evidence ?? '')),
+                    point.obligation ? h('div', { className: 'rl-formal-checkpoint-desc' }, String(point.obligation)) : null,
+                    point.source?.targetId ? h('div', { className: 'rl-formal-checkpoint-note' }, t('ws.targetPoints.source', { target: String(point.source.targetId), node: String(point.source.nodeId ?? ''), commit: String(point.source.commit ?? '').slice(0, 12) })) : null,
+                  ))),
+          ),
+        ),
+        h(
+          'section',
+          { className: 'rl-tp-col' },
+          h('div', { className: 'rl-tp-head' },
+            h('strong', null, t('ws.targetPoints.current', { count: links.length })),
+            h('span', { className: 'rl-tp-sub' }, t('ws.targetPoints.currentHint'))),
+          h(
+            'div',
+            { className: 'rl-tp-list', 'data-testid': 'formal-checkpoint-list' },
+            links.length === 0
+              ? h('p', { className: 'rl-hint' }, t('ws.targetPoints.none'))
+              : links.slice().reverse().map((row) => h('div', {
+                key: row.id, className: 'rl-tp-card', 'data-testid': 'formal-checkpoint-' + row.id,
+              },
+                h('div', { className: 'rl-tp-card-title' }, String(row.title ?? '')),
+                h('div', { className: 'rl-formal-checkpoint-tags' },
+                  h('span', { className: 'rl-formal-tag' }, t('ws.formal.checkpoint.status.' + firstString(row.status || 'proposed'))),
+                  h('span', { className: 'rl-formal-tag' }, t('ws.formal.checkpoint.kind.' + firstString(row.kind || 'risk'))),
+                  typeof row.pointId === 'string' && row.pointId !== '' ? h('span', { className: 'rl-formal-tag rl-formal-tag-ref' }, t('ws.targetPoints.point', { id: row.pointId, revision: Number(row.pointRevision) || 1 })) : null,
+                  typeof row.pointStatus === 'string' && row.pointStatus !== '' ? h('span', { className: 'rl-formal-tag' }, t('ws.targetPoints.pointStatus', { status: t('ws.library.status.' + row.pointStatus) })) : null,
+                  row.stale === true ? h('span', { className: 'rl-formal-tag rl-tag-warn' }, t('ws.targetPoints.stale')) : null),
+                h('div', { className: 'rl-tp-card-actions' },
+                  h(LabButton, { label: t('ws.formal.checkpoint.accept'), variant: row.status === 'proposed' ? 'primary' : undefined, disabled: locked || row.status === 'accepted', testId: 'formal-checkpoint-accept-' + row.id, onClick: () => { if (typeof onReview === 'function') onReview(row.id, 'accepted'); } }),
+                  h(LabButton, { label: t('ws.formal.checkpoint.dismiss'), disabled: locked || row.status === 'dismissed', testId: 'formal-checkpoint-dismiss-' + row.id, onClick: () => { if (typeof onReview === 'function') onReview(row.id, 'dismissed'); } }),
+                  row.status !== 'proposed' ? h(LabButton, { label: t('ws.formal.checkpoint.reopen'), variant: 'ghost', disabled: locked, onClick: () => { if (typeof onReview === 'function') onReview(row.id, 'proposed'); } }) : null,
+                  row.stale === true ? h(LabButton, { label: t('ws.targetPoints.refresh'), disabled: locked, onClick: () => { if (typeof onRefreshLink === 'function') onRefreshLink(row.pointId); } }) : null),
+                h('details', { className: 'rl-formal-checkpoint-details' },
+                  h('summary', null, t('ws.formal.checkpoint.details')),
+                  h('pre', { className: 'rl-formal-checkpoint-evidence' }, String(row.evidence ?? '')),
+                  row.suggestedObligation ? h('div', { className: 'rl-formal-checkpoint-desc' }, String(row.suggestedObligation)) : null,
+                )))),
+        ),
+      );
+    }
+
+    function LibraryPointsPanel({ projectId, refreshKey, t }) {
+      const [points, setPoints] = React.useState(null);
+      const [query, setQuery] = React.useState('');
+      const [status, setStatus] = React.useState('');
+      const [busy, setBusy] = React.useState('');
+      const [error, setError] = React.useState('');
+
+      async function load(nextQuery = query, nextStatus = status) {
+        setBusy('load');
+        setError('');
+        try {
+          const data = await api.command({ type: 'library.list', projectId, query: nextQuery, status: nextStatus, limit: 60 }, undefined, t);
+          setPoints(asArray(asObject(data).points));
+        } catch (reason) {
+          setError(describeError(reason, t));
+        } finally {
+          setBusy('');
+        }
+      }
+
+      React.useEffect(() => {
+        void load();
+      }, [refreshKey, projectId]);
+
+      async function review(pointId, decision) {
+        setBusy('review');
+        setError('');
+        try {
+          const data = await api.command({ type: 'library.review', projectId, pointId, decision }, undefined, t);
+          const point = asObject(data).point;
+          if (point !== null && point.id !== undefined) {
+            setPoints((previous) => (previous === null ? previous : previous.map((row) => (row.id === point.id ? { ...row, ...point } : row))));
+          }
+        } catch (reason) {
+          setError(describeError(reason, t));
+        } finally {
+          setBusy('');
+        }
+      }
+
+      return h(
+        'div',
+        { className: 'rl-libpanel', 'data-testid': 'library-points' },
+        h('div', { className: 'rl-libpanel-head' },
+          h('strong', null, t('ws.library.title')),
+          h('span', { className: 'rl-tp-sub' }, t('ws.library.hint'))),
+        error !== '' ? h('div', { className: 'rl-fw-error', role: 'alert' }, error) : null,
+        h('div', { className: 'rl-libpanel-search' },
+          h('input', {
+            type: 'text', value: query, disabled: busy !== '', 'data-testid': 'library-query',
+            placeholder: t('ws.library.searchPlaceholder'),
+            onChange: (event) => setQuery(firstString(event?.target?.value)),
+            onKeyDown: (event) => { if (event?.key === 'Enter') { event.preventDefault?.(); void load(); } },
+          }),
+          h('select', {
+            value: status, disabled: busy !== '', 'data-testid': 'library-status',
+            'aria-label': t('ws.library.statusLabel'),
+            onChange: (event) => { const value = firstString(event?.target?.value); setStatus(value); void load(query, value); },
+          },
+            h('option', { value: '' }, t('ws.library.filter.all')),
+            h('option', { value: 'draft' }, t('ws.library.status.draft')),
+            h('option', { value: 'published' }, t('ws.library.status.published')),
+            h('option', { value: 'deprecated' }, t('ws.library.status.deprecated'))),
+          h(LabButton, { label: t('ws.library.search'), disabled: busy !== '', testId: 'library-search', onClick: () => { void load(); } })),
+        h(
+          'div',
+          { className: 'rl-libpanel-list' },
+          points === null
+            ? h('p', { className: 'rl-hint' }, t('ws.library.loading'))
+            : points.length === 0
+              ? h('p', { className: 'rl-hint' }, t('ws.library.empty'))
+              : points.map((point) => h('div', { key: point.id, className: 'rl-tp-card', 'data-testid': 'library-point-' + point.id },
+                h('div', { className: 'rl-tp-card-title' }, String(point.title ?? '')),
+                h('div', { className: 'rl-formal-checkpoint-tags' },
+                  h('span', { className: 'rl-formal-tag rl-formal-tag-ref' }, String(point.id ?? '')),
+                  h('span', { className: 'rl-formal-tag' }, t('ws.library.status.' + firstString(point.status || 'draft'))),
+                  h('span', { className: 'rl-formal-tag' }, t('ws.formal.checkpoint.kind.' + firstString(point.kind || 'risk'))),
+                  h('span', { className: 'rl-formal-tag' }, firstString(point.category)),
+                  h('span', { className: 'rl-formal-tag rl-formal-tag-ref' }, `v${Number(point.revision) || 1}`),
+                  Number(point.usageCount) > 0 ? h('span', { className: 'rl-formal-tag' }, t('ws.targetPoints.usedBy', { count: point.usageCount })) : null),
+                h('div', { className: 'rl-formal-checkpoint-desc' }, String(point.description ?? '')),
+                h('div', { className: 'rl-tp-card-actions' },
+                  String(point.source?.targetId ?? '') !== '' ? h('span', { className: 'rl-hint' }, t('ws.library.source', { target: String(point.source.targetId), node: String(point.source.nodeId ?? '') })) : null,
+                  point.status !== 'published' ? h(LabButton, { label: t('ws.library.publish'), variant: point.status === 'draft' ? 'primary' : undefined, disabled: busy !== '', testId: 'library-publish-' + point.id, onClick: () => { void review(point.id, 'published'); } }) : null,
+                  point.status !== 'deprecated' ? h(LabButton, { label: t('ws.library.deprecate'), disabled: busy !== '', testId: 'library-deprecate-' + point.id, onClick: () => { void review(point.id, 'deprecated'); } }) : null,
+                  point.status !== 'draft' ? h(LabButton, { label: t('ws.library.reopen'), variant: 'ghost', disabled: busy !== '', testId: 'library-reopen-' + point.id, onClick: () => { void review(point.id, 'draft'); } }) : null),
+                h('details', { className: 'rl-formal-checkpoint-details' },
+                  h('summary', null, t('ws.formal.checkpoint.details')),
+                  h('pre', { className: 'rl-formal-checkpoint-evidence' }, String(point.evidence ?? '')),
+                  point.obligation ? h('div', { className: 'rl-formal-checkpoint-label' }, t('ws.formal.checkpoint.obligation')) : null,
+                  point.obligation ? h('div', { className: 'rl-formal-checkpoint-desc' }, String(point.obligation)) : null,
+                  point.appliesWhen ? h('div', { className: 'rl-formal-checkpoint-desc' }, t('ws.library.appliesWhen') + ': ' + String(point.appliesWhen)) : null,
+                  point.notAppliesWhen ? h('div', { className: 'rl-formal-checkpoint-desc' }, t('ws.library.notAppliesWhen') + ': ' + String(point.notAppliesWhen)) : null,
+                  Array.isArray(point.usage) && point.usage.length > 0
+                    ? h('div', { className: 'rl-formal-checkpoint-desc' }, t('ws.library.usage') + ': ' + point.usage.map((row) => `${row.projectId}/${row.targetId} (${row.status})`).join(', '))
+                    : null,
+                )))),
+      );
+    }
+
+    function LibraryWorkbenchWindow({ open, geometry, zIndex, projectId, t, onGeometry, onRaise, onClose }) {
+      const [targets, setTargets] = React.useState([]);
+      const [sourceTargetId, setSourceTargetId] = React.useState('');
+      const [chat, setChat] = React.useState(null);
+      const [input, setInput] = React.useState('');
+      const [busy, setBusy] = React.useState('');
+      const [error, setError] = React.useState('');
+      const [refreshKey, setRefreshKey] = React.useState(0);
+      const pending = chat !== null && chat.pending !== null && chat.pending !== undefined;
+      const messages = asArray(chat?.messages).slice(-80);
+
+      async function refreshTargets() {
+        try {
+          const data = await api.command({ type: 'formal.list', projectId }, undefined, t);
+          setTargets(asArray(asObject(data).targets));
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      }
+
+      async function loadChat() {
+        try {
+          const data = await api.command({ type: 'library.chat.get', projectId }, undefined, t);
+          const next = asObject(data).chat;
+          setChat(next);
+          if (next !== null && typeof next.sourceTargetId === 'string' && next.sourceTargetId !== '') setSourceTargetId(next.sourceTargetId);
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      }
+
+      React.useEffect(() => {
+        if (open !== true) return;
+        void refreshTargets();
+        void loadChat();
+      }, [open, projectId]);
+
+      React.useEffect(() => {
+        if (open !== true || chat === null || !pending) return undefined;
+        let cancelled = false;
+        const timer = setInterval(() => {
+          void (async () => {
+            try {
+              const data = await api.command({ type: 'library.chat.get', projectId }, undefined, t);
+              const next = asObject(data).chat;
+              if (cancelled || next === null) return;
+              setChat(next);
+              if (next.pending === null || next.pending === undefined) setRefreshKey((value) => value + 1);
+            } catch { /* keep polling */ }
+          })();
+        }, 2000);
+        return () => { cancelled = true; clearInterval(timer); };
+      }, [open, projectId, pending]);
+
+      async function sendChat(textValue) {
+        const text = firstString(textValue ?? input).trim();
+        if (text === '' || busy !== '' || pending) return;
+        setBusy('send');
+        setError('');
+        try {
+          const data = await api.command({
+            type: 'library.chat.send', projectId, text, sourceTargetId,
+          }, undefined, t);
+          const next = asObject(data).chat;
+          if (next !== null && next !== undefined) setChat(next);
+          setInput('');
+        } catch (reason) {
+          setError(describeError(reason, t));
+        } finally {
+          setBusy('');
+        }
+      }
+
+      if (open !== true) return null;
+
+      const targetList = asArray(targets);
+      const pendingLabel = t('ws.library.pending');
+      const locked = busy !== '' || pending;
+
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 40, y: 30, w: 1480, h: 920 },
+        zIndex,
+        title: t('ws.library.workbenchTitle'),
+        meta: t('ws.library.global'),
+        t,
+        testId: 'library-workbench',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, h(
+        'div',
+        { className: 'rl-mw' },
+        h(
+          'header',
+          { className: 'rl-mw-top' },
+          h(
+            'div',
+            { className: 'rl-mw-top-main' },
+            h('div', { className: 'rl-lib-source-row' },
+              h('label', null, t('ws.library.sourceLabel')),
+              h('select', {
+                className: 'rl-fw-target-select', 'data-testid': 'library-source-select',
+                value: sourceTargetId, 'aria-label': t('ws.library.sourceLabel'),
+                onChange: (event) => setSourceTargetId(firstString(event?.target?.value)),
+              },
+                h('option', { value: '' }, t('ws.library.noSource')),
+                targetList.map((row) => h('option', { key: row.id, value: row.id },
+                  `${firstString(row.title) || firstString(row.nodeTitle) || row.id} — ${firstString(row.nodeId)}`)))),
+            h('div', { className: 'rl-fw-panel-help' }, t('ws.library.decoupledHint')),
+          ),
+          h('div', { className: 'rl-fw-top-actions' },
+            h(LabButton, { label: t('ws.mining.refresh'), variant: 'ghost', disabled: busy !== '', onClick: () => { void refreshTargets(); void loadChat(); } })),
+        ),
+        error !== '' ? h('div', { className: 'rl-fw-error', role: 'alert' }, error) : null,
+        h(
+          'div',
+          { className: 'rl-mw-body' },
+          h(
+            'section',
+            { className: 'rl-mw-chat' },
+            h('div', { className: 'rl-fw-panel-help' }, t('ws.library.chatHint')),
+            h(
+              'div',
+              { className: 'rl-mw-quick' },
+              h(LabButton, { label: t('ws.library.quickSearch'), variant: 'ghost', disabled: locked, testId: 'library-quick-search', onClick: () => { void sendChat(t('ws.library.prompt.search')); } }),
+              h(LabButton, { label: t('ws.library.quickMine'), variant: 'ghost', disabled: locked || sourceTargetId === '', testId: 'library-quick-mine', onClick: () => { void sendChat(t('ws.library.prompt.mine')); } }),
+              h(LabButton, { label: t('ws.library.quickDirections'), variant: 'ghost', disabled: locked, testId: 'library-quick-directions', onClick: () => { void sendChat(t('ws.library.prompt.directions')); } })),
+            h(
+              'div',
+              { className: 'rl-mw-messages', 'data-testid': 'library-messages' },
+              messages.length === 0
+                ? h('div', { className: 'rl-fw-empty' }, t('ws.library.chatEmpty'))
+                : messages.map((message, index) => h('div', {
+                  key: 'library-message-' + index,
+                  className: 'rl-fw-msg rl-fw-msg-' + firstString(message.role || 'human') + (message.kind === 'error' ? ' is-error' : ''),
+                },
+                  h('div', { className: 'rl-fw-msg-role' }, message.role === 'agent' ? 'AI' : t('ws.formal.you')),
+                  h('div', { className: 'rl-fw-msg-text' }, firstString(message.text)))),
+            ),
+            pending ? h('div', { className: 'rl-fw-pending' }, pendingLabel) : null,
+            h('div', { className: 'rl-mw-input-row' },
+              h('textarea', {
+                className: 'rl-mw-input', value: input, rows: 3, disabled: busy !== '' || pending,
+                'data-testid': 'library-input', placeholder: t('ws.library.inputPlaceholder'),
+                onChange: (event) => setInput(firstString(event?.target?.value)),
+                onKeyDown: (event) => {
+                  if (event?.key === 'Enter' && (event?.metaKey === true || event?.ctrlKey === true)) {
+                    event.preventDefault?.();
+                    void sendChat(input);
+                  }
+                },
+              }),
+              h(LabButton, { label: t('ws.mining.send'), variant: 'primary', disabled: locked || input.trim() === '', testId: 'library-send', onClick: () => { void sendChat(input); } })),
+          ),
+          h(
+            'aside',
+            { className: 'rl-mw-panel' },
+            h(LibraryPointsPanel, { projectId, refreshKey, t }),
+          ),
+        ),
+        h('div', { className: 'rl-fw-footer' },
+          h('span', null, t('ws.library.footerHint')),
+          h('span', { className: 'rl-fw-saved' }, t('ws.library.messageCount', { count: messages.length }))),
+      ));
+    }
+
+    function FormalWorkbenchWindow({ open, geometry, zIndex, projectId, nodes, t, onGeometry, onRaise, onClose, onOpenLibrary }) {
+      const [targets, setTargets] = React.useState([]);
+      const [target, setTarget] = React.useState(null);
+      const [showCreate, setShowCreate] = React.useState(false);
+      const [nodeId, setNodeId] = React.useState('');
+      const [files, setFiles] = React.useState([]);
+      const [fileInfo, setFileInfo] = React.useState({ available: true, reason: '', commit: '' });
+      const [createTitle, setCreateTitle] = React.useState('');
+      const [createRequirement, setCreateRequirement] = React.useState('');
+      const [sourcePath, setSourcePath] = React.useState('');
+      const [disasmPath, setDisasmPath] = React.useState('');
+      const [title, setTitle] = React.useState('');
+      const [requirement, setRequirement] = React.useState('');
+      const [direction, setDirection] = React.useState('');
+      const [sourceText, setSourceText] = React.useState('');
+      const [disasmText, setDisasmText] = React.useState('');
+      const [modelText, setModelText] = React.useState('');
+      const [specText, setSpecText] = React.useState('');
+      const [selection, setSelection] = React.useState(null);
+      const [input, setInput] = React.useState('');
+      const [note, setNote] = React.useState('');
+      const [error, setError] = React.useState('');
+      const [busy, setBusy] = React.useState('');
+      const [savedAt, setSavedAt] = React.useState(0);
+      const [view, setView] = React.useState('review');
+      const [apiTab, setApiTab] = React.useState('source');
+      const [formalTab, setFormalTab] = React.useState('model');
+
+      const pendingKind = target !== null && target.pending !== null && typeof target.pending === 'object'
+        ? String(target.pending.kind ?? '') : '';
+      const pending = pendingKind !== '';
+
+      const applyTarget = React.useCallback((next) => {
+        const clean = next !== null && typeof next === 'object' ? next : null;
+        setTarget(clean);
+        if (clean === null) return;
+        setTitle(firstString(clean.title));
+        setRequirement(firstString(clean.requirement));
+        setSourceText(firstString(clean.source?.text));
+        setDisasmText(firstString(clean.disasm?.text));
+        setSourcePath(firstString(clean.source?.path));
+        setDisasmPath(firstString(clean.disasm?.path));
+        setModelText(firstString(clean.model?.text));
+        setSpecText(firstString(clean.spec?.text));
+        setDirection(firstString(clean.direction));
+        setSavedAt(Number(clean.updatedAt) || 0);
+      }, []);
+
+      async function refreshList() {
+        try {
+          const data = await api.command({ type: 'formal.list', projectId }, undefined, t);
+          setTargets(asArray(asObject(data).targets));
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      }
+
+      async function loadTarget(targetId) {
+        setError('');
+        try {
+          const data = await api.command({ type: 'formal.get', projectId, targetId }, undefined, t);
+          const body = asObject(data);
+          const next = body.target ?? body;
+          if (next !== null && next !== undefined && next.id !== undefined) {
+            applyTarget(next);
+            setSelection(null);
+            setInput('');
+            setNote('');
+            setShowCreate(false);
+            setView('review');
+            setFormalTab('model');
+            setApiTab(String(next.source?.text ?? '').trim() === '' && String(next.disasm?.text ?? '').trim() !== '' ? 'disasm' : 'source');
+          }
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      }
+
+      async function loadFiles(nextNodeId) {
+        setFiles([]);
+        setSourcePath('');
+        setDisasmPath('');
+        setFileInfo({ available: true, reason: '', commit: '' });
+        if (firstString(nextNodeId) === '') return;
+        try {
+          const data = await api.command({ type: 'formal.files', projectId, nodeId: nextNodeId }, undefined, t);
+          const body = asObject(data);
+          setFiles(asArray(body.files));
+          setFileInfo({
+            available: body.available !== false,
+            reason: firstString(body.reason),
+            commit: firstString(body.commit),
+          });
+        } catch (reason) {
+          setFileInfo({ available: false, reason: describeError(reason, t), commit: '' });
+        }
+      }
+
+      function openCreate() {
+        setShowCreate(true);
+        setView('review');
+        setError('');
+        if (nodeId === '') {
+          const fallback = target !== null ? target.nodeId : firstString(asArray(nodes)[0]?.id);
+          const selected = firstString(fallback);
+          setNodeId(selected);
+          if (selected !== '') void loadFiles(selected);
+        }
+      }
+
+      async function run(label, fn) {
+        if (busy !== '') return;
+        setBusy(label);
+        setError('');
+        try {
+          await fn();
+        } catch (reason) {
+          setError(describeError(reason, t));
+        } finally {
+          setBusy('');
+        }
+      }
+
+      async function createTarget() {
+        if (nodeId === '') { setError(t('ws.formal.selectNode')); return; }
+        await run('create', async () => {
+          const data = await api.command({
+            type: 'formal.create', projectId, nodeId, title: createTitle,
+            requirement: createRequirement, sourcePath, disasmPath,
+          }, undefined, t);
+          const next = asObject(data).target;
+          if (next !== null && next !== undefined) {
+            applyTarget(next);
+            setShowCreate(false);
+            setCreateTitle('');
+            setCreateRequirement('');
+            setSelection(null);
+            setView('review');
+            setFormalTab('model');
+            setApiTab(String(next.source?.text ?? '').trim() === '' && String(next.disasm?.text ?? '').trim() !== '' ? 'disasm' : 'source');
+            await refreshList();
+          }
+        });
+      }
+
+      async function linkLibraryPoint(pointId, refresh) {
+        if (target === null) return;
+        await run('library-link', async () => {
+          const data = await api.command({
+            type: 'formal.link', projectId, targetId: target.id, pointId, refresh: refresh === true,
+          }, undefined, t);
+          applyTarget(asObject(data).target);
+          await refreshList();
+        });
+      }
+
+      async function reviewCheckpoint(checkpointId, status) {
+        if (target === null) return;
+        await run('checkpoint', async () => {
+          const data = await api.command({
+            type: 'formal.checkpoint.review', projectId, targetId: target.id, checkpointId, status,
+          }, undefined, t);
+          applyTarget(asObject(data).target);
+          await refreshList();
+        });
+      }
+
+      async function saveDraft() {
+        if (target === null) return;
+        await run('save', async () => {
+          const data = await api.command({
+            type: 'formal.update', projectId, targetId: target.id, title, requirement,
+            sourceText, disasmText, specText, modelText,
+          }, undefined, t);
+          applyTarget(asObject(data).target);
+          await refreshList();
+        });
+      }
+
+      async function runAiJob(type, payload) {
+        if (target === null) return;
+        await run(type, async () => {
+          const data = await api.command({ type, projectId, targetId: target.id, ...payload }, undefined, t);
+          applyTarget(asObject(data).target);
+          await refreshList();
+        });
+      }
+
+      async function sendSelection(mode) {
+        if (target === null) return;
+        const question = input.trim();
+        if (mode === 'decision') {
+          await runAiJob('formal.explain', { mode: 'decision', question: '' });
+          setInput('');
+          return;
+        }
+        if (mode === 'explain' && selection === null) {
+          setError(t('ws.formal.selectFirst'));
+          return;
+        }
+        if (selection === null && question === '') {
+          setError(t('ws.formal.enterQuestion'));
+          return;
+        }
+        const payload = selection === null
+          ? { mode: 'ask', question }
+          : { mode: 'explain', pane: selection.pane, selection: selection.text, question };
+        await runAiJob('formal.explain', payload);
+        setInput('');
+      }
+
+      async function review(decision) {
+        if (target === null) return;
+        await run('review', async () => {
+          const data = await api.command({ type: 'formal.review', projectId, targetId: target.id, decision, note }, undefined, t);
+          applyTarget(asObject(data).target);
+          setNote('');
+          await refreshList();
+        });
+      }
+
+      function captureSelection(pane) {
+        return (event) => {
+          const element = event?.currentTarget;
+          const value = String(element?.value ?? '');
+          const start = Number(element?.selectionStart) || 0;
+          const end = Number(element?.selectionEnd) || 0;
+          if (end > start) {
+            const text = value.slice(start, end);
+            if (text.trim() !== '') setSelection({ pane, text });
+          }
+        };
+      }
+
+      React.useEffect(() => {
+        if (open !== true) return;
+        void refreshList();
+      }, [open, projectId]);
+
+      React.useEffect(() => {
+        if (open !== true || target !== null || showCreate === true || targets.length === 0) return;
+        const first = targets[0];
+        if (first !== undefined) void loadTarget(first.id);
+      }, [open, targets, target, showCreate]);
+
+      React.useEffect(() => {
+        if (open !== true || target === null || pendingKind === '') return undefined;
+        const targetId = target.id;
+        let cancelled = false;
+        const timer = setInterval(() => {
+          void (async () => {
+            try {
+              const data = await api.command({ type: 'formal.get', projectId, targetId }, undefined, t);
+              const body = asObject(data);
+              const next = body.target ?? body;
+              if (cancelled || next === null || next === undefined || next.id === undefined) return;
+              applyTarget(next);
+              if (next.pending === null || next.pending === undefined) void refreshList();
+            } catch { /* keep polling while the turn runs */ }
+          })();
+        }, 2000);
+        return () => { cancelled = true; clearInterval(timer); };
+      }, [open, projectId, target?.id, pendingKind]);
+
+      if (open !== true) return null;
+
+      const nodeList = asArray(nodes);
+      const targetList = asArray(targets);
+      const pickerTargets = target !== null && !targetList.some((row) => row.id === target.id)
+        ? [{ id: target.id, title: target.title, nodeTitle: target.nodeTitle, status: target.status }, ...targetList]
+        : targetList;
+      const sourceOptions = asArray(files);
+      const messages = asArray(target?.messages).slice(-30);
+      const status = target !== null ? firstString(target.status) : '';
+      const statusLabel = status === '' ? '' : t('ws.formal.status.' + status);
+      const pendingLabel = pendingKind === 'draft' ? t('ws.formal.pending.draft')
+        : (pendingKind === 'mine' ? t('ws.formal.pending.mine') : (pendingKind === 'explain' ? t('ws.formal.pending.explain') : t('ws.formal.pending')));
+      const disabled = busy !== '' || pending;
+      const canApprove = target !== null && !disabled && specText.trim() !== '' && modelText.trim() !== '';
+      const selectionLabel = selection === null ? '' : selection.pane + ' · ' + String(selection.text).slice(0, 90).replace(/\s+/g, ' ');
+      const checkpointCount = asArray(target?.checkpoints).length;
+      const creating = target === null || showCreate;
+
+      const tabButton = (id, label, active, onClick) => h('button', {
+        type: 'button', className: 'rl-fw-tab' + (active ? ' is-active' : ''), 'data-testid': id, onClick,
+      }, label);
+
+      const headerInfo = target !== null && !showCreate
+        ? h(
+          React.Fragment,
+          null,
+          h('input', {
+            className: 'rl-fw-title-input', type: 'text', value: title, disabled,
+            'data-testid': 'formal-title', 'aria-label': t('ws.formal.titleLabel'),
+            onChange: (event) => setTitle(firstString(event?.target?.value)),
+          }),
+          h('div', { className: 'rl-fw-requirement' },
+            h('span', { className: 'rl-fw-requirement-label' }, t('ws.formal.currentRequirement')),
+            h('input', {
+              className: 'rl-fw-requirement-input', type: 'text', value: requirement, disabled,
+              'data-testid': 'formal-current-requirement', placeholder: t('ws.formal.requirementPlaceholder'),
+              'aria-label': t('ws.formal.currentRequirement'),
+              onChange: (event) => setRequirement(firstString(event?.target?.value)),
+            })),
+        )
+        : null;
+
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 36, y: 26, w: 1480, h: 920 },
+        zIndex,
+        title: t('ws.formal.title'),
+        meta: target !== null ? target.id : (showCreate ? t('ws.formal.newTarget') : ''),
+        t,
+        testId: 'formal-workbench',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, h(
+        'div',
+        { className: 'rl-fw' },
+        h(
+          'header',
+          { className: 'rl-fw-top' },
+          h(
+            'div',
+            { className: 'rl-fw-top-main' },
+            h(
+              'div',
+              { className: 'rl-fw-target-row' },
+              h('select', {
+                className: 'rl-fw-target-select', 'data-testid': 'formal-target-select',
+                value: target !== null && !showCreate ? target.id : '',
+                'aria-label': t('ws.formal.targets'),
+                onChange: (event) => {
+                  const value = firstString(event?.target?.value);
+                  if (value === '') { openCreate(); return; }
+                  void loadTarget(value);
+                },
+              },
+                h('option', { value: '' }, t('ws.formal.selectTarget')),
+                pickerTargets.map((row) => h('option', { key: row.id, value: row.id },
+                  `${firstString(row.title) || firstString(row.nodeTitle) || row.id} — ${firstString(row.nodeId)}`))),
+              showCreate && target !== null
+                ? h(LabButton, { label: t('ws.formal.back'), variant: 'ghost', onClick: () => setShowCreate(false) })
+                : h(LabButton, { label: t('ws.formal.newTarget'), variant: 'ghost', testId: 'formal-new', onClick: openCreate }),
+            ),
+            target !== null && !showCreate
+              ? h('div', { className: 'rl-fw-meta', 'data-testid': 'formal-status' },
+                [target.id, target.nodeId, target.commit ? String(target.commit).slice(0, 12) : '', statusLabel].filter((part) => part !== '').join(' · '))
+              : null,
+            headerInfo,
+          ),
+          h(
+            'div',
+            { className: 'rl-fw-top-actions' },
+            target !== null && !showCreate ? h(LabButton, { label: t('ws.formal.save'), variant: 'ghost', disabled, testId: 'formal-save', onClick: () => { void saveDraft(); } }) : null,
+            target !== null && !showCreate ? h(LabButton, { label: t('ws.formal.aiDraft'), variant: 'primary', disabled, testId: 'formal-ai-draft', onClick: () => { void runAiJob('formal.draft', {}); } }) : null,
+          ),
+        ),
+        pending && !creating ? h('div', { className: 'rl-fw-pending', 'data-testid': 'formal-pending' }, pendingLabel) : null,
+        error !== '' ? h('div', { className: 'rl-fw-error', role: 'alert' }, error) : null,
+        creating
+          ? h(
+            'div',
+            { className: 'rl-fw-create-wrap', 'data-testid': 'formal-create' },
+            h(
+              'div',
+              { className: 'rl-fw-create-card' },
+              h('div', { className: 'rl-fw-create-kicker' }, t('ws.formal.createKicker')),
+              h('h2', null, t('ws.formal.newTarget')),
+              h('p', { className: 'rl-fw-create-copy' }, t('ws.formal.createCopy')),
+              h('label', { className: 'rl-fw-field' }, t('ws.formal.node'),
+                h('select', {
+                  value: nodeId, 'data-testid': 'formal-node-select',
+                  onChange: (event) => {
+                    const value = firstString(event?.target?.value);
+                    setNodeId(value);
+                    void loadFiles(value);
+                  },
+                },
+                  h('option', { value: '' }, t('ws.formal.selectNode')),
+                  nodeList.map((node) => h('option', { key: node.id, value: node.id }, `${firstString(node.id)} · ${firstString(node.title).slice(0, 80)}`)))),
+              fileInfo.available === false
+                ? h('p', { className: 'rl-hint rl-fw-warn' }, t('ws.formal.worktreeUnavailable', { reason: fileInfo.reason || t('ws.formal.noWorktree') }))
+                : null,
+              h('label', { className: 'rl-fw-field' }, t('ws.formal.titleLabel'),
+                h('input', { type: 'text', value: createTitle, 'data-testid': 'formal-title-input', placeholder: t('ws.formal.titlePlaceholder'), onChange: (event) => setCreateTitle(firstString(event?.target?.value)) })),
+              h('label', { className: 'rl-fw-field' }, t('ws.formal.requirement'),
+                h('textarea', { value: createRequirement, rows: 3, 'data-testid': 'formal-requirement', placeholder: t('ws.formal.requirementPlaceholder'), onChange: (event) => setCreateRequirement(firstString(event?.target?.value)) })),
+              h('div', { className: 'rl-fw-create-files' },
+                h('label', { className: 'rl-fw-field' }, t('ws.formal.sourceFile'),
+                  h('select', { value: sourcePath, 'data-testid': 'formal-source-file', onChange: (event) => setSourcePath(firstString(event?.target?.value)) },
+                    h('option', { value: '' }, t('ws.formal.noSourceFile')),
+                    sourceOptions.map((file) => h('option', { key: file.path, value: file.path }, file.path)))),
+                h('label', { className: 'rl-fw-field' }, t('ws.formal.disasmFile'),
+                  h('select', { value: disasmPath, 'data-testid': 'formal-disasm-file', onChange: (event) => setDisasmPath(firstString(event?.target?.value)) },
+                    h('option', { value: '' }, t('ws.formal.noDisasmFile')),
+                    sourceOptions.map((file) => h('option', { key: file.path, value: file.path }, file.path))))),
+              h('div', { className: 'rl-fw-create-actions' },
+                h(LabButton, { label: t('ws.formal.create'), variant: 'primary', disabled: busy !== '' || nodeId === '', testId: 'formal-create-submit', onClick: () => { void createTarget(); } }),
+                target !== null ? h(LabButton, { label: t('ws.formal.back'), variant: 'ghost', disabled: busy !== '', onClick: () => setShowCreate(false) }) : null),
+            ),
+          )
+          : h(
+            React.Fragment,
+            null,
+            h(
+              'nav',
+              { className: 'rl-fw-tabs' },
+              tabButton('formal-view-review', t('ws.formal.tabReview'), view === 'review', () => setView('review')),
+              tabButton('formal-view-checkpoints', t('ws.formal.tabCheckpoints', { count: checkpointCount }), view === 'checkpoints', () => setView('checkpoints')),
+            ),
+            view === 'checkpoints'
+              ? h(
+                'div',
+                { className: 'rl-fw-checkpoints-view' },
+                h(TargetLibraryPanel, {
+                  projectId, target, disabled, t, onOpenLibrary,
+                  onLink: (pointId) => { void linkLibraryPoint(pointId, false); },
+                  onRefreshLink: (pointId) => { void linkLibraryPoint(pointId, true); },
+                  onReview: (checkpointId, checkpointStatus) => { void reviewCheckpoint(checkpointId, checkpointStatus); },
+                }),
+              )
+              : h(
+                'div',
+                { className: 'rl-fw-review' },
+                h(
+                  'div',
+                  { className: 'rl-fw-left' },
+                  h(
+                    'section',
+                    { className: 'rl-fw-panel' },
+                    h('div', { className: 'rl-fw-panel-head' },
+                      h('span', { className: 'rl-fw-step' }, '1'),
+                      h('span', { className: 'rl-fw-panel-title' }, t('ws.formal.stepCode')),
+                      h('div', { className: 'rl-fw-seg' },
+                        h('button', { type: 'button', className: apiTab === 'source' ? 'is-active' : '', 'data-testid': 'formal-tab-source', onClick: () => setApiTab('source') }, t('ws.formal.tabSource')),
+                        h('button', { type: 'button', className: apiTab === 'disasm' ? 'is-active' : '', 'data-testid': 'formal-tab-disasm', onClick: () => setApiTab('disasm') }, t('ws.formal.disasmPane')))),
+                    h('div', { className: 'rl-fw-panel-meta' },
+                      [target.source?.path || (sourceText.trim() !== '' ? t('ws.formal.pasted') : t('ws.formal.noSourceFile')),
+                        target.disasm?.path || (disasmText.trim() !== '' ? t('ws.formal.pasted') : t('ws.formal.noDisasmFile'))].join('  ·  ')),
+                    h('textarea', {
+                      className: 'rl-fw-code', style: { display: apiTab === 'source' ? 'block' : 'none' },
+                      value: sourceText, disabled, spellCheck: false, placeholder: t('ws.formal.sourcePlaceholder'),
+                      'data-testid': 'formal-source', onSelect: captureSelection('source'),
+                      onChange: (event) => setSourceText(firstString(event?.target?.value)),
+                    }),
+                    h('textarea', {
+                      className: 'rl-fw-code', style: { display: apiTab === 'disasm' ? 'block' : 'none' },
+                      value: disasmText, disabled, spellCheck: false, placeholder: t('ws.formal.disasmPlaceholder'),
+                      'data-testid': 'formal-disasm', onSelect: captureSelection('disasm'),
+                      onChange: (event) => setDisasmText(firstString(event?.target?.value)),
+                    }),
+                  ),
+                  h(
+                    'section',
+                    { className: 'rl-fw-panel' },
+                    h('div', { className: 'rl-fw-panel-head' },
+                      h('span', { className: 'rl-fw-step' }, '2'),
+                      h('span', { className: 'rl-fw-panel-title' }, t('ws.formal.stepFormal')),
+                      h('div', { className: 'rl-fw-seg' },
+                        h('button', { type: 'button', className: formalTab === 'model' ? 'is-active' : '', 'data-testid': 'formal-tab-model', onClick: () => setFormalTab('model') }, t('ws.formal.tabModel')),
+                        h('button', { type: 'button', className: formalTab === 'spec' ? 'is-active' : '', 'data-testid': 'formal-tab-spec', onClick: () => setFormalTab('spec') }, t('ws.formal.spec')))),
+                    h('div', { className: 'rl-fw-panel-meta' },
+                      t('ws.formal.author.' + firstString((formalTab === 'model' ? target.model?.author : target.spec?.author) || 'none'))),
+                    h('textarea', {
+                      className: 'rl-fw-code', style: { display: formalTab === 'model' ? 'block' : 'none' },
+                      value: modelText, disabled, spellCheck: false, placeholder: t('ws.formal.modelPlaceholder'),
+                      'data-testid': 'formal-model', onSelect: captureSelection('model'),
+                      onChange: (event) => setModelText(firstString(event?.target?.value)),
+                    }),
+                    h('textarea', {
+                      className: 'rl-fw-code', style: { display: formalTab === 'spec' ? 'block' : 'none' },
+                      value: specText, disabled, spellCheck: false, placeholder: t('ws.formal.specPlaceholder'),
+                      'data-testid': 'formal-spec', onSelect: captureSelection('spec'),
+                      onChange: (event) => setSpecText(firstString(event?.target?.value)),
+                    }),
+                  ),
+                ),
+                h(
+                  'aside',
+                  { className: 'rl-fw-assistant' },
+                  h('div', { className: 'rl-fw-panel-head' },
+                    h('span', { className: 'rl-fw-step' }, '3'),
+                    h('span', { className: 'rl-fw-panel-title' }, t('ws.formal.stepAssistant')),
+                    h(LabButton, { label: t('ws.formal.aiDecision'), disabled, testId: 'formal-ai-decision', onClick: () => { void sendSelection('decision'); } })),
+                  h('p', { className: 'rl-fw-panel-help' }, t('ws.formal.assistantHelp')),
+                  h(
+                    'div',
+                    { className: 'rl-fw-messages', 'data-testid': 'formal-messages' },
+                    messages.length === 0
+                      ? h('div', { className: 'rl-fw-empty' }, t('ws.formal.noMessages'))
+                      : messages.map((message, index) => h('div', {
+                        key: 'formal-message-' + index,
+                        className: 'rl-fw-msg rl-fw-msg-' + firstString(message.role || 'human') + (message.kind === 'error' ? ' is-error' : ''),
+                      },
+                        h('div', { className: 'rl-fw-msg-role' }, message.role === 'agent' ? 'AI' : t('ws.formal.you')),
+                        message.selection
+                          ? h('div', { className: 'rl-fw-msg-selection' }, (message.pane || '') + ' · ' + String(message.selection).slice(0, 240))
+                          : null,
+                        h('div', { className: 'rl-fw-msg-text' }, firstString(message.text)))),
+                  ),
+                  selection === null
+                    ? null
+                    : h('div', { className: 'rl-fw-selection', 'data-testid': 'formal-selection' },
+                      h('div', { className: 'rl-fw-selection-text' }, t('ws.formal.selection') + ': ' + selectionLabel),
+                      h(LabButton, { label: t('ws.formal.clearSelection'), variant: 'ghost', onClick: () => setSelection(null) })),
+                  h('div', { className: 'rl-fw-input-row' },
+                    h('textarea', {
+                      className: 'rl-fw-input', value: input, rows: 2, disabled,
+                      'data-testid': 'formal-input', placeholder: t('ws.formal.inputPlaceholder'),
+                      onChange: (event) => setInput(firstString(event?.target?.value)),
+                    }),
+                    h(LabButton, { label: t('ws.formal.explainSelected'), disabled: disabled || selection === null, testId: 'formal-explain', onClick: () => { void sendSelection('explain'); } }),
+                    h(LabButton, { label: t('ws.formal.send'), variant: 'primary', disabled: disabled || (input.trim() === '' && selection === null), testId: 'formal-send', onClick: () => { void sendSelection(selection === null ? 'ask' : 'explain'); } })),
+                  h('div', { className: 'rl-fw-review-row' },
+                    h('input', {
+                      type: 'text', value: note, disabled, 'data-testid': 'formal-review-note',
+                      placeholder: t('ws.formal.reviewNote'), onChange: (event) => setNote(firstString(event?.target?.value)),
+                    }),
+                    h(LabButton, { label: t('ws.formal.approve'), variant: 'primary', disabled: !canApprove, testId: 'formal-approve', onClick: () => { void review('approved'); } }),
+                    h(LabButton, { label: t('ws.formal.requestChanges'), disabled, testId: 'formal-changes', onClick: () => { void review('changes'); } }),
+                    h(LabButton, { label: t('ws.formal.reject'), disabled, testId: 'formal-reject', onClick: () => { void review('rejected'); } })),
+                ),
+              ),
+          ),
+        h('div', { className: 'rl-fw-footer' },
+          h('span', null, t('ws.formal.footerHint')),
+          savedAt > 0 ? h('span', { className: 'rl-fw-saved', 'data-testid': 'formal-saved' }, t('ws.formal.saved')) : null),
+      ));
+    }
+
     function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeChange, onBack, onCleanup, openNativeSession, openNativeFiles, retainCopilotSession, SessionProvider, renderFactorySlot, t }) {
       // Copilot 打开时它几乎盖满工作区：暂停被遮挡区域的轮询，避免两套界面互相刷新。
       const copilotPauseRef = React.useRef(false);
       const { snapshot, events, offline, refresh, retry, reload, loadMore, applyAutoResult, applyCommandResult } = useProjectWorkspace(projectId, t, { pausedRef: copilotPauseRef });
-      const [selectedId, setSelectedId] = React.useState(null);
+      const [selectedId, setSelectedIdRaw] = React.useState(null);
+      // Multi-selection. The canvas owns marquee/shift/alt gestures; `selectedId`
+      // stays the single anchor used by detail windows, lineage and the rail, so an
+      // explicit source (rail, WAL, audit, search) collapses the selection to one.
+      const [selectedIds, setSelectedIds] = React.useState(() => new Set());
+      const [selectionLocked, setSelectionLocked] = React.useState(false);
+      const [focusToken, setFocusToken] = React.useState(0);
+      // Favorites: project-scoped bookmarks, loaded once and kept in sync locally.
+      const setSelectedId = React.useCallback((id) => {
+        const next = id === null || id === undefined || id === '' ? null : String(id);
+        setSelectedIdRaw(next);
+        // Anchor only, plus a seed when nothing is selected yet. Never collapse the
+        // set: membership changes are explicit (click adds, Alt/Cmd removes, menu
+        // clears). Clearing the anchor (null) leaves the selection untouched.
+        if (next !== null) setSelectedIds((previous) => selectionAfterFocus(previous, next));
+      }, []);
+      const applySelection = React.useCallback((ids, anchorId) => {
+        const list = Array.isArray(ids) ? ids : Array.from(ids ?? []);
+        const next = new Set(list.map((value) => String(value)));
+        setSelectedIds(next);
+        setSelectedIdRaw(anchorId === undefined || anchorId === null ? null : String(anchorId));
+      }, []);
+      const clearSelection = React.useCallback(() => applySelection([], null), [applySelection]);
+      const [favoriteIds, setFavoriteIds] = React.useState(() => new Set());
+      const [favoritesOpen, setFavoritesOpen] = React.useState(false);
+      const [favoritesBox, setFavoritesBox] = React.useState({ x: 280, y: 96, w: 360, h: 420, min: false, z: 104 });
+      const [paletteOpen, setPaletteOpen] = React.useState(false);
+      const [attention, setAttention] = React.useState(null);
+      const [attentionLatest, setAttentionLatest] = React.useState(0);
+      const attentionCursorKey = 'dsw.metainfer.walCursor.' + projectId;
+      const readCursor = () => {
+        try {
+          const raw = typeof localStorage !== 'undefined' && localStorage !== null ? localStorage.getItem(attentionCursorKey) : null;
+          const value = Number(raw);
+          return Number.isFinite(value) && value >= 0 ? value : 0;
+        } catch { return 0; }
+      };
+      const writeCursor = (value) => {
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem(attentionCursorKey, String(value));
+        } catch { /* best effort */ }
+      };
+      React.useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+        (async () => {
+          try {
+            const latestData = await api.fetchWalLatest(projectId, controller.signal, t);
+            const latest = Number(asObject(latestData).latestSeq) || 0;
+            if (cancelled || latest === 0) return;
+            setAttentionLatest(latest);
+            const cursor = readCursor();
+            if (cursor >= latest) return;
+            const data = await api.fetchWal(projectId, { fromSeq: cursor, limit: 200 }, t);
+            if (cancelled) return;
+            const counts = summarizeWalTiers(asArray(asObject(data).entries));
+            setAttention(counts.total === 0 ? null : counts);
+          } catch (error) {
+            if (!isAbortError(error)) setAttention(null);
+          }
+        })();
+        return () => { cancelled = true; controller.abort(); };
+      }, [projectId, t]);
+      const [slices, setSlices] = React.useState([]);
+      const [slicesOpen, setSlicesOpen] = React.useState(false);
+      const [slicesBox, setSlicesBox] = React.useState({ x: 400, y: 150, w: 340, h: 380, min: false, z: 106 });
+      const reloadSlices = React.useCallback(async (signal) => {
+        try {
+          const data = await api.fetchSlices(projectId, signal, t);
+          setSlices(asArray(asObject(data).slices));
+        } catch (error) {
+          if (!isAbortError(error)) setSlices([]);
+        }
+      }, [projectId, t]);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        void reloadSlices(controller.signal);
+        return () => controller.abort();
+      }, [reloadSlices]);
+      const viewPositionsRef = React.useRef(null);
+      const saveSliceFromSelection = React.useCallback(async (name) => {
+        const clean = firstString(name).trim();
+        const ids = [...selectedIds];
+        if (clean === '' || ids.length === 0) return;
+        // A slice captures where the nodes are *now*: applying it later restores the
+        // coordinates the operator saw when pressing save, not the automatic layout.
+        const pins = pinsForNodes(viewPositionsRef.current, ids);
+        try {
+          const created = await api.command({ type: 'slice.create', projectId, name: clean, query: { nodeIds: ids }, pins }, undefined, t);
+          const row = asObject(asObject(created).slice ?? created);
+          setSlices((previous) => [...previous, row]);
+          setSlicesOpen(true);
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, selectedIds, t]);
+      const [questions, setQuestions] = React.useState([]);
+      const runNodeQuery = React.useCallback((query) => api.fetchNodeQuery(projectId, query, undefined, t), [projectId, t]);
+      const applyQuerySelection = React.useCallback((ids, mode) => {
+        const list = asArray(ids).map((value) => firstString(value)).filter((value) => value !== '');
+        if (mode === 'add') {
+          applySelection([...new Set([...selectedIds, ...list])], list.length > 0 ? list[0] : null);
+        } else {
+          applySelection(list, list.length > 0 ? list[0] : null);
+        }
+        setQueryOpen(false);
+      }, [applySelection, selectedIds]);
+      const [threadOpen, setThreadOpen] = React.useState(false);
+      const [threadQuestion, setThreadQuestion] = React.useState(null);
+      const [threadBusy, setThreadBusy] = React.useState(false);
+      const [threadTargets, setThreadTargets] = React.useState([]);
+      const [threadClusters, setThreadClusters] = React.useState([]);
+      const [selectedQuestionIds, setSelectedQuestionIds] = React.useState(() => new Set());
+      const [canvasView, setCanvasView] = React.useState(null);
+      const [planeView, setPlaneView] = React.useState(() => {
+        try {
+          const stored = typeof localStorage !== 'undefined' ? localStorage?.getItem('dsw.metainfer.planeView') : null;
+          return ['tabs', 'stacked', 'overlay', 'space'].includes(stored) ? stored : 'tabs';
+        } catch { return 'tabs'; }
+      });
+      const changePlaneView = React.useCallback((next) => {
+        const mode = next === 'stacked' || next === 'overlay' || next === 'space' ? next : 'tabs';
+        setPlaneView(mode);
+        try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.planeView', mode); } catch { /* best effort */ }
+      }, []);
+      const [dagPlane, setDagPlane] = React.useState(() => {
+        try {
+          const stored = typeof localStorage !== 'undefined' ? localStorage?.getItem('dsw.metainfer.dagPlane') : null;
+          return ['records', 'family', 'inquiry', 'code'].includes(stored) ? stored : 'records';
+        } catch { return 'records'; }
+      });
+      const [familyDrill, setFamilyDrill] = React.useState([]);
+      const [familyFocus, setFamilyFocus] = React.useState(null);
+      const [questionFocus, setQuestionFocus] = React.useState(null);
+      const [layerMenu, setLayerMenu] = React.useState(null);
+      const [selectedClusterIds, setSelectedClusterIds] = React.useState(() => new Set());
+      const [highlightClusterIds, setHighlightClusterIds] = React.useState(() => new Set());
+      const [questionDrill, setQuestionDrill] = React.useState([]);
+      const planeHistoryRef = React.useRef(null);
+      const [planeHistoryIndex, setPlaneHistoryIndex] = React.useState(0);
+      if (planeHistoryRef.current === null) {
+        planeHistoryRef.current = [{ plane: 'records', family: [], inquiry: [] }];
+      }
+      const applyPlaneEntry = (entry, index) => {
+        setDagPlane(entry.plane);
+        setFamilyDrill(asArray(entry.family));
+        setQuestionDrill(asArray(entry.inquiry));
+        setPlaneHistoryIndex(index);
+      };
+      const pushPlaneEntry = (entry) => {
+        const history = planeHistoryRef.current.slice(0, planeHistoryIndex + 1);
+        history.push(entry);
+        planeHistoryRef.current = history;
+        applyPlaneEntry(entry, history.length - 1);
+      };
+      const planeEntry = { plane: dagPlane, family: familyDrill, inquiry: questionDrill };
+      const codeCommits = React.useMemo(() => {
+        const groups = new Map();
+        for (const node of asArray(snapshot?.nodes)) {
+          const commit = firstString(asObject(asObject(node).git).headCommit);
+          if (commit === '') continue;
+          const entry = groups.get(commit) ?? { commit, nodes: [], statuses: new Map() };
+          entry.nodes.push(nodeIdOf(node));
+          const status = nodeStatusOf(node);
+          entry.statuses.set(status, (entry.statuses.get(status) ?? 0) + 1);
+          groups.set(commit, entry);
+        }
+        return [...groups.values()]
+          .sort((left, right) => right.nodes.length - left.nodes.length)
+          .map((entry) => ({ ...entry, statuses: [...entry.statuses.entries()] }));
+      }, [snapshot?.nodes]);
+      const [threadBox, setThreadBox] = React.useState({ x: 380, y: 140, w: 460, h: 520, min: false, z: 110 });
+      const [formalOpen, setFormalOpen] = React.useState(false);
+      const [formalBox, setFormalBox] = React.useState(() => {
+        const vw = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : 1600;
+        const vh = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 1000;
+        // Leave room for DSH's left navigation; the workbench lives in the workspace pane.
+        const w = Math.min(1480, Math.max(980, vw - 330));
+        const h = Math.min(940, Math.max(660, vh - 80));
+        return { x: Math.max(20, Math.round((vw - 330 - w) / 2)), y: Math.max(20, Math.round((vh - h) / 2)), w, h, min: false, z: 113 };
+      });
+      const [miningOpen, setMiningOpen] = React.useState(false);
+      const [miningBox, setMiningBox] = React.useState(() => {
+        const vw = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : 1600;
+        const vh = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 1000;
+        const w = Math.min(1480, Math.max(980, vw - 330));
+        const h = Math.min(940, Math.max(660, vh - 80));
+        return { x: Math.max(20, Math.round((vw - 330 - w) / 2)), y: Math.max(20, Math.round((vh - h) / 2)), w, h, min: false, z: 114 };
+      });
+      const openThread = React.useCallback((question, targets, clusters) => {
+        setThreadQuestion(question ?? null);
+        // The anchors are fixed when the window opens: the selection may change while
+        // the operator is typing, and the question must still be about what they saw.
+        // Reopening an existing question keeps the anchors it was asked with.
+        const ownAnchors = question === null || question === undefined ? null : asArray(asObject(asObject(question).anchors).nodes);
+        setThreadTargets(Array.isArray(targets) ? targets : (ownAnchors ?? [...selectedIds]));
+        const ownClusters = question === null || question === undefined ? null : asArray(asObject(asObject(question).anchors).clusters);
+        setThreadClusters(Array.isArray(clusters) ? clusters : (ownClusters ?? []));
+        setThreadOpen(true);
+        setThreadBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+      }, [selectedIds]);
+      const sendNewQuestion = React.useCallback(async (text, promptOverride) => {
+        const ids = threadTargets;
+        setThreadBusy(true);
+        try {
+          const created = await api.command({ type: 'question.ask', projectId, text, nodeIds: ids, clusterIds: threadClusters, ...(typeof promptOverride === 'string' ? { promptOverride } : {}) }, undefined, t);
+          const row = asObject(asObject(created).question ?? created);
+          setQuestions((previous) => [row, ...previous]);
+          setThreadQuestion(row);
+        } finally {
+          setThreadBusy(false);
+        }
+      }, [projectId, threadTargets, threadClusters, t]);
+      // While the last message is the operator's, the answer pass is running out of
+      // band: poll that question so the reply appears without a page refresh.
+      React.useEffect(() => {
+        if (threadOpen !== true || threadQuestion === null) return undefined;
+        const messages = asArray(threadQuestion.messages);
+        const last = messages[messages.length - 1];
+        if (last === undefined || last.role !== 'human') return undefined;
+        let cancelled = false;
+        let tries = 0;
+        const tick = async () => {
+          if (cancelled) return;
+          tries += 1;
+          try {
+            const data = await api.fetchQuestion(projectId, threadQuestion.id, undefined, t);
+            const row = asObject(data);
+            if (!cancelled && firstString(row.id) !== '') {
+              setThreadQuestion(row);
+              setQuestions((previous) => previous.map((entry) => (entry.id === row.id ? row : entry)));
+            }
+          } catch { /* keep polling */ }
+          if (!cancelled && tries < 120) setTimeout(tick, 1500);
+        };
+        const timer = setTimeout(tick, 700);
+        return () => { cancelled = true; clearTimeout(timer); };
+      }, [threadOpen, threadQuestion, projectId, t]);
+
+      const previewThreadPrompt = React.useCallback(async (text) => {
+        const data = await api.command({
+          type: 'question.preview', projectId, text,
+          questionId: threadQuestion === null ? undefined : firstString(asObject(threadQuestion).id),
+          nodeIds: threadTargets,
+          clusterIds: threadClusters,
+        }, undefined, t);
+        const body = asObject(data);
+        const payload = typeof body.prompt === 'string' ? body : asObject(body.data);
+        return {
+          prompt: typeof payload.prompt === 'string' ? payload.prompt : '',
+          system: typeof payload.system === 'string' ? payload.system : '',
+        };
+      }, [projectId, t, threadClusters, threadQuestion, threadTargets]);
+
+      const sendThreadMessage = React.useCallback(async (questionId, text, promptOverride) => {
+        setThreadBusy(true);
+        try {
+          const updated = await api.command({ type: 'question.message', projectId, questionId, text, ...(typeof promptOverride === 'string' ? { promptOverride } : {}) }, undefined, t);
+          const row = asObject(asObject(updated).question ?? updated);
+          setThreadQuestion(row);
+          setQuestions((previous) => previous.map((entry) => (entry.id === row.id ? row : entry)));
+        } finally {
+          setThreadBusy(false);
+        }
+      }, [projectId, t]);
+      const [questionsOpen, setQuestionsOpen] = React.useState(false);
+      const [questionsBox, setQuestionsBox] = React.useState({ x: 360, y: 130, w: 420, h: 460, min: false, z: 107 });
+      const reloadQuestions = React.useCallback(async (signal) => {
+        try {
+          const data = await api.fetchQuestions(projectId, '', signal, t);
+          setQuestions(asArray(asObject(data).questions));
+        } catch (error) {
+          if (!isAbortError(error)) setQuestions([]);
+        }
+      }, [projectId, t]);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        void reloadQuestions(controller.signal);
+        return () => controller.abort();
+      }, [reloadQuestions]);
+      const saveIdea = React.useCallback(async (text) => {
+        const clean = firstString(text).trim();
+        if (clean === '') return;
+        try {
+          const created = await api.command({ type: 'question.ask', projectId, kind: 'idea', text: clean, nodeIds: [...selectedIds] }, undefined, t);
+          const row = asObject(asObject(created).question ?? created);
+          setQuestions((previous) => [row, ...previous]);
+          setQuestionsOpen(true);
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, selectedIds, t]);
+
+      const askQuestion = React.useCallback(async (text) => {
+        const clean = firstString(text).trim();
+        const ids = [...selectedIds];
+        if (clean === '' || ids.length === 0) return;
+        try {
+          const created = await api.command({ type: 'question.ask', projectId, text: clean, nodeIds: ids }, undefined, t);
+          const row = asObject(asObject(created).question ?? created);
+          setQuestions((previous) => [row, ...previous]);
+          setQuestionsOpen(true);
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, selectedIds, t]);
+      const [collections, setCollections] = React.useState([]);
+      const [collectionsOpen, setCollectionsOpen] = React.useState(false);
+      const [collectionsBox, setCollectionsBox] = React.useState({ x: 320, y: 110, w: 340, h: 420, min: false, z: 105 });
+      const reloadCollections = React.useCallback(async (signal) => {
+        try {
+          const data = await api.fetchCollections(projectId, signal, t);
+          setCollections(asArray(asObject(data).collections));
+        } catch (error) {
+          if (!isAbortError(error)) setCollections([]);
+        }
+      }, [projectId, t]);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        void reloadCollections(controller.signal);
+        return () => controller.abort();
+      }, [reloadCollections]);
+      const createCollectionFromSelection = React.useCallback(async (name) => {
+        const ids = [...selectedIds];
+        const clean = firstString(name).trim();
+        if (clean === '' || ids.length === 0) return;
+        try {
+          const created = await api.command({ type: 'collection.create', projectId, name: clean, nodeIds: ids }, undefined, t);
+          const row = asObject(asObject(created).collection ?? created);
+          setCollections((previous) => [...previous, row]);
+          setCollectionsOpen(true);
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, selectedIds, t]);
+      React.useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const onKey = (event) => {
+          const meta = event.metaKey === true || event.ctrlKey === true;
+          if (meta && (event.key === 'k' || event.key === 'K')) {
+            event.preventDefault();
+            setPaletteOpen((value) => value !== true);
+          }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, []);
+      React.useEffect(() => {
+        let cancelled = false;
+        const controller = new AbortController();
+        (async () => {
+          try {
+            const data = await api.fetchFavorites(projectId, controller.signal, t);
+            if (cancelled) return;
+            const rows = asArray(asObject(data).favorites);
+            setFavoriteIds(new Set(rows.filter((row) => firstString(row.type) === 'node').map((row) => firstString(row.id))));
+          } catch (error) {
+            if (!cancelled && !isAbortError(error)) setFavoriteIds(new Set());
+          }
+        })();
+        return () => { cancelled = true; controller.abort(); };
+      }, [projectId, t]);
+      const jumpToNode = React.useCallback((nodeId) => {
+        const id = firstString(nodeId);
+        if (id === '') return;
+        setSelectedIdRaw(id);
+        setSelectedIds((previous) => selectionAfterFocus(previous, id));
+        setFocusToken((value) => value + 1);
+      }, []);
+      const toggleFavorite = React.useCallback(async (nodeId) => {
+        const id = firstString(nodeId);
+        if (id === '') return;
+        const wasFavorite = favoriteIds.has(id);
+        setFavoriteIds((previous) => {
+          const next = new Set(previous);
+          if (wasFavorite) next.delete(id); else next.add(id);
+          return next;
+        });
+        try {
+          await api.command(
+            { type: wasFavorite ? 'favorite.remove' : 'favorite.add', projectId, type: 'node', id },
+            undefined,
+            t,
+          );
+        } catch (error) {
+          // Roll back the optimistic toggle so the star reflects reality.
+          setFavoriteIds((previous) => {
+            const next = new Set(previous);
+            if (wasFavorite) next.add(id); else next.delete(id);
+            return next;
+          });
+          setActionError(describeError(error, t));
+        }
+      }, [favoriteIds, projectId, t]);
+      const toggleFavoritesOfSelection = React.useCallback(() => {
+        const ids = [...selectedIds];
+        if (ids.length === 0) return;
+        void Promise.all(ids.map((id) => toggleFavorite(id)));
+      }, [selectedIds, toggleFavorite]);
+
       const [continueNodeId, setContinueNodeId] = React.useState(null);
       const [busyKey, setBusyKey] = React.useState('');
       const [actionError, setActionError] = React.useState('');
@@ -14857,11 +18784,260 @@ window.__ModuleLoader__.load({
       const [walDetail, setWalDetail] = React.useState(null);
       // One z counter for every floating surface: raising any window (detail, list,
       // history, WAL record) wins over the others, whatever its type.
-      const floatZRef = React.useRef(40);
-      const nextFloatZ = React.useCallback(() => { floatZRef.current += 1; return floatZRef.current; }, []);
-      const [historyBox, setHistoryBox] = React.useState({ x: 180, y: 96, w: 820, h: 560, min: false, z: 26 });
-      const [walDetailBox, setWalDetailBox] = React.useState({ x: 240, y: 120, w: 640, h: 500, min: false, z: 28 });
-      const [railBox, setRailBox] = React.useState({ x: 12, y: 64, w: 320, h: 460, min: false, z: 24 });
+      // ONE counter for every floating surface. Two counters (node windows starting at
+      // 20, the rest at 40) meant a window opened later could still land underneath an
+      // older one — e.g. the WAL record opened from the history dialog.
+      const nextFloatZ = React.useMemo(() => createZAllocator(100), []);
+      const [selectionOpen, setSelectionOpen] = React.useState(false);
+      const [selectionBox, setSelectionBox] = React.useState({ x: 300, y: 120, w: 520, h: 520, min: false, z: 109 });
+      const [queryOpen, setQueryOpen] = React.useState(false);
+      const [queryBox, setQueryBox] = React.useState({ x: 420, y: 170, w: 380, h: 320, min: false, z: 108 });
+      const openSelectionWindow = React.useCallback(() => {
+        setSelectionOpen(true);
+        setSelectionBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+      }, [nextFloatZ]);
+      const openQuery = React.useCallback(() => {
+        setQueryOpen(true);
+        setQueryBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+      }, [nextFloatZ]);
+
+      const [promptState, setPromptState] = React.useState(null);
+      const [promptBox, setPromptBox] = React.useState({ x: 420, y: 180, w: 340, h: 180, min: false, z: 105 });
+      const askPrompt = React.useCallback((options) => {
+        setPromptState(options);
+        setPromptBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+      }, [nextFloatZ]);
+      const closePrompt = React.useCallback(() => setPromptState(null), []);
+      const batchTagSelection = React.useCallback(() => {
+        const ids = [...selectedIds];
+        if (ids.length === 0) return;
+        askPrompt({
+          title: t('ws.tag.batchTitle'),
+          placeholder: t('ws.tag.batchPlaceholder', { count: ids.length }),
+          confirmLabel: t('ws.tag.batchApply'),
+          onConfirm: (raw) => {
+            const text = firstString(raw).trim();
+            if (text === '') return;
+            const at = text.indexOf('=');
+            const key = (at >= 0 ? text.slice(0, at) : text).trim();
+            const value = at >= 0 ? text.slice(at + 1).trim() : 'true';
+            if (key === '') return;
+            closePrompt();
+            void (async () => {
+              let failed = 0;
+              for (const id of ids) {
+                try {
+                  await api.command({ type: 'attribute.set', projectId, subjectType: 'node', subjectId: id, key, value }, undefined, t);
+                } catch { failed += 1; }
+              }
+              if (failed > 0) setActionError(t('ws.tag.batchDone', { count: ids.length - failed, key }) + ` (${failed} failed)`);
+            })();
+          },
+        });
+      }, [askPrompt, closePrompt, projectId, selectedIds, t]);
+
+      const addSelectionToCollection = React.useCallback(async (collectionId) => {
+        const ids = [...selectedIds];
+        if (ids.length === 0) return;
+        try {
+          await api.command({ type: 'collection.add', projectId, collectionId, nodeIds: ids }, undefined, t);
+          void reloadCollections();
+        } catch (error) {
+          setActionError(describeError(error, t));
+        }
+      }, [projectId, reloadCollections, selectedIds, t]);
+      const showTreeInDag = React.useCallback((kind, id) => {
+        const nodeIds = kind === 'family'
+          ? clusterSubtreeMemberNodes(collections, id)
+          : questionSubtreeAnchorNodes(questions, id);
+        const unique = [...new Set(nodeIds.filter((nodeId) => firstString(nodeId) !== ''))];
+        if (unique.length > 0) applySelection(unique, unique[0]);
+        setFamilyFocus(null);
+        setHighlightClusterIds(new Set());
+        pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+      }, [applySelection, collections, familyDrill, questionDrill, questions]);
+
+      const pickRailNode = React.useCallback((kind, id) => {
+        const nodeId = firstString(id);
+        if (kind === 'family') {
+          const tree = clusterLevels(collections);
+          const kids = asArray(tree.childrenOf.get(nodeId));
+          if (kids.length === 0) { showTreeInDag('family', nodeId); return; }
+          setFamilyFocus(null);
+          setHighlightClusterIds(new Set());
+          pushPlaneEntry({ plane: 'family', family: [...asArray(tree.ancestors.get(nodeId)), nodeId], inquiry: questionDrill });
+          return;
+        }
+        const tree = questionTree(questions);
+        const kids = asArray(tree.childrenOf.get(nodeId));
+        if (kids.length === 0) { showTreeInDag('inquiry', nodeId); return; }
+        setQuestionFocus(null);
+        pushPlaneEntry({ plane: 'inquiry', family: familyDrill, inquiry: [...asArray(tree.ancestors.get(nodeId)), nodeId] });
+      }, [collections, familyDrill, pushPlaneEntry, questionDrill, questions, showTreeInDag]);
+
+      const createParentCluster = React.useCallback(() => {
+        const ids = [...selectedClusterIds];
+        if (ids.length === 0) return;
+        askPrompt({
+          title: t('ws.planes.parentClusterTitle'),
+          placeholder: t('ws.collections.namePlaceholder'),
+          confirmLabel: t('ws.collections.create'),
+          onConfirm: (name) => {
+            const clean = firstString(name).trim();
+            if (clean === '') return;
+            closePrompt();
+            void (async () => {
+              try {
+                await api.command({ type: 'collection.create', projectId, name: clean, collectionIds: ids }, undefined, t);
+                setSelectedClusterIds(new Set());
+                setFamilyFocus(null);
+                pushPlaneEntry({ plane: 'family', family: [], inquiry: questionDrill });
+                void reloadCollections();
+              } catch (error) {
+                setActionError(describeError(error, t));
+              }
+            })();
+          },
+        });
+      }, [askPrompt, closePrompt, projectId, questionDrill, reloadCollections, selectedClusterIds, t]);
+
+      const createChildCollection = React.useCallback((parentId) => {
+        const ids = [...selectedIds];
+        if (ids.length === 0) return;
+        askPrompt({
+          title: t('ws.planes.familyChildTitle'),
+          placeholder: t('ws.collections.namePlaceholder'),
+          confirmLabel: t('ws.planes.familyChildCreate'),
+          onConfirm: (name) => {
+            const clean = firstString(name).trim();
+            if (clean === '') return;
+            closePrompt();
+            void (async () => {
+              try {
+                const created = await api.command({ type: 'collection.create', projectId, name: clean, nodeIds: ids }, undefined, t);
+                const row = asObject(asObject(created).collection ?? created);
+                if (firstString(row.id) !== '') {
+                  await api.command({ type: 'collection.add', projectId, collectionId: parentId, collectionIds: [row.id] }, undefined, t);
+                }
+                void reloadCollections();
+              } catch (error) {
+                setActionError(describeError(error, t));
+              }
+            })();
+          },
+        });
+      }, [askPrompt, closePrompt, projectId, reloadCollections, selectedIds, t]);
+      const toggleQuestionSelection = React.useCallback((questionId) => {
+        const id = firstString(questionId);
+        if (id === '') return;
+        setSelectedQuestionIds((previous) => {
+          const next = new Set(previous);
+          if (next.has(id)) next.delete(id); else next.add(id);
+          return next;
+        });
+      }, []);
+      const createMetaQuestion = React.useCallback(() => {
+        const refs = [...selectedQuestionIds];
+        if (refs.length === 0) return;
+        askPrompt({
+          title: t('ws.planes.inquiryMetaTitle'),
+          placeholder: t('ws.thread.placeholder'),
+          confirmLabel: t('ws.thread.send'),
+          onConfirm: (text) => {
+            const clean = firstString(text).trim();
+            if (clean === '') return;
+            closePrompt();
+            void (async () => {
+              try {
+                // Anchor the meta-question to everything the selected conversations
+                // point at, not only to the current node selection.
+                const anchors = multiQuestionAnchors(questions, refs, selectedIds);
+                // The new question is the PARENT: create it without refs, then attach the
+                // selected conversations beneath it (child -> parent refs).
+                const created = await api.command({
+                  type: 'question.ask', projectId, text: clean,
+                  nodeIds: anchors.nodeIds, clusterIds: anchors.clusterIds, refs: [],
+                }, undefined, t);
+                const row = asObject(asObject(created).question ?? created);
+                await api.command({ type: 'question.attach', projectId, parentId: row.id, childIds: refs }, undefined, t);
+                // Refetch the canonical list so the client tree and the store cannot drift.
+                const refreshed = await api.fetchQuestions(projectId, '', undefined, t);
+                setQuestions(asArray(asObject(refreshed).questions));
+                setSelectedQuestionIds(new Set());
+                openThread(row);
+              } catch (error) {
+                setActionError(describeError(error, t));
+              }
+            })();
+          },
+        });
+      }, [askPrompt, closePrompt, openThread, projectId, questions, selectedIds, selectedQuestionIds, t]);
+
+      const handleSelectionAction = React.useCallback((action, nodeId = null) => {
+        const clicked = firstString(nodeId);
+        const ids = [...selectedIds];
+        if (action === 'only' && clicked !== '') { applySelection([clicked], clicked); return; }
+        if (action === 'add' && clicked !== '') { applySelection([...new Set([...ids, clicked])], clicked); return; }
+        if (action === 'remove' && clicked !== '') {
+          const next = ids.filter((id) => id !== clicked);
+          applySelection(next, next.length > 0 ? next[0] : null);
+          return;
+        }
+        if (action === 'clear') { clearSelection(); return; }
+        if (action === 'focus') { setFocusToken((value) => value + 1); return; }
+        if (action === 'copy') { void copyTextToClipboard(ids.join('\n')); return; }
+        if (action === 'favorite') { toggleFavoritesOfSelection(); return; }
+        if (action === 'tag') { batchTagSelection(); return; }
+        if (action === 'ask') {
+          const targets = clicked !== '' && !ids.includes(clicked) ? [clicked] : ids;
+          if (targets.length === 0) return;
+          openThread(null, targets);
+          return;
+        }
+        if (action === 'collection' || action === 'cluster') {
+          askPrompt({
+            title: t('ws.collections.title'),
+            placeholder: t('ws.collections.namePlaceholder'),
+            confirmLabel: t('ws.collections.create'),
+            onConfirm: (name) => { void createCollectionFromSelection(name); closePrompt(); },
+          });
+          return;
+        }
+        if (action === 'slice') {
+          askPrompt({
+            title: t('ws.views.title'),
+            placeholder: t('ws.slices.namePlaceholder'),
+            confirmLabel: t('ws.select.slice'),
+            onConfirm: (name) => { void saveSliceFromSelection(name); closePrompt(); },
+          });
+          return;
+        }
+        if (action === 'idea') {
+          askPrompt({
+            title: t('ws.ideas.placeholder'),
+            placeholder: t('ws.ideas.placeholder'),
+            confirmLabel: t('ws.select.idea'),
+            onConfirm: (text) => { void saveIdea(text); closePrompt(); },
+          });
+          return;
+        }
+      }, [applySelection, askPrompt, batchTagSelection, clearSelection, closePrompt, createCollectionFromSelection, openThread, saveIdea, saveSliceFromSelection, selectedIds, toggleFavoritesOfSelection]);
+
+      const [confirmState, setConfirmState] = React.useState(null);
+      const confirmResolverRef = React.useRef(null);
+      const askConfirm = React.useCallback((options) => new Promise((resolve) => {
+        confirmResolverRef.current = resolve;
+        setConfirmState(options);
+      }), []);
+      const settleConfirm = React.useCallback((value) => {
+        const resolve = confirmResolverRef.current;
+        confirmResolverRef.current = null;
+        setConfirmState(null);
+        if (typeof resolve === 'function') resolve(value);
+      }, []);
+      const [railBox, setRailBox] = React.useState({ x: 12, y: 64, w: 320, h: 460, min: false, z: 101 });
+      const [historyBox, setHistoryBox] = React.useState({ x: 180, y: 96, w: 820, h: 560, min: false, z: 102 });
+      const [walDetailBox, setWalDetailBox] = React.useState({ x: 240, y: 120, w: 640, h: 500, min: false, z: 103 });
       const openNodeWindow = React.useCallback((nodeId) => {
         const id = firstString(nodeId);
         if (id === '') return;
@@ -15004,14 +19180,83 @@ window.__ModuleLoader__.load({
         () => filterDagCanvasGraph(nodes, edges, { showGpuJobs: showGpuJobsOnCanvas, selectedId }),
         [nodes, edges, showGpuJobsOnCanvas, selectedId],
       );
-      const layout = React.useMemo(
-        () => computeLayout(canvasGraph.nodes, canvasGraph.edges),
-        [canvasGraph.nodes, canvasGraph.edges],
-      );
       const experimentNodes = React.useMemo(
         () => nodes.filter((node) => !nodeIsGpuJobOf(node)),
         [nodes],
       );
+      const layout = React.useMemo(() => computeLayout(nodes, edges), [nodes, edges]);
+      // Views: an active slice may pin nodes to absolute coordinates. Pins override the
+      // automatic layout for those nodes only, so the same node can sit differently in
+      // different slices (docs/12 §5).
+      const [canvasTool, setCanvasTool] = React.useState(() => {
+        try {
+          const stored = typeof localStorage !== 'undefined' ? localStorage?.getItem('dsw.metainfer.canvasTool') : null;
+          if (stored === 'normal' || stored === 'select' || stored === 'pan') return stored;
+          // Migrate the old two-state preference.
+          return typeof localStorage !== 'undefined' && localStorage?.getItem('dsw.metainfer.canvasMode') === 'pan' ? 'pan' : 'select';
+        } catch { return 'select'; }
+      });
+      const changeCanvasTool = React.useCallback((next) => {
+        const tool = next === 'normal' || next === 'pan' ? next : 'select';
+        setCanvasTool(tool);
+        try { if (typeof localStorage !== 'undefined' && localStorage !== null) localStorage.setItem('dsw.metainfer.canvasTool', tool); } catch { /* best effort */ }
+      }, []);
+      const [activeSliceId, setActiveSliceId] = React.useState(null);
+      const activeSlice = slices.find((row) => row.id === activeSliceId) ?? null;
+      const pinnedLayout = React.useMemo(
+        () => applyPinnedLayout(layout, activeSlice?.pins),
+        [layout, activeSlice],
+      );
+      viewPositionsRef.current = pinnedLayout.positions;
+      // Pins of the active view live in a ref as well as in state: two drags in a row
+      // must merge, not overwrite each other (that is how only the last moved node
+      // survived in the saved view).
+      const activeViewIdRef = React.useRef(null);
+      const viewPinsRef = React.useRef({});
+      const currentViewId = activeSlice?.id ?? null;
+      if (activeViewIdRef.current !== currentViewId) {
+        activeViewIdRef.current = currentViewId;
+        viewPinsRef.current = { ...asObject(activeSlice?.pins) };
+      }
+      const persistViewPins = React.useCallback((viewId, pins) => {
+        setSlices((previous) => previous.map((row) => (row.id === viewId ? { ...row, pins } : row)));
+        void api.command({ type: 'slice.update', projectId, sliceId: viewId, pins }, undefined, t)
+          .catch((error) => setActionError(describeError(error, t)));
+      }, [projectId, t]);
+      const pinNodes = React.useCallback((moves) => {
+        const pins = mergePins(viewPinsRef.current, moves);
+        if (Object.keys(pins).length === Object.keys(viewPinsRef.current).length) return;
+        viewPinsRef.current = pins;
+        if (activeSlice === null) {
+          // First drag without a view: create one so the layout has somewhere to live.
+          const defaultNames = new Set([t('ws.slices.defaultName'), '布局', 'Layout']);
+          const existing = slices.find((row) => defaultNames.has(row.name));
+          if (existing !== undefined) {
+            setActiveSliceId(existing.id);
+            persistViewPins(existing.id, pins);
+            return;
+          }
+          // Optimistic: the cards must stay where they were dropped while the command
+          // is in flight, otherwise they snap back for a frame.
+          const localId = 'local-' + String(Date.now());
+          setSlices((previous) => [...previous, { id: localId, name: t('ws.slices.defaultName'), query: {}, pins, local: true }]);
+          setActiveSliceId(localId);
+          void api.command({ type: 'slice.create', projectId, name: t('ws.slices.defaultName'), query: {}, pins }, undefined, t)
+            .then((created) => {
+              const row = asObject(asObject(created).slice ?? created);
+              if (firstString(row.id) === '') return;
+              setSlices((previous) => previous.map((entry) => (entry.id === localId ? row : entry)));
+              setActiveSliceId((current) => (current === localId ? row.id : current));
+            })
+            .catch((error) => {
+              setSlices((previous) => previous.filter((entry) => entry.id !== localId));
+              setActiveSliceId((current) => (current === localId ? null : current));
+              setActionError(describeError(error, t));
+            });
+          return;
+        }
+        persistViewPins(activeSlice.id, pins);
+      }, [activeSlice, slices, projectId, persistViewPins, t]);
       const runningNodes = React.useMemo(
         () => experimentNodes
           .filter((node) => nodeStatusOf(node) === 'running')
@@ -15131,9 +19376,19 @@ window.__ModuleLoader__.load({
       }, [projectId, selectedId]);
 
       React.useEffect(() => {
-        if (selectedId === null) return;
-        for (const node of nodes) if (nodeIdOf(node) === selectedId) return;
-        setSelectedId(null);
+        if (!Array.isArray(nodes)) return;
+        const present = new Set(nodes.map((node) => nodeIdOf(node)));
+        // Membership must not outlive the nodes themselves: a deleted node used to
+        // stay in the tray forever once focusing stopped clearing the set.
+        setSelectedIds((previous) => {
+          let changed = false;
+          const next = new Set();
+          for (const id of previous) {
+            if (present.has(id)) next.add(id); else changed = true;
+          }
+          return changed ? next : previous;
+        });
+        if (selectedId !== null && !present.has(selectedId)) setSelectedIdRaw(null);
       }, [nodes, selectedId]);
 
       React.useEffect(() => {
@@ -15146,11 +19401,12 @@ window.__ModuleLoader__.load({
         if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
         const onKeyDown = (event) => {
           if (event?.key !== 'Escape') return;
-          if (cancelRequest !== null) {
-            event.preventDefault?.();
-            setCancelRequest(null);
-            return;
-          }
+          // Escape belongs to whatever has focus: a text field, a floating window or
+          // the palette first; only a bare canvas Escape clears the selection.
+          const target = event?.target;
+          const tag = target?.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable === true) return;
+          if (typeof target?.closest === 'function' && target.closest('.rl-node-windows, .rl-modal, .rl-overlay-layer, .rl-canvas-toolbar, .rl-dag-menu')) return;
           if (confirmRequest !== null) {
             event.preventDefault?.();
             setConfirmRequest(null);
@@ -15226,17 +19482,13 @@ window.__ModuleLoader__.load({
             setRunsInitialRunId(null);
             return;
           }
-          if (continueNodeId !== null) {
-            event.preventDefault?.();
-            setContinueNodeId(null);
-          } else if (copilotOpen) {
-            event.preventDefault?.();
-            closeCopilot();
-          } else setSelectedId(null);
+          if (continueNodeId !== null) setContinueNodeId(null);
+          else if (copilotOpen) setCopilotOpen(false);
+          else if (selectionLocked !== true) clearSelection();
         };
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
-      }, [continueNodeId, successorOpen, runsOpen, cancelRequest, confirmRequest, autoConfirmOpen, autonomousConfirmOpen, deleteOpen, projectMenuOpen, mergeCreateOpen, finishMergeNodeId, pushOpen, clusterOpen, clusterConfigOpen, replayOpen, copilotOpen, closeCopilot]);
+      }, [continueNodeId, successorOpen, runsOpen, confirmRequest, autoConfirmOpen, deleteOpen, projectMenuOpen, mergeCreateOpen, finishMergeNodeId, pushOpen, clusterOpen, clusterConfigOpen, replayOpen, copilotOpen, clearSelection, selectionLocked]);
 
       React.useEffect(() => {
         if (confirmRequest === null) return;
@@ -15863,11 +20115,7 @@ window.__ModuleLoader__.load({
         const displayEdges = replayGraph !== null ? replayGraph.edges : canvasGraph.edges;
         const displayGpuJobCount = replayGraph !== null ? replayGraph.totalGpuJobs : canvasGraph.totalGpuJobs;
         const displayNow = replayView !== null ? replayAt : now;
-        body = h(
-          'div',
-          { className: 'rl-workspace-grid' },
-          h(DagCanvas, {
-            active: activeTab === 'dag',
+        const canvasNode = h(DagCanvas, {
             railOpen,
             onToggleRail: () => {
               setRailOpen((value) => value !== true);
@@ -15883,11 +20131,60 @@ window.__ModuleLoader__.load({
           },
             nodes: displayNodes,
             edges: displayEdges,
-            layout: displayLayout,
+            layout: pinnedLayout,
+            layoutMode: activeSlice !== null,
+            panMode: canvasTool === 'pan',
+            canvasTool,
+            onCanvasToolChange: changeCanvasTool,
+            viewActive: activeSlice !== null,
+            activeSliceName: activeSlice?.name ?? '',
+            onPinNodes: pinNodes,
+            onSelectionAction: handleSelectionAction,
+            onOpenQuery: openQuery,
+            onOpenSelection: openSelectionWindow,
             selectedId,
+            selection: selectedIds,
+            selectionLocked,
+            focusToken,
+            favoriteIds,
+            onToggleFavorite: (nodeId) => { void toggleFavorite(nodeId); },
+            onOpenFavorites: () => {
+              setFavoritesOpen((value) => value !== true);
+              setFavoritesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+            },
+            onOpenPalette: () => setPaletteOpen(true),
+            slicesCount: slices.length,
+            onOpenSlices: () => {
+              setSlicesOpen((value) => value !== true);
+              setSlicesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+            },
+            questionsCount: questions.filter((row) => row.status === 'open').length,
+            onOpenQuestions: () => {
+              setQuestionsOpen((value) => value !== true);
+              setQuestionsBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+            },
+            onAskQuestion: (text) => { void askQuestion(text); },
+            collectionsCount: collections.length,
+            onOpenCollections: () => {
+              setCollectionsOpen((value) => value !== true);
+              setCollectionsBox((previous) => ({ ...previous, z: nextFloatZ(), min: false }));
+            },
+            onCreateCollection: (name) => { void createCollectionFromSelection(name); },
+            favoritesOpen,
+            onSelectionChange: applySelection,
+            onToggleSelectionLock: () => setSelectionLocked((value) => !value),
+            onFocusSelection: () => setFocusToken((value) => value + 1),
+            selectionBar: selectedIds.size === 0 ? null : h(SelectionPill, {
+              ids: selectedIds,
+              locked: selectionLocked,
+              t,
+              onOpen: openSelectionWindow,
+              onClear: clearSelection,
+            }),
+            onSelectionAction: handleSelectionAction,
             now: displayNow,
             busyKey,
-            onSelect: setSelectedId,
+            onSelect: (nodeId) => setSelectedIdRaw(nodeId === null || nodeId === undefined || nodeId === '' ? null : String(nodeId)),
             onOpenNative: openNodeNative,
             onContinue: requestContinue,
             onNodeAction: handleNodeAction,
@@ -15899,9 +20196,318 @@ window.__ModuleLoader__.load({
             onSuccessor: openSuccessor,
             onOpenMergeCreate: openMergeCreate,
             onOpenDetail: openNodeWindow,
-
+            onViewChange: (next) => setCanvasView(next),
             t,
+        });
+        const canvasBody = h('div', { className: 'rl-workspace-grid' }, canvasNode);
+        body = h(
+          'div',
+          { className: 'rl-planes-shell rl-layer-shell' },
+          planeView === 'stacked'
+            ? h(StackedPlanes, {
+                records: canvasNode,
+                canvasView,
+                layout: pinnedLayout,
+                questions, collections, commits: codeCommits, t,
+                onOpenThread: (row) => openThread(row),
+                onSelectNodes: (ids) => {
+                  const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                  if (list.length > 0) applySelection(list, list[0]);
+                },
+                onSelectMembers: (ids) => {
+                  const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                  if (list.length > 0) applySelection(list, list[0]);
+                },
+              })
+            : planeView === 'overlay'
+              ? h(OverlayPlanes, {
+                  records: canvasNode,
+                  canvasView,
+                  layout: pinnedLayout,
+                  questions, collections, commits: codeCommits, t,
+                  onOpenThread: (row) => openThread(row),
+                  onSelectNodes: (ids) => {
+                    const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                    if (list.length > 0) applySelection(list, list[0]);
+                  },
+                  onSelectMembers: (ids) => {
+                    const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                    if (list.length > 0) applySelection(list, list[0]);
+                  },
+                })
+            : planeView === 'space'
+              ? h(Plane3DView, {
+                  nodes, edges: displayEdges, layout: pinnedLayout, questions, collections, commits: codeCommits,
+                  selectedIds, t,
+                  onOpenThread: (row) => openThread(row),
+                  onSelectNodes: (ids) => {
+                    const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                    if (list.length > 0) applySelection(list, list[0]);
+                  },
+                  onSelectMembers: (ids) => {
+                    const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                    if (list.length > 0) applySelection(list, list[0]);
+                  },
+                })
+            : dagPlane === 'records'
+            ? canvasBody
+            : dagPlane === 'family'
+              ? (() => {
+                  const tree = clusterLevels(collections);
+                  const path = asArray(familyDrill).map(firstString);
+                  const view = clusterLevelView(collections, path);
+                  const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.name ?? id) });
+                  const nodeOf = (id) => {
+                    const node = asArray(nodes).find((candidate) => nodeIdOf(candidate) === id);
+                    return { id: 'node:' + id, label: nodeTitleOf(node ?? { id }, t), kind: 'node' };
+                  };
+                  const focusId = familyFocus;
+                  const items = [
+                    ...view.clusters.map(itemOf),
+                    ...view.members.map(nodeOf),
+                  ].filter((item) => item.id !== undefined);
+                  const parentLevelIds = path.length === 0 ? [] : (path.length === 1 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 2])));
+                  const parentItems = parentLevelIds.map(itemOf);
+                  const children = focusId === null ? [] : [
+                      ...asArray(tree.childrenOf.get(firstString(focusId))).map(itemOf),
+                      ...asArray(tree.byId.get(firstString(focusId))?.members)
+                        .filter((member) => firstString(member.type) === 'node')
+                        .map((member) => {
+                          const nodeId = firstString(member.id);
+                          const node = asArray(nodes).find((candidate) => nodeIdOf(candidate) === nodeId);
+                          return { id: 'node:' + nodeId, label: nodeTitleOf(node ?? { id: nodeId }, t), kind: 'node' };
+                        }),
+                  ];
+                  return h(LayerCanvas, {
+                    kind: 'family',
+                    items,
+                    children,
+                    parentItems,
+                    focusId,
+                    highlightIds: new Set([...highlightClusterIds, ...selectedClusterIds]),
+                    t,
+                    onFocus: (id) => {
+                      if (id === null) { setFamilyFocus(null); setHighlightClusterIds(new Set()); return; }
+                      if (String(id).startsWith('node:')) {
+                        applySelection([String(id).slice(5)], String(id).slice(5));
+                        return;
+                      }
+                      const clusterId = firstString(id);
+                      const target = clusterDrillTarget(collections, clusterId);
+                      setFamilyFocus(null);
+                      setHighlightClusterIds(new Set());
+                      if (target.kind === 'dag') {
+                        // Bottom-level cluster: drill out to the DAG and highlight its
+                        // nodes there instead of opening a one-cluster plane.
+                        if (target.members.length > 0) applySelection(target.members, target.members[0]);
+                        pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                      } else {
+                        pushPlaneEntry({ plane: 'family', family: target.path, inquiry: questionDrill });
+                      }
+                    },
+                    onSelect: (ids) => {
+                      const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                      const nodeIds = list.filter((id) => id.startsWith('node:')).map((id) => id.slice(5));
+                      const clusterIds = list.filter((id) => !id.startsWith('node:'));
+                      if (nodeIds.length > 0) applySelection(nodeIds, nodeIds[0]);
+                      if (clusterIds.length > 0) {
+                        setSelectedClusterIds(new Set(clusterIds));
+                        // Selecting a cluster must not drill: expansion is explicit and
+                        // double-click is the drill gesture.
+                        setFamilyFocus(null);
+                      } else if (nodeIds.length === 0) {
+                        setSelectedClusterIds(new Set());
+                      }
+                    },
+                    onContext: (id, x, y) => {
+                      const clusterId = firstString(id);
+                      if (!selectedClusterIds.has(clusterId)) setSelectedClusterIds(new Set([clusterId]));
+                      setLayerMenu({ kind: 'family', id: clusterId, x, y });
+                    },
+                  });
+                })()
+              : dagPlane === 'inquiry'
+                ? (() => {
+                    const tree = questionTree(questions);
+                    const path = asArray(questionDrill).map(firstString);
+                    const levelIds = path.length === 0 ? tree.roots : asArray(tree.childrenOf.get(path[path.length - 1]));
+                    const itemOf = (id) => ({ id, label: String(tree.byId.get(id)?.text ?? id).slice(0, 24) });
+                    const focusId = questionFocus;
+                    const items = levelIds.map(itemOf).filter((item) => item.id !== undefined);
+                    const children = [];
+                    return h(LayerCanvas, {
+                      kind: 'inquiry',
+                      items,
+                      children,
+                      parentItems: items,
+                      focusId,
+                      t,
+                      onFocus: (id) => {
+                        if (id === null) { setQuestionFocus(null); return; }
+                        // Same outward rule as the cluster layer: a conversation node
+                        // points at its clusters (highlighted on their level) or at the
+                        // DAG nodes it anchors.
+                        const row = String(id).startsWith('msg:')
+                          ? tree.byId.get(firstString(focusId))
+                          : tree.byId.get(firstString(id));
+                        const target = terminalJumpTarget(row, collections);
+                        if (target.anchors.length > 0) applySelection(target.anchors, target.anchors[0]);
+                        if (target.levelOwners.length > 0) {
+                          setQuestionFocus(null);
+                          setFamilyFocus(null);
+                          setHighlightClusterIds(new Set(target.levelOwners));
+                          pushPlaneEntry({ plane: 'family', family: target.ancestors, inquiry: questionDrill });
+                        } else {
+                          setQuestionFocus(null);
+                          setHighlightClusterIds(new Set());
+                          pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                        }
+                      },
+                      highlightIds: selectedQuestionIds,
+                      onSelect: (ids) => {
+                        const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                        setSelectedQuestionIds(new Set(list));
+                      },
+                      onContext: (id, x, y) => {
+                      const questionId = firstString(id);
+                      if (!(selectedQuestionIds instanceof Set) || !selectedQuestionIds.has(questionId)) {
+                        setSelectedQuestionIds(new Set([questionId]));
+                      }
+                      setLayerMenu({ kind: 'inquiry', id: questionId, x, y });
+                    },
+                    });
+                  })()
+                : h(GitGraphLayer, {
+                    commits: codeCommits, t,
+                    onSelectNodes: (ids) => {
+                      const list = asArray(ids).map((id) => firstString(id)).filter((id) => id !== '');
+                      if (list.length > 0) applySelection(list, list[0]);
+                    },
+                    onOpenCommit: (entry) => {
+                      const list = asArray(entry.nodes).map((id) => firstString(id)).filter((id) => id !== '');
+                      if (list.length > 0) applySelection(list, list[0]);
+                      pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                    },
+                  }),
+          h(LayerRail, {
+            layer: dagPlane,
+            familyPath: familyDrill,
+            questionPath: questionDrill,
+            collections,
+            questions,
+            highlightIds: highlightClusterIds,
+            view: planeView,
+            t,
+            onLayer: (next) => {
+              // Clicking a layer header always opens that layer at its root: the drill
+              // path of the previous visit must not keep a node highlighted.
+              if (next === 'family') {
+                setFamilyDrill([]);
+                setFamilyFocus(null);
+                setHighlightClusterIds(new Set());
+              }
+              if (next === 'inquiry') {
+                setQuestionDrill([]);
+                setQuestionFocus(null);
+                setSelectedQuestionIds(new Set());
+              }
+              pushPlaneEntry({
+                plane: next,
+                family: next === 'family' ? [] : familyDrill,
+                inquiry: next === 'inquiry' ? [] : questionDrill,
+              });
+            },
+            onPick: pickRailNode,
+            onCopyId: (id) => { void copyTextToClipboard(id); },
+            onTreeMenu: (kind, id, x, y) => setLayerMenu({ kind: 'tree-' + kind, id, x, y }),
+            onViewChange: changePlaneView,
           }),
+          layerMenu === null ? null : h('div', {
+            className: 'rl-layer-menu',
+            style: { left: String(layerMenu.x) + 'px', top: String(layerMenu.y) + 'px' },
+            onMouseLeave: () => setLayerMenu(null),
+          },
+            h('div', { className: 'rl-layer-menu-title' }, layerMenu.kind === 'family'
+              ? t('ws.planes.selectedClusters', { count: selectedClusterIds.size }) + ' · ' + String(layerMenu.id)
+              : t('ws.planes.inquiryLayer') + ' · ' + String(layerMenu.id)),
+            layerMenu.kind === 'tree-family' || layerMenu.kind === 'tree-inquiry'
+              ? [
+                  h(LabButton, { key: 'tm-dag', label: t('ws.planes.showInDag'), variant: 'primary', testId: 'layer-menu-dag', onClick: () => {
+                    showTreeInDag(layerMenu.kind === 'tree-family' ? 'family' : 'inquiry', layerMenu.id);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'tm-copy', label: t('ws.planes.copyId'), variant: 'ghost', testId: 'layer-menu-copy', onClick: () => {
+                    void copyTextToClipboard(String(layerMenu.id));
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'tm-drill', label: t('ws.planes.drillIn'), variant: 'ghost', onClick: () => {
+                    pickRailNode(layerMenu.kind === 'tree-family' ? 'family' : 'inquiry', layerMenu.id);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'tm-close', label: t('ws.planes.close'), variant: 'ghost', onClick: () => setLayerMenu(null) }),
+                ]
+              : layerMenu.kind === 'family'
+              ? [
+                  h(LabButton, { key: 'lm-drill', label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
+                    const target = clusterDrillTarget(collections, layerMenu.id);
+                    setLayerMenu(null);
+                    setFamilyFocus(null);
+                    setHighlightClusterIds(new Set());
+                    if (target.kind === 'dag') {
+                      if (target.members.length > 0) applySelection(target.members, target.members[0]);
+                      pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                    } else {
+                      pushPlaneEntry({ plane: 'family', family: target.path, inquiry: questionDrill });
+                    }
+                  } }),
+                  h(LabButton, { key: 'lm-copy', label: t('ws.planes.copyId'), variant: 'ghost', testId: 'layer-menu-copy', onClick: () => {
+                    void copyTextToClipboard([...selectedClusterIds].join('\n'));
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'lm-expand', label: t('ws.planes.expandMembers'), variant: 'ghost', onClick: () => { setFamilyFocus(layerMenu.id); setLayerMenu(null); } }),
+                  h(LabButton, { key: 'lm-members', label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => {
+                    const tree = clusterTree(collections);
+                    const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
+                      .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
+                    if (members.length > 0) applySelection(members, members[0]);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'lm-ask', label: t('ws.planes.askCluster'), variant: 'primary', onClick: () => {
+                    const tree = clusterTree(collections);
+                    const members = [...selectedClusterIds].flatMap((id) => asArray(tree.byId.get(id)?.members)
+                      .filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id)));
+                    const unique = [...new Set(members)];
+                    openThread(null, unique.length > 0 ? unique : [...selectedIds], [...selectedClusterIds]);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'lm-parent', label: t('ws.planes.parentCluster'), variant: 'ghost', onClick: () => { setLayerMenu(null); createParentCluster(); } }),
+                  h(LabButton, { key: 'lm-clear', label: t('ws.planes.clear'), variant: 'ghost', onClick: () => { setSelectedClusterIds(new Set()); setFamilyFocus(null); setLayerMenu(null); } }),
+                ]
+              : [
+                  h(LabButton, { key: 'lm-copy-q', label: t('ws.planes.copyId'), variant: 'ghost', testId: 'layer-menu-copy', onClick: () => {
+                    void copyTextToClipboard([...selectedQuestionIds].join('\n'));
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'lm-meta', label: t('ws.planes.askSelectedQuestions', { count: selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0 }), variant: 'primary', disabled: !(selectedQuestionIds instanceof Set) || selectedQuestionIds.size === 0, testId: 'layer-menu-meta', onClick: () => { setLayerMenu(null); createMetaQuestion(); } }),
+                  h(LabButton, { key: 'lm-jump', label: t('ws.planes.drillIn'), variant: 'ghost', testId: 'layer-menu-drill', onClick: () => {
+                    const row = asArray(questions).find((question) => firstString(question.id) === firstString(layerMenu.id));
+                    const target = terminalJumpTarget(row, collections);
+                    setLayerMenu(null);
+                    if (target.anchors.length > 0) applySelection(target.anchors, target.anchors[0]);
+                    if (target.levelOwners.length > 0) {
+                      setHighlightClusterIds(new Set(target.levelOwners));
+                      pushPlaneEntry({ plane: 'family', family: target.ancestors, inquiry: questionDrill });
+                    } else {
+                      pushPlaneEntry({ plane: 'records', family: familyDrill, inquiry: questionDrill });
+                    }
+                  } }),
+                  h(LabButton, { key: 'lm-thread', label: t('ws.thread.title'), variant: 'ghost', onClick: () => {
+                    const row = asArray(questions).find((question) => firstString(question.id) === firstString(layerMenu.id));
+                    if (row !== undefined) openThread(row);
+                    setLayerMenu(null);
+                  } }),
+                  h(LabButton, { key: 'lm-close', label: t('ws.planes.close'), variant: 'ghost', onClick: () => setLayerMenu(null) }),
+                ]),
         );
       } else if (snapshot?.phase === 'error') {
         body = h(
@@ -15966,7 +20572,7 @@ window.__ModuleLoader__.load({
         h(ProjectTabPanel, { key: 'sessions', tab: 'sessions', active: activeTab === 'sessions' },
           mountedTabs.has('sessions') ? h(SessionsTab, { projectId, nodes, onOpenSession: openSessionNative, t }) : null),
         h(ProjectTabPanel, { key: 'audit', tab: 'audit', active: activeTab === 'audit' },
-          mountedTabs.has('audit') ? h(AuditTab, { projectId, nodes, onOpenNode: openNode, t }) : null),
+          mountedTabs.has('audit') ? h(AuditTab, { projectId, nodes, onOpenNode: (nodeId) => { jumpToNode(nodeId); noteNode(nodeId); selectTab('dag'); }, t }) : null),
         h(ProjectTabPanel, { key: 'trace', tab: 'trace', active: activeTab === 'trace' },
           mountedTabs.has('trace') ? h(ProfilerTab, { projectId, nodes, request: traceRequest, t, active: activeTab === 'trace' }) : null),
       ];
@@ -15978,7 +20584,7 @@ window.__ModuleLoader__.load({
           project,
           nodes,
           selectedId,
-          onSelect: setSelectedId,
+          onSelect: (nodeId) => jumpToNode(nodeId),
           open: railOpen,
           geometry: railBox,
           onGeometry: (patch) => setRailBox((previous) => ({ ...previous, ...patch, z: patch?.z ?? nextFloatZ() })),
@@ -16037,6 +20643,7 @@ window.__ModuleLoader__.load({
           });
         }),
         h(HistoryModal, {
+          onRaise: () => setHistoryBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           open: historyOpen,
           tab: historyTab,
           geometry: historyBox,
@@ -16050,10 +20657,11 @@ window.__ModuleLoader__.load({
           t,
           walPanel: h(WalLogPanel, {
             projectId,
-            onSelect: setSelectedId,
+            onSelect: (nodeId) => { jumpToNode(nodeId); },
             onDetail: (entry) => { setWalDetail(entry); setWalDetailBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })); },
             t,
           }),
+          processPanel: h(ProcessTimeline, { projectId, t }),
           replayPanel: h(
             'div',
             { className: 'rl-history-replay' },
@@ -16077,17 +20685,234 @@ window.__ModuleLoader__.load({
                 }),
           ),
         }),
+        h(FavoritesWindow, {
+          onRaise: () => setFavoritesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: favoritesOpen,
+          geometry: favoritesBox,
+          zIndex: favoritesBox.z,
+          nodes,
+          favoriteIds,
+          t,
+          onJump: (nodeId) => { jumpToNode(nodeId); },
+          onRemove: (nodeId) => { void toggleFavorite(nodeId); },
+          onGeometry: (patch) => setFavoritesBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setFavoritesOpen(false),
+        }),
+        h(SelectionWindow, {
+          onRaise: () => setSelectionBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: selectionOpen,
+          geometry: selectionBox,
+          zIndex: selectionBox.z,
+          ids: selectedIds,
+          nodes: nodes ?? [],
+          locked: selectionLocked,
+          t,
+          onFocusNode: (id) => { applySelection([...selectedIds], firstString(id)); },
+          onRemove: (id) => {
+            const next = new Set(selectedIds);
+            next.delete(firstString(id));
+            applySelection([...next], next.size > 0 ? [...next][0] : null);
+          },
+          onAddMatch: (id) => {
+            const key = firstString(id);
+            if (key === '' || selectedIds.has(key)) return;
+            applySelection([...selectedIds, key], key);
+          },
+          onClear: clearSelection,
+          onBatchTag: () => batchTagSelection(),
+          onAsk: (ids) => openThread(null, ids),
+          onSaveView: () => askPrompt({
+            title: t('ws.views.title'),
+            placeholder: t('ws.slices.namePlaceholder'),
+            confirmLabel: t('ws.select.slice'),
+            onConfirm: (name) => { void saveSliceFromSelection(name); closePrompt(); },
+          }),
+          onFavorite: () => toggleFavoritesOfSelection(),
+          onCopy: () => { void copyTextToClipboard([...selectedIds].join('\n')); },
+          onRunQuery: runNodeQuery,
+          onApplyQuery: applyQuerySelection,
+          onToggleLock: () => setSelectionLocked((value) => !value),
+          onGeometry: (patch) => setSelectionBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setSelectionOpen(false),
+        }),
+        h(NodeQueryWindow, {
+          onRaise: () => setQueryBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: queryOpen,
+          geometry: queryBox,
+          zIndex: queryBox.z,
+          t,
+          onRun: runNodeQuery,
+          onApply: applyQuerySelection,
+          onGeometry: (patch) => setQueryBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setQueryOpen(false),
+        }),
+        h(PromptWindow, {
+          onRaise: () => setPromptBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: promptState !== null,
+          geometry: promptBox,
+          zIndex: promptBox.z,
+          title: promptState?.title ?? '',
+          placeholder: promptState?.placeholder ?? '',
+          confirmLabel: promptState?.confirmLabel ?? '',
+          t,
+          onConfirm: (value) => promptState?.onConfirm?.(value),
+          onClose: closePrompt,
+          onGeometry: (patch) => setPromptBox((previous) => ({ ...previous, ...patch })),
+        }),
+        h(FormalWorkbenchWindow, {
+          open: formalOpen,
+          geometry: formalBox,
+          zIndex: formalBox.z,
+          projectId,
+          nodes: nodes ?? [],
+          t,
+          onRaise: () => setFormalBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          onGeometry: (patch) => setFormalBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setFormalOpen(false),
+          onOpenLibrary: () => { setMiningOpen(true); setMiningBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })); },
+        }),
+        h(LibraryWorkbenchWindow, {
+          open: miningOpen,
+          geometry: miningBox,
+          zIndex: miningBox.z,
+          projectId,
+          t,
+          onRaise: () => setMiningBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          onGeometry: (patch) => setMiningBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setMiningOpen(false),
+        }),
+        h(QuestionThreadWindow, {
+          onRaise: () => setThreadBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: threadOpen,
+          geometry: threadBox,
+          zIndex: threadBox.z,
+          question: threadQuestion,
+          targets: threadTargets,
+          nodes: nodes ?? [],
+          favoriteIds,
+          selectionCount: selectedIds.size,
+          menuActions: {
+            successor: openSuccessor,
+            files: openNodeFiles,
+            detail: openNodeWindow,
+            trace: openNodeTrace,
+            native: openNodeNative,
+            nodeAction: handleNodeAction,
+            continue: requestContinue,
+            merge: openMergeCreate,
+            proposalAction: requestProposalAction,
+            retry: requestRetry,
+            escalate: handleEscalate,
+            favorite: (nodeId) => { void toggleFavorite(nodeId); },
+            askSelection: () => handleSelectionAction('ask'),
+            askNode: (nodeId) => openThread(null, [firstString(nodeId)]),
+            only: (nodeId) => handleSelectionAction('only', nodeId),
+            add: (nodeId) => handleSelectionAction('add', nodeId),
+            remove: (nodeId) => handleSelectionAction('remove', nodeId),
+            cluster: () => handleSelectionAction('cluster'),
+            saveView: () => handleSelectionAction('slice'),
+            batchTag: () => handleSelectionAction('tag'),
+            idea: () => handleSelectionAction('idea'),
+            copySelection: () => handleSelectionAction('copy'),
+            clearSelection: () => handleSelectionAction('clear'),
+          },
+          busy: threadBusy,
+          t,
+          onFocusNode: (nodeId) => jumpToNode(nodeId),
+          onOpenNodeDetail: (nodeId) => openNodeWindow(nodeId),
+          onSelectAnchors: (ids) => { const list = asArray(ids).map((value) => firstString(value)).filter(Boolean); if (list.length > 0) applySelection(list, list[0]); },
+          onCreate: sendNewQuestion,
+          onMessage: sendThreadMessage,
+          onPreview: previewThreadPrompt,
+          onGeometry: (patch) => setThreadBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => { setThreadOpen(false); setThreadQuestion(null); },
+        }),
+        h(SlicesWindow, {
+          onRaise: () => setSlicesBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: slicesOpen,
+          geometry: slicesBox,
+          zIndex: slicesBox.z,
+          slices,
+          t,
+          onApply: (row) => {
+            setActiveSliceId(firstString(row.id));
+            const ids = asArray(asObject(row.query).nodeIds).map((value) => firstString(value)).filter((value) => value !== '');
+            if (ids.length > 0) applySelection(ids, ids[0]);
+          },
+          onDelete: (row) => {
+            const id = firstString(row.id);
+            if (id === '') return;
+            void (async () => {
+              await api.command({ type: 'slice.delete', projectId, sliceId: id }, undefined, t)
+              .then(() => {
+                setSlices((previous) => previous.filter((entry) => entry.id !== id));
+                setActiveSliceId((current) => (current === id ? null : current));
+              })
+                .catch((error) => setActionError(describeError(error, t)));
+            })();
+          },
+          onGeometry: (patch) => setSlicesBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setSlicesOpen(false),
+        }),
+        h(QuestionsWindow, {
+          onRaise: () => setQuestionsBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: questionsOpen,
+          geometry: questionsBox,
+          zIndex: questionsBox.z,
+          questions,
+          t,
+          onPick: (nodeIds) => { if (nodeIds.length > 0) applySelection(nodeIds, nodeIds[0]); },
+          onOpen: (row) => openThread(row),
+          onResolve: (row) => {
+            const id = firstString(row.id);
+            if (id === '') return;
+            void (async () => {
+              await api.command({ type: 'question.resolve', projectId, questionId: id }, undefined, t)
+              .then(() => setQuestions((previous) => previous.map((entry) => (entry.id === id ? { ...entry, status: 'resolved' } : entry))))
+                .catch((error) => setActionError(describeError(error, t)));
+            })();
+          },
+          onGeometry: (patch) => setQuestionsBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setQuestionsOpen(false),
+        }),
+        h(CollectionsWindow, {
+          onRaise: () => setCollectionsBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
+          open: collectionsOpen,
+          geometry: collectionsBox,
+          zIndex: collectionsBox.z,
+          collections,
+          t,
+          onPick: (row) => {
+            const members = asArray(asObject(row).members).filter((member) => firstString(member.type) === 'node').map((member) => firstString(member.id));
+            if (members.length > 0) applySelection(members, members[0]);
+          },
+          onDelete: (row) => {
+            const id = firstString(row.id);
+            if (id === '') return;
+            void (async () => {
+              await api.command({ type: 'collection.delete', projectId, collectionId: id }, undefined, t)
+              .then(() => setCollections((previous) => previous.filter((entry) => entry.id !== id)))
+                .catch((error) => setActionError(describeError(error, t)));
+            })();
+          },
+          onGeometry: (patch) => setCollectionsBox((previous) => ({ ...previous, ...patch })),
+          onClose: () => setCollectionsOpen(false),
+        }),
         h(WalDetailDialog, {
+          onRaise: () => setWalDetailBox((previous) => ({ ...previous, z: nextFloatZ(), min: false })),
           entry: walDetail,
           geometry: walDetailBox,
           onGeometry: (patch) => setWalDetailBox((previous) => ({ ...previous, ...patch, z: patch?.z ?? nextFloatZ() })),
           t,
           onClose: () => setWalDetail(null),
-          onSelectNode: (nodeId) => { setSelectedId(nodeId); setWalDetail(null); },
+          onSelectNode: (nodeId) => { jumpToNode(nodeId); setWalDetail(null); },
         }),
       );
 
       return h(
+        ConfirmContext.Provider,
+        { value: askConfirm },
+        h(
         'section',
         { className: 'rl-workspace', 'data-testid': 'metainfer-research-lab-workspace' },
         h(LabStyle),
@@ -16098,7 +20923,7 @@ window.__ModuleLoader__.load({
           nodeCount: experimentNodes.length,
           runningCount,
           runningNodes,
-          onLocateNode: (nodeId) => { if (nodeId) { setSelectedId(nodeId); noteNode(nodeId); selectTab('dag'); } },
+          onLocateNode: (nodeId) => { if (nodeId) { jumpToNode(nodeId); noteNode(nodeId); selectTab('dag'); } },
           auto: autoState,
           pendingProposals: Math.max(pendingProposalsCount, Math.round(numberOr(snapshot?.pendingProposals, 0))),
           autoBusy,
@@ -16122,6 +20947,8 @@ window.__ModuleLoader__.load({
           onOpenClusterConfig: openClusterConfig,
           onCloseProjectMenu: () => setProjectMenuOpen(false),
           onOpenCluster: () => setClusterOpen(true),
+          onOpenFormal: () => setFormalOpen(true),
+          onOpenMining: () => setMiningOpen(true),
           runs: runsFeed.state.runs,
           copilotOpen,
           onToggleCopilot: toggleCopilot,
@@ -16145,6 +20972,12 @@ window.__ModuleLoader__.load({
         isDeviceWait(project?.deviceWait)
           ? h(WorkspaceDeviceWait, { wait: project.deviceWait, paused: copilotOpen, stale: offline?.stateFailed === true, t })
           : null,
+        h(AttentionBanner, {
+          counts: attention,
+          t,
+          onOpen: () => setHistoryOpen(true),
+          onDismiss: () => { writeCursor(attentionLatest); setAttention(null); },
+        }),
         snapshot?.nextCursor
           ? h(
               'div',
@@ -16195,6 +21028,18 @@ window.__ModuleLoader__.load({
               retainCopilotSession,
               SessionProvider,
               renderFactorySlot,
+              t,
+            })
+          : null,
+        confirmState !== null
+          ? h(ConfirmDialog, {
+              title: confirmState.title,
+              body: confirmState.body,
+              confirmLabel: confirmState.confirmLabel,
+              cancelLabel: confirmState.cancelLabel,
+              danger: confirmState.danger,
+              onConfirm: () => settleConfirm(true),
+              onCancel: () => settleConfirm(false),
               t,
             })
           : null,
@@ -16333,7 +21178,2616 @@ window.__ModuleLoader__.load({
             })
           : null,
         floatLayer,
+        // The palette is a command surface: it must sit above every floating window,
+        // so it lives outside the window layer and owns the highest z-index.
+        h(CommandPalette, {
+          open: paletteOpen,
+          projectId,
+          t,
+          onClose: () => setPaletteOpen(false),
+          onPick: (row) => {
+            if (row?.kind === 'node' && firstString(row.id) !== '') jumpToNode(firstString(row.id));
+          },
+        }),
+        ),
       );
+    }
+
+    /**
+     * Selection tray: what is selected, how much of it, and the few actions that
+     * make sense for a set. It never clears on its own — the operator decides.
+     */
+    function SelectionBar({ ids, nodes, locked, t, onFocus, onToggleLock, onTag, onFocusNode, onRemoveNode }) {
+      // Compact and interactive: the tray is the selection's home, so it lists the
+      // nodes (click to focus, ✕ to drop one) instead of only counting them.
+      const list = Array.from(ids ?? []);
+      if (list.length === 0) return null;
+      const byId = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
+      const rows = list.slice(0, 6).map((id) => byId.get(id) ?? { id, title: id, status: 'planned' });
+      const byStatus = new Map();
+      for (const node of asArray(nodes)) {
+        if (!ids.has(nodeIdOf(node))) continue;
+        const status = nodeStatusOf(node);
+        byStatus.set(status, (byStatus.get(status) ?? 0) + 1);
+      }
+      const chips = [...byStatus.entries()].map(([status, count]) => t('status.' + status) + ' ' + count);
+      return h(
+        'div',
+        { className: 'rl-selection-bar', 'data-testid': 'selection-bar' },
+        h('div', { className: 'rl-selection-head' },
+          h('span', { className: 'rl-selection-count' }, t('ws.select.count', { count: list.length })),
+          chips.length === 0 ? null : h('span', { className: 'rl-selection-chips' }, chips.join(' · ')),
+          h('span', { className: 'rl-selection-actions' },
+            h(LabButton, { label: t('ws.select.focus'), variant: 'ghost', onClick: onFocus }),
+            h(LabButton, {
+              label: locked ? t('ws.select.unlock') : t('ws.select.lock'),
+              variant: locked ? 'primary' : 'ghost',
+              onClick: onToggleLock,
+            }),
+            typeof onTag === 'function' ? h(LabButton, { label: t('ws.select.tag'), variant: 'ghost', onClick: onTag }) : null,
+            )),
+        h('div', { className: 'rl-selection-list' },
+          rows.map((node) => h('div', { key: 'sel-' + nodeIdOf(node), className: 'rl-selection-row' },
+            h(StatusDot, { status: nodeStatusOf(node) }),
+            h('button', {
+              type: 'button',
+              className: 'rl-selection-title',
+              title: nodeTitleOf(node, t),
+              onClick: () => onFocusNode(nodeIdOf(node)),
+            }, nodeTitleOf(node, t)),
+            h('button', {
+              type: 'button',
+              className: 'rl-selection-remove',
+              title: t('ws.select.removeOne'),
+              onClick: () => onRemoveNode(nodeIdOf(node)),
+            }, '×'))),
+          list.length > rows.length ? h('span', { className: 'rl-selection-more' }, '…') : null),
+      );
+    }
+
+    /**
+     * Favorites: the operator's short list. A large DAG makes some records hard to
+     * find again; favorites are the deliberate counterweight to search.
+     */
+    function FavoritesWindow({ geometry, zIndex, open, nodes, favoriteIds, t, onJump, onRemove, onGeometry, onRaise, onClose }) {
+      // The shell is mounted by the workspace unconditionally; without this the ✕
+      // would clear the state but leave an empty title bar on screen.
+      if (open !== true) return null;
+      const [pendingDelete, setPendingDelete] = React.useState(null);
+      const ids = favoriteIds instanceof Set ? favoriteIds : new Set();
+      const rows = asArray(nodes ?? []).filter((node) => ids.has(nodeIdOf(node)));
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 240, y: 120, w: 360, h: 420 },
+        zIndex,
+        title: t('ws.fav.title'),
+        meta: String(rows.length),
+        t,
+        testId: 'favorites-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
+      }, h(
+        'div',
+        { className: 'rl-favorites-body' },
+        rows.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.fav.empty'))
+          : rows.map((node) => {
+            const id = nodeIdOf(node);
+            return h('div', { key: 'fav-' + id, className: 'rl-favorite-row' },
+              h(StatusDot, { status: nodeStatusOf(node) }),
+              h('button', {
+                type: 'button',
+                className: 'rl-favorite-title',
+                title: nodeTitleOf(node, t),
+                onClick: () => onJump(id),
+              }, nodeTitleOf(node, t)),
+              h('span', { className: 'rl-favorite-id' }, id),
+              pendingDelete === id
+                ? h('span', { className: 'rl-row-confirm' },
+                    h('span', { className: 'rl-row-confirm-text' }, t('ws.confirm.removeInline')),
+                    h('button', { type: 'button', className: 'rl-row-confirm-danger', onClick: () => { setPendingDelete(null); onRemove(id); } }, t('ws.confirm.remove')),
+                    h('button', { type: 'button', className: 'rl-row-confirm-cancel', onClick: () => setPendingDelete(null) }, t('ws.confirm.cancel')))
+                : h('button', {
+                    type: 'button',
+                    className: 'rl-node-window-btn',
+                    title: t('ws.menu.unfavorite'),
+                    onClick: () => setPendingDelete(id),
+                  }, '✕'));
+          })),
+      );
+    }
+
+    /**
+     * Slices window: named views. A slice's query is opaque to the Host; the client
+     * applies it (today: the node ids captured when the slice was saved).
+     */
+    function SlicesWindow({ geometry, zIndex, open, slices, t, onApply, onDelete, onGeometry, onRaise, onClose }) {
+      if (open !== true) return null;
+      const [pendingDelete, setPendingDelete] = React.useState(null);
+      const rows = asArray(slices ?? []);
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 400, y: 150, w: 340, h: 380 },
+        zIndex,
+        title: t('ws.slices.title'),
+        meta: String(rows.length),
+        t,
+        testId: 'slices-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
+      }, h(
+        'div',
+        { className: 'rl-slices-body' },
+        rows.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.slices.empty')) : null,
+        rows.map((row) => (pendingDelete === row.id
+          ? h('div', { key: 'slice-' + row.id, className: 'rl-slice-row rl-row-confirm' },
+              h('span', { className: 'rl-row-confirm-text' }, t('ws.confirm.deleteSliceInline', { name: row.name })),
+              h('button', {
+                type: 'button',
+                className: 'rl-row-confirm-danger',
+                onClick: () => { setPendingDelete(null); onDelete(row); },
+              }, t('ws.confirm.delete')),
+              h('button', {
+                type: 'button',
+                className: 'rl-row-confirm-cancel',
+                onClick: () => setPendingDelete(null),
+              }, t('ws.confirm.cancel')))
+          : h('div', { key: 'slice-' + row.id, className: 'rl-slice-row' },
+              h('button', {
+                type: 'button',
+                className: 'rl-slice-name',
+                title: row.name,
+                onClick: () => onApply(row),
+              }, row.name),
+              h('span', { className: 'rl-slice-count' }, String(asArray(asObject(row.query).nodeIds).length)),
+              h('button', {
+                type: 'button',
+                className: 'rl-node-window-btn',
+                title: t('ws.slices.delete'),
+                onClick: () => setPendingDelete(row.id),
+              }, '✕')))),
+      ));
+    }
+
+    /** Compact bottom pill: how many are selected and a way into the window. */
+    function SelectionPill({ ids, locked, t, onOpen, onClear }) {
+      const count = ids instanceof Set ? ids.size : 0;
+      if (count === 0) return null;
+      return h(
+        'div',
+        { className: 'rl-selection-pill', 'data-testid': 'selection-pill' },
+        h('button', { type: 'button', className: 'rl-selection-pill-count', onClick: onOpen, title: t('ws.select.openHint') },
+          t('ws.select.count', { count }) + (locked === true ? ' · ' + t('ws.select.lock') : '')),
+        h('button', { type: 'button', className: 'rl-selection-pill-clear', title: t('ws.menu.clearSelection'), onClick: onClear }, '×'),
+      );
+    }
+
+    /** Plane switcher: records / family / inquiry / code in one tab strip. */
+    /**
+     * Always-visible plane navigator: four plane chips (the entry points), the drill
+     * trail of the current plane, and back/forward. The DAG is the final level — it is
+     * shown as the last crumb and has no drill action.
+     */
+    function PlaneTrail({ plane, familyDrill, questionDrill, collections, questions, counts, view, t, canBack, canForward, onBack, onForward, onCrumb, onOpenPlane, onViewChange }) {
+      const familyById = new Map(asArray(collections).map((row) => [firstString(row.id), row]));
+      const questionById = new Map(asArray(questions).map((row) => [firstString(row.id), row]));
+      const labelOf = (kind, id) => {
+        if (kind === 'family') return String(familyById.get(firstString(id))?.name ?? id);
+        return String(questionById.get(firstString(id))?.text ?? id).slice(0, 18);
+      };
+      const crumbs = [];
+      for (let index = 0; index < asArray(familyDrill).length; index += 1) {
+        crumbs.push({ key: 'fam-' + index, label: labelOf('family', familyDrill[index]), action: () => onCrumb('family', index + 1) });
+      }
+      for (let index = 0; index < asArray(questionDrill).length; index += 1) {
+        crumbs.push({ key: 'inq-' + index, label: labelOf('inquiry', questionDrill[index]), action: () => onCrumb('inquiry', index + 1) });
+      }
+      const chips = [
+        ['code', t('ws.planes.code'), counts?.code],
+        ['records', t('ws.planes.records'), counts?.records],
+        ['family', t('ws.planes.family'), counts?.family],
+        ['inquiry', t('ws.planes.inquiry'), counts?.inquiry],
+      ];
+      return h('div', { className: 'rl-plane-trail', 'data-testid': 'plane-trail' },
+        h('span', { className: 'rl-plane-trail-title' }, t('ws.planes.title')),
+        h(LabButton, { label: '←', variant: 'ghost', disabled: canBack !== true, testId: 'plane-back', onClick: onBack }),
+        h(LabButton, { label: '→', variant: 'ghost', disabled: canForward !== true, testId: 'plane-forward', onClick: onForward }),
+        h('span', { className: 'rl-plane-trail-chips' },
+          chips.map(([id, label, count]) => h(LabButton, {
+            key: 'chip-' + id,
+            label: label + (count === undefined ? '' : ' ' + String(count)),
+            variant: plane === id ? 'primary' : 'ghost',
+            testId: 'trail-plane-' + id,
+            onClick: () => onOpenPlane(id),
+          }))),
+        h('span', { className: 'rl-plane-trail-crumbs' },
+          ...crumbs.map((crumb) => h('span', { key: crumb.key, className: 'rl-plane-crumb-wrap' },
+            h('span', { className: 'rl-plane-crumb-sep' }, '›'),
+            h('button', { type: 'button', className: 'rl-plane-crumb', onClick: crumb.action }, crumb.label))),
+          plane === 'records'
+            ? h('span', { className: 'rl-plane-crumb-wrap' },
+                h('span', { className: 'rl-plane-crumb-sep' }, '›'),
+                h('span', { className: 'rl-plane-crumb rl-plane-crumb-final' }, t('ws.planes.recordsFinal')))
+            : null),
+        h('span', { className: 'rl-plane-trail-hint' }, t('ws.planes.trailHint')),
+        h('span', { className: 'rl-plane-view-switch', 'data-testid': 'plane-view-switch' },
+          [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['overlay', 'ws.planes.modeOverlay'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h(LabButton, {
+            key: 'view-' + id,
+            label: t(label),
+            variant: view === id ? 'primary' : 'ghost',
+            testId: 'view-' + id,
+            onClick: () => onViewChange(id),
+          }))));
+    }
+
+    function PlaneBar({ plane, counts, view, t, onChange, onViewChange }) {
+      const items = [
+        ['records', 'ws.planes.records', counts?.records ?? 0],
+        ['family', 'ws.planes.family', counts?.family ?? 0],
+        ['inquiry', 'ws.planes.inquiry', counts?.inquiry ?? 0],
+        ['code', 'ws.planes.code', counts?.code ?? 0],
+      ];
+      return h('div', { className: 'rl-plane-bar', 'data-testid': 'plane-bar' },
+        h('span', { className: 'rl-plane-bar-title' }, t('ws.planes.title')),
+        items.map(([id, label, count]) => h(LabButton, {
+          key: 'plane-' + id,
+          label: t(label) + ' ' + String(count),
+          variant: plane === id ? 'primary' : 'ghost',
+          testId: 'plane-' + id,
+          onClick: () => onChange(id),
+        })),
+        h('span', { className: 'rl-plane-view-switch', 'data-testid': 'plane-view-switch' },
+          [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['overlay', 'ws.planes.modeOverlay'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h(LabButton, {
+            key: 'view-' + id,
+            label: t(label),
+            variant: view === id ? 'primary' : 'ghost',
+            testId: 'view-' + id,
+            onClick: () => onViewChange(id),
+          }))));
+    }
+
+    /** Small ResizeObserver hook for the stacked bands. */
+    function useElementSize(ref) {
+      const [size, setSize] = React.useState({ width: 0, height: 0 });
+      React.useEffect(() => {
+        const element = ref.current;
+        if (element === null) return undefined;
+        const measure = () => {
+          const rect = element.getBoundingClientRect?.();
+          if (rect !== undefined) setSize({ width: rect.width || 0, height: rect.height || 0 });
+        };
+        measure();
+        if (typeof ResizeObserver === 'function') {
+          const observer = new ResizeObserver(measure);
+          observer.observe(element);
+          return () => observer.disconnect();
+        }
+        return undefined;
+      }, [ref]);
+      return size;
+    }
+
+    /**
+     * 方案 B：同屏四带（共享 x）。
+     *
+     * The records band hosts the real DAG canvas; the upper bands align their cards to
+     * the same world x by reading the canvas view (pan/zoom). References are vertical:
+     * hovering a question drops a thin line to each anchored record's x.
+     */
+    function StackedPlanes({ records, canvasView, layout, questions, collections, commits, t, onOpenThread, onSelectNodes, onSelectMembers, onOpenNode }) {
+      const shellRef = React.useRef(null);
+      const size = useElementSize(shellRef);
+      const [hoverQuestion, setHoverQuestion] = React.useState(null);
+      const worldX = (nodeId) => {
+        const point = layout?.positions instanceof Map ? layout.positions.get(String(nodeId)) : undefined;
+        return point === undefined ? null : point.x;
+      };
+      const screenX = (x) => {
+        if (canvasView === null || x === null || !(canvasView.width > 0)) return null;
+        return canvasView.pan.x + x * canvasView.zoom;
+      };
+      const place = (x) => {
+        const width = canvasView?.width ?? size.width;
+        if (x === null || width <= 0) return null;
+        return Math.max(6, Math.min(width - 36, x));
+      };
+      const questionRows = asArray(questions).slice(0, 60).map((row) => {
+        const anchors = asArray(asObject(row.anchors).nodes);
+        const xs = anchors.map(worldX).filter((x) => x !== null);
+        const mean = xs.length > 0 ? xs.reduce((sum, x) => sum + x, 0) / xs.length : null;
+        return { row, anchors, mean, left: place(screenX(mean)) };
+      });
+      const familyRows = asArray(collections).slice(0, 40).map((row) => {
+        const nodeIds = asArray(row.members).filter((member) => member.type === 'node').map((member) => member.id);
+        const xs = nodeIds.map(worldX).filter((x) => x !== null);
+        const mean = xs.length > 0 ? xs.reduce((sum, x) => sum + x, 0) / xs.length : null;
+        return { row, nodeIds, left: place(screenX(mean)) };
+      });
+      const codeRows = asArray(commits).slice(0, 40).map((entry) => {
+        const xs = asArray(entry.nodes).map(worldX).filter((x) => x !== null);
+        const mean = xs.length > 0 ? xs.reduce((sum, x) => sum + x, 0) / xs.length : null;
+        return { entry, left: place(screenX(mean)) };
+      });
+      const hovered = questionRows.find((item) => firstString(item.row.id) === hoverQuestion) ?? null;
+      const bands = [
+        { key: 'inquiry', title: t('ws.planes.inquiry'), flex: 0.22 },
+        { key: 'family', title: t('ws.planes.family'), flex: 0.16 },
+        { key: 'code', title: t('ws.planes.code'), flex: 0.12 },
+      ];
+      const renderBandBody = (key) => {
+        if (key === 'inquiry') {
+          return questionRows.length === 0
+            ? h('span', { className: 'rl-stack-empty' }, t('ws.planes.inquiryEmpty'))
+            : questionRows.map((item, index) => (item.left === null ? null : h('button', {
+                key: 'stack-q-' + item.row.id,
+                type: 'button',
+                className: 'rl-stack-card rl-stack-question',
+                style: { left: String(item.left) + 'px', top: String(6 + (index % 3) * 26) + 'px' },
+                title: String(item.row.text ?? ''),
+                onMouseEnter: () => setHoverQuestion(firstString(item.row.id)),
+                onMouseLeave: () => setHoverQuestion(null),
+                onClick: () => onOpenThread(item.row),
+              },
+              h(StatusDot, { status: item.row.status === 'answered' ? 'completed' : (item.row.status === 'resolved' ? 'completed' : 'planned') }),
+              h('span', { className: 'rl-stack-card-text' }, String(item.row.text ?? '').slice(0, 22)),
+              h('span', { className: 'rl-stack-badge' }, String(item.anchors.length)))));
+        }
+        if (key === 'family') {
+          return familyRows.length === 0
+            ? h('span', { className: 'rl-stack-empty' }, t('ws.planes.familyEmpty'))
+            : familyRows.map((item, index) => (item.left === null ? null : h('button', {
+                key: 'stack-f-' + item.row.id,
+                type: 'button',
+                className: 'rl-stack-card rl-stack-family',
+                style: { left: String(item.left) + 'px', top: String(6 + (index % 2) * 24) + 'px' },
+                title: item.row.name,
+                onClick: () => onSelectMembers(item.nodeIds),
+              },
+              h('span', { className: 'rl-stack-card-text' }, String(item.row.name ?? '').slice(0, 20)),
+              h('span', { className: 'rl-stack-badge' }, String(item.nodeIds.length)))));
+        }
+        return codeRows.length === 0
+          ? h('span', { className: 'rl-stack-empty' }, t('ws.planes.codeEmpty'))
+          : codeRows.map((item) => (item.left === null ? null : h('button', {
+              key: 'stack-c-' + item.entry.commit,
+              type: 'button',
+              className: 'rl-stack-card rl-stack-code',
+              style: { left: String(item.left) + 'px', top: '8px' },
+              title: item.entry.commit,
+              onClick: () => onSelectNodes(item.entry.nodes),
+            },
+            h('span', { className: 'rl-stack-card-text rl-mono' }, String(item.entry.commit).slice(0, 8)),
+            h('span', { className: 'rl-stack-badge' }, String(item.entry.nodes.length)))));
+      };
+      return h('div', { className: 'rl-stack-shell', ref: shellRef, 'data-testid': 'stacked-planes' },
+        bands.map((band) => h('div', {
+          key: 'band-' + band.key,
+          className: 'rl-stack-band',
+          'data-testid': 'stack-band-' + band.key,
+          style: { flex: String(band.flex) + ' 1 0' },
+        },
+        h('span', { className: 'rl-stack-band-title' }, band.title),
+        h('div', { className: 'rl-stack-band-body' }, renderBandBody(band.key)))),
+        h('div', { className: 'rl-stack-band rl-stack-records-band', style: { flex: '0.5 1 0' }, 'data-testid': 'stack-band-records' },
+          h('span', { className: 'rl-stack-band-title' }, t('ws.planes.records')),
+          h('div', { className: 'rl-stack-records' }, h('div', { className: 'rl-planes-records-host' }, records))),
+        hovered === null ? null : hovered.anchors.map((anchorId) => {
+          const x = place(screenX(worldX(anchorId)));
+          if (x === null) return null;
+          return h('span', {
+            key: 'tick-' + anchorId,
+            className: 'rl-stack-tick',
+            style: { left: String(x) + 'px', top: '22%', bottom: '0' },
+          });
+        }),
+      );
+    }
+
+    /**
+     * 透明度叠加：记录画布之上叠三层的标记，透明度可调。
+     *
+     * 这是"用不透明度区分层级"的试验：所有平面共享记录画布的坐标系（pan/zoom），
+     * 问询/族/代码以半透明标记落在对应记录的位置上；悬停问题时画出到锚点的引线。
+     */
+    function OverlayPlanes({ records, canvasView, layout, questions, collections, commits, t, onOpenThread, onSelectNodes, onSelectMembers }) {
+      const hostRef = React.useRef(null);
+      const size = useElementSize(hostRef);
+      const [opacity, setOpacity] = React.useState({ inquiry: 0.85, family: 0.6, code: 0.55 });
+      const [focusLayer, setFocusLayer] = React.useState('all');
+      const [hover, setHover] = React.useState(null);
+      // Focusing a layer keeps it readable and fades the others to almost nothing.
+      const effectiveOpacity = (kind) => {
+        const key = kind === 'question' ? 'inquiry' : kind === 'family' ? 'family' : 'code';
+        if (focusLayer === 'all') return opacity[key];
+        return focusLayer === key ? Math.max(0.95, opacity[key]) : 0.05;
+      };
+      const worldPoint = (nodeId) => (layout?.positions instanceof Map ? layout.positions.get(String(nodeId)) : undefined);
+      const toScreen = (point) => {
+        if (point === undefined || canvasView === null) return null;
+        return { x: canvasView.pan.x + point.x * canvasView.zoom, y: canvasView.pan.y + point.y * canvasView.zoom };
+      };
+      const meanOf = (ids) => {
+        const points = asArray(ids).map(worldPoint).filter((point) => point !== undefined);
+        if (points.length === 0) return undefined;
+        return points.reduce((acc, point) => ({ x: acc.x + point.x / points.length, y: acc.y + point.y / points.length }), { x: 0, y: 0 });
+      };
+      const markers = [];
+      for (const row of asArray(questions)) {
+        const anchors = asArray(asObject(row.anchors).nodes);
+        const at = toScreen(meanOf(anchors));
+        if (at !== null) markers.push({ id: 'q:' + row.id, kind: 'question', row, anchors, at });
+      }
+      for (const row of asArray(collections)) {
+        const ids = asArray(row.members).filter((member) => member.type === 'node').map((member) => member.id);
+        const at = toScreen(meanOf(ids));
+        if (at !== null) markers.push({ id: 'f:' + row.id, kind: 'family', row, ids, at });
+      }
+      for (const entry of asArray(commits)) {
+        const at = toScreen(meanOf(entry.nodes));
+        if (at !== null) markers.push({ id: 'c:' + entry.commit, kind: 'commit', entry, at });
+      }
+      const hovered = markers.find((marker) => marker.id === hover) ?? null;
+      const lines = hovered === null || hovered.kind !== 'question'
+        ? []
+        : asArray(hovered.anchors).map((anchorId) => {
+            const at = toScreen(worldPoint(anchorId));
+            return at === null ? null : { x1: hovered.at.x, y1: hovered.at.y, x2: at.x, y2: at.y };
+          }).filter(Boolean);
+      const colorOf = (kind) => (kind === 'question' ? '#10b981' : kind === 'family' ? '#8b5cf6' : '#f59e0b');
+      const alphaOf = effectiveOpacity;
+      return h('div', { className: 'rl-overlay-shell', ref: hostRef, 'data-testid': 'overlay-planes' },
+        h('div', { className: 'rl-overlay-records' }, h('div', { className: 'rl-planes-records-host' }, records)),
+        h('svg', { className: 'rl-overlay-lines', width: '100%', height: '100%' },
+          lines.map((line, index) => h('line', {
+            key: 'line-' + index,
+            x1: line.x1, y1: line.y1, x2: line.x2, y2: line.y2,
+            stroke: '#10b981', strokeWidth: 1, strokeDasharray: '3 3', opacity: 0.8,
+          }))),
+        markers.map((marker) => h('button', {
+          key: marker.id,
+          type: 'button',
+          className: 'rl-overlay-marker rl-overlay-' + marker.kind,
+          title: marker.kind === 'question' ? String(marker.row.text ?? '') : marker.kind === 'family' ? String(marker.row.name ?? '') : String(marker.entry.commit),
+          'data-on-marker': 'true',
+          style: {
+            left: String(marker.at.x) + 'px',
+            top: String(marker.at.y) + 'px',
+            borderColor: colorOf(marker.kind),
+            opacity: String(alphaOf(marker.kind)),
+          },
+          onMouseEnter: () => setHover(marker.id),
+          onMouseLeave: () => setHover(null),
+          onClick: () => {
+            if (marker.kind === 'question') onOpenThread(marker.row);
+            else if (marker.kind === 'family') onSelectMembers(marker.ids);
+            else onSelectNodes(marker.entry.nodes);
+          },
+        }, marker.kind === 'question' ? String(marker.row.id ?? '') : marker.kind === 'family' ? String(marker.row.name ?? '').slice(0, 10) : String(marker.entry.commit).slice(0, 6))),
+        h('div', { className: 'rl-overlay-controls' },
+          h('span', { className: 'rl-overlay-title' }, t('ws.planes.focusLayer')),
+          [['all', 'ws.planes.allLayers'], ['inquiry', 'ws.planes.inquiry'], ['family', 'ws.planes.family'], ['code', 'ws.planes.code']].map(([id, label]) => h(LabButton, {
+            key: 'focus-' + id,
+            label: t(label),
+            variant: focusLayer === id ? 'primary' : 'ghost',
+            testId: 'focus-layer-' + id,
+            onClick: () => setFocusLayer(id),
+          })),
+          h('span', { className: 'rl-overlay-title' }, t('ws.planes.overlayHint')),
+          [['inquiry', 'ws.planes.inquiry'], ['family', 'ws.planes.family'], ['code', 'ws.planes.code']].map(([key, label]) => h('label', { key: 'op-' + key, className: 'rl-overlay-slider' },
+            h('span', null, t(label)),
+            h('input', {
+              type: 'range', min: '0', max: '1', step: '0.05',
+              value: String(opacity[key]),
+              'aria-label': t(label) + ' ' + t('ws.planes.opacity'),
+              onChange: (event) => setOpacity((previous) => ({ ...previous, [key]: Number(event.target.value) })),
+            })))),
+      );
+    }
+
+    /**
+     * 方案 C：正交 3D 平面空间（原型）。
+     *
+     * Each plane keeps its own 2D layout; z is the plane identity only. Rendering is a
+     * 2D canvas projection (no WebGL), so the plugin stays a single file: the camera is
+     * pure math and every object is drawn as a billboarded rect.
+     */
+    /** Fit a plane tile around a group of markers, with padding. */
+    function fitPlaneTile(points, pad) {
+      const rows = Array.isArray(points) ? points.filter((point) => point !== null && Number.isFinite(point.x) && Number.isFinite(point.y)) : [];
+      if (rows.length === 0) return { at: { x: 0.5, y: 0.5 }, halfX: 0.16, halfY: 0.16 };
+      let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+      for (const point of rows) {
+        minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+        minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y);
+      }
+      const padding = Number.isFinite(pad) ? pad : 0.08;
+      return {
+        at: { x: (minX + maxX) / 2, y: (minY + maxY) / 2 },
+        halfX: Math.max(0.14, (maxX - minX) / 2 + padding),
+        halfY: Math.max(0.14, (maxY - minY) / 2 + padding),
+      };
+    }
+
+    /**
+     * Level of each question in the conversation hierarchy: a question that references
+     * another question sits one level above it. Questions on the same level share one
+     * plane in the 3D view.
+     */
+    function questionLevels(questions) {
+      const rows = Array.isArray(questions) ? questions : [];
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      const memo = new Map();
+      const visiting = new Set();
+      const levelOf = (id) => {
+        if (memo.has(id)) return memo.get(id);
+        if (visiting.has(id)) return 0;
+        visiting.add(id);
+        const row = byId.get(id);
+        let level = 0;
+        if (row !== undefined) {
+          const refs = asArray(asObject(row.anchors).refs).map((ref) => firstString(ref)).filter((ref) => byId.has(ref));
+          for (const ref of refs) level = Math.max(level, levelOf(ref) + 1);
+        }
+        visiting.delete(id);
+        memo.set(id, level);
+        return level;
+      };
+      for (const row of rows) levelOf(firstString(row.id));
+      return memo;
+    }
+
+    /**
+     * Pick the object under a screen point: test the painted rectangles, then take the
+     * nearest in camera depth (smaller is closer); centre distance only breaks ties.
+     */
+    function pick3DTarget(records, x, y) {
+      let best = null;
+      let bestDepth = Infinity;
+      let bestCenter = Infinity;
+      for (const point of Array.isArray(records) ? records : []) {
+        const halfW = Math.max(4, (point.pickWidth ?? 10) / 2) + 2;
+        const halfH = Math.max(4, (point.pickHeight ?? 10) / 2) + 2;
+        if (x < point.sx - halfW || x > point.sx + halfW || y < point.sy - halfH || y > point.sy + halfH) continue;
+        const center = Math.hypot(point.sx - x, point.sy - y);
+        const depth = Number.isFinite(point.depth) ? point.depth : 0;
+        if (best === null || depth < bestDepth - 0.0001 || (Math.abs(depth - bestDepth) <= 0.0001 && center < bestCenter)) {
+          best = point; bestDepth = depth; bestCenter = center;
+        }
+      }
+      return best;
+    }
+
+    /**
+     * The rotation pivot depends on where the camera is: outside the model it orbits
+     * the model centre (the model turns), inside or hugging it the camera rotates in
+     * place (FPS look).
+     */
+    function lookPivotMode(cameraPoint, box) {
+      const margin = 0.08;
+      const inside = cameraPoint.x >= box.min.x - margin && cameraPoint.x <= box.max.x + margin
+        && cameraPoint.y >= box.min.y - margin && cameraPoint.y <= box.max.y + margin
+        && cameraPoint.z >= box.min.z - margin && cameraPoint.z <= box.max.z + margin;
+      if (inside) return 'fps';
+      const dx = Math.max(box.min.x - cameraPoint.x, 0, cameraPoint.x - box.max.x);
+      const dy = Math.max(box.min.y - cameraPoint.y, 0, cameraPoint.y - box.max.y);
+      const dz = Math.max(box.min.z - cameraPoint.z, 0, cameraPoint.z - box.max.z);
+      return Math.hypot(dx, dy, dz) < 0.2 ? 'fps' : 'orbit';
+    }
+
+    function Plane3DView({ nodes, edges, layout, questions, collections, commits, t, selectedIds, onOpenThread, onSelectNodes, onSelectMembers }) {
+      const hostRef = React.useRef(null);
+      const canvasRef = React.useRef(null);
+      const size = useElementSize(hostRef);
+      // dist is the camera's distance from the orbit centre: C/Z (and the wheel) move
+      // the camera through the planes instead of scaling the model.
+      const HOME_CAMERA = { yaw: -0.38, tilt: 0.42, dist: 3, panX: 0, panY: 0, cx: 0.5, cy: 0.5, cz: 1.5 };
+      const cameraRef = React.useRef({ ...HOME_CAMERA });
+      const targetRef = React.useRef({ ...HOME_CAMERA });
+      const keysRef = React.useRef(new Set());
+      const keyTimesRef = React.useRef({});
+      const holdFramesRef = React.useRef({});
+      const speedRef = React.useRef(0);
+      const timerRef = React.useRef(0);
+      const orbitSessionRef = React.useRef(null);
+      const lookModeRef = React.useRef('orbit');
+      const lookActiveRef = React.useRef(false);
+      const lastStepRef = React.useRef(0);
+      const dragRef = React.useRef(null);
+      // Damped orbit/fly camera: pointer and keys move a target, the rAF loop eases
+      // the rendered camera toward it, so every gesture is smooth and interruptible.
+      // One always-on ticker keeps the camera smooth and sidesteps rAF/interval
+      // lifecycle bugs: idle ticks are free, only a moving camera repaints.
+      const ensureLoop = React.useCallback(() => {}, []);
+      React.useEffect(() => {
+        let last = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const step = () => {
+          const stamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          const dt = Math.min(0.05, Math.max(0.001, (stamp - last) / 1000));
+          last = stamp;
+          lastStepRef.current = Date.now();
+          const cam = cameraRef.current;
+          const target = targetRef.current;
+          const keys = keysRef.current;
+          const hold = holdFramesRef.current;
+          let moveHold = 0;
+          for (const name of ['w', 'a', 's', 'd']) {
+            if (keys.has(name)) { hold[name] = (hold[name] ?? 0) + 1; moveHold = Math.max(moveHold, hold[name]); }
+            else hold[name] = 0;
+          }
+          const speed = cameraTravelSpeed(760, moveHold);
+          // FPS movement: W/S along the view direction, A/D strafe; the camera and its
+          // target translate together in world space.
+          const stride = speed * dt * 0.0032;
+          if (keys.has('w') || keys.has('s') || keys.has('a') || keys.has('d')) {
+            const basis = viewBasis(target);
+            const forward = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0);
+            const strafe = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
+            target.cx += (basis.forward.x * forward + basis.right.x * strafe) * stride;
+            target.cy += (basis.forward.y * forward + basis.right.y * strafe) * stride;
+            target.cz += (basis.forward.z * forward + basis.right.z * strafe) * stride;
+          }
+          speedRef.current = speed;
+          let moving = false;
+          const ease = 1 - Math.exp(-dt * 14);
+          for (const key of ['yaw', 'tilt', 'dist', 'panX', 'panY', 'cx', 'cy', 'cz']) {
+            const diff = target[key] - cam[key];
+            const epsilon = key === 'dist' ? 0.0005 : 0.0005;
+            if (Math.abs(diff) > epsilon) { cam[key] += diff * ease; moving = true; }
+            else cam[key] = target[key];
+          }
+          if (keys.size > 0) moving = true;
+          if (moving) force();
+        };
+        const timer = setInterval(step, 16);
+        return () => clearInterval(timer);
+      }, []);
+      /**
+       * Decide the rotation pivot once, when a rotation starts.
+       *
+       * If the model overflows the viewport on all four sides, orbit the point under the
+       * screen centre (viewport); otherwise the model still fits some side, so orbit the
+       * model centre. The decision is frozen for the whole gesture.
+       */
+      /** World position of the camera (the orbit centre plus dist along the view axis). */
+      const cameraPosition = (cam) => {
+        const local = cameraUnrotate(cam.yaw, cam.tilt, { x: 0, y: 0, z: cam.dist });
+        return {
+          x: cam.cx + local.x / 1.6,
+          y: cam.cy + local.y / 1.2,
+          z: cam.cz + local.z / 0.6,
+        };
+      };
+
+      /** World-space forward/right unit vectors for FPS movement. */
+      const viewBasis = (cam) => {
+        const unit = (vector) => {
+          const length = Math.hypot(vector.x, vector.y, vector.z) || 1;
+          return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
+        };
+        const forward = cameraUnrotate(cam.yaw, cam.tilt, { x: 0, y: 0, z: -1 });
+        const right = cameraUnrotate(cam.yaw, cam.tilt, { x: 1, y: 0, z: 0 });
+        return {
+          forward: unit({ x: forward.x / 1.6, y: forward.y / 1.2, z: forward.z / 0.6 }),
+          right: unit({ x: right.x / 1.6, y: right.y / 1.2, z: right.z / 0.6 }),
+        };
+      };
+
+      // FPS look: the camera position stays put; the orientation rotates around it.
+      const beginLook = () => {
+        lookActiveRef.current = true;
+        const cam = cameraRef.current;
+        const point = cameraPosition(cam);
+        const box = { min: { x: 0, y: 0, z: -0.9 }, max: { x: 1, y: 1, z: 0.9 } };
+        const mode = lookPivotMode(point, box);
+        lookModeRef.current = mode;
+        orbitSessionRef.current = {
+          pivot: mode === 'fps' ? point : { x: 0.5, y: 0.5, z: 1.5 },
+          yaw: cam.yaw,
+          tilt: cam.tilt,
+          center: { x: cam.cx, y: cam.cy, z: cam.cz },
+        };
+      };
+
+      /** Apply a look immediately (no damping) and keep the session pivot pinned. */
+      const applyLook = (yaw, tilt) => {
+        const cam = cameraRef.current;
+        const session = orbitSessionRef.current;
+        if (session !== null) {
+          const SX = 1.6; const SY = 1.2; const SZ = 0.6;
+          const v = {
+            x: (session.pivot.x - session.center.x) * SX,
+            y: (session.pivot.y - session.center.y) * SY,
+            z: (session.pivot.z - session.center.z) * SZ,
+          };
+          const w = cameraRotate(session.yaw, session.tilt, v);
+          const vNew = cameraUnrotate(yaw, tilt, w);
+          cam.cx = session.pivot.x - vNew.x / SX;
+          cam.cy = session.pivot.y - vNew.y / SY;
+          cam.cz = session.pivot.z - vNew.z / SZ;
+          targetRef.current.cx = cam.cx;
+          targetRef.current.cy = cam.cy;
+          targetRef.current.cz = cam.cz;
+        }
+        cam.yaw = yaw; cam.tilt = tilt;
+        targetRef.current.yaw = yaw; targetRef.current.tilt = tilt;
+        force();
+      };
+
+      const [frame, force] = React.useReducer((value) => value + 1, 0);
+      const pointsRef = React.useRef([]);
+      const projectedRef = React.useRef([]);
+      const planesRef = React.useRef([]);
+      const [focusPlane, setFocusPlane] = React.useState(null);
+
+      const bounds = React.useMemo(() => {
+        let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+        for (const point of layout?.positions instanceof Map ? layout.positions.values() : []) {
+          minX = Math.min(minX, point.x); minY = Math.min(minY, point.y);
+          maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y);
+        }
+        return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+      }, [layout]);
+
+      // Build the 3D scene: code plane at the bottom, the DAG above it, then one plane
+      // per cluster and one per question, in that order.
+      React.useEffect(() => {
+        const Z_CODE = 0;
+        const Z_RECORDS = 1;
+        const FAMILY_BASE = 2;
+        const FAMILY_STEP = 0.42;
+        const MAX_PLANES = 10;
+        const points = [];
+        const planes = [];
+        const norm = (point) => (bounds === null ? { x: 0.5, y: 0.5 } : {
+          x: (point.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+          y: (point.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+        });
+        const meanOf = (ids) => {
+          const xs = ids.map((id) => layout?.positions.get(id)).filter((point) => point !== undefined);
+          if (xs.length === 0) return null;
+          const mean = xs.reduce((acc, point) => ({ x: acc.x + point.x / xs.length, y: acc.y + point.y / xs.length }), { x: 0, y: 0 });
+          return norm(mean);
+        };
+        for (const node of asArray(nodes)) {
+          const point = layout?.positions instanceof Map ? layout.positions.get(nodeIdOf(node)) : undefined;
+          if (point === undefined) continue;
+          const normalized = norm(point);
+          points.push({ id: 'node:' + nodeIdOf(node), nodeId: nodeIdOf(node), x: normalized.x, y: normalized.y, z: Z_RECORDS, kind: 'node', label: nodeTitleOf(node, t), status: nodeStatusOf(node) });
+        }
+        for (const entry of asArray(commits)) {
+          const ids = asArray(entry.nodes);
+          const at = meanOf(ids);
+          if (at === null) continue;
+          points.push({ id: 'commit:' + entry.commit, commit: entry.commit, ids, x: at.x, y: at.y, z: Z_CODE, kind: 'commit', label: String(entry.commit).slice(0, 7) });
+        }
+        planes.push({ kind: 'code', z: Z_CODE });
+        planes.push({ kind: 'records', z: Z_RECORDS });
+        const families = asArray(collections).slice(0, MAX_PLANES);
+        families.forEach((row, index) => {
+          const ids = asArray(row.members).filter((member) => member.type === 'node').map((member) => member.id);
+          const at = meanOf(ids);
+          if (at === null) return;
+          const z = FAMILY_BASE + index * FAMILY_STEP;
+          points.push({ id: 'family:' + row.id, collectionId: row.id, ids, x: at.x, y: at.y, z, kind: 'family', label: String(row.name ?? '') });
+          planes.push({ kind: 'family', z, at, label: String(row.name ?? '') });
+        });
+        const questionBase = FAMILY_BASE + families.length * FAMILY_STEP;
+        const levels = questionLevels(asArray(questions));
+        const levelSet = new Set(asArray(questions).map((row) => levels.get(firstString(row.id)) ?? 0));
+        const sortedLevels = [...levelSet].sort((a, b) => a - b).slice(0, MAX_PLANES);
+        const zOfQuestionLevel = new Map(sortedLevels.map((level, index) => [level, questionBase + index * FAMILY_STEP]));
+        const questionsShown = asArray(questions).slice(0, MAX_PLANES * 8);
+        const entries = questionsShown.map((row) => {
+          const anchors = asArray(asObject(row.anchors).nodes);
+          const level = levels.get(firstString(row.id)) ?? 0;
+          return { row, anchors, at: meanOf(anchors), level, z: zOfQuestionLevel.get(level) ?? questionBase };
+        });
+        // Questions with no anchors sit at the centre of their own level, never in a
+        // corner far away from the plane that is supposed to frame them.
+        for (const level of sortedLevels) {
+          const group = entries.filter((entry) => entry.level === level);
+          const placed = group.filter((entry) => entry.at !== null);
+          const center = placed.length === 0 ? { x: 0.5, y: 0.5 } : {
+            x: placed.reduce((acc, entry) => acc + entry.at.x / placed.length, 0),
+            y: placed.reduce((acc, entry) => acc + entry.at.y / placed.length, 0),
+          };
+          for (const entry of group) if (entry.at === null) entry.at = center;
+          const tile = fitPlaneTile(group.map((entry) => entry.at), 0.1);
+          planes.push({
+            kind: 'question', z: zOfQuestionLevel.get(level), level,
+            at: tile.at, halfX: tile.halfX, halfY: tile.halfY, label: 'L' + String(level),
+          });
+        }
+        for (const entry of entries) {
+          points.push({ id: 'question:' + entry.row.id, question: entry.row, anchors: entry.anchors, level: entry.level, x: entry.at.x, y: entry.at.y, z: entry.z, kind: 'question', label: String(entry.row.text ?? '') });
+        }
+        pointsRef.current = points;
+        planesRef.current = planes;
+      }, [nodes, layout, questions, collections, commits, bounds, t]);
+
+      React.useEffect(() => {
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        const width = Math.max(1, size.width);
+        const height = Math.max(1, size.height);
+        canvas.width = Math.max(1, Math.round(width * (window.devicePixelRatio || 1)));
+        canvas.height = Math.max(1, Math.round(height * (window.devicePixelRatio || 1)));
+        const ctx = canvas.getContext?.('2d');
+        if (!ctx) return;
+        ctx.setTransform?.(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+        const camera = cameraRef.current;
+        const cy = Math.cos(camera.yaw); const sy = Math.sin(camera.yaw);
+        const cx = Math.cos(camera.tilt); const sx = Math.sin(camera.tilt);
+        // Perspective camera: `dist` is how far the camera sits from the orbit centre
+        // along the view axis; projectPlanePoint clips whatever it has passed.
+        const project = (point) => projectPlanePoint(camera, point, width, height);
+        const NEAR = 0.02;
+        const focal = Math.min(width, height) * 0.62 * 3;
+        const palette = dagTheme();
+        const projectFast = (wx, wy, wz) => {
+          const px = (wx - camera.cx) * 1.6;
+          const py = (wy - camera.cy) * 1.2;
+          const pz = (wz - camera.cz) * 0.6;
+          const rx = px * cy + pz * sy;
+          const rz = -px * sy + pz * cy;
+          const ry = py * cx - rz * sx;
+          const depth = py * sx + rz * cx;
+          const cameraDepth = camera.dist - depth;
+          const factor = focal / Math.max(0.02, cameraDepth);
+          return {
+            x: width / 2 + rx * factor + camera.panX,
+            y: height / 2 + ry * factor + camera.panY,
+            depth: cameraDepth,
+            visible: cameraDepth > 0.02,
+          };
+        };
+        const poly = (points, fill, stroke) => {
+          if (points.some((point) => !point.visible)) return;
+          ctx.beginPath?.();
+          points.forEach((point, index) => (index === 0 ? ctx.moveTo?.(point.x, point.y) : ctx.lineTo?.(point.x, point.y)));
+          ctx.closePath?.();
+          if (fill) { ctx.fillStyle = fill; ctx.fill?.(); }
+          if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.5; ctx.stroke?.(); }
+        };
+        const depthA = projectFast(0.5, 0.5, 0.5);
+        const depthB = projectFast(0.5, 0.5, 1.5);
+        const depthRaw = { x: depthB.x - depthA.x, y: depthB.y - depthA.y };
+        const depthLen = Math.hypot(depthRaw.x, depthRaw.y) || 1;
+        // Off-screen (or degenerate) projection: fall back to straight up.
+        const depthDir = depthB.visible && depthA.visible ? { x: depthRaw.x / depthLen, y: depthRaw.y / depthLen } : { x: 0, y: -1 };
+        const cardSize = bounds === null ? { width: 0.02, height: 0.008 } : {
+          width: NODE_W / Math.max(1, bounds.maxX - bounds.minX),
+          height: NODE_H / Math.max(1, bounds.maxY - bounds.minY),
+        };
+        ctx.clearRect?.(0, 0, width, height);
+        // Planes: full sheets for code and records, a tile for each cluster and
+        // question plane (they stack above the DAG).
+        const colorOfPlane = { code: '#f59e0b', records: '#3b82f6', family: '#8b5cf6', question: '#10b981' };
+        const nameOfPlane = { code: t('ws.planes.code'), records: t('ws.planes.records'), family: t('ws.planes.family'), question: t('ws.planes.inquiry') };
+        const planeList = planesRef.current;
+        for (const plane of planeList) {
+          const isSheet = plane.kind === 'code' || plane.kind === 'records';
+          const halfX = isSheet ? 0.5 : Math.max(0.14, plane.halfX ?? 0.16);
+          const halfY = isSheet ? 0.5 : Math.max(0.14, plane.halfY ?? 0.16);
+          const cx0 = isSheet ? 0.5 : plane.at.x;
+          const cy0 = isSheet ? 0.5 : plane.at.y;
+          const corners = [
+            { x: cx0 - halfX, y: cy0 - halfY, z: plane.z }, { x: cx0 + halfX, y: cy0 - halfY, z: plane.z },
+            { x: cx0 + halfX, y: cy0 + halfY, z: plane.z }, { x: cx0 - halfX, y: cy0 + halfY, z: plane.z },
+          ].map((point) => project(point));
+          if (corners.some((corner) => !corner.visible)) continue;
+          ctx.beginPath?.();
+          corners.forEach((corner, index) => (index === 0 ? ctx.moveTo?.(corner.x, corner.y) : ctx.lineTo?.(corner.x, corner.y)));
+          ctx.closePath?.();
+          ctx.fillStyle = colorOfPlane[plane.kind] + (isSheet ? '14' : '22');
+          ctx.fill?.();
+          ctx.strokeStyle = colorOfPlane[plane.kind] + (isSheet ? '60' : '90');
+          ctx.lineWidth = isSheet ? 1 : 1.2;
+          ctx.stroke?.();
+          const label = corners[0];
+          ctx.fillStyle = colorOfPlane[plane.kind];
+          ctx.font = isSheet ? '11px sans-serif' : '10px sans-serif';
+          const suffix = isSheet ? '' : ' · ' + String(plane.label ?? '').slice(0, 14);
+          ctx.fillText?.(nameOfPlane[plane.kind] + suffix, label.x + 4, label.y - 4);
+        }
+
+        // References between planes: code to records, cluster to records, question to
+        // records and to the cluster planes that contain its anchors.
+        ctx.lineWidth = 1;
+        const familyPoints = pointsRef.current.filter((point) => point.kind === 'family');
+        let referenceCount = 0;
+        const reference = (from, to, color) => {
+          const a = project(from); const b = project(to);
+          if (!a.visible || !b.visible) return;
+          referenceCount += 1;
+          ctx.strokeStyle = color;
+          ctx.beginPath?.();
+          ctx.moveTo?.(a.x, a.y);
+          ctx.lineTo?.(b.x, b.y);
+          ctx.stroke?.();
+        };
+        for (const point of pointsRef.current) {
+          if (point.kind === 'commit') {
+            for (const id of asArray(point.ids).slice(0, 24)) {
+              const at = layout?.positions instanceof Map ? layout.positions.get(firstString(id)) : undefined;
+              if (at === undefined) continue;
+              const normalized = bounds === null ? null : {
+                x: (at.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+                y: (at.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+              };
+              if (normalized !== null) reference({ x: point.x, y: point.y, z: point.z }, { ...normalized, z: 1 }, 'rgba(245,158,11,0.28)');
+            }
+          } else if (point.kind === 'family') {
+            for (const id of asArray(point.ids).slice(0, 24)) {
+              const at = layout?.positions instanceof Map ? layout.positions.get(firstString(id)) : undefined;
+              if (at === undefined) continue;
+              const normalized = bounds === null ? null : {
+                x: (at.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+                y: (at.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+              };
+              if (normalized !== null) reference({ x: point.x, y: point.y, z: point.z }, { ...normalized, z: 1 }, 'rgba(139,92,246,0.32)');
+            }
+          } else if (point.kind === 'question') {
+            for (const id of asArray(point.anchors).slice(0, 16)) {
+              const at = layout?.positions instanceof Map ? layout.positions.get(firstString(id)) : undefined;
+              if (at === undefined) continue;
+              const normalized = bounds === null ? null : {
+                x: (at.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+                y: (at.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+              };
+              if (normalized !== null) reference({ x: point.x, y: point.y, z: point.z }, { ...normalized, z: 1 }, 'rgba(16,185,129,0.4)');
+            }
+            // Question -> referenced questions (the conversation hierarchy).
+            const questionPoints = pointsRef.current.filter((candidate) => candidate.kind === 'question');
+            for (const ref of asArray(asObject(point.question?.anchors).refs).slice(0, 12)) {
+              const target = questionPoints.find((candidate) => firstString(candidate.question?.id) === firstString(ref));
+              if (target !== undefined) reference({ x: point.x, y: point.y, z: point.z }, { x: target.x, y: target.y, z: target.z }, 'rgba(16,185,129,0.3)');
+            }
+            // Question -> the cluster planes that contain any of its anchors.
+            const anchorSet = new Set(asArray(point.anchors).map((id) => firstString(id)));
+            for (const familyPoint of familyPoints) {
+              if (!asArray(familyPoint.ids).some((id) => anchorSet.has(firstString(id)))) continue;
+              reference({ x: point.x, y: point.y, z: point.z }, { x: familyPoint.x, y: familyPoint.y, z: familyPoint.z }, 'rgba(16,185,129,0.22)');
+            }
+          }
+        }
+
+        // Records-plane edges: a sampled subset keeps the shape readable and the
+        // frame cheap; edges touching the selection are always drawn.
+        const edgeList = asArray(edges);
+        const stride = Math.max(1, Math.ceil(edgeList.length / 4000));
+        const worldToNormalized = (world) => (bounds === null ? null : {
+          x: (world.x - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX),
+          y: (world.y - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY),
+        });
+        ctx.lineWidth = 1;
+        for (let index = 0; index < edgeList.length; index += stride) {
+          const edge = edgeList[index];
+          const from = layout?.positions instanceof Map ? layout.positions.get(firstString(edge.from)) : undefined;
+          const to = layout?.positions instanceof Map ? layout.positions.get(firstString(edge.to)) : undefined;
+          if (from === undefined || to === undefined) continue;
+          const a = worldToNormalized(from); const b = worldToNormalized(to);
+          if (a === null || b === null) continue;
+          const pa = project({ ...a, z: 1 }); const pb = project({ ...b, z: 1 });
+          if (!pa.visible || !pb.visible) continue;
+          const selectedEdge = selectedIds instanceof Set && (selectedIds.has(firstString(edge.from)) || selectedIds.has(firstString(edge.to)));
+          ctx.strokeStyle = selectedEdge ? 'rgba(74,163,255,0.95)' : 'rgba(148,163,184,0.4)';
+          ctx.lineWidth = selectedEdge ? 3 : 2;
+          ctx.beginPath?.();
+          ctx.moveTo?.(pa.x, pa.y);
+          ctx.lineTo?.(pb.x, pb.y);
+          ctx.stroke?.();
+        }
+
+        // Objects, near last.
+        const projected = [];
+        const sorted = [...pointsRef.current].sort((left, right) => project(right).depth - project(left).depth);
+        for (const point of sorted) {
+          const at = project(point);
+          if (!at.visible) continue;
+          const record = { ...point, sx: at.x, sy: at.y, depth: at.depth, pickWidth: 16, pickHeight: 14 };
+          projected.push(record);
+          const active = focusPlane === null || focusPlane === point.z;
+          ctx.globalAlpha = active ? 1 : 0.22;
+          if (point.kind === 'node') {
+            const selected = selectedIds instanceof Set && selectedIds.has(point.nodeId);
+            const perspective = Math.min(width, height) * 0.62 * 3 / Math.max(NEAR, at.depth);
+            const cardWidth = Math.max(2, cardSize.width * 1.6 * perspective);
+            const cardHeight = Math.max(2, cardSize.height * 1.2 * perspective);
+            if (at.x + cardWidth < 0 || at.x - cardWidth > width || at.y + cardHeight < 0 || at.y - cardHeight > height) {
+              ctx.globalAlpha = 1;
+              continue;
+            }
+            // Brick thickness: offset the back face by a screen-space amount along the
+            // projected depth axis, so the slab reads clearly at any zoom level.
+            record.pickWidth = Math.max(6, cardWidth);
+            record.pickHeight = Math.max(6, cardHeight);
+            const left = at.x - cardWidth / 2;
+            const top = at.y - cardHeight / 2;
+            const brick = Math.max(5, Math.min(20, cardHeight * 0.6));
+            // depthDir points toward the camera; the back face goes the other way.
+            const backLeft = left - depthDir.x * brick;
+            const backTop = top - depthDir.y * brick;
+            const backRight = backLeft + cardWidth;
+            const backBottom = backTop + cardHeight;
+            const back = [
+              { x: backLeft, y: backTop }, { x: backRight, y: backTop },
+              { x: backRight, y: backBottom }, { x: backLeft, y: backBottom },
+            ];
+            const front = [
+              { x: left, y: top }, { x: left + cardWidth, y: top },
+              { x: left + cardWidth, y: top + cardHeight }, { x: left, y: top + cardHeight },
+            ];
+            const shade = palette.cardAlt;
+            ctx.fillStyle = shade;
+            ctx.fillRect?.(backLeft, backTop, cardWidth, cardHeight);
+            const side = (a, b, c, d) => {
+              ctx.beginPath?.();
+              ctx.moveTo?.(a.x, a.y); ctx.lineTo?.(b.x, b.y); ctx.lineTo?.(c.x, c.y); ctx.lineTo?.(d.x, d.y);
+              ctx.closePath?.();
+              ctx.fillStyle = shade;
+              ctx.fill?.();
+              ctx.strokeStyle = palette.border;
+              ctx.lineWidth = 0.5;
+              ctx.stroke?.();
+            };
+            side(front[0], front[1], back[1], back[0]);
+            side(front[1], front[2], back[2], back[1]);
+            side(front[2], front[3], back[3], back[2]);
+            side(front[3], front[0], back[0], back[3]);
+            // Same language as the 2D canvas: card background, status stripe on the
+            // left edge, accent ring when selected, title only when it fits.
+            ctx.fillStyle = palette.card;
+            ctx.fillRect?.(left, top, cardWidth, cardHeight);
+            ctx.fillStyle = DAG_STATUS_COLOR[point.status] ?? '#8a93a6';
+            ctx.fillRect?.(left, top, Math.max(1.2, cardWidth * 0.09), cardHeight);
+            if (selected) {
+              ctx.strokeStyle = palette.accent ?? '#4aa3ff';
+              ctx.lineWidth = 1.5;
+              ctx.strokeRect?.(left - 1, top - 1, cardWidth + 2, cardHeight + 2);
+            } else {
+              ctx.strokeStyle = palette.border;
+              ctx.lineWidth = 0.5;
+              ctx.strokeRect?.(left, top, cardWidth, cardHeight);
+            }
+            if (cardWidth > 42 && cardHeight >= 10) {
+              ctx.fillStyle = palette.text ?? '#dbe4ee';
+              ctx.font = '10px sans-serif';
+              ctx.fillText?.(String(point.label ?? '').slice(0, Math.max(4, Math.floor(cardWidth / 6))), left + Math.max(3, cardWidth * 0.09) + 3, at.y + 3);
+            }
+          } else {
+            const color = point.kind === 'question' ? '#10b981' : point.kind === 'family' ? '#8b5cf6' : '#f59e0b';
+            ctx.fillStyle = color;
+            ctx.fillRect?.(at.x - 4, at.y - 4, 8, 8);
+            if (focusPlane === point.z || point.kind === 'question') {
+              ctx.fillStyle = '#e2ecf5';
+              ctx.font = '10px sans-serif';
+              ctx.fillText?.(String(point.label).slice(0, 16), at.x + 8, at.y + 3);
+            }
+          }
+          ctx.globalAlpha = 1;
+        }
+        projectedRef.current = projected;
+        canvas.dataset.refLines = String(referenceCount);
+        let questionsOutside = 0;
+        for (const point of pointsRef.current) {
+          if (point.kind !== 'question') continue;
+          const plane = planesRef.current.find((candidate) => candidate.kind === 'question' && candidate.level === point.level);
+          if (plane === undefined) continue;
+          if (Math.abs(point.x - plane.at.x) > plane.halfX + 1e-6 || Math.abs(point.y - plane.at.y) > plane.halfY + 1e-6) questionsOutside += 1;
+        }
+        canvas.dataset.questionOutside = String(questionsOutside);
+        canvas.dataset.planes = planesRef.current.map((plane) => plane.kind + ':' + plane.z.toFixed(2)).join('|');
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '10px sans-serif';
+        ctx.fillText?.(t('ws.planes.controls3d'), 10, height - 10);
+      }, [size, t, focusPlane, selectedIds, frame, edges]);
+
+      const onPointerDown = (event) => {
+        const button = event.button ?? 0;
+        if (button !== 0) return;
+        // Left drag is the only rotation gesture.
+        const cam = targetRef.current;
+        beginLook();
+        dragRef.current = {
+          mode: 'orbit',
+          x: event.clientX ?? 0,
+          y: event.clientY ?? 0,
+          yaw: cam.yaw,
+          tilt: cam.tilt,
+          moved: 0,
+        };
+        ensureLoop();
+        try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+      };
+      const paintPointOf = (event) => {
+        const rect = canvasRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0, width: 0, height: 0 };
+        const cssWidth = Math.max(1, rect.width || size.width || 1);
+        const cssHeight = Math.max(1, rect.height || size.height || 1);
+        return {
+          x: ((event.clientX ?? 0) - rect.left) * (size.width > 0 ? size.width / cssWidth : 1),
+          y: ((event.clientY ?? 0) - rect.top) * (size.height > 0 ? size.height / cssHeight : 1),
+        };
+      };
+      const updateHoverCursor = (event) => {
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        const at = paintPointOf(event);
+        const hit = pick3DTarget(projectedRef.current, at.x, at.y);
+        canvas.style.cursor = hit === null ? 'grab' : 'pointer';
+      };
+      const onPointerMove = (event) => {
+        const drag = dragRef.current;
+        if (drag === null) { updateHoverCursor(event); return; }
+        const canvas = canvasRef.current;
+        if (canvas !== null) canvas.style.cursor = 'grabbing';
+        const dx = (event.clientX ?? 0) - drag.x;
+        const dy = (event.clientY ?? 0) - drag.y;
+        drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+        applyLook(drag.yaw + dx * 0.006, drag.tilt - dy * 0.004);
+      };
+      const onPointerUp = (event) => {
+        const drag = dragRef.current;
+        dragRef.current = null;
+        lookActiveRef.current = false;
+        orbitSessionRef.current = null;
+        if (canvasRef.current !== null) canvasRef.current.style.cursor = 'grab';
+        // Keep the look session alive until the damped orientation settles, otherwise the
+        // camera would drift while the last frames play out after the button is released.
+        if (drag === null || drag.moved > 6 || drag.mode !== 'orbit') return;
+        const rect = canvasRef.current?.getBoundingClientRect?.() ?? hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        // Map CSS pixels back into the painting coordinate space if the canvas is scaled.
+        const cssWidth = Math.max(1, rect.width || size.width || 1);
+        const cssHeight = Math.max(1, rect.height || size.height || 1);
+        const scaleX = size.width > 0 ? size.width / cssWidth : 1;
+        const scaleY = size.height > 0 ? size.height / cssHeight : 1;
+        const x = ((event.clientX ?? 0) - rect.left) * scaleX;
+        const y = ((event.clientY ?? 0) - rect.top) * scaleY;
+        const best = pick3DTarget(projectedRef.current, x, y);
+        if (best === null) return;
+        if (best.kind === 'node') onSelectNodes([best.nodeId]);
+        else if (best.kind === 'question') onOpenThread(best.question);
+        else if (best.kind === 'family') onSelectMembers(best.ids);
+        else if (best.kind === 'commit') onSelectNodes(best.ids);
+      };
+      const onWheel = (event) => {
+        event.preventDefault?.();
+        const rect = hostRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        const mx = (event.clientX ?? 0) - rect.left;
+        const my = (event.clientY ?? 0) - rect.top;
+        const cam = cameraRef.current;
+        // Wheel moves the camera forward/back; the perspective divide does the zoom.
+        cam.dist += (event.deltaY ?? 0) * 0.004;
+        targetRef.current.dist = cam.dist;
+        void mx; void my;
+        force();
+      };
+      React.useEffect(() => {
+        const isTyping = (target) => target && typeof target.closest === 'function'
+          && target.closest('input, textarea, select, [contenteditable="true"]') !== null;
+        const onKeyDown = (event) => {
+          if (isTyping(event.target)) return;
+          const key = String(event.key).toLowerCase();
+          if (!['w', 'a', 's', 'd'].includes(key)) return;
+          event.preventDefault?.();
+          keysRef.current.add(key);
+          if (keyTimesRef.current[key] === undefined) keyTimesRef.current[key] = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          force();
+          ensureLoop();
+        };
+        const onKeyUp = (event) => {
+          const key = String(event.key).toLowerCase();
+          keysRef.current.delete(key);
+          delete keyTimesRef.current[key];
+          holdFramesRef.current[key] = 0;
+        };
+        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('keyup', onKeyUp);
+        return () => {
+          window.removeEventListener('keydown', onKeyDown);
+          window.removeEventListener('keyup', onKeyUp);
+        };
+      }, [ensureLoop]);
+      return h('div', {
+        className: 'rl-space3d',
+        ref: hostRef,
+        'data-testid': 'space-planes',
+        'data-frame': String(frame),
+        'data-yaw': cameraRef.current.yaw.toFixed(4),
+        'data-tilt': cameraRef.current.tilt.toFixed(4),
+        'data-dist': cameraRef.current.dist.toFixed(4),
+        'data-lookmode': lookModeRef.current,
+        'data-viewport': size.width.toFixed(0) + ',' + size.height.toFixed(0),
+        'data-camera': (() => { const p = cameraPosition(cameraRef.current); return [p.x, p.y, p.z].map((v) => v.toFixed(3)).join(','); })(),
+        'data-center': [cameraRef.current.cx, cameraRef.current.cy, cameraRef.current.cz].map((value) => value.toFixed(3)).join(','),
+        'data-speed': speedRef.current.toFixed(0),
+      },
+        h('div', { className: 'rl-space3d-tools' },
+          h(LabButton, { label: t('ws.planes.front'), variant: 'ghost', onClick: () => { applyLook(0, 0.02); } }),
+          h(LabButton, { label: t('ws.planes.reset'), variant: 'ghost', onClick: () => {
+            cameraRef.current = { ...HOME_CAMERA };
+            targetRef.current = { ...HOME_CAMERA };
+            orbitSessionRef.current = null;
+            setFocusPlane(null);
+            force();
+          } })),
+        h('canvas', {
+          ref: canvasRef,
+          className: 'rl-space3d-canvas',
+          onPointerDown,
+          onPointerMove,
+          onPointerUp,
+          onWheel,
+          onPointerLeave: () => { if (canvasRef.current !== null) canvasRef.current.style.cursor = 'grab'; },
+          onContextMenu: (event) => event?.preventDefault?.(),
+        }));
+    }
+
+    /** Code layer: a branch graph of the commits used by the DAG. */
+    function GitGraphLayer({ commits, t, onSelectNodes, onOpenCommit }) {
+      const hostRef = React.useRef(null);
+      const canvasRef = React.useRef(null);
+      const size = useElementSize(hostRef);
+      const layoutRef = React.useRef([]);
+      React.useEffect(() => {
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        const width = Math.max(1, size.width);
+        const height = Math.max(1, size.height);
+        canvas.width = Math.max(1, Math.round(width * (window.devicePixelRatio || 1)));
+        canvas.height = Math.max(1, Math.round(height * (window.devicePixelRatio || 1)));
+        const ctx = canvas.getContext?.('2d');
+        if (!ctx) return;
+        ctx.setTransform?.(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+        const palette = dagTheme();
+        const rows = asArray(commits);
+        const laneCount = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(Math.max(1, rows.length)))));
+        const top = 28; const step = Math.max(34, Math.min(64, (height - 40) / Math.max(1, rows.length)));
+        const colGap = (width - 80) / laneCount;
+        const posOf = (index) => ({
+          x: 40 + ((index % laneCount) + 0.5) * colGap,
+          y: top + index * step,
+        });
+        ctx.clearRect?.(0, 0, width, height);
+        ctx.strokeStyle = palette.edge;
+        ctx.lineWidth = 2;
+        for (let lane = 0; lane < laneCount; lane += 1) {
+          const x = 40 + (lane + 0.5) * colGap;
+          ctx.beginPath?.(); ctx.moveTo?.(x, top - 10); ctx.lineTo?.(x, top + Math.max(1, rows.length - 1) * step + 10); ctx.stroke?.();
+        }
+        layoutRef.current = rows.map((entry, index) => {
+          const at = posOf(index);
+          const previous = index > 0 ? posOf(index - 1) : null;
+          if (previous !== null) {
+            ctx.strokeStyle = palette.edgeActive;
+            ctx.lineWidth = 1;
+            ctx.beginPath?.(); ctx.moveTo?.(previous.x, previous.y); ctx.lineTo?.(at.x, at.y); ctx.stroke?.();
+          }
+          ctx.fillStyle = palette.accent;
+          ctx.beginPath?.(); ctx.arc?.(at.x, at.y, 5, 0, Math.PI * 2); ctx.fill?.();
+          ctx.fillStyle = palette.text;
+          ctx.font = '11px sans-serif';
+          ctx.fillText?.(String(entry.commit).slice(0, 8) + ' · ' + String(asArray(entry.nodes).length), at.x + 10, at.y + 4);
+          return { entry, x: at.x, y: at.y };
+        });
+        canvas.dataset.gitCommits = String(rows.length);
+        canvas.dataset.gitLanes = String(laneCount);
+      }, [commits, size, t]);
+      const pointOf = (event) => {
+        const rect = canvasRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        return { x: (event.clientX ?? 0) - rect.left, y: (event.clientY ?? 0) - rect.top };
+      };
+      const hit = (event) => {
+        const at = pointOf(event);
+        return layoutRef.current.find((entry) => Math.hypot(entry.x - at.x, entry.y - at.y) <= 12) ?? null;
+      };
+      return h('div', { className: 'rl-layer-canvas', ref: hostRef, 'data-testid': 'git-graph' },
+        h('canvas', {
+          ref: canvasRef,
+          className: 'rl-layer-canvas-surface',
+          onPointerMove: (event) => { if (canvasRef.current !== null) canvasRef.current.style.cursor = hit(event) === null ? 'default' : 'pointer'; },
+          onClick: (event) => { const found = hit(event); if (found !== null && typeof onSelectNodes === 'function') onSelectNodes(asArray(found.entry.nodes)); },
+          onDoubleClick: (event) => { const found = hit(event); if (found !== null && typeof onOpenCommit === 'function') onOpenCommit(found.entry); },
+        }));
+    }
+
+    /** Every DAG node inside a cluster subtree (for "show in DAG"). */
+    function clusterSubtreeMemberNodes(collections, clusterId) {
+      const tree = clusterLevels(collections);
+      const seen = new Set();
+      const out = [];
+      const walk = (id) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        const row = tree.byId.get(id);
+        if (row === undefined) return;
+        for (const member of asArray(row.members)) {
+          if (firstString(member.type) === 'node') out.push(firstString(member.id));
+        }
+        for (const child of asArray(tree.childrenOf.get(id))) walk(child);
+      };
+      walk(firstString(clusterId));
+      return [...new Set(out)];
+    }
+
+    /** Anchors for a meta-question over several conversations. */
+    function multiQuestionAnchors(questions, refs, fallbackNodeIds) {
+      const byId = new Map(asArray(questions).map((row) => [firstString(row.id), row]));
+      const nodeIds = new Set(asArray(fallbackNodeIds).map((id) => firstString(id)).filter((id) => id !== ''));
+      const clusterIds = new Set();
+      for (const ref of asArray(refs)) {
+        const row = byId.get(firstString(ref));
+        if (row === undefined) continue;
+        for (const nodeId of asArray(asObject(row.anchors).nodes)) nodeIds.add(firstString(nodeId));
+        for (const clusterId of asArray(asObject(row.anchors).clusters)) clusterIds.add(firstString(clusterId));
+      }
+      return { nodeIds: [...nodeIds], clusterIds: [...clusterIds] };
+    }
+
+    /** Every DAG node anchored by a question subtree (for "show in DAG"). */
+    function questionSubtreeAnchorNodes(questions, questionId) {
+      const tree = questionTree(questions);
+      const seen = new Set();
+      const out = [];
+      const walk = (id) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        const row = tree.byId.get(id);
+        if (row === undefined) return;
+        for (const node of asArray(asObject(row.anchors).nodes)) out.push(firstString(node));
+        for (const child of asArray(tree.childrenOf.get(id))) walk(child);
+      };
+      walk(firstString(questionId));
+      return [...new Set(out)];
+    }
+
+    /** Collapsible directory tree for the layer stack (clusters, conversations). */
+    function LayerRail({ layer, familyPath, questionPath, collections, questions, highlightIds, view, t, onLayer, onPick, onTreeMenu, onCopyId, onViewChange }) {
+      const [collapsed, setCollapsed] = React.useState(() => new Set());
+      const [copiedId, setCopiedId] = React.useState(null);
+      const copyId = (id) => {
+        if (typeof onCopyId === 'function') onCopyId(id);
+        setCopiedId(id);
+        setTimeout(() => setCopiedId((current) => (current === id ? null : current)), 1200);
+      };
+      const familyTree = clusterLevels(collections);
+      const inquiryTree = questionTree(questions);
+      const familyDepth = asArray(familyPath).length;
+      const inquiryDepth = asArray(questionPath).length;
+      const toggle = (key) => setCollapsed((previous) => {
+        const next = new Set(previous);
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+      });
+      const treeRow = (kind, id, depth, label, options) => {
+        const key = kind + ':' + id;
+        const kids = options.kids;
+        const isCollapsed = collapsed.has(key);
+        const active = options.active === true;
+        const highlighted = options.highlighted === true;
+        return [
+          h('div', {
+            key: 'rail-node-' + key,
+            className: 'rl-rail-node',
+            style: { paddingLeft: String(4 + depth * 10) + 'px' },
+          },
+            h('button', {
+              type: 'button',
+              className: 'rl-rail-chevron',
+              'aria-label': isCollapsed ? t('ws.planes.expand') : t('ws.planes.collapse'),
+              'data-testid': 'rail-toggle-' + kind + '-' + id,
+              disabled: kids.length === 0,
+              onClick: () => toggle(key),
+            }, kids.length === 0 ? '' : (isCollapsed ? '▸' : '▾')),
+            h('button', {
+              type: 'button',
+              className: 'rl-rail-tree' + (active ? ' is-active' : '') + (highlighted ? ' is-highlight' : ''),
+              title: label + ' · ' + id,
+              'data-testid': 'rail-' + (kind === 'family' ? 'cluster' : 'question') + '-' + id,
+              onClick: () => onPick(kind, id),
+              onContextMenu: (event) => {
+                event.preventDefault?.();
+                if (kids.length > 0 && typeof onTreeMenu === 'function') onTreeMenu(kind, id, event.clientX ?? 0, event.clientY ?? 0);
+              },
+            }, h('span', { className: 'rl-rail-tree-name' }, label),
+              h('button', {
+                type: 'button',
+                className: 'rl-rail-tree-id',
+                title: t('ws.planes.copyId'),
+                'data-testid': 'rail-copy-' + id,
+                onClick: () => copyId(id),
+              }, copiedId === id ? t('ws.planes.copiedId') : id))),
+          ...(isCollapsed ? [] : kids.flatMap((childId) => renderNode(kind, childId, depth + 1))),
+        ];
+      };
+      const renderNode = (kind, id, depth) => {
+        if (kind === 'family') {
+          const row = familyTree.byId.get(firstString(id));
+          if (row === undefined) return [];
+          const kids = asArray(familyTree.childrenOf.get(firstString(id)));
+          const active = layer === 'family' && familyDepth > 0 && firstString(familyPath[familyDepth - 1]) === firstString(id);
+          const highlighted = highlightIds instanceof Set && highlightIds.has(firstString(id));
+          return treeRow('family', firstString(id), depth, String(row.name ?? id), { kids, active, highlighted });
+        }
+        const row = inquiryTree.byId.get(firstString(id));
+        if (row === undefined) return [];
+        const kids = asArray(inquiryTree.childrenOf.get(firstString(id)));
+        const active = layer === 'inquiry' && inquiryDepth > 0 && firstString(questionPath[inquiryDepth - 1]) === firstString(id);
+        return treeRow('inquiry', firstString(id), depth, String(row.text ?? id).slice(0, 20), { kids, active, highlighted: false });
+      };
+      return h('aside', { className: 'rl-layer-rail', 'data-testid': 'layer-rail' },
+        h('div', { className: 'rl-rail-group' },
+          h('div', { className: 'rl-rail-group-title' }, t('ws.planes.layerStack')),
+          h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'code' ? ' is-active' : ''), 'data-testid': 'rail-code', onClick: () => onLayer('code') },
+            h('span', { className: 'rl-rail-item-label' }, t('ws.planes.gitLayer'))),
+          h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'records' ? ' is-active' : ''), 'data-testid': 'rail-records', onClick: () => onLayer('records') },
+            h('span', { className: 'rl-rail-item-label' }, t('ws.planes.dagLayer'))),
+          h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'family' ? ' is-active' : ''), 'data-testid': 'rail-family', onClick: () => onLayer('family') },
+            h('span', { className: 'rl-rail-item-label' }, t('ws.planes.clusterLayer'))),
+          ...asArray(familyTree.roots).flatMap((id) => renderNode('family', id, 1)),
+          h('button', { type: 'button', className: 'rl-rail-item' + (layer === 'inquiry' ? ' is-active' : ''), 'data-testid': 'rail-inquiry', onClick: () => onLayer('inquiry') },
+            h('span', { className: 'rl-rail-item-label' }, t('ws.planes.inquiryLayer'))),
+          ...asArray(inquiryTree.roots).flatMap((id) => renderNode('inquiry', id, 1))),
+        h('div', { className: 'rl-rail-views' },
+          [['tabs', 'ws.planes.modeTabs'], ['stacked', 'ws.planes.modeStacked'], ['overlay', 'ws.planes.modeOverlay'], ['space', 'ws.planes.mode3d']].map(([id, label]) => h('button', {
+            key: 'rv-' + id,
+            type: 'button',
+            className: 'rl-rail-view' + (view === id ? ' is-active' : ''),
+            'data-testid': 'view-' + id,
+            onClick: () => onViewChange(id),
+          }, t(label)))));
+    }
+
+    /** Double-clicking a cluster: child level when it has children, else the DAG. */
+    function clusterDrillTarget(collections, clusterId) {
+      const tree = clusterLevels(collections);
+      const id = firstString(clusterId);
+      const children = asArray(tree.childrenOf.get(id));
+      if (children.length > 0) {
+        return { kind: 'level', path: [...asArray(tree.ancestors.get(id)), id] };
+      }
+      const members = asArray(tree.byId.get(id)?.members)
+        .filter((member) => firstString(member.type) === 'node')
+        .map((member) => firstString(member.id));
+      return { kind: 'dag', members };
+    }
+
+    /** What a cluster path shows: child clusters, or the members of a leaf cluster. */
+    function clusterLevelView(collections, path) {
+      const tree = clusterLevels(collections);
+      const ids = asArray(path).map((id) => firstString(id)).filter((id) => id !== '');
+      if (ids.length === 0) return { clusters: tree.roots, members: [] };
+      const last = ids[ids.length - 1];
+      const children = asArray(tree.childrenOf.get(last));
+      if (children.length > 0) return { clusters: children, members: [] };
+      const members = asArray(tree.byId.get(last)?.members)
+        .filter((member) => firstString(member.type) === 'node')
+        .map((member) => firstString(member.id));
+      return { clusters: [], members };
+    }
+
+    /** Depth and ancestor path of every cluster (roots are level 0). */
+    function clusterLevels(collections) {
+      const { byId, childrenOf, roots } = clusterTree(collections);
+      const depth = new Map();
+      const ancestors = new Map();
+      const walk = (id, depthValue, path) => {
+        depth.set(id, depthValue);
+        ancestors.set(id, path);
+        for (const child of asArray(childrenOf.get(id))) walk(child, depthValue + 1, [...path, id]);
+      };
+      for (const root of roots) walk(root, 0, []);
+      return { byId, childrenOf, roots, depth, ancestors };
+    }
+
+    /** Where a terminal conversation node leads: its anchors and their owning cluster. */
+    function terminalJumpTarget(row, collections) {
+      const anchors = asArray(asObject(row?.anchors).nodes).map((anchor) => firstString(anchor)).filter((anchor) => anchor !== '');
+      const owners = asArray(collections).filter((collection) => asArray(collection.members)
+        .some((member) => firstString(member.type) === 'node' && anchors.includes(firstString(member.id))))
+        .map((collection) => firstString(collection.id));
+      const levels = clusterLevels(collections);
+      const deepest = owners.reduce((max, id) => Math.max(max, levels.depth.get(id) ?? 0), -1);
+      const atLevel = owners.filter((id) => (levels.depth.get(id) ?? 0) === deepest);
+      return { anchors, ownerIds: owners, level: deepest, levelOwners: atLevel, ancestors: atLevel.length > 0 ? asArray(levels.ancestors.get(atLevel[0])) : [] };
+    }
+
+    /** Cluster hierarchy: parent membership rows define the nesting. */
+    function clusterTree(collections) {
+      const rows = asArray(collections);
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      const childrenOf = new Map();
+      const isChild = new Set();
+      for (const row of rows) {
+        for (const member of asArray(row.members)) {
+          if (firstString(member.type) !== 'collection') continue;
+          const childId = firstString(member.id);
+          if (!byId.has(childId)) continue;
+          const parentId = firstString(row.id);
+          isChild.add(childId);
+          const list = childrenOf.get(parentId) ?? [];
+          list.push(childId);
+          childrenOf.set(parentId, list);
+        }
+      }
+      return { byId, childrenOf, roots: rows.filter((row) => !isChild.has(firstString(row.id))).map((row) => firstString(row.id)) };
+    }
+
+    /** Question hierarchy: anchors.refs point from a follow-up to its parent. */
+    function questionTree(questions) {
+      // Hierarchy is derived from anchors.refs — the single source of truth. Stored data
+      // can still be messy (older clients wrote multi-parent refs, cycles or dangling
+      // ids), so the tree is cleaned deterministically:
+      //   - duplicate ids collapse to the first row;
+      //   - refs to missing questions and self-refs are ignored;
+      //   - a question with several valid parents attaches to its first parent once
+      //     (never duplicated in the tree);
+      //   - primary-parent cycles break by promoting the nodes to roots.
+      const rows = [];
+      const byId = new Map();
+      for (const row of asArray(questions)) {
+        const id = firstString(row.id);
+        if (id === '' || byId.has(id)) continue;
+        byId.set(id, row);
+        rows.push(row);
+      }
+      const primaryParent = new Map();
+      const childrenOf = new Map();
+      for (const row of rows) {
+        const id = firstString(row.id);
+        const refs = asArray(asObject(row.anchors).refs)
+          .map((ref) => firstString(ref))
+          .filter((ref) => ref !== '' && ref !== id && byId.has(ref));
+        if (refs.length === 0) continue;
+        const parent = refs[0];
+        primaryParent.set(id, parent);
+        const list = childrenOf.get(parent) ?? [];
+        list.push(id);
+        childrenOf.set(parent, list);
+      }
+      // Break cycles in the primary-parent links.
+      for (const row of rows) {
+        const id = firstString(row.id);
+        const path = [];
+        const seen = new Set();
+        let cursor = id;
+        while (cursor !== undefined && !seen.has(cursor)) {
+          seen.add(cursor);
+          path.push(cursor);
+          cursor = primaryParent.get(cursor);
+        }
+        if (cursor !== undefined && path.includes(cursor)) {
+          for (const nodeId of path.slice(path.indexOf(cursor))) {
+            const parent = primaryParent.get(nodeId);
+            if (parent !== undefined) {
+              primaryParent.delete(nodeId);
+              childrenOf.set(parent, asArray(childrenOf.get(parent)).filter((childId) => childId !== nodeId));
+            }
+          }
+        }
+      }
+      const roots = rows.map((row) => firstString(row.id)).filter((id) => !primaryParent.has(id));
+      const ancestors = new Map();
+      const visited = new Set();
+      const walk = (id, path) => {
+        if (visited.has(id)) return;
+        visited.add(id);
+        ancestors.set(id, path);
+        for (const child of asArray(childrenOf.get(id))) walk(child, [...path, id]);
+      };
+      for (const root of roots) walk(root, []);
+      return { byId, childrenOf, roots, ancestors };
+    }
+
+    /**
+     * Generic layer canvas: one layer of the stack (clusters or questions), with
+     * double-click drill-down, a fitted viewport, dimmed context and marquee selection.
+     */
+    function LayerCanvas({ kind, items, children, parentItems, focusId, highlightIds, t, onFocus, onSelect, onContext, onOpen }) {
+      const hostRef = React.useRef(null);
+      const canvasRef = React.useRef(null);
+      const size = useElementSize(hostRef);
+      const dragRef = React.useRef(null);
+      const [, force] = React.useReducer((value) => value + 1, 0);
+      const [hoverId, setHoverId] = React.useState(null);
+      const [marquee, setMarquee] = React.useState(null);
+      const [selected, setSelected] = React.useState(() => new Set());
+      const layoutRef = React.useRef({ items: [], byId: new Map(), scale: 1, offsetX: 0, offsetY: 0 });
+
+      React.useEffect(() => {
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        const width = Math.max(1, size.width);
+        const height = Math.max(1, size.height);
+        canvas.width = Math.max(1, Math.round(width * (window.devicePixelRatio || 1)));
+        canvas.height = Math.max(1, Math.round(height * (window.devicePixelRatio || 1)));
+        const ctx = canvas.getContext?.('2d');
+        if (!ctx) return;
+        ctx.setTransform?.(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+        const palette = dagTheme();
+        const current = asArray(items);
+        const kids = asArray(children);
+        const source = kids.length > 0 ? kids : current;
+        const columns = Math.max(1, Math.ceil(Math.sqrt(source.length)));
+        const rows = Math.max(1, Math.ceil(source.length / columns));
+        const cellW = 200; const cellH = 76;
+        const worldW = columns * cellW; const worldH = rows * cellH;
+        const scale = Math.max(0.2, Math.min((width - 40) / worldW, (height - 40) / worldH));
+        const offsetX = (width - worldW * scale) / 2;
+        const offsetY = (height - worldH * scale) / 2;
+        const posOf = (index) => ({
+          x: offsetX + ((index % columns) + 0.5) * cellW * scale,
+          y: offsetY + (Math.floor(index / columns) + 0.5) * cellH * scale,
+        });
+        const byId = new Map();
+        // Keep the previous level as a faint background, so drilling still shows where
+        // the current level came from.
+        asArray(parentItems).forEach((item, index) => {
+          const px = 18 + index * 34; const py = 14;
+          ctx.globalAlpha = 0.12;
+          ctx.fillStyle = palette.cardAlt;
+          ctx.fillRect?.(px, py, 30, 9);
+          ctx.globalAlpha = 1;
+        });
+        const highlights = highlightIds instanceof Set ? highlightIds : new Set(asArray(highlightIds));
+        const drawCard = (item, x, y, alpha, primary, highlighted) => {
+          const w = 168 * scale; const h = 52 * scale;
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = primary ? palette.cardAlt : palette.card;
+          ctx.fillRect?.(x - w / 2, y - h / 2, w, h);
+          ctx.strokeStyle = (primary || highlighted) ? palette.accent : palette.border;
+          ctx.lineWidth = highlighted ? 2.4 : (primary ? 1.4 : 0.7);
+          ctx.strokeRect?.(x - w / 2, y - h / 2, w, h);
+          ctx.fillStyle = palette.text;
+          const labelSize = Math.max(9, Math.min(13, 11 * Math.max(0.7, scale)));
+          ctx.font = labelSize + 'px sans-serif';
+          const label = String(item.label ?? '').slice(0, 22);
+          ctx.fillText?.(label, x - w / 2 + 6, h > 26 ? y - 2 : y + 4);
+          // Observability: every layer node shows its stable id.
+          if (h >= 10) {
+            const rawId = String(item.id ?? '');
+            const shownId = rawId.startsWith('node:') ? rawId.slice(5) : rawId;
+            ctx.fillStyle = palette.muted ?? '#9aa0a6';
+            ctx.font = Math.max(7, Math.min(10, 9 * Math.max(0.7, scale))) + 'px monospace';
+            ctx.fillText?.(shownId.slice(0, 26), x - w / 2 + 6, y + 12);
+          }
+          ctx.globalAlpha = 1;
+          byId.set(String(item.id), { item, x, y, w, h, alpha });
+        };
+        ctx.clearRect?.(0, 0, width, height);
+        if (kids.length > 0) {
+          // Drilled view: the children are the focus, everything else is context.
+          current.forEach((item, index) => {
+            if (String(item.id) === String(focusId)) return;
+            const at = posOf(index);
+            drawCard(item, at.x, at.y, 0.22, false);
+          });
+          kids.forEach((item) => {
+            const position = posOf(kids.indexOf(item));
+            drawCard(item, position.x, position.y, 1, true, highlights.has(String(item.id)));
+          });
+        } else {
+          source.forEach((item, index) => {
+            const at = posOf(index);
+            const isFocus = focusId !== null && String(item.id) === String(focusId);
+            drawCard(item, at.x, at.y, 1, isFocus, highlights.has(String(item.id)));
+          });
+        }
+        if (marquee !== null) {
+          ctx.strokeStyle = palette.accent;
+          ctx.lineWidth = 1;
+          ctx.strokeRect?.(Math.min(marquee.x1, marquee.x2), Math.min(marquee.y1, marquee.y2),
+            Math.abs(marquee.x2 - marquee.x1), Math.abs(marquee.y2 - marquee.y1));
+        }
+        layoutRef.current = { byId, scale, offsetX, offsetY, columns, cellW, cellH };
+        canvas.dataset.layerItems = String(kids.length > 0 ? kids.length : source.length);
+        canvas.dataset.layerFocus = String(focusId ?? '');
+        canvas.dataset.layerPositions = JSON.stringify([...byId.values()].map((entry) => ({ id: String(entry.item.id), x: Math.round(entry.x), y: Math.round(entry.y) })));
+      }, [items, children, parentItems, focusId, highlightIds, size, t, marquee, hoverId]);
+
+      const localPoint = (event) => {
+        const rect = canvasRef.current?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
+        return { x: (event.clientX ?? 0) - rect.left, y: (event.clientY ?? 0) - rect.top };
+      };
+      const hitTest = (point) => {
+        let best = null;
+        for (const entry of layoutRef.current.byId.values()) {
+          if (Math.abs(point.x - entry.x) <= entry.w / 2 + 2 && Math.abs(point.y - entry.y) <= entry.h / 2 + 2) best = entry;
+        }
+        return best;
+      };
+      const onPointerDown = (event) => {
+        if ((event.button ?? 0) !== 0) return;
+        const at = localPoint(event);
+        const hit = hitTest(at);
+        dragRef.current = { start: at, moved: 0, hit };
+        try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+      };
+      const onPointerMove = (event) => {
+        const at = localPoint(event);
+        const drag = dragRef.current;
+        if (drag === null) {
+          const hit = hitTest(at);
+          setHoverId(hit === null ? null : String(hit.item.id));
+          if (canvasRef.current !== null) canvasRef.current.style.cursor = hit === null ? 'default' : 'pointer';
+          return;
+        }
+        drag.moved = Math.max(drag.moved, Math.abs(at.x - drag.start.x) + Math.abs(at.y - drag.start.y));
+        if (drag.moved > 3) setMarquee({ x1: drag.start.x, y1: drag.start.y, x2: at.x, y2: at.y });
+      };
+      const onPointerUp = (event) => {
+        const at = localPoint(event);
+        const drag = dragRef.current;
+        dragRef.current = null;
+        if (drag === null) return;
+        if (drag.moved > 3) {
+          const box = {
+            x1: Math.min(drag.start.x, at.x), y1: Math.min(drag.start.y, at.y),
+            x2: Math.max(drag.start.x, at.x), y2: Math.max(drag.start.y, at.y),
+          };
+          const ids = [];
+          for (const entry of layoutRef.current.byId.values()) {
+            if (entry.x >= box.x1 && entry.x <= box.x2 && entry.y >= box.y1 && entry.y <= box.y2) ids.push(String(entry.item.id));
+          }
+          setMarquee(null);
+          setSelected(new Set(ids));
+          if (typeof onSelect === 'function') onSelect(ids);
+          return;
+        }
+        setMarquee(null);
+        const hit = hitTest(at);
+        if (hit === null) {
+          setSelected(new Set());
+          if (typeof onFocus === 'function') onFocus(null);
+          return;
+        }
+        const id = String(hit.item.id);
+        if (event?.shiftKey === true) {
+          const next = new Set(selected);
+          next.add(id);
+          setSelected(next);
+          if (typeof onSelect === 'function') onSelect([...next]);
+        } else {
+          setSelected(new Set([id]));
+          if (typeof onSelect === 'function') onSelect([id]);
+        }
+      };
+      return h('div', { className: 'rl-layer-canvas', ref: hostRef, 'data-testid': 'layer-canvas' },
+        h('canvas', {
+          ref: canvasRef,
+          className: 'rl-layer-canvas-surface',
+          onPointerDown,
+          onPointerMove,
+          onPointerUp,
+          onPointerLeave: () => setHoverId(null),
+          onDoubleClick: (event) => {
+            const hit = hitTest(localPoint(event));
+            if (hit !== null && typeof onFocus === 'function') onFocus(String(hit.item.id));
+          },
+          onContextMenu: (event) => {
+            event.preventDefault?.();
+            const hit = hitTest(localPoint(event));
+            if (hit !== null && typeof onContext === 'function') onContext(String(hit.item.id), event.clientX ?? 0, event.clientY ?? 0);
+          },
+        }));
+    }
+
+    /** Family plane: nested collections as a tree (cluster of clusters). */
+    function FamilyPlane({ collections, nodes, t, selectedCount, onSelectMembers, onAddSelection, onCreateChild, onOpenList, drillIds, onDrill }) {
+      const [collapsed, setCollapsed] = React.useState(() => new Set());
+      const rows = asArray(collections);
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      const childrenOf = new Map();
+      const isChild = new Set();
+      for (const row of rows) {
+        for (const member of asArray(row.members)) {
+          if (firstString(member.type) !== 'collection') continue;
+          const parentId = firstString(member.id);
+          if (!byId.has(parentId)) continue;
+          isChild.add(parentId);
+          const list = childrenOf.get(firstString(row.id)) ?? [];
+          list.push(parentId);
+          childrenOf.set(firstString(row.id), list);
+        }
+      }
+      const roots = rows.filter((row) => !isChild.has(firstString(row.id)));
+      const drill = asArray(drillIds).map((id) => firstString(id));
+      const scope = drill.length === 0 ? roots : asArray(childrenOf.get(drill[drill.length - 1])).map((id) => byId.get(id)).filter(Boolean);
+      const renderRow = (row, depth) => {
+        const id = firstString(row.id);
+        const kids = asArray(childrenOf.get(id));
+        const isCollapsed = collapsed.has(id);
+        return [
+          h('div', { key: 'fam-' + id, className: 'rl-plane-row', style: { paddingLeft: String(8 + depth * 16) + 'px' } },
+            h('button', {
+              type: 'button',
+              className: 'rl-plane-chevron',
+              'aria-label': isCollapsed ? t('ws.planes.expand') : t('ws.planes.collapse'),
+              onClick: () => setCollapsed((previous) => {
+                const next = new Set(previous);
+                if (next.has(id)) next.delete(id); else next.add(id);
+                return next;
+              }),
+            }, kids.length === 0 ? '' : (isCollapsed ? '▸' : '▾')),
+            h('span', { className: 'rl-plane-row-name' }, row.name),
+            h('span', { className: 'rl-plane-row-meta' }, t('ws.planes.members', { nodes: row.nodeCount ?? 0, clusters: row.collectionCount ?? 0 })),
+            h('span', { className: 'rl-plane-row-actions' },
+              kids.length > 0 ? h(LabButton, { label: t('ws.planes.drillIn'), variant: 'primary', onClick: () => onDrill(id) }) : null,
+              h(LabButton, { label: t('ws.planes.selectMembers'), variant: 'ghost', onClick: () => onSelectMembers(asArray(row.members).filter((member) => member.type === 'node').map((member) => ({ id: member.id }))) }),
+              h(LabButton, { label: t('ws.planes.addSelection'), variant: 'ghost', disabled: selectedCount === 0, onClick: () => onAddSelection(id) }),
+              h(LabButton, { label: t('ws.planes.child'), variant: 'ghost', disabled: selectedCount === 0, onClick: () => onCreateChild(id) }))),
+        ];
+      };
+      return h('div', { className: 'rl-plane', 'data-testid': 'family-plane' },
+        h('div', { className: 'rl-plane-head' },
+          h('span', null, t('ws.planes.familyHint')),
+          h(LabButton, { label: t('ws.planes.openList'), variant: 'ghost', onClick: onOpenList })),
+        scope.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.planes.familyEmpty'))
+          : scope.map((row) => h('div', { key: 'root-' + row.id }, renderRow(row, 0))));
+    }
+
+    /** Inquiry plane: questions as a DAG (roots + refs), with multi-select for meta-questions. */
+    function InquiryPlane({ questions, t, selectedQuestionIds, onToggleQuestion, onOpenThread, onCreateMeta, onGotoRecords, drillIds, onDrill }) {
+      const rows = asArray(questions);
+      const byId = new Map(rows.map((row) => [firstString(row.id), row]));
+      // A question that references another is its *child*: q2 = "about q1" means
+      // q1 -> q2. Build the tree that way round, otherwise the follow-up becomes the
+      // root and the original question hangs under it.
+      const referenced = new Set();
+      const childrenOf = new Map();
+      for (const row of rows) {
+        const childId = firstString(row.id);
+        for (const ref of asArray(asObject(row.anchors).refs)) {
+          const parentId = firstString(ref);
+          if (!byId.has(parentId)) continue;
+          referenced.add(childId);
+          const list = childrenOf.get(parentId) ?? [];
+          list.push(childId);
+          childrenOf.set(parentId, list);
+        }
+      }
+      const roots = rows.filter((row) => !referenced.has(firstString(row.id)));
+      const drill = asArray(drillIds).map((id) => firstString(id));
+      const scope = drill.length === 0 ? roots : asArray(childrenOf.get(drill[drill.length - 1])).map((id) => byId.get(id)).filter(Boolean);
+      const renderRow = (row, depth) => {
+        const id = firstString(row.id);
+        const anchors = asArray(asObject(row.anchors).nodes);
+        const selected = selectedQuestionIds instanceof Set && selectedQuestionIds.has(id);
+        return [
+          h('div', { key: 'inq-' + id, className: 'rl-plane-row', style: { paddingLeft: String(8 + depth * 16) + 'px' } },
+            h('input', { type: 'checkbox', checked: selected, 'aria-label': t('ws.planes.pickQuestion'), onChange: () => onToggleQuestion(id) }),
+            h('span', { className: 'rl-chip rl-chip-mono' }, t('ws.questions.status.' + (row.status ?? 'open'))),
+            h('button', { type: 'button', className: 'rl-plane-row-name', title: row.text, onClick: () => onOpenThread(row) }, row.text),
+            h('button', {
+              type: 'button',
+              className: 'rl-link-btn',
+              title: t('ws.planes.gotoRecords'),
+              onClick: () => onGotoRecords(anchors),
+            }, t('ws.planes.anchors', { count: anchors.length })),
+            h('span', { className: 'rl-plane-row-meta' }, id),
+            asArray(childrenOf.get(id)).length > 0
+              ? h(LabButton, { label: t('ws.planes.drillIn'), variant: 'ghost', onClick: () => onDrill(id) })
+              : null),
+        ];
+      };
+      return h('div', { className: 'rl-plane', 'data-testid': 'inquiry-plane' },
+        h('div', { className: 'rl-plane-head' },
+          h('span', null, t('ws.planes.inquiryHint', { count: selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0 })),
+          h(LabButton, { label: t('ws.planes.createMeta'), variant: 'primary', disabled: (selectedQuestionIds instanceof Set ? selectedQuestionIds.size : 0) === 0, onClick: onCreateMeta })),
+        scope.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.planes.inquiryEmpty'))
+          : scope.map((row) => h('div', { key: 'root-' + row.id }, renderRow(row, 0))));
+    }
+
+    /** Code plane: commits, with the records that used them. */
+    function CodePlane({ commits, t, onSelectNodes }) {
+      const rows = asArray(commits);
+      return h('div', { className: 'rl-plane', 'data-testid': 'code-plane' },
+        h('div', { className: 'rl-plane-head' }, h('span', null, t('ws.planes.codeHint'))),
+        rows.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.planes.codeEmpty'))
+          : rows.map((entry) => h('div', { key: 'commit-' + entry.commit, className: 'rl-plane-row' },
+              h('span', { className: 'rl-plane-row-name rl-mono' }, String(entry.commit).slice(0, 12)),
+              h('span', { className: 'rl-plane-row-meta' }, t('ws.planes.commitNodes', { count: entry.nodes.length })),
+              h('span', { className: 'rl-plane-row-meta' }, asArray(entry.statuses).map(([status, count]) => t('status.' + status) + ' ' + count).join(' · ')),
+              h('span', { className: 'rl-plane-row-actions' },
+                h(LabButton, { label: t('ws.planes.selectNodes'), variant: 'ghost', onClick: () => onSelectNodes(entry.nodes) })))));
+    }
+
+    /**
+     * Selection workspace.
+     *
+     * The selected nodes live here, not in a one-line tray: every row can be focused
+     * or dropped, and the same window can add matches from a query (by status/text/tag)
+     * or run the batch actions (tag, ask, save view, favorite, copy, clear).
+     */
+    function SelectionWindow({ geometry, zIndex, open, ids, nodes, locked, t, onFocusNode, onRemove, onAddMatch, onClear, onBatchTag, onAsk, onSaveView, onFavorite, onCopy, onRunQuery, onApplyQuery, onToggleLock, onGeometry, onRaise, onClose }) {
+      if (open !== true) return null;
+      const list = Array.from(ids ?? []);
+      const byId = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
+      const [status, setStatus] = React.useState('any');
+      const [text, setText] = React.useState('');
+      const [tag, setTag] = React.useState('');
+      const [preview, setPreview] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState('');
+      const run = async () => {
+        setBusy(true);
+        setError('');
+        try {
+          const data = await onRunQuery({ status, text, tag });
+          const next = { ids: asArray(asObject(data).ids), count: Number(asObject(data).count) || 0 };
+          setPreview(next);
+          return next;
+        } catch (reason) {
+          setError(describeError(reason, t));
+          return null;
+        } finally {
+          setBusy(false);
+        }
+      };
+      // Selecting matches also works without pressing 预览 first: the query runs and
+      // applies in one click, which is the common path.
+      const apply = async (mode) => {
+        const current = preview ?? await run();
+        if (current === null) return;
+        onApplyQuery(current.ids, mode);
+      };
+      const body = h(
+        'div',
+        { className: 'rl-selection-window' },
+        h('div', { className: 'rl-selection-head' },
+          h('span', { className: 'rl-selection-count' }, t('ws.select.count', { count: list.length })),
+          h(LabButton, { label: locked ? t('ws.select.unlock') : t('ws.select.lock'), variant: locked ? 'primary' : 'ghost', onClick: onToggleLock }),
+          h('span', { className: 'rl-selection-actions' },
+            h(LabButton, { label: t('ws.select.focus'), variant: 'ghost', onClick: () => { if (list.length > 0) onFocusNode(list[0]); } }),
+            h(LabButton, { label: t('ws.select.tag'), variant: 'ghost', onClick: onBatchTag }),
+            h(LabButton, { label: t('ws.select.ask'), variant: 'ghost', onClick: () => onAsk(list) }),
+            h(LabButton, { label: t('ws.select.slice'), variant: 'ghost', onClick: onSaveView }),
+            h(LabButton, { label: t('ws.select.favorite'), variant: 'ghost', onClick: onFavorite }),
+            h(LabButton, { label: t('ws.select.copy'), variant: 'ghost', onClick: onCopy }))),
+        h('div', { className: 'rl-selection-list rl-selection-list-tall' },
+          list.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.select.empty')) : null,
+          list.map((id) => {
+            const node = byId.get(id) ?? { id, title: id, status: 'planned' };
+            return h('div', { key: 'selwin-' + id, className: 'rl-selection-row' },
+              h(StatusDot, { status: nodeStatusOf(node) }),
+              h('button', {
+                type: 'button',
+                className: 'rl-selection-title',
+                title: nodeTitleOf(node, t),
+                onClick: () => onFocusNode(id),
+              }, nodeTitleOf(node, t)),
+              h('span', { className: 'rl-selection-id' }, id),
+              h('button', { type: 'button', className: 'rl-selection-remove', title: t('ws.select.removeOne'), onClick: () => onRemove(id) }, '×'));
+          })),
+        preview === null
+          ? null
+          : h('div', { className: 'rl-selection-matches' },
+              h('div', { className: 'rl-selection-match-head' },
+                h('span', { className: 'rl-selection-match-count' }, t('ws.query.count', { count: preview.count })),
+                h(LabButton, { label: t('ws.query.add'), variant: 'ghost', onClick: () => { void apply('add'); } }),
+                h(LabButton, { label: t('ws.query.replace'), variant: 'primary', onClick: () => { void apply('replace'); } })),
+              h('div', { className: 'rl-selection-list' },
+                preview.ids.slice(0, 100).map((id) => {
+                  const node = byId.get(id) ?? { id, title: id, status: 'planned' };
+                  return h('div', { key: 'match-' + id, className: 'rl-selection-row' },
+                    h(StatusDot, { status: nodeStatusOf(node) }),
+                    h('button', { type: 'button', className: 'rl-selection-title', title: nodeTitleOf(node, t), onClick: () => onFocusNode(id) }, nodeTitleOf(node, t)),
+                    h('span', { className: 'rl-selection-id' }, id),
+                    ids.has(id)
+                      ? h('span', { className: 'rl-selection-in' }, t('ws.query.alreadyIn'))
+                      : h('button', { type: 'button', className: 'rl-selection-add', title: t('ws.query.addOne'), onClick: () => onAddMatch(id) }, '+'));
+                }),
+                preview.ids.length > 100 ? h('span', { className: 'rl-selection-more' }, t('ws.query.more', { count: preview.ids.length - 100 })) : null)),
+        h('div', { className: 'rl-selection-query' },
+          h('select', {
+            className: 'rl-input',
+            value: status,
+            'aria-label': t('ws.query.status'),
+            onChange: (event) => setStatus(event.target.value),
+          }, ['any', 'planned', 'running', 'completed', 'failed', 'cancelled'].map((value) => h('option', { key: 'sq-' + value, value }, t('ws.query.status.' + value)))),
+          h('input', {
+            className: 'rl-input',
+            value: text,
+            placeholder: t('ws.query.textPlaceholder'),
+            'aria-label': t('ws.query.text'),
+            onInput: (event) => setText(event.target.value),
+            onChange: (event) => setText(event.target.value),
+          }),
+          h('input', {
+            className: 'rl-input',
+            value: tag,
+            placeholder: t('ws.query.tagPlaceholder'),
+            'aria-label': t('ws.query.tag'),
+            onInput: (event) => setTag(event.target.value),
+            onChange: (event) => setTag(event.target.value),
+          }),
+          h(LabButton, { label: t('ws.query.preview'), variant: 'ghost', disabled: busy, onClick: () => { void run(); } }),
+          h(LabButton, { label: t('ws.query.replace'), variant: 'primary', disabled: busy, onClick: () => { void apply('replace'); } }),
+          h(LabButton, { label: t('ws.query.add'), variant: 'ghost', disabled: busy, onClick: () => { void apply('add'); } }),
+          h('span', { className: 'rl-selection-query-count' }, busy
+            ? t('ws.query.running')
+            : (preview === null ? t('ws.query.notRun') : t('ws.query.count', { count: preview.count })))),
+        error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, error),
+        h('div', { className: 'rl-selection-foot' },
+          h(LabButton, { label: t('ws.menu.clearSelection'), variant: 'ghost', onClick: onClear })),
+      );
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 300, y: 120, w: 520, h: 520 },
+        zIndex,
+        title: t('ws.select.windowTitle'),
+        meta: String(list.length),
+        t,
+        testId: 'selection-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, body);
+    }
+
+    /**
+     * Query window: select every node that matches a small query.
+     *
+     * Runs on the Host (status/kind are typed fields, text scans title/id/prompt/report,
+     * tag matches an attribute key or key=value), so the result is the same set the
+     * agent API would see.
+     */
+    function NodeQueryWindow({ geometry, zIndex, open, t, onRun, onApply, onClose, onGeometry, onRaise }) {
+      if (open !== true) return null;
+      const [status, setStatus] = React.useState('any');
+      const [text, setText] = React.useState('');
+      const [tag, setTag] = React.useState('');
+      const [result, setResult] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState('');
+      const run = async () => {
+        setBusy(true);
+        setError('');
+        try {
+          const data = await onRun({ status, text, tag });
+          setResult({ ids: asArray(asObject(data).ids), count: Number(asObject(data).count) || 0 });
+        } catch (reason) {
+          setError(describeError(reason, t));
+        } finally {
+          setBusy(false);
+        }
+      };
+      const apply = (mode) => {
+        if (result === null) return;
+        onApply(result.ids, mode);
+      };
+      const body = h(
+        'div',
+        { className: 'rl-query-body' },
+        h('label', { className: 'rl-query-row' },
+          h('span', null, t('ws.query.status')),
+          h('select', {
+            className: 'rl-input',
+            value: status,
+            'aria-label': t('ws.query.status'),
+            onChange: (event) => setStatus(event.target.value),
+          },
+          ['any', 'planned', 'running', 'completed', 'failed', 'cancelled'].map((value) => h('option', { key: 'st-' + value, value }, t('ws.query.status.' + value))))),
+        h('label', { className: 'rl-query-row' },
+          h('span', null, t('ws.query.text')),
+          h('input', {
+            className: 'rl-input',
+            value: text,
+            placeholder: t('ws.query.textPlaceholder'),
+            'aria-label': t('ws.query.text'),
+            onInput: (event) => setText(event.target.value),
+            onChange: (event) => setText(event.target.value),
+          })),
+        h('label', { className: 'rl-query-row' },
+          h('span', null, t('ws.query.tag')),
+          h('input', {
+            className: 'rl-input',
+            value: tag,
+            placeholder: t('ws.query.tagPlaceholder'),
+            'aria-label': t('ws.query.tag'),
+            onInput: (event) => setTag(event.target.value),
+            onChange: (event) => setTag(event.target.value),
+          })),
+        error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, error),
+        h('p', { className: 'rl-query-count' }, result === null
+          ? t('ws.query.notRun')
+          : t('ws.query.count', { count: result.count })),
+        h('div', { className: 'rl-thread-actions' },
+          h(LabButton, { label: t('ws.query.preview'), variant: 'ghost', disabled: busy, onClick: () => { void run(); } }),
+          h(LabButton, { label: t('ws.query.replace'), variant: 'primary', disabled: busy || result === null, onClick: () => apply('replace') }),
+          h(LabButton, { label: t('ws.query.add'), variant: 'ghost', disabled: busy || result === null, onClick: () => apply('add') })),
+      );
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 420, y: 170, w: 380, h: 320 },
+        zIndex,
+        title: t('ws.query.title'),
+        t,
+        testId: 'node-query',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, body);
+    }
+
+    /** Small floating input window used by menu actions that need a name. */
+    function PromptWindow({ geometry, zIndex, open, title, placeholder, confirmLabel, busy, t, onConfirm, onClose, onGeometry, onRaise }) {
+      if (open !== true) return null;
+      const [text, setText] = React.useState('');
+      React.useEffect(() => { setText(''); }, [title]);
+      const confirm = async () => {
+        const value = text.trim();
+        if (value === '' || busy === true) return;
+        await onConfirm(value);
+      };
+      const body = h(
+        'div',
+        { className: 'rl-prompt-body' },
+        h('input', {
+          className: 'rl-input',
+          value: text,
+          placeholder,
+          'aria-label': placeholder,
+          onInput: (event) => setText(event.target.value),
+          onChange: (event) => setText(event.target.value),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); void confirm(); }
+            if (event.key === 'Escape') { event.preventDefault(); onClose(); }
+          },
+        }),
+        h('div', { className: 'rl-thread-actions' },
+          h(LabButton, { label: t('ws.window.close'), variant: 'ghost', onClick: onClose }),
+          h(LabButton, { label: confirmLabel, variant: 'primary', disabled: busy === true, onClick: () => { void confirm(); } })),
+      );
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 420, y: 180, w: 340, h: 180 },
+        zIndex,
+        title,
+        t,
+        testId: 'prompt-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, body);
+    }
+
+    /**
+     * One question, one thread, one agent.
+     *
+     * Asking opens this window instead of a one-line composer: the question can be
+     * followed up, and every answer lands in the same thread with its evidence.
+     */
+    function QuestionThreadWindow({ geometry, zIndex, open, question, busy, targets, nodes, favoriteIds, selectionCount, menuActions, t, onCreate, onMessage, onPreview, onClose, onGeometry, onRaise, onFocusNode, onSelectAnchors, onOpenNodeDetail }) {
+      if (open !== true) return null;
+      const [draft, setDraft] = React.useState('');
+      const [error, setError] = React.useState('');
+      const [nodeMenu, setNodeMenu] = React.useState(null);
+      const [promptIndex, setPromptIndex] = React.useState(null);
+      const [preview, setPreview] = React.useState(null);
+      const [previewMenu, setPreviewMenu] = React.useState(false);
+      const active = question ?? null;
+      React.useEffect(() => { setDraft(''); setError(''); }, [active?.id ?? 'new']);
+      const messages = asArray(active?.messages);
+      const send = async (override) => {
+        const text = draft.trim();
+        if (text === '' || busy === true) return;
+        setError('');
+        try {
+          if (active === null) await onCreate(text, override);
+          else await onMessage(active.id, text, override);
+          setDraft('');
+          setPreview(null);
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      };
+      const openPreview = async () => {
+        setPreviewMenu(false);
+        const text = draft.trim();
+        if (text === '' || busy === true || typeof onPreview !== 'function') return;
+        setError('');
+        setPreview({ loading: true, base: text, text: '', system: '' });
+        try {
+          const result = await onPreview(text);
+          const prompt = typeof result === 'string' ? result : String(result?.prompt ?? '');
+          const system = typeof result === 'object' && result !== null ? String(result.system ?? '') : '';
+          setPreview({ loading: false, base: text, text: prompt, system });
+        } catch (reason) {
+          setPreview(null);
+          setError(describeError(reason, t));
+        }
+      };
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 380, y: 140, w: 460, h: 520 },
+        zIndex,
+        title: t('ws.thread.title'),
+        meta: active === null ? t('ws.thread.new') : (active.agentId ?? ''),
+        t,
+        testId: 'question-thread',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === 'function') onRaise(); },
+      }, h(
+        'div',
+        { className: 'rl-thread-body' },
+        active === null
+          ? h('p', { className: 'rl-hint' }, t('ws.thread.intro', { count: asArray(targets).length }))
+          : null,
+        (() => {
+          // The anchors are the question's identity: show the nodes themselves, not a
+          // count, so reopening a historical question answers "what was this about?".
+          const anchorIds = asArray(active === null ? targets : asObject(active.anchors).nodes)
+            .map((value) => firstString(value))
+            .filter((value) => value !== '');
+          const evidenceIds = [];
+          for (const message of messages) {
+            for (const evidence of asArray(message.evidence)) {
+              const ref = firstString(asObject(evidence).ref);
+              if (asObject(evidence).kind === 'node' && ref !== '' && !anchorIds.includes(ref)) evidenceIds.push(ref);
+            }
+          }
+          const nodeIds = [...new Set([...anchorIds, ...evidenceIds])];
+          const clusterIds = asArray(asObject(active?.anchors).clusters).map((value) => firstString(value)).filter((value) => value !== '');
+          const byId = new Map(asArray(nodes).map((node) => [nodeIdOf(node), node]));
+          return h('div', { className: 'rl-thread-anchors', 'data-testid': 'thread-anchors' },
+            h('div', { className: 'rl-thread-anchors-head' },
+              h('span', null, t('ws.thread.nodes', { count: anchorIds.length, evidence: evidenceIds.length })
+                + (clusterIds.length === 0 ? '' : ' · ' + t('ws.thread.clusters', { count: clusterIds.length }))),
+              nodeIds.length === 0 ? null : h('span', { className: 'rl-thread-anchors-actions' },
+                h(LabButton, { label: t('ws.thread.selectAnchors'), variant: 'ghost', onClick: () => onSelectAnchors(anchorIds) }))),
+            nodeIds.length === 0
+              ? h('p', { className: 'rl-hint' }, t('ws.thread.noAnchors'))
+              : h('div', { className: 'rl-thread-anchors-list' },
+                  nodeIds.map((id) => {
+                    const node = byId.get(id) ?? { id, title: id, status: 'planned' };
+                    return h('div', { key: 'anchor-' + id, className: 'rl-selection-row' },
+                      h(StatusDot, { status: nodeStatusOf(node) }),
+                      h('button', {
+                        type: 'button',
+                        className: 'rl-selection-title',
+                        title: nodeTitleOf(node, t),
+                        onClick: () => onOpenNodeDetail(id),
+                        onContextMenu: (event) => {
+                          event?.preventDefault?.();
+                          event?.stopPropagation?.();
+                          setNodeMenu({ nodeId: id, x: event.clientX ?? 0, y: event.clientY ?? 0 });
+                        },
+                      }, nodeTitleOf(node, t)),
+                      h('span', { className: 'rl-selection-id' }, id));
+                  })),
+            nodeMenu === null
+              ? null
+              : h(FloatingNodeMenu, {
+                  items: nodeMenuItemsOf({
+                    node: byId.get(nodeMenu.nodeId) ?? null,
+                    nodeId: nodeMenu.nodeId,
+                    favoriteIds,
+                    selection: new Set(asArray(targets)),
+                    selectionCount,
+                    t,
+                    actions: menuActions,
+                  }),
+                  x: nodeMenu.x,
+                  y: nodeMenu.y,
+                  t,
+                  onClose: () => setNodeMenu(null),
+                }));
+        })(),
+        h('div', { className: 'rl-thread-messages' },
+              messages.map((message, index) => h('div', {
+                key: 'msg-' + index,
+                className: 'rl-thread-message rl-thread-' + String(message.role ?? 'human'),
+              },
+              h('span', { className: 'rl-thread-role' }, String(message.role ?? 'human') === 'agent' ? t('ws.thread.agent') : t('ws.thread.human')),
+              h('p', { className: 'rl-thread-text' }, String(message.text ?? '')),
+              asArray(message.evidence).length === 0
+                ? null
+                : h('span', { className: 'rl-thread-evidence' }, t('ws.questions.evidence', { count: asArray(message.evidence).length })),
+              (() => {
+                // Agent messages carry the prompt that produced them; a human message
+                // shows the prompt of the reply that followed it.
+                let prompt = typeof message.prompt === 'string' && message.prompt !== '' ? message.prompt : '';
+                if (prompt === '' && String(message.role) !== 'agent') {
+                  for (let next = index + 1; next < messages.length; next += 1) {
+                    if (typeof messages[next]?.prompt === 'string' && messages[next].prompt !== '') { prompt = messages[next].prompt; break; }
+                  }
+                }
+                if (prompt === '') return null;
+                return [
+                  h('button', {
+                    key: 'prompt-' + index,
+                    type: 'button',
+                    className: 'rl-thread-debug-btn',
+                    title: t('ws.thread.debugPrompt'),
+                    'data-testid': 'thread-prompt-' + index,
+                    onClick: () => setPromptIndex(promptIndex === index ? null : index),
+                  }, '⌥'),
+                  promptIndex === index
+                    ? h('pre', { key: 'prompt-body-' + index, className: 'rl-thread-prompt', 'data-testid': 'thread-prompt-body-' + index }, prompt)
+                    : null,
+                ];
+              })(),
+              ))),
+        active !== null && asArray(active.messages).length > 0 && asArray(active.messages)[asArray(active.messages).length - 1].role === 'human'
+          ? h('p', { className: 'rl-thread-waiting' }, t('ws.thread.waiting'))
+          : null,
+        active !== null && firstString(active.answerError) !== ''
+          ? h('p', { className: 'rl-error-text', role: 'alert' }, t('ws.thread.failed') + ': ' + String(active.answerError).slice(0, 200))
+          : null,
+        error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, error),
+        h('div', { className: 'rl-thread-compose' },
+          h('textarea', {
+            className: 'rl-thread-input',
+            value: draft,
+            rows: 3,
+            placeholder: t('ws.thread.placeholder'),
+            'aria-label': t('ws.thread.placeholder'),
+            onInput: (event) => setDraft(event.target.value),
+            onChange: (event) => setDraft(event.target.value),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter' && (event.metaKey === true || event.ctrlKey === true)) {
+                event.preventDefault();
+                void send();
+              }
+            },
+          }),
+          h('div', { className: 'rl-thread-actions' },
+            h('span', { className: 'rl-thread-hint' }, t('ws.thread.sendHint')),
+            h('span', { className: 'rl-thread-preview-wrap' },
+              h(LabButton, { label: t('ws.thread.preview') + ' ▾', variant: 'ghost', testId: 'thread-preview', onClick: () => setPreviewMenu(!previewMenu) }),
+              previewMenu
+                ? h('div', { className: 'rl-thread-preview-menu' },
+                    h('button', { type: 'button', className: 'rl-thread-preview-item', 'data-testid': 'thread-preview-open', onClick: () => { void openPreview(); } }, t('ws.thread.previewOpen')))
+                : null),
+            h(LabButton, { label: t('ws.thread.send'), variant: 'primary', disabled: busy === true, testId: 'thread-send', onClick: () => { void send(); } }))),
+        preview === null ? null : h('div', { className: 'rl-thread-preview-panel', 'data-testid': 'thread-preview-panel' },
+          h('div', { className: 'rl-thread-preview-head' }, t('ws.thread.previewTitle')),
+          preview.system === '' ? null : h('details', { className: 'rl-thread-preview-system' },
+            h('summary', null, t('ws.thread.previewSystem')),
+            h('pre', { className: 'rl-thread-prompt' }, preview.system)),
+          preview.loading
+            ? h('p', { className: 'rl-hint' }, t('ws.thread.previewLoading'))
+            : h('textarea', {
+                className: 'rl-thread-preview-text',
+                rows: 8,
+                value: preview.text,
+                'aria-label': t('ws.thread.previewTitle'),
+                onInput: (event) => setPreview((previous) => (previous === null ? previous : { ...previous, text: event.target.value })),
+                onChange: (event) => setPreview((previous) => (previous === null ? previous : { ...previous, text: event.target.value })),
+              }),
+          h('div', { className: 'rl-thread-preview-actions' },
+            h(LabButton, { label: t('ws.thread.send'), variant: 'primary', disabled: busy === true || preview.loading === true, testId: 'thread-preview-send', onClick: () => { void send(preview.text); } }),
+            h(LabButton, { label: t('ws.thread.previewCancel'), variant: 'ghost', onClick: () => setPreview(null) }))),
+      ));
+    }
+
+    /**
+     * Questions window: the asynchronous channel to the expert agents. Open questions
+     * wait at the top; answered ones show the answer and its evidence count.
+     */
+    function QuestionsWindow({ geometry, zIndex, open, questions, t, onPick, onResolve, onOpen, onGeometry, onRaise, onClose }) {
+      if (open !== true) return null;
+      const [view, setView] = React.useState('all');
+      const [pendingResolve, setPendingResolve] = React.useState(null);
+      const all = asArray(questions ?? []);
+      const rows = view === 'all' ? all : all.filter((row) => (row.kind ?? 'question') === view);
+      const statusOrder = { open: 0, answered: 1, resolved: 2 };
+      const sorted = rows.slice().sort((a, b) => (statusOrder[a.status] ?? 3) - (statusOrder[b.status] ?? 3));
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 360, y: 130, w: 420, h: 460 },
+        zIndex,
+        title: t('ws.questions.title'),
+        meta: String(sorted.filter((row) => row.status === 'open').length) + ' / ' + String(sorted.length),
+        t,
+        testId: 'questions-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
+      }, h(
+        'div',
+        { className: 'rl-questions-body' },
+        h('div', { className: 'rl-questions-tabs' },
+          h(LabButton, { label: t('ws.questions.tab.all'), variant: view === 'all' ? 'primary' : 'ghost', onClick: () => setView('all') }),
+          h(LabButton, { label: t('ws.questions.tab.question'), variant: view === 'question' ? 'primary' : 'ghost', onClick: () => setView('question') }),
+          h(LabButton, { label: t('ws.questions.tab.idea'), variant: view === 'idea' ? 'primary' : 'ghost', onClick: () => setView('idea') })),
+        sorted.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.questions.empty')) : null,
+        sorted.map((row) => {
+          const anchors = asArray(asObject(row.anchors).nodes);
+          const answer = asObject(row.answer);
+          return h('div', { key: 'q-' + row.id, className: 'rl-question-row' },
+            h('div', { className: 'rl-question-head' },
+              h('span', { className: 'rl-chip rl-chip-mono' }, t('ws.questions.status.' + (row.status ?? 'open'))),
+              h('span', { className: 'rl-question-id' }, row.id),
+              anchors.length === 0 ? null : h('button', {
+                type: 'button',
+                className: 'rl-link-btn',
+                onClick: () => onPick(anchors),
+              }, t('ws.questions.anchors', { count: anchors.length })),
+              typeof onOpen === 'function' ? h('button', {
+                type: 'button',
+                className: 'rl-link-btn',
+                onClick: () => onOpen(row),
+              }, t('ws.questions.openThread')) : null),
+            h('p', { className: 'rl-question-text' }, row.text),
+            answer.text === undefined || answer.text === ''
+              ? null
+              : h('div', { className: 'rl-question-answer' },
+                  h('p', { className: 'rl-question-answer-text' }, answer.text),
+                  h('span', { className: 'rl-question-evidence' }, t('ws.questions.evidence', { count: asArray(answer.evidence).length }))),
+            row.status === 'answered'
+              ? (pendingResolve === row.id
+                ? h('span', { className: 'rl-row-confirm' },
+                    h('span', { className: 'rl-row-confirm-text' }, t('ws.confirm.resolveInline')),
+                    h('button', { type: 'button', className: 'rl-row-confirm-danger', onClick: () => { setPendingResolve(null); onResolve(row); } }, t('ws.confirm.resolve')),
+                    h('button', { type: 'button', className: 'rl-row-confirm-cancel', onClick: () => setPendingResolve(null) }, t('ws.confirm.cancel')))
+                : h('button', { type: 'button', className: 'rl-link-btn', onClick: () => setPendingResolve(row.id) }, t('ws.questions.resolve')))
+              : null,
+          );
+        }),
+      ));
+    }
+
+    /**
+     * Attention banner: what changed while the operator was away, in three tiers.
+     * The cursor lives in localStorage per project; "全部已读" advances it.
+     */
+    function AttentionBanner({ counts, onOpen, onDismiss, t }) {
+      if (counts === null || counts === undefined || !(Number(counts.total) > 0)) return null;
+      return h(
+        'div',
+        { className: 'rl-attention-banner', 'data-testid': 'attention-banner', role: 'status' },
+        h('span', { className: 'rl-attention-title' }, t('ws.attention.title', { count: counts.total })),
+        counts.interrupt > 0 ? h('span', { className: 'rl-attention-tier rl-attention-interrupt' }, t('ws.attention.interrupt', { count: counts.interrupt })) : null,
+        counts.summary > 0 ? h('span', { className: 'rl-attention-tier rl-attention-summary' }, t('ws.attention.summary', { count: counts.summary })) : null,
+        counts.fold > 0 ? h('span', { className: 'rl-attention-tier' }, t('ws.attention.fold', { count: counts.fold })) : null,
+        h('span', { className: 'rl-attention-actions' },
+          h(LabButton, { label: t('ws.attention.open'), variant: 'ghost', onClick: onOpen }),
+          h(LabButton, { label: t('ws.attention.dismiss'), variant: 'ghost', onClick: onDismiss })),
+      );
+    }
+
+    /**
+     * Command palette (⌘K): one input over the project's records. The canvas search
+     * box stays for "where is this node on screen"; the palette is for "where is the
+     * thing I remember".
+     */
+    function CommandPalette({ open, projectId, t, onClose, onPick }) {
+      const [query, setQuery] = React.useState('');
+      const [state, setState] = React.useState({ phase: 'idle', rows: [], total: 0, error: '' });
+      const [index, setIndex] = React.useState(0);
+      const inputRef = React.useRef(null);
+      React.useEffect(() => {
+        if (open !== true) return undefined;
+        setQuery('');
+        setState({ phase: 'idle', rows: [], total: 0, error: '' });
+        setIndex(0);
+        const timer = setTimeout(() => { try { inputRef.current?.focus?.(); } catch { /* ignore */ } }, 20);
+        return () => clearTimeout(timer);
+      }, [open]);
+      React.useEffect(() => {
+        if (open !== true) return undefined;
+        const text = query.trim();
+        if (text === '') { setState({ phase: 'idle', rows: [], total: 0, error: '' }); return undefined; }
+        const controller = new AbortController();
+        const timer = setTimeout(async () => {
+          try {
+            const data = await api.fetchSearch(projectId, text, controller.signal, t);
+            setState({ phase: 'ready', rows: asArray(asObject(data).results), total: Number(asObject(data).total) || 0, error: '' });
+            setIndex(0);
+          } catch (error) {
+            if (isAbortError(error)) return;
+            setState({ phase: 'error', rows: [], total: 0, error: describeError(error, t) });
+          }
+        }, 180);
+        return () => { clearTimeout(timer); controller.abort(); };
+      }, [open, projectId, query, t]);
+      if (open !== true) return null;
+      const rows = state.rows;
+      const pick = (row) => { if (row) { onPick(row); onClose(); } };
+      return h(
+        'div',
+        {
+          className: 'rl-overlay-layer rl-overlay-layer-top rl-overlay-layer-palette',
+          'data-testid': 'command-palette',
+          style: { zIndex: 99999 },
+        },
+        h(
+          'div',
+          { className: 'rl-modal rl-palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('ws.search.title') },
+          h('div', { className: 'rl-palette-head' },
+            h('input', {
+              ref: inputRef,
+              className: 'rl-palette-input',
+              value: query,
+              placeholder: t('ws.search.placeholder'),
+              'aria-label': t('ws.search.placeholder'),
+              onInput: (event) => setQuery(event.target.value),
+              onChange: (event) => setQuery(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+                if (event.key === 'ArrowDown') { event.preventDefault(); setIndex((value) => Math.min(rows.length - 1, value + 1)); return; }
+                if (event.key === 'ArrowUp') { event.preventDefault(); setIndex((value) => Math.max(0, value - 1)); return; }
+                if (event.key === 'Enter') { event.preventDefault(); pick(rows[index]); }
+              },
+            }),
+            h(LabButton, { label: '✕', variant: 'ghost', title: t('ws.window.close'), onClick: onClose })),
+          state.error === '' ? null : h('p', { className: 'rl-error-text', role: 'alert' }, state.error),
+          state.phase === 'ready' && rows.length === 0 ? h('p', { className: 'rl-hint' }, t('ws.search.empty')) : null,
+          rows.length === 0 ? null : h(
+            'div',
+            { className: 'rl-palette-list', role: 'listbox' },
+            rows.map((row, rowIndex) => h('button', {
+              key: 'palette-' + row.id + '-' + rowIndex,
+              type: 'button',
+              role: 'option',
+              'aria-selected': rowIndex === index,
+              className: 'rl-palette-row' + (rowIndex === index ? ' rl-palette-row-active' : ''),
+              onMouseEnter: () => setIndex(rowIndex),
+              onClick: () => pick(row),
+            },
+            h('span', { className: 'rl-palette-kind' }, row.kind),
+            h('span', { className: 'rl-palette-title' }, row.title || row.id),
+            h('span', { className: 'rl-palette-id' }, row.id),
+            h('span', { className: 'rl-palette-snippet' }, row.snippet ?? ''),
+            )),
+          ),
+          h('div', { className: 'rl-palette-foot' }, t('ws.search.hint')),
+        ),
+      );
+    }
+
+    /**
+     * Collections (clusters) window: the index above the DAG. Picking one selects
+     * its member nodes; counts show how much each cluster covers.
+     */
+    function CollectionsWindow({ geometry, zIndex, open, collections, t, onPick, onDelete, onGeometry, onRaise, onClose }) {
+      if (open !== true) return null;
+      const [pendingDelete, setPendingDelete] = React.useState(null);
+      const rows = asArray(collections ?? []);
+      return h(FloatWindow, {
+        geometry: geometry ?? { x: 320, y: 110, w: 340, h: 420 },
+        zIndex,
+        title: t('ws.collections.title'),
+        meta: String(rows.length),
+        t,
+        testId: 'collections-window',
+        onGeometry,
+        onClose,
+        onFocus: () => { if (typeof onRaise === "function") onRaise(); },
+      }, h(
+        'div',
+        { className: 'rl-collections-body' },
+        open !== true ? null : (rows.length === 0
+          ? h('p', { className: 'rl-hint' }, t('ws.collections.empty'))
+          : rows.map((row) => (pendingDelete === row.id
+            ? h('div', { key: 'col-' + row.id, className: 'rl-collection-row rl-row-confirm' },
+                h('span', { className: 'rl-row-confirm-text' }, t('ws.confirm.deleteCollectionInline', { name: row.name })),
+                h('button', {
+                  type: 'button',
+                  className: 'rl-row-confirm-danger',
+                  onClick: () => { setPendingDelete(null); onDelete(row); },
+                }, t('ws.confirm.delete')),
+                h('button', {
+                  type: 'button',
+                  className: 'rl-row-confirm-cancel',
+                  onClick: () => setPendingDelete(null),
+                }, t('ws.confirm.cancel')))
+            : h('div', { key: 'col-' + row.id, className: 'rl-collection-row' },
+                h('button', {
+                  type: 'button',
+                  className: 'rl-collection-name',
+                  title: row.name,
+                  onClick: () => onPick(row),
+                }, row.name),
+                h('span', { className: 'rl-collection-count' }, String(row.nodeCount ?? row.memberCount ?? 0)),
+                h('button', {
+                  type: 'button',
+                  className: 'rl-node-window-btn',
+                  title: t('ws.collections.delete'),
+                  onClick: () => setPendingDelete(row.id),
+                }, '✕'))))),
+      ));
     }
 
     /** Top bar: project identity, repo chip, resources, running count, mode, runs and Step. */
@@ -16912,6 +24366,8 @@ window.__ModuleLoader__.load({
       onPush,
       onOpenClusterConfig,
       onOpenCluster,
+      onOpenFormal,
+      onOpenMining,
       runs,
       copilotOpen,
       onToggleCopilot,
@@ -17035,6 +24491,18 @@ window.__ModuleLoader__.load({
                       role: 'menuitem',
                       onClick: () => { onCloseProjectMenu(); onOpenClusterConfig(); },
                     }, t('ws.projectMenu.clusterConfig')),
+                    h('button', {
+                      type: 'button',
+                      className: 'rl-menu-item',
+                      role: 'menuitem',
+                      onClick: () => { onCloseProjectMenu(); if (typeof onOpenFormal === 'function') onOpenFormal(); },
+                    }, t('ws.projectMenu.formal')),
+                    h('button', {
+                      type: 'button',
+                      className: 'rl-menu-item',
+                      role: 'menuitem',
+                      onClick: () => { onCloseProjectMenu(); if (typeof onOpenMining === 'function') onOpenMining(); },
+                    }, t('ws.projectMenu.library')),
                     h('button', {
                       type: 'button',
                       className: 'rl-menu-item',
@@ -17603,7 +25071,11 @@ window.__ModuleLoader__.load({
       const pad = 240;
       const visible = visibleDagItems(scene, { zoom, pan }, size, pad);
       const selectedId = options.selectedId;
+      const selectedIds = options.selectedIds instanceof Set && options.selectedIds.size > 0
+        ? options.selectedIds
+        : (selectedId !== null && selectedId !== undefined ? new Set([selectedId]) : null);
       const hoverId = options.hoverId;
+      const favoriteIds = options.favoriteIds instanceof Set ? options.favoriteIds : null;
       const highlightIds = Array.isArray(options.highlightIds)
         ? new Set(options.highlightIds)
         : (options.highlightId ? new Set([options.highlightId]) : null);
@@ -17649,10 +25121,17 @@ window.__ModuleLoader__.load({
         ctx.restore();
       }
 
-      // Nodes.
-      const dimmed = selectedId !== null;
-      for (const item of visible.items) {
-        const isSelected = item.id === selectedId;
+      // Nodes. A card being dragged in layout mode is painted at its transient
+      // position, so the move is visible before the pin is committed.
+      const dimmed = selectedIds !== null;
+      const dragPositions = options?.dragPositions ?? null;
+      for (let item of visible.items) {
+        const moved = dragPositions !== null ? dragPositions.get(item.id) : undefined;
+        if (moved !== undefined) {
+          // Copy, never mutate: the scene is shared with hit-testing and the minimap.
+          item = { ...item, x: moved.x, y: moved.y };
+        }
+        const isSelected = selectedIds !== null && selectedIds.has(item.id);
         const isHover = item.id === hoverId;
         const isRelated = !dimmed || isSelected || (related !== null && related.has(item.id));
         ctx.globalAlpha = isRelated ? 1 : 0.28;
@@ -17667,6 +25146,16 @@ window.__ModuleLoader__.load({
         ctx.lineWidth = Math.max((isSelected ? 2 : 1) / zoom, 0.75);
         roundRectPath(ctx, item.x, item.y, item.w, item.h, 8);
         ctx.stroke();
+        if (favoriteIds !== null && favoriteIds.has(item.id)) {
+          // Favorites: a small filled star at the card's top-right corner, visible at
+          // any zoom because it is drawn in world space with a zoom-scaled radius.
+          ctx.save();
+          ctx.fillStyle = theme.accent;
+          ctx.beginPath();
+          ctx.arc(item.x + item.w - 12, item.y + 12, Math.max(4 / zoom, 3), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
         if (highlightIds !== null && highlightIds.has(item.id)) {
           // Search result ring: drawn outside the card so it survives the
           // selected/hover styles and is visible at any zoom.
@@ -17694,6 +25183,25 @@ window.__ModuleLoader__.load({
       }
       ctx.globalAlpha = 1;
       ctx.restore();
+
+      // Marquee: drawn in screen space, above the graph, so it reads like a rubber
+      // band even at extreme zoom levels.
+      const marquee = options.marquee;
+      if (marquee !== null && marquee !== undefined) {
+        const x = Math.min(marquee.x1, marquee.x2);
+        const y = Math.min(marquee.y1, marquee.y2);
+        const w = Math.abs(marquee.x2 - marquee.x1);
+        const h = Math.abs(marquee.y2 - marquee.y1);
+        ctx.save();
+        ctx.fillStyle = theme.alphaFill ?? 'rgba(64, 128, 255, 0.12)';
+        ctx.strokeStyle = theme.accent;
+        ctx.lineWidth = 1;
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([4, 3]);
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeRect(x, y, w, h);
+        ctx.restore();
+      }
+      if (typeof options.paintMinimap === 'function') options.paintMinimap(size, view);
       return { items: visible.items.length, edges: edgeCount, labels: detail };
     }
     // #endregion dag-canvas-scene
@@ -17730,7 +25238,7 @@ window.__ModuleLoader__.load({
         .map((row) => row.id);
     }
 
-    function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, gpuJobCount = 0, showGpuJobs = false, onToggleGpuJobs, gpuJobStatsByParent = null, active = true, t }) {
+    function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, canvasTool, onCanvasToolChange, onSelectionAction, onOpenQuery, onOpenSelection, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, onViewChange, rail, railOpen, onToggleRail, gpuJobCount = 0, showGpuJobs = false, onToggleGpuJobs, gpuJobStatsByParent = null, active = true, t }) {
       const hostRef = React.useRef(null);
       const canvasRef = React.useRef(null);
       const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -17751,6 +25259,8 @@ window.__ModuleLoader__.load({
           frameRef.current = 0;
         }
       }, []);
+      const [hoverId, setHoverId] = React.useState(null);
+      const [dragKind, setDragKind] = React.useState(null);
       // Node search: '#' jumps here, Enter selects + centers, the painter draws a
       // dashed ring around the hit so a large DAG is navigable without scrolling.
       const searchRef = React.useRef(null);
@@ -17817,6 +25327,11 @@ window.__ModuleLoader__.load({
         const size = sizeRef.current;
         const view = viewRef.current;
         if (size.width <= 0 || size.height <= 0) return;
+        const nowEmit = Date.now();
+        if (nowEmit - viewEmitRef.current > 100 && typeof onViewChange === 'function') {
+          viewEmitRef.current = nowEmit;
+          onViewChange({ zoom: view.zoom, pan: { x: view.pan.x, y: view.pan.y }, width: size.width, height: size.height });
+        }
         const dpr = view.dpr;
         const wantW = Math.max(1, Math.round(size.width * dpr));
         const wantH = Math.max(1, Math.round(size.height * dpr));
@@ -17825,6 +25340,11 @@ window.__ModuleLoader__.load({
         paintDag(ctx, sceneRef.current ?? { count: 0, items: [], sortedByX: [], segments: [], neighbours: new Map() }, view, size, {
           theme: dagTheme(),
           selectedId,
+          selectedIds: selection instanceof Set ? selection : new Set(selection ?? []),
+          favoriteIds,
+          marquee: marqueeRef.current,
+          dragPositions: view.dragPositions ?? null,
+          paintMinimap,
           hoverId: view.hoverId,
           highlightIds: searchMatches.length > 0 ? searchMatches : (searchHitId !== null ? [searchHitId] : []),
           related,
@@ -18029,6 +25549,14 @@ window.__ModuleLoader__.load({
           if (typeof event.preventDefault === 'function') event.preventDefault();
           const rect = host.getBoundingClientRect();
           const view = viewRef.current;
+          // Trackpads send wheel events for two-finger scrolls, so a plain wheel pans
+          // and ctrl/meta + wheel (pinch) zooms. The zoom buttons stay for mouse users.
+          const zooming = event.ctrlKey === true || event.metaKey === true;
+          if (!zooming) {
+            view.pan = { x: view.pan.x - (event.deltaX ?? 0), y: view.pan.y - (event.deltaY ?? 0) };
+            schedule();
+            return;
+          }
           const pointerX = (event.clientX ?? 0) - rect.left;
           const pointerY = (event.clientY ?? 0) - rect.top;
           const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.zoom * Math.exp(-(event.deltaY ?? 0) * 0.0015)));
@@ -18066,19 +25594,237 @@ window.__ModuleLoader__.load({
         };
       };
 
+      // Space-drag and middle-drag pan; a plain left drag is a marquee. This is the
+      // PowerPoint/Figma convention and the only way a distant multi-node selection
+      // can be made without losing what was already picked.
+      const minimapRef = React.useRef(null);
+      const minimapCacheRef = React.useRef({ scene: null, canvas: null, bounds: null });
+      const spaceRef = React.useRef(false);
+      const viewEmitRef = React.useRef(0);
+      const tool = canvasTool === 'normal' || canvasTool === 'select' || canvasTool === 'pan'
+        ? canvasTool
+        : (panMode === true ? 'pan' : 'select');
+      const panModeRef = React.useRef(false);
+      panModeRef.current = tool === 'pan';
+      const marqueeRef = React.useRef(null);
+      const selectionOf = () => (selection instanceof Set ? selection : new Set(selection ?? []));
+      // A pointerdown/up pair already decided the selection; the synthetic click that
+      // follows must not toggle it a second time (cmd-click would cancel itself).
+      const suppressClickRef = React.useRef(false);
+      React.useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const down = (event) => { if (event.code === 'Space' || event.key === ' ') spaceRef.current = true; };
+        const up = (event) => { if (event.code === 'Space' || event.key === ' ') spaceRef.current = false; };
+        window.addEventListener('keydown', down);
+        window.addEventListener('keyup', up);
+        return () => {
+          window.removeEventListener('keydown', down);
+          window.removeEventListener('keyup', up);
+          spaceRef.current = false;
+        };
+      }, []);
+
+      /**
+       * The single policy for clicking a card.
+       *
+       * A plain click never removes anything: it adds the card to the selection (or
+       * keeps the set when it is already there) and focuses it. Removing is explicit —
+       * Alt+click, the tray row's ✕, or 清空 in the context menu — because the operator
+       * builds a selection across many clicks and one stray click must not destroy it.
+       */
+      const applyCardClick = (hit, event) => {
+        if (hit === null) return;
+        const current = selectionOf();
+        const next = new Set(current);
+        const additive = event?.shiftKey === true;
+        const toggle = event?.metaKey === true || event?.ctrlKey === true;
+        const subtractive = event?.altKey === true;
+        if (subtractive) {
+          next.delete(hit.id);
+          selectIds(next, next.has(hit.id) ? hit.id : (next.size > 0 ? [...next][0] : null));
+          return;
+        }
+        if (toggle && current.has(hit.id)) {
+          next.delete(hit.id);
+          selectIds(next, next.size > 0 ? [...next][0] : null);
+          return;
+        }
+        next.add(hit.id);
+        selectIds(next, hit.id);
+        void additive;
+      };
+
+      const selectIds = (ids, anchorId) => {
+        if (typeof onSelectionChange === 'function') { onSelectionChange(ids, anchorId === undefined ? null : anchorId); return; }
+        // Legacy single-selection callers (and probes) only pass onSelect.
+        if (typeof onSelect === 'function') {
+          const first = ids instanceof Set ? [...ids][0] : undefined;
+          onSelect(anchorId === undefined || anchorId === null ? (ids.size === 1 ? first : null) : anchorId);
+        }
+      };
+
+      /** Nodes whose card intersects a world-space rectangle. */
+      const itemsInRect = (rect) => {
+        const scene = sceneRef.current;
+        const out = [];
+        if (scene === null) return out;
+        const minX = Math.min(rect.x1, rect.x2);
+        const maxX = Math.max(rect.x1, rect.x2);
+        const minY = Math.min(rect.y1, rect.y2);
+        const maxY = Math.max(rect.y1, rect.y2);
+        for (const item of scene.sortedByX) {
+          if (item.x > maxX) break;
+          if (item.x + item.w < minX) continue;
+          if (item.y > maxY || item.y + item.h < minY) continue;
+          out.push(item.id);
+        }
+        return out;
+      };
+
       const onPointerDown = (event) => {
-        if (event?.button !== 0) return;
-        dragRef.current = { startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+        const button = event?.button ?? 0;
+        const touch = event?.pointerType === 'touch';
+        // Panning is always available without leaving the select tool: middle-drag,
+        // space+drag, right-drag, or one-finger touch drag. The 平移 tool makes a plain
+        // left drag pan as well, for trackpads and tablets.
+        const panning = button === 1
+          || button === 2
+          || touch
+          || (button === 0 && (spaceRef.current || tool === 'pan'));
+        if (button !== 0 && button !== 1 && button !== 2) return;
         movedRef.current = 0;
-        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch (error) { reportClientFault('canvas.dragCapture', error); }
+        const hitAtDown = button === 0 ? hitTestDag(sceneRef.current, worldPointOf(event)) : null;
+
+        // 普通: one node at a time. Click a card to select just it; a drag on blank
+        // space pans; a drag on a card moves that card.
+        if (button === 0 && !panning && tool === 'normal' && selectionLocked !== true) {
+          if (hitAtDown !== null) {
+            const world = worldPointOf(event);
+            const starts = new Map([[hitAtDown.id, { x: hitAtDown.x, y: hitAtDown.y }]]);
+            dragRef.current = {
+              mode: 'node',
+              ids: [hitAtDown.id],
+              starts,
+              grabX: world.x - hitAtDown.x,
+              grabY: world.y - hitAtDown.y,
+              startWorld: world,
+              startX: event.clientX ?? 0,
+              startY: event.clientY ?? 0,
+              single: true,
+            };
+            viewRef.current.dragPositions = new Map(starts);
+            setDragKind('node');
+            try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+            schedule();
+            return;
+          }
+          dragRef.current = {
+            mode: 'pan',
+            blank: true,
+            startX: event.clientX ?? 0,
+            startY: event.clientY ?? 0,
+            panX: viewRef.current.pan.x,
+            panY: viewRef.current.pan.y,
+          };
+          setDragKind('pan');
+          try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+          schedule();
+          return;
+        }
+
+        // 选择: dragging a SELECTED card moves the whole selection; blank space starts
+        // a marquee, and an unselected card also starts a marquee so it can be added.
+        if (button === 0 && spaceRef.current !== true && tool === 'select') {
+          const hit = hitTestDag(sceneRef.current, worldPointOf(event));
+          const selected = hit !== null && (selection instanceof Set ? selection.has(hit.id) : selectionOf().has(hit.id));
+          if (hit !== null && selected) {
+            const world = worldPointOf(event);
+            // The whole selection moves together: one delta, every selected card.
+            const scene = sceneRef.current;
+            const ids = selection instanceof Set ? selection : selectionOf();
+            const starts = new Map();
+            for (const id of ids) {
+              const item = scene.byId?.get(id);
+              if (item !== undefined) starts.set(id, { x: item.x, y: item.y });
+            }
+            if (!starts.has(hit.id)) starts.set(hit.id, { x: hit.x, y: hit.y });
+            dragRef.current = {
+              mode: 'node',
+              ids: [...starts.keys()],
+              starts,
+              grabX: world.x - hit.x,
+              grabY: world.y - hit.y,
+              startWorld: world,
+              startX: event.clientX ?? 0,
+              startY: event.clientY ?? 0,
+            };
+            viewRef.current.dragPositions = new Map(starts);
+            setDragKind('node');
+            try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+            schedule();
+            return;
+          }
+        }
+        if (panning) {
+          dragRef.current = { mode: 'pan', startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+        setDragKind('pan');
+        } else {
+          // Locked selection still allows panning/browsing but never changes the set.
+          if (selectionLocked === true) {
+            dragRef.current = { mode: 'pan', startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+            setDragKind('pan');
+          } else {
+            dragRef.current = {
+              mode: 'marquee',
+              startX: event.clientX ?? 0,
+              startY: event.clientY ?? 0,
+              additive: event.shiftKey === true,
+              subtractive: event.altKey === true,
+              base: selectionOf(),
+            };
+            marqueeRef.current = { x1: event.clientX ?? 0, y1: event.clientY ?? 0, x2: event.clientX ?? 0, y2: event.clientY ?? 0 };
+            setDragKind('marquee');
+          }
+        }
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        schedule();
       };
       const onPointerMove = (event) => {
         const drag = dragRef.current;
-        if (drag !== null) {
+        if (drag !== null && drag.mode === 'pan') {
           const dx = (event.clientX ?? 0) - drag.startX;
           const dy = (event.clientY ?? 0) - drag.startY;
           movedRef.current = Math.max(movedRef.current, Math.abs(dx) + Math.abs(dy));
           viewRef.current.pan = { x: drag.panX + dx, y: drag.panY + dy };
+          schedule();
+          return;
+        }
+        if (drag !== null && drag.mode === 'node') {
+          const world = worldPointOf(event);
+          const dx = world.x - drag.startWorld.x;
+          const dy = world.y - drag.startWorld.y;
+          const next = new Map();
+          for (const [id, start] of drag.starts) next.set(id, { x: start.x + dx, y: start.y + dy });
+          viewRef.current.dragPositions = next;
+          movedRef.current = Math.max(
+            movedRef.current,
+            Math.abs((event.clientX ?? 0) - drag.startX) + Math.abs((event.clientY ?? 0) - drag.startY),
+          );
+          schedule();
+          return;
+        }
+        if (drag !== null && drag.mode === 'marquee') {
+          const rect = hostRef.current ? hostRef.current.getBoundingClientRect() : { left: 0, top: 0 };
+          movedRef.current = Math.max(
+            movedRef.current,
+            Math.abs((event.clientX ?? 0) - drag.startX) + Math.abs((event.clientY ?? 0) - drag.startY),
+          );
+          marqueeRef.current = {
+            x1: drag.startX - rect.left,
+            y1: drag.startY - rect.top,
+            x2: (event.clientX ?? 0) - rect.left,
+            y2: (event.clientY ?? 0) - rect.top,
+          };
           schedule();
           return;
         }
@@ -18090,16 +25836,87 @@ window.__ModuleLoader__.load({
         }
       };
       const endDrag = (event) => {
-        if (dragRef.current === null) return;
+        const drag = dragRef.current;
+        if (drag === null) return;
         dragRef.current = null;
+        setDragKind(null);
         try {
           if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-        } catch (error) { reportClientFault('canvas.dragRelease', error); }
+        } catch { /* ignore */ }
+        if (drag.mode === 'node') {
+          const positions = viewRef.current.dragPositions;
+          const moved = movedRef.current;
+          viewRef.current.dragPositions = null;
+          if (drag.single === true) {
+            // 普通: a click selects exactly this node; a drag moves it and selects it.
+            selectIds(new Set([drag.ids[0]]), drag.ids[0]);
+            suppressClickRef.current = true;
+          }
+          // A plain click on a selected card must not pin it (and must not create a
+          // view): only an actual drag writes coordinates.
+          if (moved > 3 && positions instanceof Map && typeof onPinNodes === 'function') {
+            onPinNodes([...positions.entries()].map(([id, point]) => ({ id, x: point.x, y: point.y })));
+          }
+          schedule();
+          return;
+        }
+        if (drag.mode === 'pan' && drag.blank === true && movedRef.current <= 4) {
+          // 普通: clicking empty space clears the single selection (the one place a
+          // click is allowed to clear; 选择 mode never clears).
+          selectIds(new Set(), null);
+          suppressClickRef.current = true;
+          schedule();
+          return;
+        }
+        if (drag.mode !== 'marquee') { marqueeRef.current = null; schedule(); return; }
+        const rect = marqueeRef.current;
+        marqueeRef.current = null;
+        if (movedRef.current > 6 && rect !== null) {
+          const view = viewRef.current;
+          const host = hostRef.current;
+          const box = host ? host.getBoundingClientRect() : { left: 0, top: 0 };
+          const toWorld = (sx, sy) => ({
+            x: (sx - box.left - view.pan.x) / view.zoom,
+            y: (sy - box.top - view.pan.y) / view.zoom,
+          });
+          const a = toWorld(rect.x1 + box.left, rect.y1 + box.top);
+          const b = toWorld(rect.x2 + box.left, rect.y2 + box.top);
+          const hits = itemsInRect({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+          // A marquee that caught nothing is a miss, not a command to clear: the
+          // operator often starts the drag a few pixels off the target.
+          if (hits.length === 0) { suppressClickRef.current = true; schedule(); return; }
+          const next = new Set(drag.base);
+          if (drag.subtractive) { for (const id of hits) next.delete(id); }
+          else if (drag.additive) { for (const id of hits) next.add(id); }
+          else { next.clear(); for (const id of hits) next.add(id); }
+          selectIds(next, hits[hits.length - 1]);
+          suppressClickRef.current = true;
+          schedule();
+          return;
+        }
+        // A click (no drag): add or focus the card under the cursor; a blank click
+        // changes nothing. See applyCardClick for the whole policy. A locked
+        // selection ignores clicks entirely, like it ignores marquees.
+        if (selectionLocked === true) { suppressClickRef.current = true; schedule(); return; }
+        // Screen -> world: hitTestDag works in world coordinates. Passing client
+        // coordinates made every click miss once the click path started suppressing
+        // the synthetic click that used to cover for it.
+        const hit = hitTestDag(sceneRef.current, worldPointOf(event));
+        if (hit !== null) {
+          applyCardClick(hit, event);
+          suppressClickRef.current = true;
+        }
+        schedule();
       };
       const onClick = (event) => {
-        if (movedRef.current > 4) { movedRef.current = 0; return; }
+        if (tool === 'normal') return; // endDrag owns clicks in 普通 mode
+        // Real pointer input is handled in endDrag; a bare click (keyboard, tests,
+        // synthetic) still selects, but must not run twice for the same gesture.
+        if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+        if (movedRef.current > 6) { movedRef.current = 0; return; }
+        if (selectionLocked === true) return;
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
-        onSelect(hit === null ? null : hit.id);
+        applyCardClick(hit, event); // blank click changes nothing
       };
       const onDoubleClick = (event) => {
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
@@ -18126,78 +25943,85 @@ window.__ModuleLoader__.load({
           : event?.target?.parentElement;
         if (targetEl?.closest?.('input, textarea, .rl-dag-search, .rl-dag-hud, .rl-menu, .rl-canvas-toolbar, .rl-canvas-search')) return;
         if (typeof event?.preventDefault === 'function') event.preventDefault();
+        // Right-drag pans the canvas; only a right click (no movement) opens the menu.
+        if (movedRef.current > 3) { movedRef.current = 0; return; }
         const hit = hitTestDag(sceneRef.current, worldPointOf(event));
         const id = hit === null ? null : hit.id;
       if (id !== null) onSelect(id);
       const rect = hostRef.current ? hostRef.current.getBoundingClientRect() : { left: 0, top: 0 };
-      setMenu({
-        nodeId: id,
-        x: Math.max(0, Math.round((event.clientX ?? 0) - rect.left)),
-        y: Math.max(0, Math.round((event.clientY ?? 0) - rect.top)),
-      });
+      const itemCount = menuItemsFor(id).length;
+      const viewWidth = rect.width || hostRef.current?.clientWidth || 0;
+      const viewHeight = rect.height || hostRef.current?.clientHeight || 0;
+      const position = clampMenuPosition(
+        (event.clientX ?? 0) - rect.left,
+        (event.clientY ?? 0) - rect.top,
+        220,
+        Math.min(480, 16 + itemCount * 29),
+        viewWidth,
+        viewHeight,
+      );
+      setMenu({ nodeId: id, x: Math.round(position.x), y: Math.round(position.y) });
       };
 
+      const selectionCount = (selection instanceof Set ? selection : new Set(selection ?? [])).size;
+      const selectionAction = (action, nodeId = null) => {
+        if (typeof onSelectionAction === 'function') onSelectionAction(action, nodeId);
+      };
       const menuItemsFor = (nodeId) => {
         if (nodeId === null) {
           return [
+            selectionCount === 0 ? null : { key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => selectionAction('ask') },
+            selectionCount === 0 ? null : { key: 'favorite', label: t('ws.menu.favoriteSelection'), run: () => selectionAction('favorite') },
+            selectionCount === 0 ? null : { key: 'copy', label: t('ws.menu.copySelection'), run: () => selectionAction('copy') },
+            selectionCount === 0 ? null : { key: 'tag', label: t('ws.menu.batchTag'), run: () => selectionAction('tag') },
+            { key: 'query', label: t('ws.menu.querySelect'), run: () => { if (typeof onOpenQuery === 'function') onOpenQuery(); } },
+            selectionCount === 0 ? null : { key: 'collection', label: t('ws.menu.cluster'), run: () => selectionAction('collection') },
+            selectionCount === 0 ? null : { key: 'slice', label: t('ws.menu.saveView'), run: () => selectionAction('slice') },
+            selectionCount === 0 ? null : { key: 'idea', label: t('ws.menu.idea'), run: () => selectionAction('idea') },
+            { key: 'focus', label: t('ws.menu.focusSelection'), run: () => selectionAction('focus') },
+            { key: 'clear', label: t('ws.menu.clearSelection'), run: () => selectionAction('clear') },
             { key: 'fit', label: t('ws.menu.fit'), run: fit },
             { key: 'zoom-in', label: t('ws.menu.zoomIn'), run: () => zoomBy(1.2) },
             { key: 'zoom-out', label: t('ws.menu.zoomOut'), run: () => zoomBy(1 / 1.2) },
-            { key: 'clear', label: t('ws.menu.clearSelection'), run: () => onSelect(null) },
-          ];
+          ].filter(Boolean);
         }
         const node = sceneRef.current?.byId?.get(nodeId)?.node ?? null;
-        const status = node === null ? 'planned' : nodeStatusOf(node);
-        const childCount = sceneRef.current?.childCount?.get(nodeId) ?? 0;
-        const sealed = node === null ? false : nodeSealedFlagOf(node);
-        const isMerge = node === null ? false : nodeIsMergeOf(node);
-        const isGpuJob = node === null ? false : nodeIsGpuJobOf(node);
-        const currentPriority = node === null ? '' : nodePriorityClassOf(node);
-        const queued = status === 'planned' && (node?.queued === true || nodeResourceWaitOf(node) !== null);
-        const actions = nodeActionsOf({ status, childCount, sealed, isMerge, queued, isGpuJob });
-
-        const builders = {
-          child: () => ({ label: t('ws.menu.createChild'), run: () => onSuccessor(nodeId) }),
-          files: () => ({ label: t('ws.menu.files'), run: () => onOpenFiles(nodeId) }),
-          detail: () => ({ label: t('ws.menu.detail'), run: () => { if (typeof onOpenDetail === 'function') onOpenDetail(nodeId); } }),
-          trace: () => ({ label: t('ws.menu.trace'), run: () => onOpenTrace(nodeId) }),
-          native: () => ({ label: t('ws.menu.native'), run: () => onOpenNative(nodeId, 'trajectory') }),
-          start: () => ({ label: t('ws.menu.start'), run: () => onNodeAction('node.start', nodeId) }),
-          cancel: () => ({ label: t(queued ? 'ws.cancel.queue' : 'ws.menu.cancel'), run: () => onNodeAction('node.cancel', nodeId) }),
-          continue: () => ({ label: t('ws.menu.continue'), run: () => onContinue(nodeId) }),
-          merge: () => ({ label: t('ws.menu.createMerge'), run: () => { if (typeof onOpenMergeCreate === 'function') onOpenMergeCreate(nodeId); } }),
-          approve: () => ({ label: t('ws.menu.approve'), run: () => onProposalAction('approve', nodeId) }),
-          reject: () => ({ label: t('ws.menu.reject'), run: () => onProposalAction('reject', nodeId) }),
-          retry: () => ({ label: t('ws.menu.retry'), run: () => onRetryRequest(nodeId) }),
-          escalate: () => ({ label: t('ws.menu.escalate'), run: () => onEscalate(nodeId) }),
-          copy: () => ({ label: t('ws.menu.copyId'), run: () => { void copyTextToClipboard(nodeId); } }),
-          priority: () => ({
-            label: t('ws.menu.priority'),
-            children: [
-              {
-                key: 'raise',
-                label: t('ws.menu.priorityRaise'),
-                run: () => onNodeAction('node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'raise') } }),
-              },
-              {
-                key: 'lower',
-                label: t('ws.menu.priorityLower'),
-                run: () => onNodeAction('node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'lower') } }),
-              },
-              { key: 'sep', kind: 'separator' },
-              ...PRIORITY_ORDER.map((cls) => ({
-                key: 'set-' + cls,
-                label: (cls === currentPriority ? '✓ ' : '') + t('ws.menu.prioritySet', { class: t('priority.' + cls) }),
-                run: () => onNodeAction('node.priority', nodeId, { priority: { class: cls } }),
-              })),
-            ],
-          }),
-        };
-        return actions.map((id) => {
-          const build = builders[id];
-          if (typeof build !== 'function') return null;
-          return { key: id, ...build() };
-        }).filter(Boolean);
+        // The canvas and the conversation lists share one item builder, so both
+        // right-click menus offer exactly the same actions (including 建簇).
+        const augmented = node === null ? null : { ...node, childCount: sceneRef.current?.childCount?.get(nodeId) ?? 0 };
+        return nodeMenuItemsOf({
+          node: augmented,
+          nodeId,
+          favoriteIds,
+          selection: selectionOf(),
+          selectionCount,
+          t,
+          actions: {
+            successor: onSuccessor,
+            files: onOpenFiles,
+            detail: onOpenDetail,
+            trace: onOpenTrace,
+            native: (id) => onOpenNative(id, 'trajectory'),
+            nodeAction: onNodeAction,
+            continue: onContinue,
+            merge: onOpenMergeCreate,
+            proposalAction: onProposalAction,
+            retry: onRetryRequest,
+            escalate: onEscalate,
+            favorite: onToggleFavorite,
+            askNode: (id) => selectionAction('ask', id),
+            askSelection: () => selectionAction('ask'),
+            only: (id) => selectionAction('only', id),
+            add: (id) => selectionAction('add', id),
+            remove: (id) => selectionAction('remove', id),
+            cluster: () => selectionAction('cluster'),
+            saveView: () => selectionAction('slice'),
+            batchTag: () => selectionAction('tag'),
+            idea: () => selectionAction('idea'),
+            copySelection: () => selectionAction('copy'),
+            clearSelection: () => selectionAction('clear'),
+          },
+        });
       };
 
       // Flip nested levels to the left when the root menu sits in the right half.
@@ -18250,7 +26074,135 @@ window.__ModuleLoader__.load({
         }),
       );
 
+      /** Content bounds of the whole graph, cached per scene. */
+      const sceneBounds = () => {
+        const scene = sceneRef.current;
+        const cache = minimapCacheRef.current;
+        if (cache.scene === scene && cache.bounds !== null) return cache.bounds;
+        let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+        for (const item of scene?.items ?? []) {
+          minX = Math.min(minX, item.x); minY = Math.min(minY, item.y);
+          maxX = Math.max(maxX, item.x + item.w); maxY = Math.max(maxY, item.y + item.h);
+        }
+        const bounds = Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+        cache.scene = scene;
+        cache.bounds = bounds;
+        return bounds;
+      };
+
+      /**
+       * Minimap: the whole graph at a glance, with the viewport rectangle and the
+       * selected/favorite markers. Content is cached per scene; only the viewport
+       * rectangle is redrawn while panning.
+       */
+      const paintMinimap = (size, view) => {
+        const canvas = minimapRef.current;
+        if (!canvas || !(size.width > 0)) return;
+        const width = canvas.width;
+        const height = canvas.height;
+        const dpr = view.dpr || 1;
+        const ctx = canvas.getContext('2d');
+        // Headless canvases (jsdom) expose a partial context; the minimap is purely
+        // decorative, so degrade instead of throwing inside paint().
+        if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.strokeRect !== 'function') return;
+        const bounds = sceneBounds();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width / dpr, height / dpr);
+        if (bounds === null) return;
+        const cssW = width / dpr;
+        const cssH = height / dpr;
+        const pad = 4;
+        const scale = Math.min((cssW - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (cssH - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+        const ox = pad - bounds.minX * scale;
+        const oy = pad - bounds.minY * scale;
+        const cache = minimapCacheRef.current;
+        if (cache.canvas === null || cache.scene !== sceneRef.current) {
+          const off = typeof document !== 'undefined' && typeof document.createElement === 'function' ? document.createElement('canvas') : null;
+          if (off !== null) {
+            off.width = width;
+            off.height = height;
+            const octx = off.getContext('2d');
+            if (octx && typeof octx.fillRect === 'function') {
+              octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              const theme = dagTheme();
+              for (const item of sceneRef.current?.items ?? []) {
+                octx.fillStyle = item.color ?? theme.muted;
+                octx.fillRect(ox + item.x * scale, oy + item.y * scale, Math.max(1, item.w * scale), Math.max(1, item.h * scale));
+              }
+            }
+            cache.canvas = off;
+          }
+        }
+        if (cache.canvas !== null && typeof ctx.drawImage === 'function') ctx.drawImage(cache.canvas, 0, 0, cssW, cssH);
+        const theme = dagTheme();
+        // Viewport rectangle.
+        const vx = ox + (-view.pan.x / view.zoom) * scale;
+        const vy = oy + (-view.pan.y / view.zoom) * scale;
+        const vw = (size.width / view.zoom) * scale;
+        const vh = (size.height / view.zoom) * scale;
+        ctx.strokeStyle = theme.accent;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(vx, vy, vw, vh);
+        // Selected + favorite markers.
+        const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+        const favs = favoriteIds instanceof Set ? favoriteIds : new Set();
+        for (const item of sceneRef.current?.items ?? []) {
+          const isSelected = ids.has(item.id);
+          const isFav = favs.has(item.id);
+          if (!isSelected && !isFav) continue;
+          ctx.fillStyle = isSelected ? theme.accent : theme.text;
+          const px = ox + (item.x + item.w / 2) * scale;
+          const py = oy + (item.y + item.h / 2) * scale;
+          if (typeof ctx.arc !== 'function') break;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
+      // Focus the current selection: fit its bounding box, or the whole graph when
+      // the selection is empty.
+      const focusSelection = () => {
+        const scene = sceneRef.current;
+        const size = sizeRef.current;
+        const view = viewRef.current;
+        const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+        if (scene === null || ids.size === 0 || size.width <= 0 || size.height <= 0) return;
+        let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+        for (const id of ids) {
+          const item = scene.byId.get(id);
+          if (item === undefined) continue;
+          minX = Math.min(minX, item.x); minY = Math.min(minY, item.y);
+          maxX = Math.max(maxX, item.x + item.w); maxY = Math.max(maxY, item.y + item.h);
+        }
+        if (!Number.isFinite(minX)) return;
+        const pad = 80;
+        const zoom = Math.min(
+          MAX_ZOOM,
+          Math.max(MIN_ZOOM, Math.min((size.width - pad * 2) / Math.max(1, maxX - minX), (size.height - pad * 2) / Math.max(1, maxY - minY), 1.4)),
+        );
+        view.zoom = zoom;
+        view.pan = { x: size.width / 2 - ((minX + maxX) / 2) * zoom, y: size.height / 2 - ((minY + maxY) / 2) * zoom };
+        schedule();
+      };
+      const focusSeenRef = React.useRef(focusToken);
+      React.useEffect(() => {
+        if (focusToken === focusSeenRef.current) return;
+        focusSeenRef.current = focusToken;
+        focusSelection();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [focusToken]);
+
       const onKeyDown = (event) => {
+        if (event.key === '*' && typeof onToggleFavorite === 'function') {
+          const ids = selection instanceof Set ? [...selection] : [];
+          if (ids.length > 0) { event.preventDefault(); for (const id of ids) onToggleFavorite(id); return; }
+        }
+        if (event.key === 'Escape' && selectionLocked !== true) {
+          const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+          if (ids.size > 0) { event.preventDefault(); selectIds(new Set(), null); return; }
+        }
+        if (event.key === ' ' || event.code === 'Space') { event.preventDefault(); return; }
         const view = viewRef.current;
         const step = 80;
         if (event.key === 'ArrowLeft') view.pan = { ...view.pan, x: view.pan.x + step };
@@ -18272,8 +26224,58 @@ window.__ModuleLoader__.load({
 
       return h(
         'div',
-        { className: 'rl-canvas' + (dragRef.current !== null ? ' rl-canvas-dragging' : ''), ref: hostRef, onContextMenu },
+        {
+          className: 'rl-canvas'
+            + (panMode === true ? ' rl-canvas-pan' : '')
+            + (panMode !== true && hoverId !== null ? ' rl-canvas-hover' : '')
+            + (dragKind !== null ? ' rl-canvas-drag-' + dragKind : ''),
+          ref: hostRef,
+          onContextMenu,
+        },
         rail ?? null,
+        selectionBar ?? null,
+        h('canvas', {
+          className: 'rl-minimap',
+          'data-testid': 'dag-minimap',
+          ref: minimapRef,
+          width: 176 * 2,
+          height: 120 * 2,
+          style: { width: '176px', height: '120px' },
+          onPointerDown: (event) => {
+            const canvas = minimapRef.current;
+            const bounds = sceneBounds();
+            if (!canvas || bounds === null) return;
+            const rect = canvas.getBoundingClientRect();
+            const pad = 4;
+            const scale = Math.min((176 - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (120 - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+            const ox = pad - bounds.minX * scale;
+            const oy = pad - bounds.minY * scale;
+            const worldX = ((event.clientX ?? 0) - rect.left - ox) / scale;
+            const worldY = ((event.clientY ?? 0) - rect.top - oy) / scale;
+            const view = viewRef.current;
+            const size = sizeRef.current;
+            view.pan = { x: size.width / 2 - worldX * view.zoom, y: size.height / 2 - worldY * view.zoom };
+            schedule();
+            try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+          },
+          onPointerMove: (event) => {
+            if (event?.buttons !== 1) return;
+            const canvas = minimapRef.current;
+            const bounds = sceneBounds();
+            if (!canvas || bounds === null) return;
+            const rect = canvas.getBoundingClientRect();
+            const pad = 4;
+            const scale = Math.min((176 - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (120 - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+            const ox = pad - bounds.minX * scale;
+            const oy = pad - bounds.minY * scale;
+            const worldX = ((event.clientX ?? 0) - rect.left - ox) / scale;
+            const worldY = ((event.clientY ?? 0) - rect.top - oy) / scale;
+            const view = viewRef.current;
+            const size = sizeRef.current;
+            view.pan = { x: size.width / 2 - worldX * view.zoom, y: size.height / 2 - worldY * view.zoom };
+            schedule();
+          },
+        }),
         h('canvas', {
           ref: canvasRef,
           className: 'rl-dag-canvas',
@@ -18299,6 +26301,84 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'rl-canvas-toolbar' },
+          typeof onOpenPalette === 'function' ? h(LabButton, {
+            label: '⌘K',
+            variant: 'ghost',
+            title: t('ws.search.title'),
+            onClick: onOpenPalette,
+          }) : null,
+          // Canvas tool: select vs pan. Panning also works with middle/right/space, so
+          // this is a preference for trackpads and tablets, not a mode you are stuck in.
+          h('span', { className: 'rl-mode-switch', 'data-testid': 'canvas-mode' },
+            h(LabButton, {
+              label: '🖱',
+              variant: tool === 'normal' ? 'primary' : 'ghost',
+              title: t('ws.canvas.mode.normal') + '：' + t('ws.canvas.mode.normalHint'),
+              ariaLabel: t('ws.canvas.mode.normal'),
+              testId: 'mode-normal',
+              onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('normal'); },
+            }),
+            h(LabButton, {
+              label: '⬚',
+              variant: tool === 'select' ? 'primary' : 'ghost',
+              title: t('ws.canvas.mode.select') + '：' + t('ws.canvas.mode.selectHint'),
+              ariaLabel: t('ws.canvas.mode.select'),
+              testId: 'mode-select',
+              onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('select'); },
+            }),
+            h(LabButton, {
+              label: '✋',
+              variant: tool === 'pan' ? 'primary' : 'ghost',
+              title: t('ws.canvas.mode.pan') + '：' + t('ws.canvas.mode.panHint'),
+              ariaLabel: t('ws.canvas.mode.pan'),
+              testId: 'mode-pan',
+              onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('pan'); },
+            })),
+          h(LabButton, {
+            label: '☑ ' + String((selection instanceof Set ? selection.size : 0)),
+            variant: 'ghost',
+            title: t('ws.select.windowTitle'),
+            ariaLabel: t('ws.select.windowTitle'),
+            testId: 'open-selection',
+            onClick: onOpenSelection,
+          }),
+          h(LabButton, {
+            label: '⌕',
+            variant: 'ghost',
+            title: t('ws.query.title'),
+            ariaLabel: t('ws.query.title'),
+            testId: 'open-query',
+            onClick: onOpenQuery,
+          }),
+          // The current view, always visible and clickable: it opens the view list.
+          h(LabButton, {
+            label: t('ws.views.current', {
+              name: viewActive === true ? String(activeSliceName ?? '') : t('ws.slices.defaultName'),
+            }),
+            variant: 'ghost',
+            className: 'rl-view-chip',
+            testId: 'current-view',
+            title: t('ws.views.currentHint'),
+            onClick: onOpenSlices,
+          }),
+          typeof onOpenQuestions === 'function' ? h(LabButton, {
+            label: '? ' + String(questionsCount ?? 0),
+            variant: 'ghost',
+            title: t('ws.questions.title'),
+            onClick: onOpenQuestions,
+          }) : null,
+          typeof onOpenCollections === 'function' ? h(LabButton, {
+            label: t('ws.collections.short') + ' ' + String(collectionsCount ?? 0),
+            variant: 'ghost',
+            title: t('ws.collections.title'),
+            onClick: onOpenCollections,
+          }) : null,
+          typeof onOpenFavorites === 'function' ? h(LabButton, {
+            label: '★ ' + String(favoriteIds instanceof Set ? favoriteIds.size : 0),
+            variant: favoritesOpen === true ? 'primary' : 'ghost',
+            title: t('ws.fav.title'),
+            onClick: onOpenFavorites,
+          }) : null,
           h('input', {
             ref: searchRef,
             className: 'rl-canvas-search',
@@ -19508,6 +27588,9 @@ window.__ModuleLoader__.load({
           ),
         ),
 
+        section === null || section === 'summary'
+          ? h(NodeTags, { projectId: project?.id ?? '', nodeId: nodeIdOf(node), t })
+          : null,
         ...visibleSections,
         lineagePreview !== null
           ? h(LineageModal, {
@@ -19554,6 +27637,83 @@ window.__ModuleLoader__.load({
           }),
         ),
       }, h('div', { className: 'rl-md' }, content));
+    }
+
+    /**
+     * Tags of one node: namespaced, editable inline. `key=value` adds a tag; the ✕
+     * removes the whole key. Prefixes must be registered (user:, agent:, topic: …).
+     */
+    function NodeTags({ projectId, nodeId, t }) {
+      const [state, setState] = React.useState({ phase: 'loading', rows: [] });
+      const [draft, setDraft] = React.useState('');
+      const [error, setError] = React.useState('');
+      const [pendingRemove, setPendingRemove] = React.useState(null);
+      const reload = React.useCallback(async (signal) => {
+        try {
+          const data = await api.fetchAttributes(projectId, 'node', nodeId, signal, t);
+          setState({ phase: 'ready', rows: asArray(asObject(data).attributes) });
+        } catch (reason) {
+          if (isAbortError(reason)) return;
+          setState({ phase: 'ready', rows: [] });
+        }
+      }, [projectId, nodeId, t]);
+      React.useEffect(() => {
+        const controller = new AbortController();
+        void reload(controller.signal);
+        return () => controller.abort();
+      }, [reload]);
+      const add = async () => {
+        const text = draft.trim();
+        if (text === '') return;
+        const at = text.indexOf('=');
+        const key = (at >= 0 ? text.slice(0, at) : text).trim();
+        const value = at >= 0 ? text.slice(at + 1).trim() : 'true';
+        if (key === '') return;
+        setError('');
+        try {
+          await api.command({ type: 'attribute.set', projectId, subjectType: 'node', subjectId: nodeId, key, value }, undefined, t);
+          setDraft('');
+          void reload();
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      };
+      const remove = async (key) => {
+        setError('');
+        try {
+          await api.command({ type: 'attribute.remove', projectId, subjectType: 'node', subjectId: nodeId, key }, undefined, t);
+          void reload();
+        } catch (reason) {
+          setError(describeError(reason, t));
+        }
+      };
+      return h(
+        'div',
+        { className: 'rl-node-tags', 'data-testid': 'node-tags' },
+        // Keyed children: without keys the input is remounted whenever the chip list
+        // grows, which drops focus and loses the in-flight value.
+        h('span', { key: 'label', className: 'rl-node-tags-label' }, t('ws.tags.title')),
+        h('span', { key: 'chips', className: 'rl-node-tags-chips' },
+          state.rows.map((row) => h('span', { key: 'tag-' + row.key, className: 'rl-node-tag' + (pendingRemove === row.key ? ' rl-node-tag-confirm' : '') },
+            h('span', { className: 'rl-node-tag-text' }, row.key + (asArray(row.values).length > 0 ? '=' + asArray(row.values).join(',') : '')),
+            pendingRemove === row.key
+              ? h('span', { className: 'rl-node-tag-confirm-actions' },
+                  h('button', { type: 'button', className: 'rl-row-confirm-danger', onClick: () => { setPendingRemove(null); void remove(row.key); } }, t('ws.confirm.remove')),
+                  h('button', { type: 'button', className: 'rl-row-confirm-cancel', onClick: () => setPendingRemove(null) }, t('ws.confirm.cancel')))
+              : h('button', { type: 'button', className: 'rl-node-tag-remove', title: t('ws.tags.remove'), onClick: () => setPendingRemove(row.key) }, '×')))),
+        h('input', {
+          key: 'input',
+          className: 'rl-node-tag-input',
+          value: draft,
+          placeholder: t('ws.tags.placeholder'),
+          'aria-label': t('ws.tags.placeholder'),
+          onInput: (event) => setDraft(event.target.value),
+          onChange: (event) => setDraft(event.target.value),
+          onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); void add(); } },
+        }),
+        h('button', { key: 'add', type: 'button', className: 'rl-link-btn', onClick: () => { void add(); } }, t('ws.tags.add')),
+        error === '' ? null : h('span', { key: 'error', className: 'rl-error-text' }, error),
+      );
     }
 
     /** Structured NodeReport card: summary, blockers, metrics and lists. */
@@ -21516,6 +29676,12 @@ window.__ModuleLoader__.load({
 
     /** Small confirmation dialog used for proposal approve/reject. */
     function ConfirmDialog({ title, body, confirmLabel, cancelLabel, danger, onConfirm, onCancel, t }) {
+      React.useEffect(() => {
+        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
+        const onKeyDown = (event) => { if (event?.key === 'Escape') onCancel(); };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+      }, [onCancel]);
       return h(
         'div',
         { className: 'rl-overlay-layer rl-overlay-layer-confirm' },
@@ -27742,7 +35908,7 @@ window.__ModuleLoader__.load({
     // by that test; the Web shell never sees these fields.
     if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
       // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks };
+      exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, clusterDrillTarget, clusterSubtreeMemberNodes, questionSubtreeAnchorNodes, multiQuestionAnchors, terminalJumpTarget };
       exported.__components = {
         LandingScreen,
         CreateProjectWizard, IntakeModal, DevicePolicyFields,
@@ -27754,6 +35920,34 @@ window.__ModuleLoader__.load({
         NodeRail,
         WalLogPanel,
         WalDetailDialog,
+        CommandPalette,
+        FavoritesWindow,
+        CollectionsWindow,
+        SelectionBar,
+        SelectionPill,
+        SelectionWindow,
+        PlaneBar,
+        PlaneTrail,
+        LayerRail,
+        LayerCanvas,
+        GitGraphLayer,
+        StackedPlanes,
+        OverlayPlanes,
+        Plane3DView,
+        FamilyPlane,
+        InquiryPlane,
+        CodePlane,
+        NodeTags,
+        QuestionsWindow,
+        QuestionThreadWindow,
+        FormalWorkbenchWindow,
+        LibraryWorkbenchWindow,
+        LibraryPointsPanel,
+        TargetLibraryPanel,
+        PromptWindow,
+        SlicesWindow,
+        NodeQueryWindow,
+        AttentionBanner,
         HistoryModal,
         ReplayBar,
         ProjectTabBar,

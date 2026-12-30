@@ -169,6 +169,8 @@ function WorkspaceTopBar({
   onPush,
   onOpenClusterConfig,
   onOpenCluster,
+  onOpenFormal,
+  onOpenMining,
   runs,
   copilotOpen,
   onToggleCopilot,
@@ -292,6 +294,18 @@ function WorkspaceTopBar({
                   role: 'menuitem',
                   onClick: () => { onCloseProjectMenu(); onOpenClusterConfig(); },
                 }, t('ws.projectMenu.clusterConfig')),
+                h('button', {
+                  type: 'button',
+                  className: 'rl-menu-item',
+                  role: 'menuitem',
+                  onClick: () => { onCloseProjectMenu(); if (typeof onOpenFormal === 'function') onOpenFormal(); },
+                }, t('ws.projectMenu.formal')),
+                h('button', {
+                  type: 'button',
+                  className: 'rl-menu-item',
+                  role: 'menuitem',
+                  onClick: () => { onCloseProjectMenu(); if (typeof onOpenMining === 'function') onOpenMining(); },
+                }, t('ws.projectMenu.library')),
                 h('button', {
                   type: 'button',
                   className: 'rl-menu-item',

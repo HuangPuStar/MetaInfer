@@ -1,4 +1,4 @@
-function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, rail, railOpen, onToggleRail, gpuJobCount = 0, showGpuJobs = false, onToggleGpuJobs, gpuJobStatsByParent = null, active = true, t }) {
+function DagCanvas({ nodes, edges, layout, selectedId, selection, selectionLocked, focusToken, favoriteIds, onToggleFavorite, onOpenFavorites, favoritesOpen, onOpenPalette, layoutMode, onPinNodes, panMode, canvasTool, onCanvasToolChange, onSelectionAction, onOpenQuery, onOpenSelection, viewActive, activeSliceName, slicesCount, onOpenSlices, questionsCount, onOpenQuestions, onAskQuestion, collectionsCount, onOpenCollections, onCreateCollection, onSelectionChange, onToggleSelectionLock, onFocusSelection, selectionBar, now, busyKey, onSelect, onOpenNative, onContinue, onNodeAction, onProposalAction, onRetryRequest, onEscalate, onOpenTrace, onOpenFiles, onSuccessor, onOpenMergeCreate, onOpenDetail, onViewChange, rail, railOpen, onToggleRail, gpuJobCount = 0, showGpuJobs = false, onToggleGpuJobs, gpuJobStatsByParent = null, active = true, t }) {
   const hostRef = React.useRef(null);
   const canvasRef = React.useRef(null);
   const viewRef = React.useRef({ pan: { x: 0, y: 0 }, zoom: 1, dpr: 1, hoverId: null });
@@ -19,6 +19,8 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
       frameRef.current = 0;
     }
   }, []);
+  const [hoverId, setHoverId] = React.useState(null);
+  const [dragKind, setDragKind] = React.useState(null);
   // Node search: '#' jumps here, Enter selects + centers, the painter draws a
   // dashed ring around the hit so a large DAG is navigable without scrolling.
   const searchRef = React.useRef(null);
@@ -85,6 +87,11 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
     const size = sizeRef.current;
     const view = viewRef.current;
     if (size.width <= 0 || size.height <= 0) return;
+    const nowEmit = Date.now();
+    if (nowEmit - viewEmitRef.current > 100 && typeof onViewChange === 'function') {
+      viewEmitRef.current = nowEmit;
+      onViewChange({ zoom: view.zoom, pan: { x: view.pan.x, y: view.pan.y }, width: size.width, height: size.height });
+    }
     const dpr = view.dpr;
     const wantW = Math.max(1, Math.round(size.width * dpr));
     const wantH = Math.max(1, Math.round(size.height * dpr));
@@ -93,6 +100,11 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
     paintDag(ctx, sceneRef.current ?? { count: 0, items: [], sortedByX: [], segments: [], neighbours: new Map() }, view, size, {
       theme: dagTheme(),
       selectedId,
+      selectedIds: selection instanceof Set ? selection : new Set(selection ?? []),
+      favoriteIds,
+      marquee: marqueeRef.current,
+      dragPositions: view.dragPositions ?? null,
+      paintMinimap,
       hoverId: view.hoverId,
       highlightIds: searchMatches.length > 0 ? searchMatches : (searchHitId !== null ? [searchHitId] : []),
       related,
@@ -297,6 +309,14 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
       if (typeof event.preventDefault === 'function') event.preventDefault();
       const rect = host.getBoundingClientRect();
       const view = viewRef.current;
+      // Trackpads send wheel events for two-finger scrolls, so a plain wheel pans
+      // and ctrl/meta + wheel (pinch) zooms. The zoom buttons stay for mouse users.
+      const zooming = event.ctrlKey === true || event.metaKey === true;
+      if (!zooming) {
+        view.pan = { x: view.pan.x - (event.deltaX ?? 0), y: view.pan.y - (event.deltaY ?? 0) };
+        schedule();
+        return;
+      }
       const pointerX = (event.clientX ?? 0) - rect.left;
       const pointerY = (event.clientY ?? 0) - rect.top;
       const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.zoom * Math.exp(-(event.deltaY ?? 0) * 0.0015)));
@@ -334,19 +354,237 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
     };
   };
 
+  // Space-drag and middle-drag pan; a plain left drag is a marquee. This is the
+  // PowerPoint/Figma convention and the only way a distant multi-node selection
+  // can be made without losing what was already picked.
+  const minimapRef = React.useRef(null);
+  const minimapCacheRef = React.useRef({ scene: null, canvas: null, bounds: null });
+  const spaceRef = React.useRef(false);
+  const viewEmitRef = React.useRef(0);
+  const tool = canvasTool === 'normal' || canvasTool === 'select' || canvasTool === 'pan'
+    ? canvasTool
+    : (panMode === true ? 'pan' : 'select');
+  const panModeRef = React.useRef(false);
+  panModeRef.current = tool === 'pan';
+  const marqueeRef = React.useRef(null);
+  const selectionOf = () => (selection instanceof Set ? selection : new Set(selection ?? []));
+  // A pointerdown/up pair already decided the selection; the synthetic click that
+  // follows must not toggle it a second time (cmd-click would cancel itself).
+  const suppressClickRef = React.useRef(false);
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const down = (event) => { if (event.code === 'Space' || event.key === ' ') spaceRef.current = true; };
+    const up = (event) => { if (event.code === 'Space' || event.key === ' ') spaceRef.current = false; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      spaceRef.current = false;
+    };
+  }, []);
+
+  /**
+   * The single policy for clicking a card.
+   *
+   * A plain click never removes anything: it adds the card to the selection (or
+   * keeps the set when it is already there) and focuses it. Removing is explicit —
+   * Alt+click, the tray row's ✕, or 清空 in the context menu — because the operator
+   * builds a selection across many clicks and one stray click must not destroy it.
+   */
+  const applyCardClick = (hit, event) => {
+    if (hit === null) return;
+    const current = selectionOf();
+    const next = new Set(current);
+    const additive = event?.shiftKey === true;
+    const toggle = event?.metaKey === true || event?.ctrlKey === true;
+    const subtractive = event?.altKey === true;
+    if (subtractive) {
+      next.delete(hit.id);
+      selectIds(next, next.has(hit.id) ? hit.id : (next.size > 0 ? [...next][0] : null));
+      return;
+    }
+    if (toggle && current.has(hit.id)) {
+      next.delete(hit.id);
+      selectIds(next, next.size > 0 ? [...next][0] : null);
+      return;
+    }
+    next.add(hit.id);
+    selectIds(next, hit.id);
+    void additive;
+  };
+
+  const selectIds = (ids, anchorId) => {
+    if (typeof onSelectionChange === 'function') { onSelectionChange(ids, anchorId === undefined ? null : anchorId); return; }
+    // Legacy single-selection callers (and probes) only pass onSelect.
+    if (typeof onSelect === 'function') {
+      const first = ids instanceof Set ? [...ids][0] : undefined;
+      onSelect(anchorId === undefined || anchorId === null ? (ids.size === 1 ? first : null) : anchorId);
+    }
+  };
+
+  /** Nodes whose card intersects a world-space rectangle. */
+  const itemsInRect = (rect) => {
+    const scene = sceneRef.current;
+    const out = [];
+    if (scene === null) return out;
+    const minX = Math.min(rect.x1, rect.x2);
+    const maxX = Math.max(rect.x1, rect.x2);
+    const minY = Math.min(rect.y1, rect.y2);
+    const maxY = Math.max(rect.y1, rect.y2);
+    for (const item of scene.sortedByX) {
+      if (item.x > maxX) break;
+      if (item.x + item.w < minX) continue;
+      if (item.y > maxY || item.y + item.h < minY) continue;
+      out.push(item.id);
+    }
+    return out;
+  };
+
   const onPointerDown = (event) => {
-    if (event?.button !== 0) return;
-    dragRef.current = { startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+    const button = event?.button ?? 0;
+    const touch = event?.pointerType === 'touch';
+    // Panning is always available without leaving the select tool: middle-drag,
+    // space+drag, right-drag, or one-finger touch drag. The 平移 tool makes a plain
+    // left drag pan as well, for trackpads and tablets.
+    const panning = button === 1
+      || button === 2
+      || touch
+      || (button === 0 && (spaceRef.current || tool === 'pan'));
+    if (button !== 0 && button !== 1 && button !== 2) return;
     movedRef.current = 0;
-    try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch (error) { reportClientFault('canvas.dragCapture', error); }
+    const hitAtDown = button === 0 ? hitTestDag(sceneRef.current, worldPointOf(event)) : null;
+
+    // 普通: one node at a time. Click a card to select just it; a drag on blank
+    // space pans; a drag on a card moves that card.
+    if (button === 0 && !panning && tool === 'normal' && selectionLocked !== true) {
+      if (hitAtDown !== null) {
+        const world = worldPointOf(event);
+        const starts = new Map([[hitAtDown.id, { x: hitAtDown.x, y: hitAtDown.y }]]);
+        dragRef.current = {
+          mode: 'node',
+          ids: [hitAtDown.id],
+          starts,
+          grabX: world.x - hitAtDown.x,
+          grabY: world.y - hitAtDown.y,
+          startWorld: world,
+          startX: event.clientX ?? 0,
+          startY: event.clientY ?? 0,
+          single: true,
+        };
+        viewRef.current.dragPositions = new Map(starts);
+        setDragKind('node');
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        schedule();
+        return;
+      }
+      dragRef.current = {
+        mode: 'pan',
+        blank: true,
+        startX: event.clientX ?? 0,
+        startY: event.clientY ?? 0,
+        panX: viewRef.current.pan.x,
+        panY: viewRef.current.pan.y,
+      };
+      setDragKind('pan');
+      try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+      schedule();
+      return;
+    }
+
+    // 选择: dragging a SELECTED card moves the whole selection; blank space starts
+    // a marquee, and an unselected card also starts a marquee so it can be added.
+    if (button === 0 && spaceRef.current !== true && tool === 'select') {
+      const hit = hitTestDag(sceneRef.current, worldPointOf(event));
+      const selected = hit !== null && (selection instanceof Set ? selection.has(hit.id) : selectionOf().has(hit.id));
+      if (hit !== null && selected) {
+        const world = worldPointOf(event);
+        // The whole selection moves together: one delta, every selected card.
+        const scene = sceneRef.current;
+        const ids = selection instanceof Set ? selection : selectionOf();
+        const starts = new Map();
+        for (const id of ids) {
+          const item = scene.byId?.get(id);
+          if (item !== undefined) starts.set(id, { x: item.x, y: item.y });
+        }
+        if (!starts.has(hit.id)) starts.set(hit.id, { x: hit.x, y: hit.y });
+        dragRef.current = {
+          mode: 'node',
+          ids: [...starts.keys()],
+          starts,
+          grabX: world.x - hit.x,
+          grabY: world.y - hit.y,
+          startWorld: world,
+          startX: event.clientX ?? 0,
+          startY: event.clientY ?? 0,
+        };
+        viewRef.current.dragPositions = new Map(starts);
+        setDragKind('node');
+        try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+        schedule();
+        return;
+      }
+    }
+    if (panning) {
+      dragRef.current = { mode: 'pan', startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+    setDragKind('pan');
+    } else {
+      // Locked selection still allows panning/browsing but never changes the set.
+      if (selectionLocked === true) {
+        dragRef.current = { mode: 'pan', startX: event.clientX ?? 0, startY: event.clientY ?? 0, panX: viewRef.current.pan.x, panY: viewRef.current.pan.y };
+        setDragKind('pan');
+      } else {
+        dragRef.current = {
+          mode: 'marquee',
+          startX: event.clientX ?? 0,
+          startY: event.clientY ?? 0,
+          additive: event.shiftKey === true,
+          subtractive: event.altKey === true,
+          base: selectionOf(),
+        };
+        marqueeRef.current = { x1: event.clientX ?? 0, y1: event.clientY ?? 0, x2: event.clientX ?? 0, y2: event.clientY ?? 0 };
+        setDragKind('marquee');
+      }
+    }
+    try { event?.currentTarget?.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+    schedule();
   };
   const onPointerMove = (event) => {
     const drag = dragRef.current;
-    if (drag !== null) {
+    if (drag !== null && drag.mode === 'pan') {
       const dx = (event.clientX ?? 0) - drag.startX;
       const dy = (event.clientY ?? 0) - drag.startY;
       movedRef.current = Math.max(movedRef.current, Math.abs(dx) + Math.abs(dy));
       viewRef.current.pan = { x: drag.panX + dx, y: drag.panY + dy };
+      schedule();
+      return;
+    }
+    if (drag !== null && drag.mode === 'node') {
+      const world = worldPointOf(event);
+      const dx = world.x - drag.startWorld.x;
+      const dy = world.y - drag.startWorld.y;
+      const next = new Map();
+      for (const [id, start] of drag.starts) next.set(id, { x: start.x + dx, y: start.y + dy });
+      viewRef.current.dragPositions = next;
+      movedRef.current = Math.max(
+        movedRef.current,
+        Math.abs((event.clientX ?? 0) - drag.startX) + Math.abs((event.clientY ?? 0) - drag.startY),
+      );
+      schedule();
+      return;
+    }
+    if (drag !== null && drag.mode === 'marquee') {
+      const rect = hostRef.current ? hostRef.current.getBoundingClientRect() : { left: 0, top: 0 };
+      movedRef.current = Math.max(
+        movedRef.current,
+        Math.abs((event.clientX ?? 0) - drag.startX) + Math.abs((event.clientY ?? 0) - drag.startY),
+      );
+      marqueeRef.current = {
+        x1: drag.startX - rect.left,
+        y1: drag.startY - rect.top,
+        x2: (event.clientX ?? 0) - rect.left,
+        y2: (event.clientY ?? 0) - rect.top,
+      };
       schedule();
       return;
     }
@@ -358,16 +596,87 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
     }
   };
   const endDrag = (event) => {
-    if (dragRef.current === null) return;
+    const drag = dragRef.current;
+    if (drag === null) return;
     dragRef.current = null;
+    setDragKind(null);
     try {
       if (event?.currentTarget?.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    } catch (error) { reportClientFault('canvas.dragRelease', error); }
+    } catch { /* ignore */ }
+    if (drag.mode === 'node') {
+      const positions = viewRef.current.dragPositions;
+      const moved = movedRef.current;
+      viewRef.current.dragPositions = null;
+      if (drag.single === true) {
+        // 普通: a click selects exactly this node; a drag moves it and selects it.
+        selectIds(new Set([drag.ids[0]]), drag.ids[0]);
+        suppressClickRef.current = true;
+      }
+      // A plain click on a selected card must not pin it (and must not create a
+      // view): only an actual drag writes coordinates.
+      if (moved > 3 && positions instanceof Map && typeof onPinNodes === 'function') {
+        onPinNodes([...positions.entries()].map(([id, point]) => ({ id, x: point.x, y: point.y })));
+      }
+      schedule();
+      return;
+    }
+    if (drag.mode === 'pan' && drag.blank === true && movedRef.current <= 4) {
+      // 普通: clicking empty space clears the single selection (the one place a
+      // click is allowed to clear; 选择 mode never clears).
+      selectIds(new Set(), null);
+      suppressClickRef.current = true;
+      schedule();
+      return;
+    }
+    if (drag.mode !== 'marquee') { marqueeRef.current = null; schedule(); return; }
+    const rect = marqueeRef.current;
+    marqueeRef.current = null;
+    if (movedRef.current > 6 && rect !== null) {
+      const view = viewRef.current;
+      const host = hostRef.current;
+      const box = host ? host.getBoundingClientRect() : { left: 0, top: 0 };
+      const toWorld = (sx, sy) => ({
+        x: (sx - box.left - view.pan.x) / view.zoom,
+        y: (sy - box.top - view.pan.y) / view.zoom,
+      });
+      const a = toWorld(rect.x1 + box.left, rect.y1 + box.top);
+      const b = toWorld(rect.x2 + box.left, rect.y2 + box.top);
+      const hits = itemsInRect({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+      // A marquee that caught nothing is a miss, not a command to clear: the
+      // operator often starts the drag a few pixels off the target.
+      if (hits.length === 0) { suppressClickRef.current = true; schedule(); return; }
+      const next = new Set(drag.base);
+      if (drag.subtractive) { for (const id of hits) next.delete(id); }
+      else if (drag.additive) { for (const id of hits) next.add(id); }
+      else { next.clear(); for (const id of hits) next.add(id); }
+      selectIds(next, hits[hits.length - 1]);
+      suppressClickRef.current = true;
+      schedule();
+      return;
+    }
+    // A click (no drag): add or focus the card under the cursor; a blank click
+    // changes nothing. See applyCardClick for the whole policy. A locked
+    // selection ignores clicks entirely, like it ignores marquees.
+    if (selectionLocked === true) { suppressClickRef.current = true; schedule(); return; }
+    // Screen -> world: hitTestDag works in world coordinates. Passing client
+    // coordinates made every click miss once the click path started suppressing
+    // the synthetic click that used to cover for it.
+    const hit = hitTestDag(sceneRef.current, worldPointOf(event));
+    if (hit !== null) {
+      applyCardClick(hit, event);
+      suppressClickRef.current = true;
+    }
+    schedule();
   };
   const onClick = (event) => {
-    if (movedRef.current > 4) { movedRef.current = 0; return; }
+    if (tool === 'normal') return; // endDrag owns clicks in 普通 mode
+    // Real pointer input is handled in endDrag; a bare click (keyboard, tests,
+    // synthetic) still selects, but must not run twice for the same gesture.
+    if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+    if (movedRef.current > 6) { movedRef.current = 0; return; }
+    if (selectionLocked === true) return;
     const hit = hitTestDag(sceneRef.current, worldPointOf(event));
-    onSelect(hit === null ? null : hit.id);
+    applyCardClick(hit, event); // blank click changes nothing
   };
   const onDoubleClick = (event) => {
     const hit = hitTestDag(sceneRef.current, worldPointOf(event));
@@ -394,78 +703,85 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
       : event?.target?.parentElement;
     if (targetEl?.closest?.('input, textarea, .rl-dag-search, .rl-dag-hud, .rl-menu, .rl-canvas-toolbar, .rl-canvas-search')) return;
     if (typeof event?.preventDefault === 'function') event.preventDefault();
+    // Right-drag pans the canvas; only a right click (no movement) opens the menu.
+    if (movedRef.current > 3) { movedRef.current = 0; return; }
     const hit = hitTestDag(sceneRef.current, worldPointOf(event));
     const id = hit === null ? null : hit.id;
   if (id !== null) onSelect(id);
   const rect = hostRef.current ? hostRef.current.getBoundingClientRect() : { left: 0, top: 0 };
-  setMenu({
-    nodeId: id,
-    x: Math.max(0, Math.round((event.clientX ?? 0) - rect.left)),
-    y: Math.max(0, Math.round((event.clientY ?? 0) - rect.top)),
-  });
+  const itemCount = menuItemsFor(id).length;
+  const viewWidth = rect.width || hostRef.current?.clientWidth || 0;
+  const viewHeight = rect.height || hostRef.current?.clientHeight || 0;
+  const position = clampMenuPosition(
+    (event.clientX ?? 0) - rect.left,
+    (event.clientY ?? 0) - rect.top,
+    220,
+    Math.min(480, 16 + itemCount * 29),
+    viewWidth,
+    viewHeight,
+  );
+  setMenu({ nodeId: id, x: Math.round(position.x), y: Math.round(position.y) });
   };
 
+  const selectionCount = (selection instanceof Set ? selection : new Set(selection ?? [])).size;
+  const selectionAction = (action, nodeId = null) => {
+    if (typeof onSelectionAction === 'function') onSelectionAction(action, nodeId);
+  };
   const menuItemsFor = (nodeId) => {
     if (nodeId === null) {
       return [
+        selectionCount === 0 ? null : { key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => selectionAction('ask') },
+        selectionCount === 0 ? null : { key: 'favorite', label: t('ws.menu.favoriteSelection'), run: () => selectionAction('favorite') },
+        selectionCount === 0 ? null : { key: 'copy', label: t('ws.menu.copySelection'), run: () => selectionAction('copy') },
+        selectionCount === 0 ? null : { key: 'tag', label: t('ws.menu.batchTag'), run: () => selectionAction('tag') },
+        { key: 'query', label: t('ws.menu.querySelect'), run: () => { if (typeof onOpenQuery === 'function') onOpenQuery(); } },
+        selectionCount === 0 ? null : { key: 'collection', label: t('ws.menu.cluster'), run: () => selectionAction('collection') },
+        selectionCount === 0 ? null : { key: 'slice', label: t('ws.menu.saveView'), run: () => selectionAction('slice') },
+        selectionCount === 0 ? null : { key: 'idea', label: t('ws.menu.idea'), run: () => selectionAction('idea') },
+        { key: 'focus', label: t('ws.menu.focusSelection'), run: () => selectionAction('focus') },
+        { key: 'clear', label: t('ws.menu.clearSelection'), run: () => selectionAction('clear') },
         { key: 'fit', label: t('ws.menu.fit'), run: fit },
         { key: 'zoom-in', label: t('ws.menu.zoomIn'), run: () => zoomBy(1.2) },
         { key: 'zoom-out', label: t('ws.menu.zoomOut'), run: () => zoomBy(1 / 1.2) },
-        { key: 'clear', label: t('ws.menu.clearSelection'), run: () => onSelect(null) },
-      ];
+      ].filter(Boolean);
     }
     const node = sceneRef.current?.byId?.get(nodeId)?.node ?? null;
-    const status = node === null ? 'planned' : nodeStatusOf(node);
-    const childCount = sceneRef.current?.childCount?.get(nodeId) ?? 0;
-    const sealed = node === null ? false : nodeSealedFlagOf(node);
-    const isMerge = node === null ? false : nodeIsMergeOf(node);
-    const isGpuJob = node === null ? false : nodeIsGpuJobOf(node);
-    const currentPriority = node === null ? '' : nodePriorityClassOf(node);
-    const queued = status === 'planned' && (node?.queued === true || nodeResourceWaitOf(node) !== null);
-    const actions = nodeActionsOf({ status, childCount, sealed, isMerge, queued, isGpuJob });
-
-    const builders = {
-      child: () => ({ label: t('ws.menu.createChild'), run: () => onSuccessor(nodeId) }),
-      files: () => ({ label: t('ws.menu.files'), run: () => onOpenFiles(nodeId) }),
-      detail: () => ({ label: t('ws.menu.detail'), run: () => { if (typeof onOpenDetail === 'function') onOpenDetail(nodeId); } }),
-      trace: () => ({ label: t('ws.menu.trace'), run: () => onOpenTrace(nodeId) }),
-      native: () => ({ label: t('ws.menu.native'), run: () => onOpenNative(nodeId, 'trajectory') }),
-      start: () => ({ label: t('ws.menu.start'), run: () => onNodeAction('node.start', nodeId) }),
-      cancel: () => ({ label: t(queued ? 'ws.cancel.queue' : 'ws.menu.cancel'), run: () => onNodeAction('node.cancel', nodeId) }),
-      continue: () => ({ label: t('ws.menu.continue'), run: () => onContinue(nodeId) }),
-      merge: () => ({ label: t('ws.menu.createMerge'), run: () => { if (typeof onOpenMergeCreate === 'function') onOpenMergeCreate(nodeId); } }),
-      approve: () => ({ label: t('ws.menu.approve'), run: () => onProposalAction('approve', nodeId) }),
-      reject: () => ({ label: t('ws.menu.reject'), run: () => onProposalAction('reject', nodeId) }),
-      retry: () => ({ label: t('ws.menu.retry'), run: () => onRetryRequest(nodeId) }),
-      escalate: () => ({ label: t('ws.menu.escalate'), run: () => onEscalate(nodeId) }),
-      copy: () => ({ label: t('ws.menu.copyId'), run: () => { void copyTextToClipboard(nodeId); } }),
-      priority: () => ({
-        label: t('ws.menu.priority'),
-        children: [
-          {
-            key: 'raise',
-            label: t('ws.menu.priorityRaise'),
-            run: () => onNodeAction('node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'raise') } }),
-          },
-          {
-            key: 'lower',
-            label: t('ws.menu.priorityLower'),
-            run: () => onNodeAction('node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'lower') } }),
-          },
-          { key: 'sep', kind: 'separator' },
-          ...PRIORITY_ORDER.map((cls) => ({
-            key: 'set-' + cls,
-            label: (cls === currentPriority ? '✓ ' : '') + t('ws.menu.prioritySet', { class: t('priority.' + cls) }),
-            run: () => onNodeAction('node.priority', nodeId, { priority: { class: cls } }),
-          })),
-        ],
-      }),
-    };
-    return actions.map((id) => {
-      const build = builders[id];
-      if (typeof build !== 'function') return null;
-      return { key: id, ...build() };
-    }).filter(Boolean);
+    // The canvas and the conversation lists share one item builder, so both
+    // right-click menus offer exactly the same actions (including 建簇).
+    const augmented = node === null ? null : { ...node, childCount: sceneRef.current?.childCount?.get(nodeId) ?? 0 };
+    return nodeMenuItemsOf({
+      node: augmented,
+      nodeId,
+      favoriteIds,
+      selection: selectionOf(),
+      selectionCount,
+      t,
+      actions: {
+        successor: onSuccessor,
+        files: onOpenFiles,
+        detail: onOpenDetail,
+        trace: onOpenTrace,
+        native: (id) => onOpenNative(id, 'trajectory'),
+        nodeAction: onNodeAction,
+        continue: onContinue,
+        merge: onOpenMergeCreate,
+        proposalAction: onProposalAction,
+        retry: onRetryRequest,
+        escalate: onEscalate,
+        favorite: onToggleFavorite,
+        askNode: (id) => selectionAction('ask', id),
+        askSelection: () => selectionAction('ask'),
+        only: (id) => selectionAction('only', id),
+        add: (id) => selectionAction('add', id),
+        remove: (id) => selectionAction('remove', id),
+        cluster: () => selectionAction('cluster'),
+        saveView: () => selectionAction('slice'),
+        batchTag: () => selectionAction('tag'),
+        idea: () => selectionAction('idea'),
+        copySelection: () => selectionAction('copy'),
+        clearSelection: () => selectionAction('clear'),
+      },
+    });
   };
 
   // Flip nested levels to the left when the root menu sits in the right half.
@@ -518,7 +834,135 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
     }),
   );
 
+  /** Content bounds of the whole graph, cached per scene. */
+  const sceneBounds = () => {
+    const scene = sceneRef.current;
+    const cache = minimapCacheRef.current;
+    if (cache.scene === scene && cache.bounds !== null) return cache.bounds;
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+    for (const item of scene?.items ?? []) {
+      minX = Math.min(minX, item.x); minY = Math.min(minY, item.y);
+      maxX = Math.max(maxX, item.x + item.w); maxY = Math.max(maxY, item.y + item.h);
+    }
+    const bounds = Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+    cache.scene = scene;
+    cache.bounds = bounds;
+    return bounds;
+  };
+
+  /**
+   * Minimap: the whole graph at a glance, with the viewport rectangle and the
+   * selected/favorite markers. Content is cached per scene; only the viewport
+   * rectangle is redrawn while panning.
+   */
+  const paintMinimap = (size, view) => {
+    const canvas = minimapRef.current;
+    if (!canvas || !(size.width > 0)) return;
+    const width = canvas.width;
+    const height = canvas.height;
+    const dpr = view.dpr || 1;
+    const ctx = canvas.getContext('2d');
+    // Headless canvases (jsdom) expose a partial context; the minimap is purely
+    // decorative, so degrade instead of throwing inside paint().
+    if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.strokeRect !== 'function') return;
+    const bounds = sceneBounds();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width / dpr, height / dpr);
+    if (bounds === null) return;
+    const cssW = width / dpr;
+    const cssH = height / dpr;
+    const pad = 4;
+    const scale = Math.min((cssW - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (cssH - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+    const ox = pad - bounds.minX * scale;
+    const oy = pad - bounds.minY * scale;
+    const cache = minimapCacheRef.current;
+    if (cache.canvas === null || cache.scene !== sceneRef.current) {
+      const off = typeof document !== 'undefined' && typeof document.createElement === 'function' ? document.createElement('canvas') : null;
+      if (off !== null) {
+        off.width = width;
+        off.height = height;
+        const octx = off.getContext('2d');
+        if (octx && typeof octx.fillRect === 'function') {
+          octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const theme = dagTheme();
+          for (const item of sceneRef.current?.items ?? []) {
+            octx.fillStyle = item.color ?? theme.muted;
+            octx.fillRect(ox + item.x * scale, oy + item.y * scale, Math.max(1, item.w * scale), Math.max(1, item.h * scale));
+          }
+        }
+        cache.canvas = off;
+      }
+    }
+    if (cache.canvas !== null && typeof ctx.drawImage === 'function') ctx.drawImage(cache.canvas, 0, 0, cssW, cssH);
+    const theme = dagTheme();
+    // Viewport rectangle.
+    const vx = ox + (-view.pan.x / view.zoom) * scale;
+    const vy = oy + (-view.pan.y / view.zoom) * scale;
+    const vw = (size.width / view.zoom) * scale;
+    const vh = (size.height / view.zoom) * scale;
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(vx, vy, vw, vh);
+    // Selected + favorite markers.
+    const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+    const favs = favoriteIds instanceof Set ? favoriteIds : new Set();
+    for (const item of sceneRef.current?.items ?? []) {
+      const isSelected = ids.has(item.id);
+      const isFav = favs.has(item.id);
+      if (!isSelected && !isFav) continue;
+      ctx.fillStyle = isSelected ? theme.accent : theme.text;
+      const px = ox + (item.x + item.w / 2) * scale;
+      const py = oy + (item.y + item.h / 2) * scale;
+      if (typeof ctx.arc !== 'function') break;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  // Focus the current selection: fit its bounding box, or the whole graph when
+  // the selection is empty.
+  const focusSelection = () => {
+    const scene = sceneRef.current;
+    const size = sizeRef.current;
+    const view = viewRef.current;
+    const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+    if (scene === null || ids.size === 0 || size.width <= 0 || size.height <= 0) return;
+    let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+    for (const id of ids) {
+      const item = scene.byId.get(id);
+      if (item === undefined) continue;
+      minX = Math.min(minX, item.x); minY = Math.min(minY, item.y);
+      maxX = Math.max(maxX, item.x + item.w); maxY = Math.max(maxY, item.y + item.h);
+    }
+    if (!Number.isFinite(minX)) return;
+    const pad = 80;
+    const zoom = Math.min(
+      MAX_ZOOM,
+      Math.max(MIN_ZOOM, Math.min((size.width - pad * 2) / Math.max(1, maxX - minX), (size.height - pad * 2) / Math.max(1, maxY - minY), 1.4)),
+    );
+    view.zoom = zoom;
+    view.pan = { x: size.width / 2 - ((minX + maxX) / 2) * zoom, y: size.height / 2 - ((minY + maxY) / 2) * zoom };
+    schedule();
+  };
+  const focusSeenRef = React.useRef(focusToken);
+  React.useEffect(() => {
+    if (focusToken === focusSeenRef.current) return;
+    focusSeenRef.current = focusToken;
+    focusSelection();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusToken]);
+
   const onKeyDown = (event) => {
+    if (event.key === '*' && typeof onToggleFavorite === 'function') {
+      const ids = selection instanceof Set ? [...selection] : [];
+      if (ids.length > 0) { event.preventDefault(); for (const id of ids) onToggleFavorite(id); return; }
+    }
+    if (event.key === 'Escape' && selectionLocked !== true) {
+      const ids = selection instanceof Set ? selection : new Set(selection ?? []);
+      if (ids.size > 0) { event.preventDefault(); selectIds(new Set(), null); return; }
+    }
+    if (event.key === ' ' || event.code === 'Space') { event.preventDefault(); return; }
     const view = viewRef.current;
     const step = 80;
     if (event.key === 'ArrowLeft') view.pan = { ...view.pan, x: view.pan.x + step };
@@ -540,8 +984,58 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
 
   return h(
     'div',
-    { className: 'rl-canvas' + (dragRef.current !== null ? ' rl-canvas-dragging' : ''), ref: hostRef, onContextMenu },
+    {
+      className: 'rl-canvas'
+        + (panMode === true ? ' rl-canvas-pan' : '')
+        + (panMode !== true && hoverId !== null ? ' rl-canvas-hover' : '')
+        + (dragKind !== null ? ' rl-canvas-drag-' + dragKind : ''),
+      ref: hostRef,
+      onContextMenu,
+    },
     rail ?? null,
+    selectionBar ?? null,
+    h('canvas', {
+      className: 'rl-minimap',
+      'data-testid': 'dag-minimap',
+      ref: minimapRef,
+      width: 176 * 2,
+      height: 120 * 2,
+      style: { width: '176px', height: '120px' },
+      onPointerDown: (event) => {
+        const canvas = minimapRef.current;
+        const bounds = sceneBounds();
+        if (!canvas || bounds === null) return;
+        const rect = canvas.getBoundingClientRect();
+        const pad = 4;
+        const scale = Math.min((176 - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (120 - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+        const ox = pad - bounds.minX * scale;
+        const oy = pad - bounds.minY * scale;
+        const worldX = ((event.clientX ?? 0) - rect.left - ox) / scale;
+        const worldY = ((event.clientY ?? 0) - rect.top - oy) / scale;
+        const view = viewRef.current;
+        const size = sizeRef.current;
+        view.pan = { x: size.width / 2 - worldX * view.zoom, y: size.height / 2 - worldY * view.zoom };
+        schedule();
+        try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* best effort */ }
+      },
+      onPointerMove: (event) => {
+        if (event?.buttons !== 1) return;
+        const canvas = minimapRef.current;
+        const bounds = sceneBounds();
+        if (!canvas || bounds === null) return;
+        const rect = canvas.getBoundingClientRect();
+        const pad = 4;
+        const scale = Math.min((176 - pad * 2) / Math.max(1, bounds.maxX - bounds.minX), (120 - pad * 2) / Math.max(1, bounds.maxY - bounds.minY));
+        const ox = pad - bounds.minX * scale;
+        const oy = pad - bounds.minY * scale;
+        const worldX = ((event.clientX ?? 0) - rect.left - ox) / scale;
+        const worldY = ((event.clientY ?? 0) - rect.top - oy) / scale;
+        const view = viewRef.current;
+        const size = sizeRef.current;
+        view.pan = { x: size.width / 2 - worldX * view.zoom, y: size.height / 2 - worldY * view.zoom };
+        schedule();
+      },
+    }),
     h('canvas', {
       ref: canvasRef,
       className: 'rl-dag-canvas',
@@ -567,6 +1061,84 @@ function DagCanvas({ nodes, edges, layout, selectedId, now, busyKey, onSelect, o
     h(
       'div',
       { className: 'rl-canvas-toolbar' },
+      typeof onOpenPalette === 'function' ? h(LabButton, {
+        label: '⌘K',
+        variant: 'ghost',
+        title: t('ws.search.title'),
+        onClick: onOpenPalette,
+      }) : null,
+      // Canvas tool: select vs pan. Panning also works with middle/right/space, so
+      // this is a preference for trackpads and tablets, not a mode you are stuck in.
+      h('span', { className: 'rl-mode-switch', 'data-testid': 'canvas-mode' },
+        h(LabButton, {
+          label: '🖱',
+          variant: tool === 'normal' ? 'primary' : 'ghost',
+          title: t('ws.canvas.mode.normal') + '：' + t('ws.canvas.mode.normalHint'),
+          ariaLabel: t('ws.canvas.mode.normal'),
+          testId: 'mode-normal',
+          onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('normal'); },
+        }),
+        h(LabButton, {
+          label: '⬚',
+          variant: tool === 'select' ? 'primary' : 'ghost',
+          title: t('ws.canvas.mode.select') + '：' + t('ws.canvas.mode.selectHint'),
+          ariaLabel: t('ws.canvas.mode.select'),
+          testId: 'mode-select',
+          onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('select'); },
+        }),
+        h(LabButton, {
+          label: '✋',
+          variant: tool === 'pan' ? 'primary' : 'ghost',
+          title: t('ws.canvas.mode.pan') + '：' + t('ws.canvas.mode.panHint'),
+          ariaLabel: t('ws.canvas.mode.pan'),
+          testId: 'mode-pan',
+          onClick: () => { if (typeof onCanvasToolChange === 'function') onCanvasToolChange('pan'); },
+        })),
+      h(LabButton, {
+        label: '☑ ' + String((selection instanceof Set ? selection.size : 0)),
+        variant: 'ghost',
+        title: t('ws.select.windowTitle'),
+        ariaLabel: t('ws.select.windowTitle'),
+        testId: 'open-selection',
+        onClick: onOpenSelection,
+      }),
+      h(LabButton, {
+        label: '⌕',
+        variant: 'ghost',
+        title: t('ws.query.title'),
+        ariaLabel: t('ws.query.title'),
+        testId: 'open-query',
+        onClick: onOpenQuery,
+      }),
+      // The current view, always visible and clickable: it opens the view list.
+      h(LabButton, {
+        label: t('ws.views.current', {
+          name: viewActive === true ? String(activeSliceName ?? '') : t('ws.slices.defaultName'),
+        }),
+        variant: 'ghost',
+        className: 'rl-view-chip',
+        testId: 'current-view',
+        title: t('ws.views.currentHint'),
+        onClick: onOpenSlices,
+      }),
+      typeof onOpenQuestions === 'function' ? h(LabButton, {
+        label: '? ' + String(questionsCount ?? 0),
+        variant: 'ghost',
+        title: t('ws.questions.title'),
+        onClick: onOpenQuestions,
+      }) : null,
+      typeof onOpenCollections === 'function' ? h(LabButton, {
+        label: t('ws.collections.short') + ' ' + String(collectionsCount ?? 0),
+        variant: 'ghost',
+        title: t('ws.collections.title'),
+        onClick: onOpenCollections,
+      }) : null,
+      typeof onOpenFavorites === 'function' ? h(LabButton, {
+        label: '★ ' + String(favoriteIds instanceof Set ? favoriteIds.size : 0),
+        variant: favoritesOpen === true ? 'primary' : 'ghost',
+        title: t('ws.fav.title'),
+        onClick: onOpenFavorites,
+      }) : null,
       h('input', {
         ref: searchRef,
         className: 'rl-canvas-search',

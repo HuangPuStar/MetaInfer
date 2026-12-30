@@ -371,11 +371,3 @@ function AuditTab({ projectId, nodes, onOpenNode, t }) {
       h(DisputeTablePanel, { projectId, t })),
   );
 }
-
-/**
- * Detached node-detail window.
- *
- * The side inspector is gone: double-clicking a node opens one of these, and
- * several can stay open so two nodes can be compared. The header drags, the
- * corner resizes, the first button minimises to just the title bar.
- */

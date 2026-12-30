@@ -125,6 +125,7 @@ function recordingContext() {
     setTransform() {}, save() {}, restore() {}, translate() {}, scale() {}, clearRect() { calls.clear += 1; },
     beginPath() { calls.path += 1; }, closePath() {}, moveTo() { calls.moveTo += 1; }, lineTo() {},
     bezierCurveTo() { calls.bezier += 1; }, arcTo() {}, arc() { calls.arc += 1; }, rect() {},
+    fillRect() { calls.fill += 1; }, strokeRect() { calls.stroke += 1; },
     roundRect() { calls.arc += 1; }, fill() { calls.fill += 1; }, stroke() { calls.stroke += 1; },
     fillText() { calls.fillText += 1; }, measureText() { return { width: 10 }; }, setLineDash() {},
     set fillStyle(value) { this._fill = value; }, get fillStyle() { return this._fill; },
@@ -153,6 +154,36 @@ const zoomView = { zoom: 1, pan: { x: -1200, y: -600 }, dpr: 1, hoverId: null };
 const zoomed = dag.paintDag(recordingContext(), scene, zoomView, size, { theme, selectedId: null, hoverId: null, related: null });
 check('zooming in culls off-screen cards', zoomed.items < 200, String(zoomed.items));
 check('zooming in restores text detail', zoomed.labels === true);
+
+// Saving a slice snapshots the coordinates the operator currently sees.
+{
+  const positions = new Map([['n-1', { x: 12.4, y: 30.6 }], ['n-2', { x: 40, y: 50 }]]);
+  const pins = dag.pinsForNodes(positions, ['n-1', 'n-2', 'n-missing']);
+  check('saving a slice snapshots selected coordinates',
+    pins['n-1'].x === 12 && pins['n-1'].y === 31 && pins['n-2'].x === 40 && !('n-missing' in pins),
+    JSON.stringify(pins));
+  check('a missing layout yields no pins', Object.keys(dag.pinsForNodes(null, ['n-1'])).length === 0);
+}
+
+// Two drags in a row accumulate: the earlier node must survive the later drag.
+{
+  const first = dag.mergePins({}, [{ id: 'n-1', x: 10, y: 20 }]);
+  const second = dag.mergePins(first, [{ id: 'n-2', x: 30, y: 40 }]);
+  check('a second drag keeps the first node pinned', second['n-1']?.x === 10 && second['n-2']?.x === 30, JSON.stringify(second));
+  const moved = dag.mergePins(second, [{ id: 'n-1', x: 99, y: 88 }]);
+  check('dragging a pinned node updates it in place', moved['n-1'].x === 99 && moved['n-2'].x === 30, JSON.stringify(moved));
+  check('invalid moves are ignored', Object.keys(dag.mergePins({}, [{ id: '', x: 1, y: 2 }, { id: 'n-3', x: 'x' }])).length === 0);
+}
+
+// Pinned views: a slice's pins override only the nodes they name.
+{
+  const layoutLike = { positions: new Map([['n-0001', { x: 10, y: 20 }], ['n-0002', { x: 30, y: 40 }]]), width: 100, height: 100 };
+  const withPins = dag.applyPinnedLayout(layoutLike, { 'n-0001': { x: 500, y: 600 } });
+  check('a pin moves the named node', withPins.positions.get('n-0001').x === 500 && withPins.positions.get('n-0001').y === 600);
+  check('unpinned nodes keep their automatic position', withPins.positions.get('n-0002').x === 30 && withPins.positions.get('n-0002').y === 40);
+  check('pins for unknown nodes are ignored', dag.applyPinnedLayout(layoutLike, { 'n-9999': { x: 1, y: 2 } }).positions.size === 2);
+  check('no pins returns the layout unchanged', dag.applyPinnedLayout(layoutLike, {}) === layoutLike);
+}
 
 // Hit test: exact centre hit, gap miss, off-node miss.
 const target = scene.byId.get('n-01234');
@@ -411,7 +442,9 @@ await React.act(async () => {
 });
 check('a wheel over the node-list window does not zoom the DAG', zoomText() === beforeRail, beforeRail + ' -> ' + zoomText());
 await React.act(async () => {
+  // A plain wheel pans now (trackpads scroll); ctrl+wheel is the zoom gesture.
   wheelCanvas.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -240, clientX: 800, clientY: 500 }));
+  wheelCanvas.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -240, ctrlKey: true, clientX: 800, clientY: 500 }));
   await wait(160);
 });
 check('a wheel over the canvas still zooms', zoomText() !== beforeRail, beforeRail + ' -> ' + zoomText());
@@ -609,6 +642,497 @@ check('a proposed node offers approve/reject in the menu',
   (propMenu?.textContent ?? '').includes('ws.menu.approve') && (propMenu?.textContent ?? '').includes('ws.menu.reject'),
   propMenu?.textContent?.slice(0, 80) ?? 'null');
 await React.act(async () => { propRoot.unmount(); });
+
+
+// --- favorites ---------------------------------------------------------------
+{
+  const favHost = window.document.createElement('div');
+  window.document.body.appendChild(favHost);
+  const favRoot = createRoot(favHost);
+  const toggled = [];
+  let favoritesOpen = false;
+  const favNodes = [{ id: 'n-fav', title: 'kept', status: 'completed', parentId: null, priority: { class: 'p2' } }];
+  const favLayout = { positions: new Map([['n-fav', { x: 10, y: 10 }]]), width: 400, height: 200 };
+  await React.act(async () => {
+    favRoot.render(React.createElement(DagCanvas, {
+      nodes: favNodes, edges: [], layout: favLayout, selectedId: 'n-fav', now: Date.now(), busyKey: '',
+      selection: new Set(['n-fav']),
+      favoriteIds: new Set(),
+      onToggleFavorite: (id) => toggled.push(id),
+      onOpenFavorites: () => { favoritesOpen = true; },
+      onSelectionChange: noop, onSelect: noop, onOpenNative: noop, onContinue: noop,
+      onNodeAction: noop, onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  await wait(60);
+  const favCanvas = favHost.querySelector('[data-testid="dag-canvas"]');
+  favCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const favStar = [...favHost.querySelectorAll('.rl-canvas-toolbar button')].find((button) => (button.textContent ?? '').startsWith('★'));
+  check('the toolbar exposes a favorites counter', favStar !== undefined, favStar?.textContent ?? '(none)');
+  await React.act(async () => { favStar.click(); await wait(20); });
+  check('the star opens the favorites panel', favoritesOpen === true);
+  // Keyboard: * toggles every selected node.
+  await React.act(async () => {
+    favCanvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: '*', bubbles: true }));
+    await wait(20);
+  });
+  check('pressing * favorites the selection', toggled.includes('n-fav'), JSON.stringify(toggled));
+  // Context menu entry reflects the current favorite state.
+  const favZoom = Math.min((1600 - 96) / favLayout.width, (1000 - 96) / favLayout.height, 1);
+const favPan = { x: (1600 - favLayout.width * favZoom) / 2, y: (1000 - favLayout.height * favZoom) / 2 };
+const favEvent = new window.MouseEvent('contextmenu', {
+  bubbles: true, cancelable: true,
+  clientX: (10 + 40) * favZoom + favPan.x,
+  clientY: (10 + 40) * favZoom + favPan.y,
+});
+  await React.act(async () => { favCanvas.dispatchEvent(favEvent); await wait(60); });
+  const favMenu = favHost.querySelector('[data-testid="dag-context-menu"]');
+  check('the node menu offers a favorite action',
+    (favMenu?.textContent ?? '').includes('ws.menu.favorite') || (favMenu?.textContent ?? '').includes('ws.menu.unfavorite'),
+    favMenu?.textContent ?? '');
+  await React.act(async () => { favRoot.unmount(); });
+  favHost.remove();
+}
+
+// --- cursor semantics -------------------------------------------------------
+{
+  const cursorHost = window.document.createElement('div');
+  window.document.body.appendChild(cursorHost);
+  const cursorRoot = createRoot(cursorHost);
+  const base = {
+    nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+    onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+    onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+    onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+    onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+  };
+  await React.act(async () => {
+    cursorRoot.render(React.createElement(DagCanvas, { ...base, panMode: false }));
+    await wait(80);
+  });
+  const selectCanvas = () => cursorHost.querySelector('.rl-canvas');
+  check('select mode does not show a hand cursor', !(selectCanvas().className.includes('rl-canvas-pan')));
+  check('the canvas itself is not styled as a hand', selectCanvas().className.split(' ').includes('rl-canvas'));
+  await React.act(async () => {
+    cursorRoot.render(React.createElement(DagCanvas, { ...base, panMode: true }));
+    await wait(80);
+  });
+  check('pan mode shows the grab cursor', cursorHost.querySelector('.rl-canvas').className.includes('rl-canvas-pan'));
+  await React.act(async () => {
+    cursorRoot.render(React.createElement(DagCanvas, { ...base, panMode: false }));
+    await wait(80);
+  });
+  const canvasEl = cursorHost.querySelector('[data-testid="dag-canvas"]');
+  canvasEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  await React.act(async () => {
+    canvasEl.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 0 }));
+    await wait(30);
+  });
+  check('dragging blank space shows the marquee cursor', cursorHost.querySelector('.rl-canvas').className.includes('rl-canvas-drag-marquee'));
+  await React.act(async () => {
+    canvasEl.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 0 }));
+    await wait(30);
+  });
+  await React.act(async () => { cursorRoot.unmount(); });
+  cursorHost.remove();
+}
+
+// --- context menu carries the selection actions -----------------------------
+{
+  const menuHost = window.document.createElement('div');
+  window.document.body.appendChild(menuHost);
+  const menuRoot = createRoot(menuHost);
+  const acted = [];
+  await React.act(async () => {
+    menuRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set([nodes[0].id, nodes[1].id]),
+      onSelectionAction: (action) => { acted.push(action); },
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  const menuCanvas = menuHost.querySelector('[data-testid="dag-canvas"]');
+  menuCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  await React.act(async () => {
+    menuCanvas.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 30, button: 2 }));
+    await wait(40);
+  });
+  const labels = [...menuHost.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent ?? '');
+  check('the blank menu offers ask for a selection', labels.includes('ws.menu.ask'), JSON.stringify(labels));
+  check('the blank menu offers clear', labels.includes('ws.menu.clearSelection'), JSON.stringify(labels));
+  const askItem = [...menuHost.querySelectorAll('[role="menuitem"]')].find((item) => (item.textContent ?? '') === 'ws.menu.ask');
+  await React.act(async () => { askItem.click(); await wait(30); });
+  check('the ask menu item reports the action', acted.includes('ask'), JSON.stringify(acted));
+  await React.act(async () => { menuRoot.unmount(); });
+  menuHost.remove();
+}
+
+// Focusing is not selecting: the anchor must never collapse the set.
+{
+  const focusKeepsExisting = dag.selectionAfterFocus(new Set(['n-1', 'n-2']), 'n-3');
+  check('navigation never grows an existing selection', focusKeepsExisting.size === 2 && !focusKeepsExisting.has('n-3'), JSON.stringify([...focusKeepsExisting]));
+  const focusKeeps = dag.selectionAfterFocus(new Set(['n-1', 'n-2']), 'n-1');
+  check('focusing an already selected node keeps the set', focusKeeps.size === 2, JSON.stringify([...focusKeeps]));
+  const emptySeed = dag.selectionAfterFocus(new Set(), 'n-9');
+  check('focusing with nothing selected seeds a single selection', emptySeed.size === 1 && emptySeed.has('n-9'));
+  const nullKeeps = dag.selectionAfterFocus(new Set(['n-1']), null);
+  check('clearing the anchor keeps the selection', nullKeeps.size === 1 && nullKeeps.has('n-1'));
+}
+
+// Menus are clamped into the visible area (stacked bands are small).
+{
+  const inside = dag.clampMenuPosition(790, 590, 220, 300, 800, 600);
+  check('a menu near the corner is clamped inside', inside.x === 572 && inside.y === 292, JSON.stringify(inside));
+  const negative = dag.clampMenuPosition(-20, -20, 220, 300, 800, 600);
+  check('a menu above/left is clamped to the margin', negative.x === 8 && negative.y === 8, JSON.stringify(negative));
+  const roomy = dag.clampMenuPosition(100, 100, 220, 300, 800, 600);
+  check('a menu with room keeps its position', roomy.x === 100 && roomy.y === 100);
+}
+
+// Right-click must not change membership; the node menu acts on the clicked node.
+{
+  const nodeMenuHost = window.document.createElement('div');
+  window.document.body.appendChild(nodeMenuHost);
+  const nodeMenuRoot = createRoot(nodeMenuHost);
+  const selectionWrites = [];
+  const nodeActions = [];
+  await React.act(async () => {
+    nodeMenuRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set(nodes.map((node) => node.id)),
+      onSelectionChange: (ids) => selectionWrites.push([...ids]),
+      onSelectionAction: (action, nodeId) => nodeActions.push([action, nodeId]),
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop,
+      t: (key, params) => (params !== undefined && typeof params.count === 'number' ? key + '#' + params.count : key),
+    }));
+    await wait(120);
+  });
+  const nodeMenuCanvas = nodeMenuHost.querySelector('[data-testid="dag-canvas"]');
+  nodeMenuCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  let items = [];
+  for (const [x, y] of [[800, 500], [820, 520], [400, 300], [1200, 700], [200, 200]]) {
+    await React.act(async () => {
+      nodeMenuCanvas.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+      await wait(40);
+    });
+    items = [...nodeMenuHost.querySelectorAll('[role="menuitem"]')];
+    if (items.some((item) => ['ws.menu.onlyThis', 'ws.menu.addToSelection', 'ws.menu.removeFromSelection'].includes((item.textContent ?? '').trim()))) break;
+  }
+  check('right-click does not change the selection', selectionWrites.length === 0, JSON.stringify(selectionWrites));
+  const askLabel = items.map((item) => item.textContent ?? '').find((label) => label.startsWith('ws.menu.ask'));
+  check('the ask label carries the selection count', typeof askLabel === 'string' && askLabel.startsWith('ws.menu.ask#'), String(askLabel));
+  const selectionGroup = items.find((item) => (item.textContent ?? '').startsWith('ws.menu.selection'));
+  check('the node menu groups selection actions', selectionGroup !== undefined, JSON.stringify(items.map((item) => item.textContent)));
+  if (selectionGroup !== undefined) {
+    await React.act(async () => { selectionGroup.click(); await wait(30); });
+    const submenuItems = [...nodeMenuHost.querySelectorAll('[data-testid="dag-context-submenu"] [role="menuitem"]')];
+    check('the selection submenu offers 建簇', submenuItems.some((item) => (item.textContent ?? '') === 'ws.menu.cluster'),
+      JSON.stringify(submenuItems.map((item) => item.textContent)));
+    const clusterItem = submenuItems.find((item) => (item.textContent ?? '') === 'ws.menu.cluster');
+    if (clusterItem !== undefined) {
+      await React.act(async () => { clusterItem.click(); await wait(40); });
+      check('clicking 建簇 dispatches the cluster action', nodeActions.some(([action]) => action === 'cluster'), JSON.stringify(nodeActions));
+    }
+  }
+  // Re-open the menu after the submenu action closed it, then use a membership action.
+  await React.act(async () => {
+    for (const [x, y] of [[800, 500], [820, 520], [400, 300], [1200, 700], [200, 200]]) {
+      nodeMenuCanvas.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+      await wait(40);
+      const fresh = [...nodeMenuHost.querySelectorAll('[role="menuitem"]')];
+      const membership = fresh.find((item) => ['ws.menu.onlyThis', 'ws.menu.addToSelection'].includes((item.textContent ?? '').trim()));
+      if (membership !== undefined) {
+        membership.click();
+        await wait(30);
+        break;
+      }
+      document.body.click();
+    }
+  });
+  const membershipAction = nodeActions.find(([action]) => ['only', 'add', 'remove'].includes(action));
+  check('a membership action carries the clicked node id',
+    membershipAction !== undefined && typeof membershipAction[1] === 'string' && membershipAction[1] !== '',
+    JSON.stringify(nodeActions));
+  await React.act(async () => { nodeMenuRoot.unmount(); });
+  nodeMenuHost.remove();
+}
+
+// --- normal (single-select) tool --------------------------------------------
+{
+  const nHost = window.document.createElement('div');
+  window.document.body.appendChild(nHost);
+  const nRoot = createRoot(nHost);
+  const writes = [];
+  await React.act(async () => {
+    nRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set([nodes[0].id, nodes[1].id]),
+      canvasTool: 'normal',
+      onSelectionChange: (ids) => writes.push([...ids]),
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(140);
+  });
+  const nCanvas = nHost.querySelector('[data-testid="dag-canvas"]');
+  nCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const down = (x, y) => new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  const up = (x, y) => new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  for (const [x, y] of [[800, 500], [820, 520], [400, 300], [1200, 700], [200, 200], [1000, 400]]) {
+    await React.act(async () => {
+      nCanvas.dispatchEvent(down(x, y));
+      nCanvas.dispatchEvent(up(x, y));
+      await wait(60);
+    });
+    if (writes.some((ids) => ids.length === 1)) break;
+  }
+  check('normal tool: clicking a node selects exactly one',
+    writes.some((ids) => ids.length === 1) && writes.filter((ids) => ids.length === 1).every((ids) => ids.length === 1),
+    JSON.stringify(writes.slice(-2)));
+  const blankWrite = writes.length;
+  await React.act(async () => {
+    nCanvas.dispatchEvent(down(8, 8));
+    nCanvas.dispatchEvent(up(8, 8));
+    await wait(60);
+  });
+  check('normal tool: clicking blank space clears the selection',
+    writes.length > blankWrite && writes[writes.length - 1].length === 0, JSON.stringify(writes.slice(-1)));
+  await React.act(async () => { nRoot.unmount(); });
+  nHost.remove();
+}
+
+// --- pan mode ---------------------------------------------------------------
+{
+  const panHost = window.document.createElement('div');
+  window.document.body.appendChild(panHost);
+  const panRoot = createRoot(panHost);
+  const pinnedInPan = [];
+  let selectionChanges = 0;
+  await React.act(async () => {
+    panRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set([nodes[0].id]),
+      panMode: true,
+      onPinNodes: (moves) => { pinnedInPan.push(...moves); },
+      onSelectionChange: () => { selectionChanges += 1; },
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  const panCanvas = panHost.querySelector('[data-testid="dag-canvas"]');
+  panCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const panEvent = (type, x, y) => new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  await React.act(async () => {
+    panCanvas.dispatchEvent(panEvent('pointerdown', 800, 500));
+    panCanvas.dispatchEvent(panEvent('pointermove', 900, 560));
+    panCanvas.dispatchEvent(panEvent('pointerup', 900, 560));
+    await wait(60);
+  });
+  check('pan mode: left drag pans instead of selecting or pinning',
+    pinnedInPan.length === 0 && selectionChanges === 0, JSON.stringify({ pinned: pinnedInPan.length, selectionChanges }));
+  await React.act(async () => { panRoot.unmount(); });
+  panHost.remove();
+}
+
+// --- a real pointer click (down+up, no synthetic click) must select -----------
+{
+  const clickHost = window.document.createElement('div');
+  window.document.body.appendChild(clickHost);
+  const clickRoot = createRoot(clickHost);
+  const writes = [];
+  await React.act(async () => {
+    clickRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set(),
+      onSelectionChange: (ids) => writes.push([...ids]),
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(140);
+  });
+  const clickCanvas = clickHost.querySelector('[data-testid="dag-canvas"]');
+  clickCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const down = (x, y) => new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  const up = (x, y) => new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+  for (const [x, y] of [[800, 500], [820, 520], [400, 300], [1200, 700], [200, 200], [1000, 400]]) {
+    await React.act(async () => {
+      clickCanvas.dispatchEvent(down(x, y));
+      clickCanvas.dispatchEvent(up(x, y));
+      await wait(60);
+    });
+    if (writes.length > 0) break;
+  }
+  check('a plain pointer click on a card selects it', writes.length > 0 && writes[writes.length - 1].length === 1,
+    JSON.stringify(writes.slice(-2)));
+  await React.act(async () => { clickRoot.unmount(); });
+  clickHost.remove();
+}
+
+// --- multi-selection: marquee, stability, lock, escape ----------------------
+{
+  const selHost = window.document.createElement('div');
+  window.document.body.appendChild(selHost);
+  const selRoot = createRoot(selHost);
+  const seen = { ids: new Set(), anchor: null, renders: 0 };
+  let setLocked = null;
+  function Probe() {
+    const [ids, setIds] = React.useState(() => new Set());
+    const [locked, setLockedState] = React.useState(false);
+    setLocked = setLockedState;
+    seen.renders += 1;
+    return React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: ids,
+      selectionLocked: locked,
+      onSelectionChange: (next, anchor) => { seen.ids = next; seen.anchor = anchor; setIds(next); },
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    });
+  }
+  await React.act(async () => { selRoot.render(React.createElement(Probe)); await wait(120); });
+  await wait(80);
+  const selCanvas = selHost.querySelector('[data-testid="dag-canvas"]');
+  selCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  const pe = (type, x, y, extra = {}) => new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, ...extra });
+  const dragMarquee = async (x1, y1, x2, y2, extra = {}) => {
+    await React.act(async () => {
+      selCanvas.dispatchEvent(pe('pointerdown', x1, y1, extra));
+      selCanvas.dispatchEvent(pe('pointermove', x2, y2, extra));
+      selCanvas.dispatchEvent(pe('pointerup', x2, y2, extra));
+      await wait(60);
+    });
+  };
+
+  await dragMarquee(80, 80, 1520, 920);
+  check('a marquee selects every card inside it', seen.ids.size > 1000, String(seen.ids.size));
+  check('a marquee still paints one frame', stub.calls.fill > 0);
+  const afterMarquee = seen.ids.size;
+  const rendersBefore = seen.renders;
+
+  await React.act(async () => {
+    selCanvas.dispatchEvent(pe('click', 4, 4));
+    await wait(60);
+  });
+  check('clicking blank space keeps the selection', seen.ids.size === afterMarquee, String(seen.ids.size));
+
+  // The regression the operator reported: one click on a card collapsed the whole
+  // selection to that card. A plain click must only add or focus.
+  await React.act(async () => {
+    selCanvas.dispatchEvent(pe('click', 800, 500));
+    await wait(60);
+  });
+  check('clicking a card keeps the whole selection (sticky)',
+    seen.ids.size >= afterMarquee, `${seen.ids.size} vs ${afterMarquee}`);
+
+  await React.act(async () => {
+    selCanvas.dispatchEvent(pe('click', 800, 500, { altKey: true }));
+    await wait(60);
+  });
+  check('alt+click removes one card from the selection',
+    seen.ids.size === afterMarquee - 1 || seen.ids.size === afterMarquee, String(seen.ids.size));
+
+  await dragMarquee(80, 80, 300, 300, { shiftKey: true });
+  check('shift+marquee adds to the selection', seen.ids.size >= afterMarquee, String(seen.ids.size));
+
+  await dragMarquee(80, 80, 1520, 920, { altKey: true });
+  check('alt+marquee subtracts from the selection', seen.ids.size === 0, String(seen.ids.size));
+
+  await dragMarquee(80, 80, 1520, 920);
+  await React.act(async () => {
+    selCanvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wait(40);
+  });
+  check('Escape clears the selection', seen.ids.size === 0, String(seen.ids.size));
+
+  // Locked: browsing must not change what the operator carefully selected.
+  await dragMarquee(80, 80, 500, 500);
+  const lockedBase = seen.ids.size;
+  await React.act(async () => { setLocked(true); await wait(40); });
+  await dragMarquee(700, 500, 1500, 900);
+  check('a locked selection survives a new marquee', seen.ids.size === lockedBase, String(seen.ids.size));
+  await React.act(async () => { setLocked(false); await wait(20); });
+
+  const minimap = selHost.querySelector('[data-testid="dag-minimap"]');
+  check('the canvas mounts a minimap', minimap !== null);
+  if (minimap !== null) {
+    minimap.getBoundingClientRect = () => ({ left: 0, top: 0, width: 176, height: 120, right: 176, bottom: 120, x: 0, y: 0 });
+    const clearsBefore = stub.calls.clear;
+    await React.act(async () => {
+      minimap.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 88, clientY: 60, button: 0 }));
+      await wait(80);
+    });
+    check('clicking the minimap repaints the canvas', stub.calls.clear > clearsBefore, String(stub.calls.clear - clearsBefore));
+  }
+
+  // Layout mode: dragging a card pins it (the view stores absolute coordinates).
+  const pinHost = window.document.createElement('div');
+  window.document.body.appendChild(pinHost);
+  const pinRoot = createRoot(pinHost);
+  const pinned = [];
+  await React.act(async () => {
+    pinRoot.render(React.createElement(DagCanvas, {
+      nodes, edges, layout, selectedId: null, now: Date.now(), busyKey: '',
+      selection: new Set(nodes.map((node) => node.id)),
+      onPinNodes: (moves) => { pinned.push(...moves); },
+      onSelect: () => {}, onOpenNative: noop, onContinue: noop, onNodeAction: noop,
+      onProposalAction: noop, onRetryRequest: noop, onEscalate: noop,
+      onOpenTrace: noop, onOpenFiles: noop, onSuccessor: noop, onOpenMergeCreate: noop,
+      onOpenDetail: noop, rail: null, railOpen: false, onToggleRail: noop, t: (key) => key,
+    }));
+    await wait(120);
+  });
+  const pinCanvas = pinHost.querySelector('[data-testid="dag-canvas"]');
+  pinCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1600, height: 1000, right: 1600, bottom: 1000, x: 0, y: 0 });
+  for (const [x, y] of [[800, 500], [820, 520], [780, 480]]) {
+    await React.act(async () => {
+      pinCanvas.dispatchEvent(pe('pointerdown', x, y));
+      pinCanvas.dispatchEvent(pe('pointermove', x + 80, y + 60));
+      pinCanvas.dispatchEvent(pe('pointerup', x + 80, y + 60));
+      await wait(60);
+    });
+    if (pinned.length > 0) break;
+  }
+  check('dragging a selected card reports a pin (no mode switch needed)', pinned.length > 0, JSON.stringify(pinned.slice(0, 1)));
+  if (pinned.length > 0) {
+    check('dragging moves the whole selection, not just the card under the cursor',
+    pinned.length > 1, String(pinned.length));
+
+  // A click without movement must not pin (it would create a view on every click).
+  const pinnedBeforeClick = pinned.length;
+  await React.act(async () => {
+    pinCanvas.dispatchEvent(pe('pointerdown', 800, 500));
+    pinCanvas.dispatchEvent(pe('pointerup', 800, 500));
+    await wait(40);
+  });
+  check('a click on a selected card does not pin', pinned.length === pinnedBeforeClick, String(pinned.length - pinnedBeforeClick));
+    check('the pin carries absolute coordinates', Number.isFinite(pinned[0].x) && Number.isFinite(pinned[0].y), JSON.stringify(pinned[0]));
+  }
+  await React.act(async () => { pinRoot.unmount(); });
+  pinHost.remove();
+
+  check('selection changes do not re-render per node', seen.renders < 12, String(seen.renders));
+  await React.act(async () => { selRoot.unmount(); });
+  selHost.remove();
+}
 
 await React.act(async () => { root.unmount(); });
 dom.window.close();

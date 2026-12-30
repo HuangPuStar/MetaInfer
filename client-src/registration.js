@@ -146,7 +146,7 @@ const exported = {
 // by that test; the Web shell never sees these fields.
 if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
   // Internal renderer entry points used by scripts/dag-canvas-selftest.mjs.
-  exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks };
+  exported.__dag = { buildDagScene, visibleDagItems, hitTestDag, paintDag, dagTheme, nodeActionsOf, inspectorSectionIndexes, NODE_WINDOW_TABS, replaySnapshot, matchDagNodes, buildLineageReport, renderMarkdownBlocks, walTierOf, summarizeWalTiers, createZAllocator, applyPinnedLayout, pinsForNodes, mergePins, selectionAfterFocus, clampMenuPosition, cameraTravelSpeed, projectPlanePoint, lookPivotMode, pick3DTarget, questionLevels, fitPlaneTile, clusterTree, questionTree, clusterLevels, clusterLevelView, clusterDrillTarget, clusterSubtreeMemberNodes, questionSubtreeAnchorNodes, multiQuestionAnchors, terminalJumpTarget };
   exported.__components = {
     LandingScreen,
     CreateProjectWizard, IntakeModal, DevicePolicyFields,
@@ -158,6 +158,34 @@ if (typeof window !== 'undefined' && window.__METAINFER_TEST__ === true) {
     NodeRail,
     WalLogPanel,
     WalDetailDialog,
+    CommandPalette,
+    FavoritesWindow,
+    CollectionsWindow,
+    SelectionBar,
+    SelectionPill,
+    SelectionWindow,
+    PlaneBar,
+    PlaneTrail,
+    LayerRail,
+    LayerCanvas,
+    GitGraphLayer,
+    StackedPlanes,
+    OverlayPlanes,
+    Plane3DView,
+    FamilyPlane,
+    InquiryPlane,
+    CodePlane,
+    NodeTags,
+    QuestionsWindow,
+    QuestionThreadWindow,
+    FormalWorkbenchWindow,
+    LibraryWorkbenchWindow,
+    LibraryPointsPanel,
+    TargetLibraryPanel,
+    PromptWindow,
+    SlicesWindow,
+    NodeQueryWindow,
+    AttentionBanner,
     HistoryModal,
     ReplayBar,
     ProjectTabBar,

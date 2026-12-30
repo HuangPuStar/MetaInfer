@@ -1,4 +1,198 @@
 /**
+ * Single source of truth for "what may the operator do with this node".
+ *
+ * The context menu used to re-derive these rules inline and drifted from the
+ * Host predicates (it offered 继续对话 on parents and sealed nodes, and priority
+ * on finished nodes). Every action id returned here must correspond to a Host
+ * command that would actually be accepted.
+ *
+ * @param {{status: string, childCount?: number, sealed?: boolean, isMerge?: boolean}} input
+ * @returns {string[]} action ids in menu order
+ */
+/** WASD travel speed: 2x the old base, accelerating while the key is held. */
+function cameraTravelSpeed(base, heldFrames) {
+  return base * (1 + Math.min(4, Math.max(0, Number(heldFrames) || 0) * 0.02));
+}
+
+/** Camera rotation M = Rx(tilt) * Ry(yaw), applied to a world vector. */
+function cameraRotate(yaw, tilt, v) {
+  const cy = Math.cos(yaw); const sy = Math.sin(yaw);
+  const cx = Math.cos(tilt); const sx = Math.sin(tilt);
+  const rx = v.x * cy + v.z * sy;
+  const rz = -v.x * sy + v.z * cy;
+  const ry = v.y * cx - rz * sx;
+  const depth = v.y * sx + rz * cx;
+  return { x: rx, y: ry, z: depth };
+}
+
+/** Inverse camera rotation M^T, applied to a camera-space vector. */
+function cameraUnrotate(yaw, tilt, v) {
+  const cy = Math.cos(yaw); const sy = Math.sin(yaw);
+  const cx = Math.cos(tilt); const sx = Math.sin(tilt);
+  const py = v.y * cx + v.z * sx;
+  const rz = -v.y * sx + v.z * cx;
+  const px = v.x * cy - rz * sy;
+  const pz = v.x * sy + rz * cy;
+  return { x: px, y: py, z: pz };
+}
+
+/**
+ * Perspective projection of a plane point.
+ *
+ * Returns camera-space depth and visibility; anything with depth <= near is behind
+ * the camera, which is what makes a passed plane disappear instead of scaling.
+ */
+function projectPlanePoint(camera, point, width, height) {
+  const cy = Math.cos(camera.yaw); const sy = Math.sin(camera.yaw);
+  const cx = Math.cos(camera.tilt); const sx = Math.sin(camera.tilt);
+  const px = (point.x - camera.cx) * 1.6;
+  const py = (point.y - camera.cy) * 1.2;
+  const pz = (point.z - camera.cz) * 0.6;
+  const rx = px * cy + pz * sy;
+  const rz = -px * sy + pz * cy;
+  const ry = py * cx - rz * sx;
+  const depth = py * sx + rz * cx;
+  const cameraDepth = camera.dist - depth;
+  const near = 0.02;
+  const focal = Math.min(width, height) * 0.62 * 3;
+  const factor = focal / Math.max(near, cameraDepth);
+  return {
+    x: width / 2 + rx * factor + (camera.panX || 0),
+    y: height / 2 + ry * factor + (camera.panY || 0),
+    depth: cameraDepth,
+    visible: cameraDepth > near,
+  };
+}
+
+/** Keep a menu fully on screen: flip/clamp instead of spilling over the edge. */
+function clampMenuPosition(x, y, menuWidth, menuHeight, viewWidth, viewHeight) {
+  const margin = 8;
+  const left = Math.max(margin, Math.min(Number(x) || 0, Math.max(margin, viewWidth - menuWidth - margin)));
+  const top = Math.max(margin, Math.min(Number(y) || 0, Math.max(margin, viewHeight - menuHeight - margin)));
+  return { x: left, y: top };
+}
+
+/**
+ * Items of a node's context menu, shared by the canvas and the question thread.
+ *
+ * `actions` carries the callbacks: askNode/askSelection/only/add/remove for the
+ * selection level, and the node operations. The canvas passes its own handlers, so
+ * a menu opened from a list behaves exactly like the one from the DAG.
+ */
+function nodeMenuItemsOf({ node, nodeId, favoriteIds, selection, selectionCount, t, actions }) {
+  const status = node === null ? 'planned' : nodeStatusOf(node);
+  const childCount = node?.childCount ?? 0;
+  const sealed = node === null ? false : nodeSealedFlagOf(node);
+  const isMerge = node === null ? false : nodeIsMergeOf(node);
+  const currentPriority = node === null ? '' : nodePriorityClassOf(node);
+  const act = actions ?? {};
+  const call = (name, ...args) => { if (typeof act[name] === 'function') act[name](...args); };
+  const builders = {
+    child: () => ({ label: t('ws.menu.createChild'), run: () => call('successor', nodeId) }),
+    files: () => ({ label: t('ws.menu.files'), run: () => call('files', nodeId) }),
+    detail: () => ({ label: t('ws.menu.detail'), run: () => call('detail', nodeId) }),
+    trace: () => ({ label: t('ws.menu.trace'), run: () => call('trace', nodeId) }),
+    native: () => ({ label: t('ws.menu.native'), run: () => call('native', nodeId) }),
+    start: () => ({ label: t('ws.menu.start'), run: () => call('nodeAction', 'node.start', nodeId) }),
+    cancel: () => ({ label: t('ws.menu.cancel'), run: () => call('nodeAction', 'node.cancel', nodeId) }),
+    continue: () => ({ label: t('ws.menu.continue'), run: () => call('continue', nodeId) }),
+    merge: () => ({ label: t('ws.menu.createMerge'), run: () => call('merge', nodeId) }),
+    approve: () => ({ label: t('ws.menu.approve'), run: () => call('proposalAction', 'approve', nodeId) }),
+    reject: () => ({ label: t('ws.menu.reject'), run: () => call('proposalAction', 'reject', nodeId) }),
+    retry: () => ({ label: t('ws.menu.retry'), run: () => call('retry', nodeId) }),
+    escalate: () => ({ label: t('ws.menu.escalate'), run: () => call('escalate', nodeId) }),
+    favorite: () => ({
+      label: (favoriteIds instanceof Set && favoriteIds.has(nodeId)) ? t('ws.menu.unfavorite') : t('ws.menu.favorite'),
+      run: () => call('favorite', nodeId),
+    }),
+    copy: () => ({ label: t('ws.menu.copyId'), run: () => { void copyTextToClipboard(nodeId); } }),
+    priority: () => ({
+      label: t('ws.menu.priority'),
+      children: [
+        { key: 'raise', label: t('ws.menu.priorityRaise'), run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'raise') } }) },
+        { key: 'lower', label: t('ws.menu.priorityLower'), run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: nodePriorityTargetOf(node, 'lower') } }) },
+        { key: 'sep', kind: 'separator' },
+        ...PRIORITY_ORDER.map((cls) => ({
+          key: 'set-' + cls,
+          label: (cls === currentPriority ? '✓ ' : '') + t('ws.menu.prioritySet', { class: t('priority.' + cls) }),
+          run: () => call('nodeAction', 'node.priority', nodeId, { priority: { class: cls } }),
+        })),
+      ],
+    }),
+  };
+  const isGpuJob = node === null ? false : nodeKindOf(node) === 'gpu_job';
+  const actionsList = nodeActionsOf({ status, childCount, sealed, isMerge, isGpuJob });
+  const items = actionsList.map((id) => {
+    const build = builders[id];
+    if (typeof build !== 'function') return null;
+    return { key: id, ...build() };
+  }).filter(Boolean);
+  const inSelection = (selection instanceof Set ? selection : new Set(selection ?? [])).has(nodeId);
+  if (selectionCount > 0) {
+    items.push({
+      key: 'selection-actions',
+      label: t('ws.menu.selection'),
+      children: [
+        { key: 'sel-cluster', label: t('ws.menu.cluster'), run: () => call('cluster') },
+        { key: 'sel-save-view', label: t('ws.menu.saveView'), run: () => call('saveView') },
+        { key: 'sel-tag', label: t('ws.menu.batchTag'), run: () => call('batchTag') },
+        { key: 'sel-idea', label: t('ws.menu.idea'), run: () => call('idea') },
+        { key: 'sel-copy', label: t('ws.menu.copySelection'), run: () => call('copySelection') },
+        { key: 'sel-sep', kind: 'separator' },
+        { key: 'sel-clear', label: t('ws.menu.clearSelection'), run: () => call('clearSelection') },
+      ],
+    });
+  }
+  if (inSelection) {
+    items.unshift({ key: 'ask', label: t('ws.menu.ask', { count: selectionCount }), run: () => call('askSelection') });
+  } else {
+    items.unshift({ key: 'ask', label: t('ws.menu.askNode'), run: () => call('askNode', nodeId) });
+    if (selectionCount > 0) items.unshift({ key: 'ask-selection', label: t('ws.menu.ask', { count: selectionCount }), run: () => call('askSelection') });
+  }
+  items.unshift(inSelection
+    ? { key: 'only', label: t('ws.menu.onlyThis'), run: () => call('only', nodeId) }
+    : { key: 'add', label: t('ws.menu.addToSelection'), run: () => call('add', nodeId) });
+  if (inSelection) items.unshift({ key: 'remove', label: t('ws.menu.removeFromSelection'), run: () => call('remove', nodeId) });
+  return items;
+}
+
+function nodeActionsOf({ status, childCount = 0, sealed = false, isMerge = false, queued = false, isGpuJob = false } = {}) {
+  if (isGpuJob === true) {
+    const actions = ['detail'];
+    if (status === 'running') actions.push('cancel');
+    actions.push('copy');
+    return actions;
+  }
+  const leaf = childCount === 0;
+  const actions = ['detail', 'child', 'files', 'trace', 'native', 'favorite'];
+  if (status === 'planned') actions.push('start');
+  if (status === 'running') {
+    actions.push('cancel');
+    if (isMerge) actions.push('continue');
+  }
+  if (status === 'completed' && leaf && !sealed) actions.push('continue');
+  if (status === 'completed' && !isMerge) actions.push('merge');
+  if (status === 'proposed') actions.push('approve', 'reject');
+  if (status === 'failed' || status === 'cancelled') actions.push('retry');
+  if (status === 'failed') actions.push('escalate');
+  // Priority is a pre-run scheduling hint accepted by the Host only while a
+  // node is planned or proposed (running and terminal nodes return priority_frozen).
+  if (status === 'planned' || status === 'proposed') actions.push('priority');
+  actions.push('copy');
+  return actions;
+}
+// #endregion node-actions
+
+function nodeCanContinueOf(node, nodes) {
+  if (nodeKindOf(node) === 'gpu_job') return false;
+  const status = nodeStatusOf(node);
+  const isLeaf = nodeIsLeafOf(node, nodes);
+  const sealed = nodeSealedOf(node);
+  const isMerge = nodeIsMergeOf(node);
+  return (status === 'completed' && isLeaf && !sealed) || (status === 'running' && isMerge);
+}
+
+/**
  * View-model helpers and focused UI components for decoupled on-demand GPU
  * execution (`gpuMode: 'on_demand'`) and persistent `kind: 'gpu_job'` child
  * nodes. Keeps GPU-job presentation decoupled from `workspace.js` and
