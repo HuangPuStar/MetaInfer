@@ -38,7 +38,7 @@ import test from 'node:test';
 const PRESETS = await readFile(new URL('../presets.patch.yml', import.meta.url), 'utf8');
 
 /** Presets whose session keeps history across many turns. */
-const LONG_LIVED = ['lab-worker', 'lab-device-worker', 'lab-sandbox-worker-v2', 'lab-chat', 'lab-merge', 'lab-dashboard'];
+const LONG_LIVED = ['lab-worker', 'lab-device-worker', 'lab-sandbox-worker-v2', 'lab-chat', 'lab-merge', 'lab-dashboard', 'lab-watchdog'];
 
 /** One-shot or never-running presets: compaction would only add a summarizer call. */
 const ONE_SHOT = ['lab-advisor', 'lab-scheduler', 'lab-controller', 'lab-gc', 'lab-intake'];
@@ -160,13 +160,15 @@ test('provider rows are children of the group, never sibling rows', () => {
   }
 });
 
-test('only the human-driven Copilot mounts the slash command', () => {
-  const copilot = compactionGroup(presets.get('lab-chat'));
-  assert.ok(copilot !== null, 'lab-chat must mount the compaction group');
-  assert.ok(
-    copilot.children.includes('command-compact'),
-    `lab-chat group must include command-compact, got ${JSON.stringify(copilot.children)}`,
-  );
+test('only human-driven interactive presets mount the slash command', () => {
+  for (const id of ['lab-chat', 'lab-watchdog']) {
+    const group = compactionGroup(presets.get(id));
+    assert.ok(group !== null, `${id} must mount the compaction group`);
+    assert.ok(
+      group.children.includes('command-compact'),
+      `${id} group must include command-compact, got ${JSON.stringify(group.children)}`,
+    );
+  }
   for (const id of ['lab-worker', 'lab-merge', 'lab-dashboard']) {
     const group = compactionGroup(presets.get(id));
     assert.ok(group !== null, `preset "${id}" must mount the compaction group`);

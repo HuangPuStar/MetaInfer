@@ -28,6 +28,7 @@ export const REQUIRED_PRESETS = Object.freeze({
   intake: 'lab-intake',
   controller: 'lab-controller',
   dashboard: 'lab-dashboard',
+  watchdog: 'lab-watchdog',
 });
 
 export class RolePresetError extends Error {

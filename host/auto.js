@@ -620,6 +620,11 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       ],
     });
     if (result.ok !== true) throw new LabError(result.code ?? 'commit_failed', result.message ?? 'auto event commit failed', 500);
+    for (const listener of autoEventListeners) {
+      Promise.resolve()
+        .then(() => listener({ projectId: project.id, type, data, status: statusOf(project.id) }))
+        .catch((fault) => reportFault('auto.eventListener', fault));
+    }
   }
 
   async function pause(projectId, reason, detail = null) {
@@ -963,6 +968,67 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         priority: { class: 'deferred', score: 0, by: 'auto', reason },
       }],
     });
+  }
+
+  const autoEventListeners = new Set();
+
+  function onEvent(listener) {
+    if (typeof listener !== 'function') return () => {};
+    autoEventListeners.add(listener);
+    return () => { autoEventListeners.delete(listener); };
+  }
+
+  function wallBudgetStatus(projectId, now = Date.now()) {
+    const project = projectOf(projectId);
+    const state = stateOf(projectId);
+    return wallBudgetOf(project, state, now);
+  }
+
+  async function setWatchdogGuidance(projectId, { guidance = undefined, wrapUp = undefined, by = 'watchdog' } = {}) {
+    const project = projectOf(projectId);
+    if (!project) throw new LabError('project_not_found', `unknown project: ${projectId}`, 404);
+    const state = stateOf(projectId);
+    if (!state.autonomy) {
+      throw new LabError('auto_not_autonomous', 'Watchdog guidance requires autonomous mode state on this project', 409);
+    }
+    const prev = state.autonomy.watchdogGuidance && typeof state.autonomy.watchdogGuidance === 'object'
+      ? state.autonomy.watchdogGuidance
+      : null;
+    const nextText = guidance !== undefined
+      ? String(guidance ?? '').trim().slice(0, 1500)
+      : (prev?.text ?? '');
+    const nextWrapUp = typeof wrapUp === 'boolean' ? wrapUp : (prev?.wrapUp === true);
+    const now = Date.now();
+    const nextGuidance = (nextText || nextWrapUp)
+      ? {
+          text: nextText,
+          wrapUp: nextWrapUp,
+          updatedAt: now,
+          by: typeof by === 'string' && by.trim() ? by.trim().slice(0, 80) : 'watchdog',
+        }
+      : null;
+    state.autonomy.watchdogGuidance = nextGuidance;
+    if (nextText) {
+      state.autonomy.lastDecision = nextText.slice(0, 500);
+      state.autonomy.lastAction = nextWrapUp ? `[收尾] ${nextText.slice(0, 200)}` : nextText.slice(0, 200);
+      state.autonomy.pendingDecisionFollowUp = {
+        id: `wd-guidance:${state.startedAt ?? 0}:${now}`,
+        generation: state.startedAt ?? 0,
+        attempt: 0,
+        at: now,
+      };
+      state.planSkipUntil = 0;
+    }
+    await saveEvent(project, 'auto/watchdog_guidance', {
+      wrapUp: nextWrapUp,
+      guidance: nextText,
+      cleared: nextGuidance === null,
+      by: nextGuidance?.by ?? by,
+    });
+    if (state.status === 'running' && nextText) {
+      tickOne(projectId).catch((fault) => reportFault('auto.setWatchdogGuidance', fault));
+    }
+    return { ok: true, projectId, watchdogGuidance: nextGuidance, auto: statusOf(projectId) };
   }
 
   function wallBudgetOf(project, state, now = Date.now()) {
@@ -2524,6 +2590,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     unregisterAutoBootId(controllerBootId);
     if (timer) clearInterval(timer);
     timer = null;
+    autoEventListeners.clear();
     busy.clear();
     planners.clear();
   }
@@ -2534,6 +2601,9 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     resume,
     notifyChange,
     statusOf,
+    wallBudgetStatus,
+    setWatchdogGuidance,
+    onEvent,
     forget,
     tick,
     startTimer,

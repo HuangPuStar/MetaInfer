@@ -189,14 +189,20 @@ function AutoConfirmModal({ project, onConfirm, onClose, t }) {
 }
 
 /** Full-permission autonomous mode confirmation and configuration dialog. */
-function AutonomousConfirmModal({ project, auto, busy, onConfirm, onClose, t }) {
+function AutonomousConfirmModal({ project, auto, modelOptions = [], modelProviders = [], busy, onConfirm, onClose, t }) {
   const limits = autoLimitsOf(auto, project);
   const initial = React.useMemo(() => autoAutonomyOf(auto, project), [auto, project]);
+  const existingWatchdog = React.useMemo(() => projectWatchdogOf(project), [project]);
   const [goal, setGoal] = React.useState(() => initial.goal);
   const [goalPolicy, setGoalPolicy] = React.useState(() => initial.goalPolicy);
   const [maxRecoveries, setMaxRecoveries] = React.useState(() => String(initial.maxRecoveries));
   const [extraPhases, setExtraPhases] = React.useState(() => String(initial.extraPhases));
   const [resumeOnRestart, setResumeOnRestart] = React.useState(() => initial.resumeOnRestart);
+  const [watchdogEnabled, setWatchdogEnabled] = React.useState(() => existingWatchdog.enabled === true);
+  const [watchdogWrapUpMinutes, setWatchdogWrapUpMinutes] = React.useState(() => String(existingWatchdog.wrapUpMinutes));
+  const [watchdogProvider, setWatchdogProvider] = React.useState(() => firstString(existingWatchdog.model?.provider));
+  const [watchdogModel, setWatchdogModel] = React.useState(() => firstString(existingWatchdog.model?.model));
+  const [watchdogEffort, setWatchdogEffort] = React.useState(() => firstString(existingWatchdog.model?.reasoningEffort));
   const [submitError, setSubmitError] = React.useState('');
 
   React.useEffect(() => {
@@ -214,17 +220,37 @@ function AutonomousConfirmModal({ project, auto, busy, onConfirm, onClose, t }) 
     maxRecoveries,
     extraPhases,
     resumeOnRestart,
+    watchdogEnabled,
+    watchdogWasEnabled: existingWatchdog.enabled === true,
+    watchdogWrapUpMinutes,
+    watchdogProvider,
+    watchdogModel,
+    watchdogEffort,
   });
   const briefPreview = firstString(asObject(project).brief).trim();
   const trimmedGoalLen = typeof goal === 'string' ? goal.trim().length : 0;
   const validationMessage = !validation.ok
     ? t(validation.errorKey, {
         max: AUTONOMY_GOAL_MAX_CHARS,
-        min: validation.field === 'extraPhases' ? AUTONOMY_MIN_EXTRA_PHASES : AUTONOMY_MIN_RECOVERIES,
-        limit: validation.field === 'extraPhases' ? AUTONOMY_MAX_EXTRA_PHASES : AUTONOMY_MAX_RECOVERIES,
+        min: validation.field === 'extraPhases'
+          ? AUTONOMY_MIN_EXTRA_PHASES
+          : validation.field === 'watchdogWrapUpMinutes'
+            ? WATCHDOG_MIN_WRAPUP_MINUTES
+            : AUTONOMY_MIN_RECOVERIES,
+        limit: validation.field === 'extraPhases'
+          ? AUTONOMY_MAX_EXTRA_PHASES
+          : validation.field === 'watchdogWrapUpMinutes'
+            ? WATCHDOG_MAX_WRAPUP_MINUTES
+            : AUTONOMY_MAX_RECOVERIES,
       })
     : '';
   const errorText = submitError || validationMessage;
+  const wdProviderChoices = providerChoicesOf(modelProviders, watchdogProvider, t);
+  const wdModelChoices = modelChoicesOf(modelProviders, watchdogProvider, watchdogModel, t);
+  const wdEffortChoices = watchdogProvider !== '' && watchdogModel !== ''
+    ? modelEffortChoicesOf(modelProviders, modelOptions, watchdogProvider, watchdogModel, watchdogEffort, t)
+    : allEffortChoicesOf(modelProviders, modelOptions, watchdogEffort, t);
+  const projectDefaultLabel = modelLabelOf(projectConfig(project).models?.roles?.worker || projectConfig(project).models?.default) || t('ws.model.inherit');
 
   const handleConfirm = () => {
     if (busy === true) return;
@@ -393,6 +419,121 @@ function AutonomousConfirmModal({ project, auto, busy, onConfirm, onClose, t }) 
           }),
           h('span', null, t('ws.auto.autonomous.resumeOnRestart')),
         ),
+        h(
+          'div',
+          { className: 'rl-autonomy-watchdog-box', 'data-testid': 'autonomous-watchdog-section' },
+          h(
+            'label',
+            { className: 'rl-delete-option' },
+            h('input', {
+              type: 'checkbox',
+              'data-testid': 'autonomous-watchdog-enabled',
+              checked: watchdogEnabled === true,
+              disabled: busy === true,
+              onChange: (event) => {
+                setSubmitError('');
+                setWatchdogEnabled(event?.target?.checked === true);
+              },
+            }),
+            h('span', null, t('ws.auto.autonomous.watchdog.enable')),
+          ),
+          h(
+            'p',
+            { className: 'rl-hint' },
+            existingWatchdog.sessionId
+              ? t('ws.auto.autonomous.watchdog.reuseHint', { sessionId: existingWatchdog.sessionId })
+              : t('ws.auto.autonomous.watchdog.newHint'),
+          ),
+          watchdogEnabled === true
+            ? h(
+                'div',
+                { className: 'rl-autonomy-watchdog-fields' },
+                h(
+                  LabField,
+                  {
+                    label: t('ws.auto.autonomous.watchdog.modelLabel'),
+                    hint: t('ws.auto.autonomous.watchdog.modelHint', { model: projectDefaultLabel }),
+                  },
+                  h(
+                    'div',
+                    { className: 'rl-autonomy-watchdog-model-row' },
+                    h(
+                      'select',
+                      {
+                        className: 'rl-select',
+                        'data-testid': 'autonomous-watchdog-provider',
+                        value: watchdogProvider,
+                        disabled: busy === true,
+                        onChange: (event) => {
+                          setSubmitError('');
+                          const nextProvider = String(event?.target?.value ?? '');
+                          setWatchdogProvider(nextProvider);
+                          if (nextProvider === '') {
+                            setWatchdogModel('');
+                          } else {
+                            const choices = modelChoicesOf(modelProviders, nextProvider, '', t);
+                            setWatchdogModel(choices[0]?.value ?? '');
+                          }
+                        },
+                      },
+                      wdProviderChoices.map((choice) => h('option', { key: choice.value, value: choice.value }, choice.label)),
+                    ),
+                    watchdogProvider !== ''
+                      ? h(
+                          'select',
+                          {
+                            className: 'rl-select',
+                            'data-testid': 'autonomous-watchdog-model',
+                            value: watchdogModel,
+                            disabled: busy === true,
+                            onChange: (event) => {
+                              setSubmitError('');
+                              setWatchdogModel(String(event?.target?.value ?? ''));
+                            },
+                          },
+                          wdModelChoices.map((choice) => h('option', { key: choice.value, value: choice.value }, choice.label)),
+                        )
+                      : null,
+                    h(
+                      'select',
+                      {
+                        className: 'rl-select',
+                        'data-testid': 'autonomous-watchdog-effort',
+                        value: watchdogEffort,
+                        disabled: busy === true,
+                        onChange: (event) => {
+                          setSubmitError('');
+                          setWatchdogEffort(String(event?.target?.value ?? ''));
+                        },
+                      },
+                      wdEffortChoices.map((choice) => h('option', { key: choice.value, value: choice.value }, choice.label)),
+                    ),
+                  ),
+                ),
+                h(
+                  LabField,
+                  {
+                    label: t('ws.auto.autonomous.watchdog.wrapUpLabel'),
+                    hint: t('ws.auto.autonomous.watchdog.wrapUpHint', { min: WATCHDOG_MIN_WRAPUP_MINUTES, max: WATCHDOG_MAX_WRAPUP_MINUTES }),
+                  },
+                  h('input', {
+                    className: 'rl-input',
+                    type: 'number',
+                    'data-testid': 'autonomous-watchdog-wrapup',
+                    value: watchdogWrapUpMinutes,
+                    min: String(WATCHDOG_MIN_WRAPUP_MINUTES),
+                    max: String(WATCHDOG_MAX_WRAPUP_MINUTES),
+                    step: '1',
+                    disabled: busy === true,
+                    onChange: (event) => {
+                      setSubmitError('');
+                      setWatchdogWrapUpMinutes(String(event?.target?.value ?? ''));
+                    },
+                  }),
+                ),
+              )
+            : null,
+        ),
         errorText ? h('p', { className: 'rl-error-text', role: 'alert', 'data-testid': 'autonomous-confirm-error' }, errorText) : null,
       ),
       h(
@@ -412,12 +553,20 @@ function AutonomousConfirmModal({ project, auto, busy, onConfirm, onClose, t }) 
 }
 
 /** Slim live banner shown while full-permission autonomous mode is active or paused. */
-function AutonomousStatusBar({ auto, project, pendingProposals, busy, deliverBusy = false, onResume, onStop, onViewPending, onLocateNode, onDeliverBest, t }) {
+function AutonomousStatusBar({ auto, project, pendingProposals, busy, deliverBusy = false, modelOptions = [], modelProviders = [], onResume, onStop, onViewPending, onLocateNode, onDeliverBest, onOpenWatchdog, onChangeWatchdogModel, t }) {
   const status = autoStatusOf(auto);
   const strategy = autoStrategyOf(auto, project);
+  const watchdog = projectWatchdogOf(project);
+  const [wdPickerOpen, setWdPickerOpen] = React.useState(false);
+  const [wdProvider, setWdProvider] = React.useState(() => firstString(watchdog.model?.provider));
+  const [wdModel, setWdModel] = React.useState(() => firstString(watchdog.model?.model));
+  const [wdEffort, setWdEffort] = React.useState(() => firstString(watchdog.model?.reasoningEffort));
   if (status === 'off' || strategy !== 'autonomous') return null;
   const autonomy = autoAutonomyOf(auto, project);
+  const watchdogGuidance = autoWatchdogGuidanceOf(auto, project);
   const limits = autoLimitsOf(auto, project);
+  const watchdogModelLabel = modelLabelOf(watchdog.resolvedModel) || t('ws.model.inherit');
+  const wdWrapUpActive = watchdogGuidance?.wrapUp === true;
   const cycles = numberOr(asObject(auto).cycles, 0);
   const pauseReason = status === 'paused' ? autoPauseReasonOf(auto) : '';
   const waitingReason = status === 'waiting' ? autoWaitingReasonOf(auto) : '';
@@ -498,6 +647,19 @@ function AutonomousStatusBar({ auto, project, pendingProposals, busy, deliverBus
             t('ws.auto.autonomous.bestNode', { nodeId: autonomy.bestNodeId }),
           )
         : null,
+      watchdog.enabled && watchdog.sessionId
+        ? h(
+            'span',
+            {
+              className: 'rl-autonomy-pill rl-autonomy-pill-watchdog' + (wdWrapUpActive ? ' rl-autonomy-pill-warn' : ''),
+              'data-testid': 'autonomous-watchdog-pill',
+              title: watchdog.title || watchdog.sessionId,
+            },
+            wdWrapUpActive
+              ? t('ws.auto.autonomous.watchdog.pillWrapUp', { model: watchdogModelLabel })
+              : t('ws.auto.autonomous.watchdog.pill', { model: watchdogModelLabel }),
+          )
+        : null,
       actionText
         ? h(
             'span',
@@ -513,6 +675,83 @@ function AutonomousStatusBar({ auto, project, pendingProposals, busy, deliverBus
     h(
       'div',
       { className: 'rl-autonomy-bar-actions' },
+      watchdog.enabled && watchdog.sessionId && typeof onOpenWatchdog === 'function'
+        ? h(LabButton, {
+            label: t('ws.auto.autonomous.watchdog.openChat'),
+            variant: 'ghost',
+            testId: 'autonomous-open-watchdog',
+            onClick: () => onOpenWatchdog(watchdog.sessionId),
+          })
+        : null,
+      watchdog.enabled && watchdog.sessionId && typeof onChangeWatchdogModel === 'function'
+        ? h(LabButton, {
+            label: t('ws.auto.autonomous.watchdog.switchModel'),
+            variant: 'ghost',
+            disabled: busy === true,
+            testId: 'autonomous-switch-watchdog-model',
+            onClick: () => {
+              setWdProvider(firstString(watchdog.model?.provider));
+              setWdModel(firstString(watchdog.model?.model));
+              setWdEffort(firstString(watchdog.model?.reasoningEffort));
+              setWdPickerOpen((open) => !open);
+            },
+          })
+        : null,
+      wdPickerOpen && watchdog.enabled && watchdog.sessionId && typeof onChangeWatchdogModel === 'function'
+        ? h(
+            'div',
+            { className: 'rl-autonomy-watchdog-inline', 'data-testid': 'autonomous-watchdog-model-inline' },
+            h(
+              'select',
+              {
+                className: 'rl-select',
+                value: wdProvider,
+                onChange: (event) => {
+                  const nextP = String(event?.target?.value ?? '');
+                  setWdProvider(nextP);
+                  if (nextP === '') setWdModel('');
+                  else setWdModel(modelChoicesOf(modelProviders, nextP, '', t)[0]?.value ?? '');
+                },
+              },
+              providerChoicesOf(modelProviders, wdProvider, t).map((c) => h('option', { key: c.value, value: c.value }, c.label)),
+            ),
+            wdProvider !== ''
+              ? h(
+                  'select',
+                  {
+                    className: 'rl-select',
+                    value: wdModel,
+                    onChange: (event) => setWdModel(String(event?.target?.value ?? '')),
+                  },
+                  modelChoicesOf(modelProviders, wdProvider, wdModel, t).map((c) => h('option', { key: c.value, value: c.value }, c.label)),
+                )
+              : null,
+            h(
+              'select',
+              {
+                className: 'rl-select',
+                value: wdEffort,
+                onChange: (event) => setWdEffort(String(event?.target?.value ?? '')),
+              },
+              (wdProvider !== '' && wdModel !== ''
+                ? modelEffortChoicesOf(modelProviders, modelOptions, wdProvider, wdModel, wdEffort, t)
+                : allEffortChoicesOf(modelProviders, modelOptions, wdEffort, t)
+              ).map((c) => h('option', { key: c.value, value: c.value }, c.label)),
+            ),
+            h(LabButton, {
+              label: t('common.save'),
+              variant: 'primary',
+              disabled: busy === true || (wdProvider !== '' && wdModel === ''),
+              onClick: () => {
+                const nextModel = wdProvider !== '' && wdModel !== ''
+                  ? Object.assign({ provider: wdProvider, model: wdModel }, wdEffort !== '' ? { reasoningEffort: wdEffort } : {})
+                  : (wdEffort !== '' ? { reasoningEffort: wdEffort } : null);
+                setWdPickerOpen(false);
+                onChangeWatchdogModel(nextModel);
+              },
+            }),
+          )
+        : null,
       status === 'paused' && pauseReason === 'goalReached' && autonomy.bestNodeId && typeof onDeliverBest === 'function'
         ? h(LabButton, {
             label: deliverBusy === true

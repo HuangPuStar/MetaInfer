@@ -79,6 +79,7 @@ export function autonomyOptions(input = {}, project) {
     goalScope: null,
     lastDecision: '',
     pendingDecisionFollowUp: null,
+    watchdogGuidance: null,
     lastAction: '',
   };
 }
@@ -106,6 +107,20 @@ export function restoreAutonomy(project) {
     }
     if (restored.goalCursor && (typeof restored.goalCursor !== 'object' || !Number.isFinite(restored.goalCursor.time) || typeof restored.goalCursor.id !== 'string')) {
       restored.goalCursor = null;
+    }
+    if (restored.watchdogGuidance && typeof restored.watchdogGuidance === 'object' && !Array.isArray(restored.watchdogGuidance)) {
+      const text = typeof restored.watchdogGuidance.text === 'string' ? restored.watchdogGuidance.text.trim().slice(0, 1500) : '';
+      const wrapUp = restored.watchdogGuidance.wrapUp === true;
+      restored.watchdogGuidance = (text || wrapUp)
+        ? {
+            text,
+            wrapUp,
+            updatedAt: Number.isFinite(Number(restored.watchdogGuidance.updatedAt)) ? Number(restored.watchdogGuidance.updatedAt) : 0,
+            by: typeof restored.watchdogGuidance.by === 'string' ? restored.watchdogGuidance.by.slice(0, 80) : 'watchdog',
+          }
+        : null;
+    } else {
+      restored.watchdogGuidance = null;
     }
     return restored;
   } catch { return null; }

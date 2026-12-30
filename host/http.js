@@ -971,13 +971,38 @@ export function registerHttpRoutes(ctx, service, { operatorAuthority = null, pro
       return ok(await service.rejectProposal(body.projectId, body.nodeId));
     }
     if (type === 'auto.start') {
-      return ok(await service.autoStart(body.projectId, { strategy: body.strategy, autonomy: body.autonomy }));
+      return ok(await service.autoStart(body.projectId, {
+        strategy: body.strategy,
+        autonomy: body.autonomy,
+        ...(body.watchdog !== undefined ? { watchdog: body.watchdog } : {}),
+      }));
     }
     if (type === 'auto.stop') {
       return ok(await service.autoStop(body.projectId));
     }
     if (type === 'auto.resume') {
       return ok(await service.autoResume(body.projectId));
+    }
+    if (type === 'watchdog.get') {
+      return ok(await service.getWatchdog(body.projectId));
+    }
+    if (type === 'watchdog.start') {
+      return ok(await service.startWatchdog(body.projectId, body.watchdog ?? {
+        ...(body.model !== undefined ? { model: body.model } : {}),
+        ...(body.wrapUpMinutes !== undefined ? { wrapUpMinutes: body.wrapUpMinutes } : {}),
+      }));
+    }
+    if (type === 'watchdog.stop') {
+      return ok(await service.stopWatchdog(body.projectId, { reason: 'operator_stopped' }));
+    }
+    if (type === 'watchdog.update_model') {
+      return ok(await service.updateWatchdogModel(body.projectId, body.model ?? null));
+    }
+    if (type === 'watchdog.guidance') {
+      return ok(await service.setWatchdogGuidance(body.projectId, {
+        guidance: body.guidance,
+        wrapUp: body.wrapUp,
+      }));
     }
     const expertExec = actor ? { kind: actor.kind, id: actor.id } : null;
     if (type === 'expert_hire') {

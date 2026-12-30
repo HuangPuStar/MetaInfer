@@ -704,10 +704,36 @@ function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeCha
   const confirmAutonomousStart = React.useCallback((payload) => {
     setAutonomousConfirmOpen(false);
     const extra = payload && typeof payload === 'object'
-      ? { strategy: payload.strategy ?? 'autonomous', ...(payload.autonomy ? { autonomy: payload.autonomy } : {}) }
+      ? {
+          strategy: payload.strategy ?? 'autonomous',
+          ...(payload.autonomy ? { autonomy: payload.autonomy } : {}),
+          ...(payload.watchdog !== undefined ? { watchdog: payload.watchdog } : {}),
+        }
       : { strategy: 'autonomous' };
     void runAutoCommand('auto.start', extra);
   }, [runAutoCommand]);
+  const openWatchdogConversation = React.useCallback((sessionId) => {
+    const id = firstString(sessionId);
+    if (id === '') return;
+    openSessionNative(id, 'chat', '');
+  }, [openSessionNative]);
+  const changeWatchdogModel = React.useCallback(async (model) => {
+    setActionError('');
+    setActionErrorDiag('');
+    setActionNotice('');
+    try {
+      const res = await api.command({ type: 'watchdog.update_model', projectId, model }, undefined, t);
+      const label = modelLabelOf(res?.watchdog?.resolvedModel) || t('ws.model.inherit');
+      setActionNotice(t('ws.auto.autonomous.watchdog.modelUpdated', { model: label }));
+      reload();
+    } catch (error) {
+      if (!isAbortError(error)) {
+        const parts = formatClientErrorParts(error, t);
+        setActionError(parts.headline);
+        setActionErrorDiag(parts.diagnostic);
+      }
+    }
+  }, [projectId, reload, t]);
   const cancelAutonomousStart = React.useCallback(() => setAutonomousConfirmOpen(false), []);
   const switchToManual = React.useCallback(() => {
     if (autoStatusOf(snapshot?.auto) === 'off') return;
@@ -1305,11 +1331,15 @@ function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeCha
       pendingProposals: Math.max(pendingProposalsCount, Math.round(numberOr(snapshot?.pendingProposals, 0))),
       busy: autoBusy,
       deliverBusy,
+      modelOptions,
+      modelProviders,
       onResume: resumeAuto,
       onStop: stopAuto,
       onViewPending: viewPendingProposals,
       onLocateNode: (nodeId) => { if (nodeId) { setSelectedId(nodeId); noteNode(nodeId); selectTab('dag'); } },
       onDeliverBest: deliverBestNode,
+      onOpenWatchdog: openWatchdogConversation,
+      onChangeWatchdogModel: changeWatchdogModel,
       t,
     }),
     offline !== null ? h(PollBanner, { offline, onRetry: retry, t }) : null,
@@ -1413,6 +1443,8 @@ function WorkspaceScreen({ projectId, initialNodeId, tab, onSelectTab, onNodeCha
       ? h(AutonomousConfirmModal, {
           project,
           auto: autoState,
+          modelOptions,
+          modelProviders,
           busy: autoBusy,
           onConfirm: confirmAutonomousStart,
           onClose: cancelAutonomousStart,
