@@ -193,6 +193,39 @@ export function resolveModelSelection(ctx, project, node, role) {
   return selection;
 }
 
+/**
+ * Lightweight single-turn control-plane roles that should not inherit extreme
+ * project-wide `reasoningEffort: "max"` unless explicitly pinned for that role.
+ */
+export const CONTROL_PLANE_EFFORT_CAP_ROLES = Object.freeze(new Set([
+  'scheduler', 'branch', 'lead', 'chief', 'gc', 'advisor', 'expert',
+]));
+export const DEFAULT_CONTROL_PLANE_MAX_EFFORT = 'medium';
+
+/**
+ * Cap inherited `reasoningEffort: "max"` on lightweight control-plane roles to
+ * `"medium"` unless the operator explicitly pinned a reasoningEffort on that
+ * role (directly or via its role profile) or via an explicit model override.
+ * Marks `effortSource: "project-default"` so `validateModelSelection()` cleanly
+ * downgrades to the nearest weaker supported gear if `"medium"` is unavailable.
+ */
+export function capControlRoleEffort(project, role, selection, override = null) {
+  if (!selection || !CONTROL_PLANE_EFFORT_CAP_ROLES.has(role)) return selection;
+  if (selection.reasoningEffort !== 'max') return selection;
+  const explicitOverride = cleanModelRef(override);
+  const expandedOverride = explicitOverride ? expandRef(project, explicitOverride) : null;
+  if (expandedOverride?.reasoningEffort) return selection;
+  const explicitRole = roleRef(project, role);
+  const expandedRole = explicitRole ? expandRef(project, explicitRole) : null;
+  if (expandedRole?.reasoningEffort) return selection;
+  return {
+    ...selection,
+    reasoningEffort: DEFAULT_CONTROL_PLANE_MAX_EFFORT,
+    effortSource: 'project-default',
+    effortCappedFrom: selection.reasoningEffort,
+  };
+}
+
 export function isModelInAllowlist(project, selection) {
   const allowed = project?.config?.models?.allowed;
   if (!Array.isArray(allowed) || allowed.length === 0) return true;

@@ -52,7 +52,11 @@ export function deviceCommand(worktree, inventory, command, options = {}) {
   const ids = inventory.map(row => row.index).join(',');
   const paths = [env.PATH, '/usr/local/bin:/usr/bin:/bin:/opt/rocm/bin:/opt/dtk/bin:/opt/hyhal/bin'];
   const vars = { PATH:paths.filter(Boolean).join(':'), LANG:'C.UTF-8', METAINFER_PHYSICAL_DEVICES:ids };
-  for (const key of ['HOME','VIRTUAL_ENV','CONDA_PREFIX','ROCM_PATH','HYHAL_PATH','LD_LIBRARY_PATH']) {
+  for (const key of [
+    'HOME', 'VIRTUAL_ENV', 'CONDA_PREFIX', 'ROCM_PATH', 'HYHAL_PATH', 'LD_LIBRARY_PATH',
+    'CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS', 'HIPCC', 'NVCC',
+    'MAX_JOBS', 'PYTORCH_ROCM_ARCH', 'AMDGPU_TARGETS', 'GPU_TARGETS', 'HCC_AMDGPU_TARGET',
+  ]) {
     if (env[key]) vars[key] = env[key];
   }
   if (inventory[0]?.hygon) {

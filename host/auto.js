@@ -965,6 +965,17 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     });
   }
 
+  function wallBudgetOf(project, state, now = Date.now()) {
+    const rawMax = project?.config?.auto?.maxWallClockMs;
+    const configured = Number.isFinite(Number(rawMax)) && Number(rawMax) > 0;
+    if (!configured) return { configured: false };
+    const maxWallClockMs = Number(rawMax);
+    const elapsedWallMs = currentWindowWallMs(state, now);
+    const remainingWallMs = Math.max(0, maxWallClockMs - elapsedWallMs);
+    const remainingRatio = maxWallClockMs > 0 ? Math.max(0, Math.min(1, remainingWallMs / maxWallClockMs)) : 0;
+    return { configured: true, maxWallClockMs, elapsedWallMs, remainingWallMs, remainingRatio };
+  }
+
   const autonomyDriver = createAutonomyDriver({
     store,
     orchestrator,
@@ -974,6 +985,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     ensureBudget: checkBudgetOrAdvancePhase,
     handleProviderBackoff,
     reviewTimeoutMs,
+    wallBudgetOf,
     deferNode: deferNodeForRecovery,
   });
 

@@ -4,10 +4,15 @@
  */
 import { LabError } from '../git-engine.js';
 import { isLaunchFailureHold } from '../reconcile.js';
+import { runnableQueue } from '../kernel/runnable.js';
 import { sandboxAdmissionBlock } from '../sandbox-state.js';
 
 const ACTIONS = ['diagnose', 'repair', 'alternative', 'verify', 'achieved', 'infeasible', 'plateau', 'continue', 'blocked'];
 const NODE_ACTIONS = new Set(ACTIONS.slice(0, 4));
+const MIN_OPTIMIZE_PLATEAU_COMPLETED = 5;
+const MIN_OPTIMIZE_PLATEAU_COMPLETED_WITH_BUDGET = 10;
+const MIN_OPTIMIZE_PLATEAU_COMPLETED_WITHOUT_GOAL = 8;
+const OPTIMIZE_PLATEAU_REMAINING_WALL_RATIO = 0.35;
 const text = (value, n) => typeof value === 'string' ? value.trim().slice(0, n) : '';
 const list = (value, n) => Array.isArray(value) ? value.slice(0, n) : [];
 
@@ -154,11 +159,18 @@ function buildSnapshot(project, store, input) {
       }),
     }
     : null;
+  const allExperimentNodes = store.listNodes(project.id)
+    .filter((node) => !node.archivedAt && node.kind !== 'gpu_job');
+  const completedCount = allExperimentNodes.filter((node) => node.status === 'completed').length;
+  const runningCount = allExperimentNodes.filter((node) => node.status === 'running').length;
+  const runnableCount = runnableQueue(allExperimentNodes).length;
+  const inFlightCount = runningCount + runnableCount;
+  const wallBudget = input.wallBudget && typeof input.wallBudget === 'object' ? input.wallBudget : null;
   // Only the requested node can become the basis of a recovery action. Other
   // completed and failed experiment nodes (never transient gpu_job children)
   // are evidence for choosing a different approach.
-  const recent = store.listNodes(project.id)
-    .filter(node => !node.archivedAt && node.kind !== 'gpu_job' && node.id !== sourceId && ['completed', 'failed'].includes(node.status))
+  const recent = allExperimentNodes
+    .filter(node => node.id !== sourceId && ['completed', 'failed'].includes(node.status))
     .sort((a, b) => (b.timestamps?.completedAt ?? 0) - (a.timestamps?.completedAt ?? 0))
     .slice(0, 6)
     .map(node => ({
@@ -176,6 +188,19 @@ function buildSnapshot(project, store, input) {
     } : {}),
     goal: autonomyGoal(project),
     goalPolicy: project.autoState.autonomy?.goalPolicy === 'optimize' ? 'optimize' : 'stop',
+    goalReached: project.autoState?.autonomy?.goalReached === true,
+    explorationStats: {
+      completedCount,
+      runningCount,
+      runnableCount,
+      inFlightCount,
+      ...(wallBudget?.configured ? {
+        elapsedWallMinutes: Math.round((wallBudget.elapsedWallMs ?? 0) / 60_000),
+        maxWallClockMinutes: Math.round((wallBudget.maxWallClockMs ?? 0) / 60_000),
+        remainingWallMinutes: Math.round((wallBudget.remainingWallMs ?? 0) / 60_000),
+        remainingWallRatio: Number((wallBudget.remainingRatio ?? 0).toFixed(3)),
+      } : {}),
+    },
     poolLimits: {
       maxGpu: Number(project.config?.resourcePools?.gpu ?? 0) || 0,
       maxNodeTimeoutMinutes: Number(project.config?.maxNodeTimeoutMinutes ?? 240) || 240,
@@ -200,7 +225,8 @@ function reviewPrompt(snapshot) {
     'Inspect source.blockers carefully: only return achieved if every goal condition is met and any items in source.blockers are non-blocking caveats already covered by the goal (not unresolved defects or missing requirements).',
     'A self-assertion of success is insufficient. Prefer verify for a missing reproducible check, or continue while progress is possible.',
     'When goalPolicy is optimize and incumbentBest is present, only return achieved if source preserves or strictly improves on incumbentBest without regression.',
-    'Return infeasible only when measured evidence proves the target violates a physical/hardware bound (cite an exact evidence key). Return plateau only after multiple attempts (>= 3 nodes) show diminishing returns with no viable unattempted path (cite an exact evidence key).',
+    'When goalPolicy is optimize and substantial wall-clock budget remains (see explorationStats.remainingWallMinutes / remainingWallRatio), NEVER stop early merely because a baseline passes or a few small tweaks stalled: propose a concrete alternative optimization node with a fundamentally stronger algorithmic or low-level approach instead of returning plateau or achieved on noProgress.',
+    'Return infeasible only when measured evidence proves the target violates a physical/hardware bound (cite an exact evidence key). Return plateau ONLY when explorationStats.inFlightCount is 0, at least 5 completed experiment nodes have been evaluated, remaining wall-clock budget is low (<= 35%) or >= 10 completed nodes have converged with no viable unattempted path (never declare plateau while parallel branches are running or while speedup is still <= 1.0x baseline).',
     'Otherwise diagnose an unclear failure, repair a known defect, or try an alternative after repeated attempts.',
     'When mergeConflict is present (a multi-parent git merge failed with conflicts), decompose instead of repeating a blind git merge: anchor a single-parent repair/alternative node on the strongest base parent (Host anchors recovery to bestNodeId or highest-success parent) and instruct the worker to selectively port ONLY the isolated algorithmic optimization from the conflicted parent while avoiding the colliding architecture in conflictFiles.',
     'For any new node, supply a concrete title and a stand-alone prompt with one measurable acceptance check. Never repeat an unchanged failing action.',
@@ -225,6 +251,46 @@ function acceptRejectionReason(node, summary, evidence) {
   }
   if (sandboxAdmissionBlock(node)) return '节点存在沙箱准入阻断';
   if (!summary.evidence.some(item => item.key === evidence)) return '引用的证据键在节点证据列表中不存在';
+  return null;
+}
+
+function hasSubBaselineSpeedup(summary) {
+  const rows = Array.isArray(summary?.evidence) ? summary.evidence : [];
+  for (const row of rows) {
+    const name = String(row?.name ?? '').toLowerCase();
+    if (!/(speedup|ratio|x_vs|vs_pytorch|vs_baseline|加速比)/.test(name)) continue;
+    const raw = String(row?.value ?? '').trim().replace(/x$/i, '');
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 0 && num <= 1.0) return true;
+  }
+  return false;
+}
+
+function plateauRejectionReason(snapshot) {
+  const stats = snapshot.explorationStats ?? {};
+  const completed = Number(stats.completedCount ?? 0);
+  const inFlight = Number(stats.inFlightCount ?? 0);
+  if (inFlight > 0) {
+    return `仍有 ${inFlight} 个并行分支在运行或排队，必须等待其收尾评审后再评估平台期`;
+  }
+  if (snapshot.goalPolicy === 'optimize') {
+    if (completed < MIN_OPTIMIZE_PLATEAU_COMPLETED) {
+      return `optimize 模式下已完成实验节点仅 ${completed} 个（需 >= ${MIN_OPTIMIZE_PLATEAU_COMPLETED} 个），暂不提前判定收益平台期`;
+    }
+    if (Number.isFinite(stats.remainingWallRatio)
+      && stats.remainingWallRatio > OPTIMIZE_PLATEAU_REMAINING_WALL_RATIO
+      && completed < MIN_OPTIMIZE_PLATEAU_COMPLETED_WITH_BUDGET) {
+      return `剩余墙钟预算仍有 ${Math.round(stats.remainingWallRatio * 100)}%（且仅完成 ${completed} 个节点），继续探索新优化路径`;
+    }
+    if ((!snapshot.goalReached || hasSubBaselineSpeedup(snapshot.source))
+      && completed < MIN_OPTIMIZE_PLATEAU_COMPLETED_WITHOUT_GOAL) {
+      return `当前尚未取得超过基线的有效加速且已完成节点仅 ${completed} 个，暂不提前判定平台期`;
+    }
+    return null;
+  }
+  if ((snapshot.recent?.length ?? 0) < 2) {
+    return '已完成探索节点不足 3 个，暂不提前判定收益平台期，继续实验';
+  }
   return null;
 }
 
@@ -254,8 +320,11 @@ function decisionOf(record, snapshot, node, project) {
     if (!hasEvidence) {
       return { ...base, action: 'continue', reason: `宣告 ${result.action} 缺少可核实的实测证据键，继续实验。` };
     }
-    if (result.action === 'plateau' && (snapshot.recent?.length ?? 0) < 2) {
-      return { ...base, action: 'continue', reason: '已完成探索节点不足 3 个，暂不提前判定收益平台期，继续实验。' };
+    if (result.action === 'plateau') {
+      const rejectWhy = plateauRejectionReason(snapshot);
+      if (rejectWhy) {
+        return { ...base, action: 'continue', reason: `${rejectWhy}，继续实验。` };
+      }
     }
     return { ...base, action: result.action, evidence: result.evidence };
   }

@@ -11,6 +11,7 @@ import { validateExecutionDemand } from './execution.js';
 import { isAutoGenerationCurrent } from './dispatch/project-request.js';
 import { isDispatchableClass } from './kernel/priority.js';
 import { isSandboxNode as needsSandbox } from './gc.js';
+import { installControlRoleToolPolicy } from './experts/role-tool-policy.js';
 import { ACTIVITY_EVENT_TYPES, ACTIVITY_WRITE_INTERVAL_MS, DEFAULT_EXPERIMENT_STALL_MS, MERGE_STALL_MS, blocksText,
   experimentAttemptStalled, isTurnActivityEvent, mergeAttemptStalled, turnIdOf } from './runtime/activity.js';
 import { attemptKey as keyOf, scopeOf as hostScope, sameOwner, deadlinePassed, lifecycleFault } from './runtime/attempt-lifecycle.js';
@@ -83,7 +84,7 @@ export const NODE_REPORT_SCHEMA = {
 
 /** Report field bounds: durable records must not grow without a source limit. */
 export const REPORT_LIMITS = Object.freeze({
-  summary: 500,
+  summary: 1_200,
   headline: 300,
   listItems: 200,
   listItemChars: 2_000,
@@ -149,6 +150,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
   const pendingFollowUps = new Map(); // sessionId -> pending record
   const anchorHandles = new Map(); // sessionId -> AgentHandle
   const lifetime = new AbortController();
+  const disposeControlToolPolicy = installControlRoleToolPolicy({ ctx });
   let gpuJobRunner = null;
   function attachGpuJobRunner(runner) {
     gpuJobRunner = runner ?? null;
@@ -825,6 +827,7 @@ export function createRuntime({ ctx, store, git, onTerminated, cluster, kernel, 
 
   async function dispose() {
     lifetime.abort();
+    disposeControlToolPolicy();
     const closing = [...active.values()].map(async entry => hostEnd(entry, 'dispose'));
     if (maintenance) closing.push(maintenance);
     closing.push(sandboxRuntime?.dispose());

@@ -5,7 +5,7 @@ import { reportFault } from './observability/faults.js';
  * creation happen inside them.
  */
 import { ROLE_PRESETS } from './role-presets.js';
-import { resolveModelSelection, isModelInAllowlist, validateModelSelection, costOfUsage } from './models.js';
+import { resolveModelSelection, capControlRoleEffort, isModelInAllowlist, validateModelSelection, costOfUsage } from './models.js';
 import { runnableQueue } from './kernel/runnable.js';
 import { capacityOf } from './kernel/capacity.js';
 import { isAutoGenerationCurrent, isAutoSpendBudgetExhausted, isAutonomousRunCurrent } from './dispatch/project-request.js';
@@ -50,7 +50,8 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel }
   const disposeControlToolPolicy = installControlRoleToolPolicy({ ctx });
 
   function roleModel(project, role, override = null) {
-    const selection = resolveModelSelection(ctx, project, override ? { model: override } : null, role);
+    const rawSelection = resolveModelSelection(ctx, project, override ? { model: override } : null, role);
+    const selection = capControlRoleEffort(project, role, rawSelection, override);
     if (selection.provider && selection.model && !isModelInAllowlist(project, selection)) {
       throw new LabError(
         'model_not_allowed',

@@ -22,7 +22,29 @@ const GC_READ_TOOLS = Object.freeze([
 const GC_READ_SET = new Set(GC_READ_TOOLS);
 
 /**
- * Per-preset control-plane tool and step boundaries.
+ * Global delegation / interactive-question tools forbidden inside autonomous
+ * worker and merge presets (`lab-worker`, `lab-merge`). Workers must execute
+ * directly without spawning unaccounted subagents or blocking on user prompts.
+ */
+export const WORKER_DENIED_TOOLS = Object.freeze([
+  'subagent',
+  'spawn_subagent',
+  'fork_subagent',
+  'list_subagent_models',
+  'list_agents',
+  'wait_agent',
+  'send_message',
+  'interrupt_agent',
+  'team_task_create',
+  'team_task_list',
+  'team_task_get',
+  'team_task_update',
+  'ask_user_question',
+]);
+const WORKER_DENY_SET = new Set(WORKER_DENIED_TOOLS);
+
+/**
+ * Per-preset tool and step boundaries.
  *
  * - `output_only` presets (`lab-advisor`, `lab-expert`, `lab-scheduler`,
  *   `lab-branch`, `lab-lead`, `lab-chief`) receive their bounded snapshots in
@@ -32,6 +54,9 @@ const GC_READ_SET = new Set(GC_READ_TOOLS);
  * - `gc_read` (`lab-gc`) strips all inherited global tools while retaining
  *   only its preset-scoped read-only filesystem tools, capped on both read
  *   tool calls and total steps.
+ * - `worker_deny` (`lab-worker`, `lab-merge`) keeps normal coding/shell/lab
+ *   tools while stripping and guarding against subagent-delegation, team-task,
+ *   and interactive ask-user tools.
  */
 export const CONTROL_ROLE_POLICIES = Object.freeze({
   'lab-advisor': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
@@ -41,6 +66,8 @@ export const CONTROL_ROLE_POLICIES = Object.freeze({
   'lab-lead': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
   'lab-chief': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
   'lab-gc': Object.freeze({ kind: 'gc_read', globalAllow: Object.freeze([]), maxReadCalls: 4, maxSteps: 6 }),
+  'lab-worker': Object.freeze({ kind: 'worker_deny', deny: WORKER_DENIED_TOOLS }),
+  'lab-merge': Object.freeze({ kind: 'worker_deny', deny: WORKER_DENIED_TOOLS }),
 });
 
 const BUILTIN_OUTPUT_TOOLS = new Set(['structured_output', 'run_code']);
@@ -75,6 +102,29 @@ function restrictGlobalTools(tools, desired) {
   }
 }
 
+function denyGlobalTools(tools, desired) {
+  if (!Array.isArray(desired) || desired.length === 0) return;
+  let candidate = [...desired];
+  if (typeof tools.get === 'function') {
+    candidate = candidate.filter((name) => {
+      try { return Boolean(tools.get(name)); } catch { return false; }
+    });
+  }
+  if (candidate.length === 0) return;
+  try {
+    tools.restrict({ deny: candidate });
+  } catch (error) {
+    if (!/unknown global tool/i.test(String(error?.message ?? error))) throw error;
+    for (const name of candidate) {
+      try {
+        tools.restrict({ deny: [name] });
+      } catch (singleError) {
+        if (!/unknown global tool/i.test(String(singleError?.message ?? singleError))) throw singleError;
+      }
+    }
+  }
+}
+
 export function applyControlRoleToolPolicy(agent) {
   const preset = presetIdOfAgent(agent);
   const policy = preset ? CONTROL_ROLE_POLICIES[preset] : null;
@@ -85,6 +135,18 @@ export function applyControlRoleToolPolicy(agent) {
   let readCalls = 0;
 
   const install = () => {
+    if (policy.kind === 'worker_deny') {
+      denyGlobalTools(tools, policy.deny);
+      tools.guard((call) => {
+        const toolName = call?.name;
+        if (WORKER_DENY_SET.has(toolName)) {
+          return `Tool "${toolName}" is disabled for worker preset "${preset}". Execute this node directly without delegating to subagents or asking the user.`;
+        }
+        return undefined;
+      });
+      return;
+    }
+
     restrictGlobalTools(tools, policy.globalAllow);
     tools.guard((call) => {
       const toolName = call?.name;

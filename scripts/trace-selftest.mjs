@@ -146,20 +146,20 @@ check('inspector renders ExplainPanel', /function ExplainPanel/.test(clientSourc
 check('explain panel has loading/empty/error states', /ws\.explain\.loading/.test(clientSource) && /ws\.explain\.empty/.test(clientSource) && /ws\.explain\.error/.test(clientSource));
 
 // 4. Report source limits + Host-derived headline.
-const report = normalizeNodeReport({ summary: 's'.repeat(900), success: true, changes: ['c'.repeat(3_000)], metrics: [], reproduce: [], blockers: [], next: [], risks: [] });
+const report = normalizeNodeReport({ summary: 's'.repeat(REPORT_LIMITS.summary + 200), success: true, changes: ['c'.repeat(3_000)], metrics: [], reproduce: [], blockers: [], next: [], risks: [] });
 check('summary is bounded at the source', report.summary.length === REPORT_LIMITS.summary, String(report.summary.length));
 check('headline is derived and bounded', report.headline.length === REPORT_LIMITS.headline, String(report.headline.length));
 check('list items are bounded', report.changes[0].length <= REPORT_LIMITS.listItemChars);
 check('empty summary yields null report', normalizeNodeReport({ summary: '   ' }) === null);
-// The 500-char bound lives in normalizeNodeReport, not in the JSON schema: the
-// DSH structured-output subset rejects minLength/maxLength, so putting them in
+// The summary length bound lives in normalizeNodeReport, not in the JSON schema:
+// the DSH structured-output subset rejects minLength/maxLength, so putting them in
 // the schema made every start_node fail with UNSUPPORTED_SCHEMA.
 check('NODE_REPORT_SCHEMA does not use unsupported length keywords',
   !/minLength|maxLength/.test(runtimeSource.replace(/\/\/.*$/gm, '')));
 check('normalizeNodeReport clamps the summary at the write boundary',
-  /normalizeNodeReport/.test(runtimeSource) && /500/.test(runtimeSource));
+  /normalizeNodeReport/.test(runtimeSource) && /REPORT_LIMITS\.summary/.test(runtimeSource));
 const promptsSource = readFileSync(path.join(ROOT, 'host/prompts.js'), 'utf8');
-check('worker prompt states the summary limit', /500 characters/.test(promptsSource) && /headline/.test(promptsSource));
+check('worker prompt states the summary limit', new RegExp(`${REPORT_LIMITS.summary} characters`).test(promptsSource) && /headline/.test(promptsSource));
 
 console.log(`\n${failed === 0 ? 'trace-selftest: all checks passed' : `trace-selftest: ${failed} failed`}`);
 process.exit(failed === 0 ? 0 : 1);
