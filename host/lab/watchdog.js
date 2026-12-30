@@ -102,6 +102,8 @@ function makeDshUserMessage(text, rpcPrefix = 'wd') {
 
 function isAgentRunning(agent) {
   if (!agent || typeof agent !== 'object') return false;
+  // Official DSH ReactLoopAgent contract (`Agent.status`: 'idle' | 'running').
+  if (agent.status === 'running') return true;
   if (agent.isRunning === true || agent.running === true) return true;
   if (agent.phase && typeof agent.phase === 'object' && agent.phase.kind && agent.phase.kind !== 'idle') {
     return true;
@@ -109,10 +111,17 @@ function isAgentRunning(agent) {
   if (typeof agent.state === 'function') {
     try {
       const s = agent.state();
-      if (s && typeof s === 'object' && (s.running === true || (s.phase && s.phase !== 'idle'))) return true;
+      if (s && typeof s === 'object' && (s.status === 'running' || s.running === true || (s.phase && s.phase !== 'idle'))) return true;
     } catch { /* ignore */ }
   }
   return false;
+}
+
+function hasPendingInbox(agent) {
+  const inbox = agent?.inbox;
+  if (!inbox || typeof inbox !== 'object') return false;
+  return (Array.isArray(inbox.nextTurn) && inbox.nextTurn.length > 0)
+    || (Array.isArray(inbox.nextStep) && inbox.nextStep.length > 0);
 }
 
 function watchdogTitleFor(project) {
@@ -259,9 +268,23 @@ export function createWatchdogManager({
               applyLiveModel(agent, selection);
             }
           } catch (fault) {
-            reportFault('lab/watchdog.resume', fault);
-            sessionId = null;
-            agent = null;
+            // If DSH's own session controller concurrently resumed this same
+            // Watchdog conversation (e.g. user clicked it in the sidebar),
+            // reuse the live agent rather than splitting into a second session.
+            const raced = typeof ctx?.agents?.get === 'function'
+              ? (ctx.agents.get(sessionId)?.agent ?? ctx.agents.get(sessionId) ?? null)
+              : null;
+            if (raced) {
+              agent = raced;
+              reused = true;
+              applyLiveModel(agent, selection);
+            } else if (fault && typeof fault === 'object' && fault.name === 'SessionAlreadyOwnedError') {
+              throw new LabError('watchdog_busy', `Watchdog session "${sessionId}" is currently being resumed by another handler; retry shortly`, 409);
+            } else {
+              reportFault('lab/watchdog.resume', fault);
+              sessionId = null;
+              agent = null;
+            }
           }
         }
       }
@@ -275,10 +298,11 @@ export function createWatchdogManager({
           sessionId,
           // Top-level external DSH conversation (intentionally NO origin:'subagent' and NO parentSession)
           // so it appears in DSH's main sidebar outside the MetaInfer plugin.
+          // Project binding is persisted durably on `project.watchdog.sessionId`
+          // in MetaInfer's store because DSH SessionHeader only retains fixed fields.
           meta: {
             cwd: project.repo?.path,
             agentPreset: WATCHDOG_PRESET,
-            watchdogProjectId: project.id,
           },
           agentOptions,
           setup: mountWatchdogPreset,
@@ -516,11 +540,26 @@ export function createWatchdogManager({
 
   function enqueueWatchdogMessage(agent, projectId, text, { forceFollowup = false } = {}) {
     if (!agent || typeof agent.followup !== 'function') return false;
-    if (!forceFollowup && isAgentRunning(agent)) return false;
+    if (!forceFollowup && (isAgentRunning(agent) || hasPendingInbox(agent))) return false;
     const msg = makeDshUserMessage(text);
     agent.followup(msg);
     lastPromptAt.set(projectId, Date.now());
     return true;
+  }
+
+  /**
+   * Authoritative Host-side session -> project binding lookup.
+   * Returns the unique projectId whose `project.watchdog.sessionId` matches
+   * `sessionId`, or `null` when unbound or ambiguous (fail closed).
+   */
+  function projectIdForSession(sessionId) {
+    const sid = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (!sid) return null;
+    const matches = store.listProjects().filter(
+      (project) => typeof project?.watchdog?.sessionId === 'string'
+        && project.watchdog.sessionId.trim() === sid,
+    );
+    return matches.length === 1 ? matches[0].id : null;
   }
 
   async function startWatchdog(projectId, options = {}) {
@@ -618,7 +657,7 @@ export function createWatchdogManager({
       if (prev && prev.key === urgentKey && now - prev.at < urgentCooldownMs) return false;
     }
     const { agent } = await ensureWatchdogSession(projectId, { watchdog: wd });
-    if (isAgentRunning(agent)) return false;
+    if (isAgentRunning(agent) || hasPendingInbox(agent)) return false;
     const view = buildWatchdogStateView(projectId, now);
     if (view.shouldStopWatching) return false;
     const prompt = buildMissionPrompt(project, view, { reason, detail, reused: true });
@@ -764,6 +803,7 @@ export function createWatchdogManager({
 
   return {
     ensureWatchdogSession,
+    projectIdForSession,
     startWatchdog,
     stopWatchdog,
     updateWatchdogModel,

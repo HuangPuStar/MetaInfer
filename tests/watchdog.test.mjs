@@ -8,6 +8,7 @@ import { openStore } from '../host/store.js';
 import { createKernel } from '../host/kernel/instance.js';
 import { createAutoController } from '../host/auto.js';
 import { createLabService } from '../host/lab-service.js';
+import { registerAgentTool } from '../host/agent-tool.js';
 import { createWatchdogManager, normalizeWatchdogOptions, WATCHDOG_PRESET } from '../host/lab/watchdog.js';
 import {
   actorForSession,
@@ -75,11 +76,25 @@ function makeFakeDshCtx() {
   const makeAgent = (sessionId, meta, agentOptions) => {
     const selectedModels = [{ ...agentOptions }];
     const messages = [];
+    // Mirror real @deepseek-ai/dsh-session SessionStore.prepare(): ONLY fixed
+    // SessionHeader fields survive; custom meta keys are stripped and fields are
+    // flat on `session.header` (no `header.meta` wrapper).
+    const header = Object.freeze({
+      version: 4,
+      id: sessionId,
+      createdAt: Date.now(),
+      ...(meta?.cwd !== undefined ? { cwd: meta.cwd } : {}),
+      ...(meta?.parentSession !== undefined ? { parentSession: meta.parentSession } : {}),
+      isSeeded: meta?.isSeeded ?? false,
+      ...(meta?.origin !== undefined ? { origin: meta.origin } : {}),
+      ...(meta?.delegationDepth !== undefined ? { delegationDepth: meta.delegationDepth } : {}),
+      ...(meta?.agentPreset !== undefined ? { agentPreset: meta.agentPreset } : {}),
+    });
     const agent = {
       id: sessionId,
-      isRunning: false,
-      phase: { kind: 'idle' },
-      session: { id: sessionId, header: { id: sessionId, meta: { ...meta } } },
+      status: 'idle',
+      inbox: { nextTurn: [], nextStep: [] },
+      session: { id: sessionId, header },
       model: {
         select(sel) { selectedModels.push({ ...sel }); },
         current() { return selectedModels.at(-1); },
@@ -293,9 +308,10 @@ test('WDOG-2: 1:1 per-project external top-level DSH session creation, reuse acr
 
   const specA = ctx.createdSpecs[0];
   assert.equal(specA.meta.agentPreset, WATCHDOG_PRESET);
-  assert.equal(specA.meta.watchdogProjectId, 'p-a');
   assert.equal(specA.meta.origin, undefined, 'external DSH Watchdog must NOT be hidden as origin=subagent');
   assert.equal(specA.meta.parentSession, undefined, 'external DSH Watchdog must be a top-level session');
+  assert.equal(wd.projectIdForSession(startA1.sessionId), 'p-a');
+  assert.equal(wd.projectIdForSession('nonexistent-session'), null);
   assert.deepEqual(specA.agentOptions, { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' });
   assert.ok(ctx.attached.some((row) => row.workspaceId === 'ws-a' && row.sessionId === startA1.sessionId));
   assert.ok(ctx.renamed.some((row) => row.sessionId === startA1.sessionId && row.title === '[Watchdog] Kernel Opt A'));
@@ -403,14 +419,19 @@ test('WDOG-3: watchdog_guidance injects wrap-up steering into planning, watchdog
   });
   assert.ok(started.watchdog?.sessionId);
   const wdSessionId = started.watchdog.sessionId;
-  const wdExec = {
-    agent: {
-      session: {
-        id: wdSessionId,
-        header: { meta: { agentPreset: WATCHDOG_PRESET, watchdogProjectId: projectId } },
-      },
-    },
-  };
+  const liveAgent = ctx.liveAgents.get(wdSessionId);
+  // Real DSH ToolRunContext passes the live Agent whose session.header has NO
+  // custom watchdogProjectId and NO header.meta — only flat standard header fields!
+  assert.equal(liveAgent.session.header.agentPreset, WATCHDOG_PRESET);
+  assert.equal(liveAgent.session.header.watchdogProjectId, undefined);
+  assert.equal(liveAgent.session.header.meta, undefined);
+  const wdExec = { agent: liveAgent };
+
+  // Also test through the actual registered `metainfer_lab` DSH agent tool!
+  let registeredTool = null;
+  registerAgentTool({ tools: { register(def) { registeredTool = def; return () => {}; } } }, service);
+  assert.ok(registeredTool, 'registerAgentTool must register metainfer_lab');
+  const callTool = async (args, exec = wdExec) => JSON.parse((await registeredTool.execute(args, exec)).result);
 
   // Watchdog agentTool enforces cross-project & dangerous action denials end-to-end.
   await assert.rejects(
@@ -425,14 +446,21 @@ test('WDOG-3: watchdog_guidance injects wrap-up steering into planning, watchdog
     () => service.agentTool({ action: 'update_project', projectId, config: { auto: { maxWallClockMs: 999999999 } } }, wdExec),
     (err) => err?.code === 'forbidden_watchdog_patch',
   );
+  const toolForbiddenOther = await callTool({ action: 'watchdog_wait', projectId: 'other-project', afterSeq: 0, timeoutSeconds: 5 });
+  assert.equal(toolForbiddenOther.error?.code, 'forbidden_project');
+  const toolUnboundSession = await callTool(
+    { action: 'watchdog_wait', projectId, afterSeq: 0, timeoutSeconds: 5 },
+    { agent: { id: 'rogue-wd', session: { id: 'rogue-wd', header: { version: 4, id: 'rogue-wd', agentPreset: WATCHDOG_PRESET } } } },
+  );
+  assert.equal(toolUnboundSession.error?.code, 'forbidden_project', 'unbound lab-watchdog session must fail closed');
 
-  // Watchdog writes wrap-up guidance via metainfer_lab({ action: 'watchdog_guidance' }).
-  const guidanceRes = await service.agentTool({
+  // Watchdog writes wrap-up guidance via registered metainfer_lab({ action: 'watchdog_guidance' }).
+  const guidanceRes = await callTool({
     action: 'watchdog_guidance',
     projectId,
     wrapUp: true,
     guidance: '距离4小时上限不足30分钟，停止探索新架构，集中验证并合并当前最优核函数。',
-  }, wdExec);
+  });
   assert.equal(guidanceRes.ok, true);
   assert.equal(guidanceRes.watchdogGuidance.wrapUp, true);
 
@@ -441,8 +469,8 @@ test('WDOG-3: watchdog_guidance injects wrap-up steering into planning, watchdog
   assert.match(instruction, /TIME-BUDGET WRAP-UP MODE ACTIVE/);
   assert.match(instruction, /距离4小时上限不足30分钟/);
 
-  // Verify watchdog_wait returns live state, running node, wallBudget, and shouldStopWatching=false.
-  const waitRes = await service.agentTool({ action: 'watchdog_wait', projectId, afterSeq: 0, timeoutSeconds: 5 }, wdExec);
+  // Verify watchdog_wait succeeds through registered metainfer_lab even with stripped DSH SessionHeader!
+  const waitRes = await callTool({ action: 'watchdog_wait', projectId, afterSeq: 0, timeoutSeconds: 5 });
   assert.equal(waitRes.ok, true);
   assert.equal(waitRes.shouldStopWatching, false);
   assert.equal(waitRes.wallBudget.configured, true);
@@ -452,7 +480,6 @@ test('WDOG-3: watchdog_guidance injects wrap-up steering into planning, watchdog
   assert.equal(waitRes.runningNodes[0].id, 'n-0001');
 
   // Verify companion supervisor emits wrapup event & wakes idle Watchdog when simulated clock enters T-25min!
-  const liveAgent = ctx.liveAgents.get(wdSessionId);
   const beforeMsgs = liveAgent.messages.length;
   const wdMgr = createWatchdogManager({
     ctx,
@@ -510,5 +537,174 @@ test('WDOG-4: normalizeWatchdogOptions and assembled client.js payload contract'
     'ws.auto.autonomous.watchdog.enable',
   ]) {
     assert.ok(clientBundle.includes(needle), `client.js bundle missing expected watchdog token: ${needle}`);
+  }
+});
+
+test('WDOG-5: real-DSH runtime edge cases (agent.status running/inbox guard, cancel_node delegate, conflicting binding fail-closed, concurrent resume race)', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const ctx = makeFakeDshCtx();
+  const projectId = 'p-live-dsh';
+  await store.saveProject({
+    id: projectId,
+    name: 'Live DSH Edge Cases',
+    brief: 'Verify real DSH contracts',
+    mode: 'manual',
+    revision: 1,
+    repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    config: normalizeConfig({
+      executionMode: 'local',
+      resourcePools: { gpu: 1 },
+      models: { default: { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' } },
+      auto: { maxWallClockMs: 2 * 60 * 60_000 },
+    }),
+  });
+  await store.saveNode(projectId, {
+    id: 'n-stuck',
+    projectId,
+    rev: 1,
+    status: 'running',
+    title: 'Hung worker',
+    prompt: 'optimize',
+    execution: DEFAULT_EXEC,
+    needs: { gpu: 1 },
+    timeboxMs: 30 * 60_000,
+    git: { baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: Date.now() - 60_000, startedAt: Date.now() - 60_000 },
+  });
+  kernel.load(projectId);
+
+  const cancelled = [];
+  const auto = createAutoController({
+    store,
+    kernel,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+  });
+  t.after(() => auto.dispose());
+
+  const service = createLabService({
+    ctx,
+    store,
+    git: {},
+    runtime: {
+      cancel: async (pid, nid) => {
+        cancelled.push({ pid, nid });
+        return { cancelled: true, nodeId: nid };
+      },
+      start: async () => ({}),
+    },
+    transcript: { read: async () => ({ events: [] }) },
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+    auto,
+    kernel,
+  });
+  t.after(() => service.disposeWatchdogSupervisor());
+
+  const started = await service.autoStart(projectId, {
+    strategy: 'autonomous',
+    autonomy: { goal: 'Test live DSH', goalPolicy: 'optimize' },
+    watchdog: { enabled: true, wrapUpMinutes: 30 },
+  });
+  const sid = started.watchdog.sessionId;
+  const liveAgent = ctx.liveAgents.get(sid);
+
+  // 1. Conflicting header watchdogProjectId vs authoritative Host store binding fails closed.
+  const conflictExec = {
+    agent: {
+      id: sid,
+      session: {
+        id: sid,
+        header: { version: 4, id: sid, agentPreset: WATCHDOG_PRESET, watchdogProjectId: 'p-wrong' },
+      },
+    },
+  };
+  assert.equal(watchdogBoundProjectId(conflictExec, service.watchdogProjectIdForSession), null);
+  const conflictVerdict = authorizeWatchdogRequest(
+    actorFromToolExecution(conflictExec),
+    { action: 'watchdog_wait', projectId },
+    conflictExec,
+    { resolveBoundProjectId: service.watchdogProjectIdForSession },
+  );
+  assert.equal(conflictVerdict.ok, false);
+  assert.equal(conflictVerdict.code, 'forbidden_project');
+
+  // 2. Watchdog can cancel a stuck node in its bound project through metainfer_lab (and still cannot delete_project).
+  let registeredTool = null;
+  registerAgentTool({ tools: { register(def) { registeredTool = def; return () => {}; } } }, service);
+  const cancelRes = JSON.parse((await registeredTool.execute(
+    { action: 'cancel_node', projectId, nodeId: 'n-stuck' },
+    { agent: liveAgent },
+  )).result);
+  assert.equal(cancelRes.cancelled, true);
+  assert.deepEqual(cancelled, [{ pid: projectId, nid: 'n-stuck' }]);
+  const deleteRes = JSON.parse((await registeredTool.execute(
+    { action: 'delete_project', projectId },
+    { agent: liveAgent },
+  )).result);
+  assert.equal(deleteRes.error?.code, 'forbidden_action');
+
+  // 3. Companion supervisor respects official DSH `agent.status === 'running'` and `agent.inbox.nextTurn`!
+  const wdMgr = createWatchdogManager({
+    ctx,
+    store,
+    kernel,
+    auto,
+    requireProject: (pid) => store.getProject(pid),
+    commitProjectFields: async (pid, fields) => {
+      await kernel.executor.commit(pid, {
+        actor: { kind: 'system', id: 'test' },
+        causeId: `wd-edge:${Date.now()}`,
+        mutations: [{ op: 'project.update', set: fields }],
+      });
+    },
+    observerSnapshot: () => ({}),
+    waitForEvents: async () => ({ events: [], next: 0, cursor: 0, timedOut: true }),
+    tickIntervalMs: 0,
+    reengageIdleMs: 1_000,
+  });
+  t.after(() => wdMgr.dispose());
+
+  const msgCountBefore = liveAgent.messages.length;
+  liveAgent.status = 'running';
+  assert.equal(service.getWatchdog(projectId).running, true);
+  await wdMgr.tick(Date.now() + 60_000);
+  assert.equal(liveAgent.messages.length, msgCountBefore, 'must not nudge while agent.status === running');
+
+  liveAgent.status = 'idle';
+  liveAgent.inbox.nextTurn.push({ id: 'queued-1' });
+  await wdMgr.tick(Date.now() + 120_000);
+  assert.equal(liveAgent.messages.length, msgCountBefore, 'must not nudge while inbox already has pending turns');
+
+  liveAgent.inbox.nextTurn.length = 0;
+  await wdMgr.tick(Date.now() + 180_000);
+  assert.equal(liveAgent.messages.length, msgCountBefore + 1, 'must re-engage once truly idle with empty inbox');
+
+  // 4. Concurrent resume race (SessionAlreadyOwnedError while another handler just published liveAgent) reuses liveAgent without splitting sessions.
+  const origResume = ctx.agents.resume;
+  ctx.evictLive(sid);
+  const createdBeforeRace = ctx.createdSpecs.length;
+  ctx.agents.resume = async () => {
+    // Simulate dsh-api-session-controller finishing its concurrent resume right as our call races.
+    ctx.liveAgents.set(sid, liveAgent);
+    const err = new Error('session already owned');
+    err.name = 'SessionAlreadyOwnedError';
+    throw err;
+  };
+  try {
+    const ensured = await wdMgr.ensureWatchdogSession(projectId);
+    assert.equal(ensured.reused, true);
+    assert.equal(ensured.sessionId, sid);
+    assert.equal(ctx.createdSpecs.length, createdBeforeRace, 'must reuse raced live agent instead of creating a duplicate session');
+  } finally {
+    ctx.agents.resume = origResume;
   }
 });

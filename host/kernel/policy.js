@@ -499,20 +499,42 @@ const WATCHDOG_FORBIDDEN_AUTO_KEYS = Object.freeze([
 ]);
 
 /**
- * Extract the trusted bound projectId from a `lab-watchdog` DSH session header/meta.
- * Never read from model-supplied tool arguments.
+ * Extract the trusted bound projectId for a `lab-watchdog` DSH session.
+ *
+ * Real DSH `SessionStore.prepare()` keeps only standard `SessionHeader` fields
+ * (`version`, `id`, `createdAt`, `cwd`, `parentSession`, `isSeeded`, `origin`,
+ * `delegationDepth`, `agentPreset`) and drops custom `meta` keys, so the
+ * authoritative binding lives in the Host store (`project.watchdog.sessionId ===
+ * exec.agent.session.id`), supplied via `resolveBoundProjectId`. Never read the
+ * bound projectId from model-supplied tool arguments; if both a trusted header
+ * tag and the Host store binding are present and disagree, fail closed (`null`).
  */
-export function watchdogBoundProjectId(exec) {
+export function watchdogBoundProjectId(exec, resolveBoundProjectId = null) {
   const session = exec?.agent?.session;
   const header = session?.header && typeof session.header === 'object' ? session.header : null;
   const sources = [header?.meta, session?.meta, header, session, exec?.meta]
     .filter((src) => src && typeof src === 'object');
+  let headerBound = null;
   for (const src of sources) {
     if (typeof src.watchdogProjectId === 'string' && src.watchdogProjectId.trim()) {
-      return src.watchdogProjectId.trim();
+      headerBound = src.watchdogProjectId.trim();
+      break;
     }
   }
-  return null;
+  const rawSessionId = typeof session?.id === 'string' && session.id.trim()
+    ? session.id.trim()
+    : (typeof header?.id === 'string' && header.id.trim()
+      ? header.id.trim()
+      : (typeof exec?.agent?.id === 'string' && exec.agent.id.trim() ? exec.agent.id.trim() : ''));
+  let storeBound = null;
+  if (rawSessionId && typeof resolveBoundProjectId === 'function') {
+    const resolved = resolveBoundProjectId(rawSessionId);
+    if (typeof resolved === 'string' && resolved.trim()) {
+      storeBound = resolved.trim();
+    }
+  }
+  if (headerBound && storeBound && headerBound !== storeBound) return null;
+  return storeBound ?? headerBound;
 }
 
 /**
@@ -550,10 +572,13 @@ export function assertWatchdogProjectPatchAllowed(args) {
 /**
  * Enforce `lab-watchdog` project-scope binding and safety-boundary patch rules.
  */
-export function authorizeWatchdogRequest(actor, args, exec) {
+export function authorizeWatchdogRequest(actor, args, exec, options = {}) {
   if (actor?.preset !== 'lab-watchdog') return { ok: true };
   const action = args?.action;
-  const boundProjectId = watchdogBoundProjectId(exec);
+  const resolveBoundProjectId = typeof options?.resolveBoundProjectId === 'function'
+    ? options.resolveBoundProjectId
+    : null;
+  const boundProjectId = watchdogBoundProjectId(exec, resolveBoundProjectId);
   const requestedProjectId = typeof args?.projectId === 'string' && args.projectId.trim()
     ? args.projectId.trim()
     : (typeof args?.project_id === 'string' && args.project_id.trim() ? args.project_id.trim() : '');

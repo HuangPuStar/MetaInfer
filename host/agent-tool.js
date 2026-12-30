@@ -359,7 +359,9 @@ export function registerAgentTool(ctx, service) {
       if (!verdict.ok) {
         return { result: JSON.stringify(sanitizePayloadForModel(rejection(verdict.code, verdict.message, { allowed: verdict.allowed, preset: actor.preset }))) };
       }
-      const watchdogVerdict = authorizeWatchdogRequest(actor, args, exec);
+      const watchdogVerdict = authorizeWatchdogRequest(actor, args, exec, {
+        resolveBoundProjectId: (sessionId) => service.watchdogProjectIdForSession?.(sessionId) ?? null,
+      });
       if (!watchdogVerdict.ok) {
         return { result: JSON.stringify(sanitizePayloadForModel(rejection(watchdogVerdict.code, watchdogVerdict.message, { preset: actor.preset }))) };
       }
