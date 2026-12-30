@@ -138,7 +138,7 @@ export const AGENT_TOOL_PARAMETERS = {
         text: { type: 'string', description: 'message text for message_node, or natural-language placement policy for compile_placement' },
         afterSeq: { type: 'number', description: 'transcript cursor' },
         after: { type: 'number', description: 'event sequence cursor for events_page' },
-        timeoutSeconds: { type: 'number', description: 'for watchdog_wait: long-poll wait duration in seconds (5..60, default 45)' },
+        timeoutSeconds: { type: 'number', description: 'for watchdog_wait: optional wait in seconds (default 0 for instant snapshot; max 60, ignores routine heartbeats)' },
         guidance: { type: 'string', description: 'for watchdog_guidance: active wrap-up or direction guidance injected into MetaInfer planning (empty string clears)' },
         wrapUp: { type: 'boolean', description: 'for watchdog_guidance: mark project as entering/exiting time-budget wrap-up convergence mode' },
         limit: { type: 'number', description: 'page size for transcript/replay/dag_query/nodes_page/events_page/runs_page (bounded by the Host)' },

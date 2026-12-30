@@ -9,7 +9,15 @@ import { createKernel } from '../host/kernel/instance.js';
 import { createAutoController } from '../host/auto.js';
 import { createLabService } from '../host/lab-service.js';
 import { registerAgentTool } from '../host/agent-tool.js';
-import { createWatchdogManager, normalizeWatchdogOptions, WATCHDOG_PRESET } from '../host/lab/watchdog.js';
+import {
+  createWatchdogManager,
+  isSignificantWatchdogEvent,
+  normalizeWatchdogOptions,
+  WATCHDOG_CHECK_INTERVAL_MS,
+  WATCHDOG_DEFAULT_CHECK_INTERVAL_MINUTES,
+  WATCHDOG_PRESET,
+  WATCHDOG_WAIT_DEFAULT_SECONDS,
+} from '../host/lab/watchdog.js';
 import {
   actorForSession,
   actorFromToolExecution,
@@ -538,6 +546,12 @@ test('WDOG-4: normalizeWatchdogOptions and assembled client.js payload contract'
   ]) {
     assert.ok(clientBundle.includes(needle), `client.js bundle missing expected watchdog token: ${needle}`);
   }
+
+  // Verify presets.patch.yml uses event-driven + 10-minute check persona (no 45s spin loop).
+  const presetsYml = await readFile(new URL('../presets.patch.yml', import.meta.url), 'utf8');
+  assert.ok(!presetsYml.includes('timeoutSeconds: 45'), 'preset-lab-watchdog must not instruct 45s busy-looping');
+  assert.match(presetsYml, /END YOUR TURN/);
+  assert.match(presetsYml, /10 minutes/);
 });
 
 test('WDOG-5: real-DSH runtime edge cases (agent.status running/inbox guard, cancel_node delegate, conflicting binding fail-closed, concurrent resume race)', async (t) => {
@@ -707,4 +721,173 @@ test('WDOG-5: real-DSH runtime edge cases (agent.status running/inbox guard, can
   } finally {
     ctx.agents.resume = origResume;
   }
+});
+
+test('WDOG-6: event-driven problem push + 10-minute periodic check + heartbeat filtering (zero idle token burn)', async (t) => {
+  assert.equal(WATCHDOG_DEFAULT_CHECK_INTERVAL_MINUTES, 10);
+  assert.equal(WATCHDOG_CHECK_INTERVAL_MS, 10 * 60_000);
+  assert.equal(WATCHDOG_WAIT_DEFAULT_SECONDS, 0);
+
+  // Heartbeat / background churn must be ignored; real issues must pass through.
+  assert.equal(isSignificantWatchdogEvent({ type: 'node/activity' }), false);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/cache_pruned' }), false);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/waiting', data: { reason: 'capacityFull' } }), false);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/waiting', data: { reason: 'awaitingConfirmation' } }), true);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/paused' }), true);
+  assert.equal(isSignificantWatchdogEvent({ type: 'node/failed' }), true);
+  assert.equal(isSignificantWatchdogEvent({ type: 'auto/watchdog_wrapup' }), true);
+
+  const { root, store, kernel } = await makeStore(t);
+  const ctx = makeFakeDshCtx();
+  const projectId = 'p-10m-event';
+  await store.saveProject({
+    id: projectId,
+    name: 'Conv Opt 10m',
+    brief: 'Optimize CPU conv',
+    mode: 'manual',
+    revision: 1,
+    repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 10 },
+    config: normalizeConfig({
+      executionMode: 'local',
+      resourcePools: {},
+      models: { default: { provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' } },
+      auto: { maxWallClockMs: 24 * 60 * 60_000 },
+    }),
+  });
+  await store.saveNode(projectId, {
+    id: 'n-run',
+    projectId,
+    rev: 1,
+    status: 'running',
+    title: 'Active CPU conv',
+    prompt: 'optimize',
+    execution: DEFAULT_EXEC,
+    needs: {},
+    timeboxMs: 30 * 60_000,
+    git: { baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: Date.now() - 60_000, startedAt: Date.now() - 60_000 },
+  });
+  kernel.load(projectId);
+
+  const auto = createAutoController({
+    store,
+    kernel,
+    dispatchOnce: async () => ({ started: 0, skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+  });
+  t.after(() => auto.dispose());
+
+  let fakeObserverSnap = { stalled: [], starving: [] };
+  let waitCalls = 0;
+  const wdMgr = createWatchdogManager({
+    ctx,
+    store,
+    kernel,
+    auto,
+    requireProject: (pid) => store.getProject(pid),
+    commitProjectFields: async (pid, fields) => {
+      await kernel.executor.commit(pid, {
+        actor: { kind: 'system', id: 'test' },
+        causeId: `wd-10m:${Date.now()}`,
+        mutations: [{ op: 'project.update', set: fields }],
+      });
+    },
+    observerSnapshot: () => fakeObserverSnap,
+    waitForEvents: async (_pid, { after, timeoutMs }) => {
+      waitCalls += 1;
+      // First call simulates a routine 15s node/activity heartbeat; second call times out cleanly.
+      if (timeoutMs > 0 && waitCalls === 1) {
+        return { events: [{ seq: (after ?? 0) + 1, type: 'node/activity' }], next: (after ?? 0) + 1, cursor: (after ?? 0) + 1, timedOut: false, escalation: null };
+      }
+      if (timeoutMs === 0) {
+        return { events: [{ seq: 10, type: 'node/activity' }], next: 10, cursor: 10, timedOut: false, escalation: null };
+      }
+      return { events: [], next: (after ?? 0) + 1, cursor: (after ?? 0) + 1, timedOut: true, escalation: null };
+    },
+    tickIntervalMs: 0,
+  });
+  t.after(() => wdMgr.dispose());
+
+  await auto.start(projectId, { strategy: 'autonomous', autonomy: { goal: 'Speed up conv', goalPolicy: 'optimize' } });
+  const started = await wdMgr.startWatchdog(projectId, { enabled: true, wrapUpMinutes: 30 });
+  const liveAgent = ctx.liveAgents.get(started.sessionId);
+
+  // Mission prompt instructs one-shot check + sleep (never timeoutSeconds: 45 busy-loop).
+  const initialPrompt = liveAgent.messages[0].content[0].text;
+  assert.ok(!initialPrompt.includes('timeoutSeconds: 45'), 'mission prompt must not instruct 45s loop');
+  assert.match(initialPrompt, /立刻结束本轮回复进入休眠/);
+  assert.match(initialPrompt, /10 分钟/);
+
+  // Default watchdog_wait is instant snapshot, strips node/activity, recommends sleeping.
+  const snap = await wdMgr.watchdogWait(projectId, { afterSeq: 0 });
+  assert.equal(snap.ok, true);
+  assert.equal(snap.timedOut, false);
+  assert.equal(snap.events.length, 0, 'routine node/activity heartbeats must be filtered out');
+  assert.equal(snap.checkIntervalMinutes, 10);
+  assert.equal(snap.sleepRecommended, true);
+  assert.match(snap.pollingHint, /End your turn now/);
+
+  // Even explicit blocking watchdog_wait(timeoutSeconds: 1) skips node/activity heartbeats instead of waking early.
+  waitCalls = 0;
+  const blocked = await wdMgr.watchdogWait(projectId, { afterSeq: 10, timeoutSeconds: 1 });
+  assert.equal(blocked.timedOut, true, 'must skip routine node/activity heartbeat instead of returning early');
+  assert.equal(blocked.events.length, 0);
+  assert.equal(waitCalls, 2);
+
+  // 10-minute cadence: silent at +2m and +9m59s, wakes at +10m01s!
+  const t0 = Date.now();
+  const baseCount = liveAgent.messages.length;
+  await wdMgr.tick(t0 + 2 * 60_000);
+  await wdMgr.tick(t0 + 9 * 60_000 + 59_000);
+  assert.equal(liveAgent.messages.length, baseCount, 'must stay silent before 10-minute interval elapses');
+
+  await wdMgr.tick(t0 + 10 * 60_000 + 1_000);
+  assert.equal(liveAgent.messages.length, baseCount + 1, 'must fire routine check after 10 minutes');
+  assert.match(liveAgent.messages.at(-1).content[0].text, /定时巡检（每 10 分钟）/);
+
+  // Recent human chat inside the Watchdog session resets the 10-minute quiet clock.
+  const tChat = t0 + 15 * 60_000;
+  liveAgent.session.seq = 5;
+  liveAgent.session.eventAt = (idx) => (idx === 4 ? { time: tChat } : null);
+  const countAfter10m = liveAgent.messages.length;
+  await wdMgr.tick(tChat + 7 * 60_000); // only 7m after human chat (12m after Host prompt)
+  assert.equal(liveAgent.messages.length, countAfter10m, 'must count 10m from latest Watchdog/user conversation activity');
+  await wdMgr.tick(tChat + 10 * 60_000 + 1_000);
+  assert.equal(liveAgent.messages.length, countAfter10m + 1);
+
+  // Instant event-driven problem push during quiet interval (deduped once per issue!):
+  // 1) New pending proposal appears 1m after last check -> wakes immediately, does not re-spam.
+  const tQuiet = tChat + 11 * 60_000;
+  const countBeforeIssue = liveAgent.messages.length;
+  await store.saveNode(projectId, {
+    id: 'n-prop-1',
+    projectId,
+    rev: 1,
+    status: 'proposed',
+    title: 'Risky rewrite',
+    prompt: 'rewrite',
+    execution: DEFAULT_EXEC,
+    needs: {},
+    git: { baseCommit: BASE_COMMIT },
+    timestamps: { createdAt: tQuiet },
+  });
+  await wdMgr.tick(tQuiet);
+  assert.equal(liveAgent.messages.length, countBeforeIssue + 1, 'pending proposal must wake Watchdog immediately');
+  assert.match(liveAgent.messages.at(-1).content[0].text, /异常反馈提醒/);
+  assert.match(liveAgent.messages.at(-1).content[0].text, /n-prop-1/);
+  await wdMgr.tick(tQuiet + 30_000);
+  assert.equal(liveAgent.messages.length, countBeforeIssue + 1, 'same pending proposal must not spam every 15s');
+
+  // 2) Observer stall wakes immediately even inside quiet interval!
+  fakeObserverSnap = { stalled: [{ nodeId: 'n-run' }], starving: [] };
+  await wdMgr.tick(tQuiet + 45_000);
+  assert.equal(liveAgent.messages.length, countBeforeIssue + 2, 'stalled node must wake Watchdog immediately');
+  assert.match(liveAgent.messages.at(-1).content[0].text, /卡死/);
+  await wdMgr.tick(tQuiet + 60_000);
+  assert.equal(liveAgent.messages.length, countBeforeIssue + 2, 'same stalled node must not re-spam');
 });

@@ -482,13 +482,19 @@
                 2. Stay locked to your bound projectId. Never attempt destructive, cross-project, remote-push,
                    or safety/budget-bypass operations (delete_project, cluster_config_update, create_project,
                    push_project, modifying devicePolicy or hard wall/cost/token limits, etc.).
-                3. Continuous active supervision: while autonomous mode is running, waiting, or paused for a
-                   decision, stay actively watching in a loop using `metainfer_lab({ action: "watchdog_wait",
-                   projectId, afterSeq, timeoutSeconds: 45 })`. Inspect state, running nodes, failures,
-                   pending approvals/disputes, best result, and remaining wall-clock budget continuously.
-                   Stop looping only when `shouldStopWatching` is true (autonomous mode stopped/off), when
-                   you explicitly stop and escalate an unrecoverable external fault to the human, or when
-                   the human tells you to pause.
+                3. Event-driven + periodic supervision (ZERO idle polling / token waste):
+                   - NEVER busy-loop `watchdog_wait` or repeatedly poll status while experiments are running
+                     normally! MetaInfer's Host companion supervisor monitors events 24/7 at zero LLM token
+                     cost and will wake you IMMEDIATELY whenever an urgent issue occurs (auto paused,
+                     pending approval/high-risk review/dispute, launch failure or consecutive failures,
+                     stalled/starving worker, or entering the wrap-up window), and otherwise wakes you once
+                     every 10 minutes for a routine health & quality check.
+                   - On each wakeup, do ONE focused inspection pass (`metainfer_lab({ action: "watchdog_wait",
+                     projectId })` — default `timeoutSeconds: 0` instant snapshot, plus `get_node`/
+                     `transcript`/`dag_diff` only if needed), take decisive action if anything is blocked or
+                     failing, then give a concise status update and END YOUR TURN immediately to sleep.
+                   - Stop supervising when `shouldStopWatching` is true, when you escalate an unrecoverable
+                     external fault to the human, or when the human tells you to pause.
                 4. Solve root causes on consecutive failures — NEVER blindly retry unchanged failing work:
                    inspect `get_node`, `transcript`, `node_files`, `explain_node`, `dag_diff`, and worktree
                    files to diagnose the actual error; then act decisively (create a concrete targeted fix
