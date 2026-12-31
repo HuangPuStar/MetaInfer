@@ -68,6 +68,8 @@ export const BRANCH_REPORT_SCHEMA = Object.freeze({
     health: { type: 'string', enum: ['healthy', 'watch', 'dead'] },
     verified: { type: 'array' },
     ruledOut: { type: 'array' },
+    doNotRetryNodeIds: { type: 'array' },
+    executionFailures: { type: 'array' },
     candidates: { type: 'array' },
     escalate: { type: 'boolean' },
     reasonCodes: { type: 'array' },
@@ -83,9 +85,18 @@ export const EVIDENCE_FIELDS = Object.freeze([
   'title',
   'prompt',
   'status',
+  'successCriteria',
+  'failureReason',
   'report.summary',
+  'report.headline',
   'report.metrics',
   'report.hypothesis',
+  'report.changes',
+  'report.next',
+  'report.risks',
+  'report.blockers',
+  'report.reproduce',
+  'report.artifacts',
   'review.verdict',
   'git.headCommit',
 ]);
@@ -94,11 +105,22 @@ export const HIGH_REVIEW_WINDOW_MS = 10 * 60_000;
 export const CHIEF_VETO_ACTIONS = Object.freeze(['defer', 'withdraw']);
 
 const LEVEL_BY_ID = new Map(HIERARCHY_DESCRIPTORS.map((descriptor) => [descriptor.id, descriptor.level]));
-const BRANCH_BYTES_LIMIT = 20_000;
+export const BRANCH_BYTES_LIMIT = 20_000;
 // A branch smaller than this cannot carry 3x because BranchReport has mandatory
 // evidence/health fields; larger branches must meet the 3x contract.
 const BRANCH_SMALL_INPUT_BYTES = 4_000;
-const BRANCH_NODE_LIMIT = 15;
+export const BRANCH_NODE_LIMIT = 15;
+const BRANCH_EVIDENCE_LIMIT = 6;
+const BRANCH_FAILURE_CHARS = 320;
+const BRANCH_DO_NOT_RETRY_LIMIT = 24;
+const BRANCH_DO_NOT_RETRY_BYTES = 6_000;
+const BRANCH_EXECUTION_FAILURE_LIMIT = 16;
+const BRANCH_EXECUTION_FAILURE_BYTES = 3_200;
+const BRANCH_FOCUS_NODE_LIMIT = 4;
+const BRANCH_FOCUS_NODE_BYTES = 4_000;
+const BRANCH_NEGATIVE_TEXT_CHARS = 240;
+const BRANCH_NEGATIVE_LIST_LIMIT = 3;
+const BRANCH_NEGATIVE_METRIC_LIMIT = 5;
 const LAYER_COMPRESSION = 3;
 const MAX_DEPTH = 3;
 
@@ -214,7 +236,7 @@ export function validateEvidencePointers(evidence, nodes, { requireQuote = false
       return;
     }
     const node = byId.get(nodeId);
-    const value = field.split('.').reduce((current, key) => (current && typeof current === 'object' ? current[key] : undefined), node);
+    const value = evidenceFieldValue(node, field);
     if (value === undefined || value === null) {
       errors.push(`evidence[${index}].field ${field} is absent on ${nodeId}`);
       return;
@@ -258,69 +280,406 @@ function quoteMatchesValue(value, quote) {
   return squash(json).includes(squashedQuote) || (typeof value === 'string' && squash(value).includes(squashedQuote));
 }
 
+function evidenceFieldValue(node, field) {
+  if (!node || typeof field !== 'string') return undefined;
+  if (field === 'failureReason') return nodeFailureReason(node, BRANCH_FAILURE_CHARS);
+  return field.split('.').reduce((current, key) => (
+    current && typeof current === 'object' ? current[key] : undefined
+  ), node);
+}
+
+function executionFailureKind(node) {
+  if (node?.status === 'cancelled') return 'cancelled';
+  const code = String(node?.error?.code ?? node?.attempts?.at(-1)?.errorCode ?? '').toLowerCase();
+  const stop = String(node?.termination?.kind ?? node?.attempts?.at(-1)?.stopReason ?? '').toLowerCase();
+  const reason = nodeFailureReason(node, 400).toLowerCase();
+  const combined = `${code} ${stop} ${reason}`;
+  if (/cancel|abort|preempt/.test(combined)) return 'cancelled';
+  if (/timeout|deadline|timebox|postmortem|timed out/.test(combined)) return 'timeout';
+  if (/gpu|resource|admission|budget|capacity|lease/.test(combined)) return 'resource';
+  if (/provider|rate.?limit|quota|stream|network|econn|socket|http/.test(combined)) return 'provider';
+  if (/compile|build|toolchain|environment|sandbox|container|command/.test(combined)) return 'environment';
+  return 'execution';
+}
+
+function isScientificRefutation(node) {
+  return node?.status === 'completed' && node?.report?.success === false;
+}
+
+function isExecutionFailure(node) {
+  return node?.status === 'failed' || node?.status === 'cancelled';
+}
+
+function nodeTime(node) {
+  return Number(node?.timestamps?.updatedAt ?? node?.timestamps?.completedAt ?? node?.timestamps?.createdAt ?? 0);
+}
+
+function boundedStringList(value, maxItems = BRANCH_NEGATIVE_LIST_LIMIT, maxChars = 140) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item) => typeof item === 'string' && item.trim())
+    .slice(0, maxItems)
+    .map((item) => text(item.trim(), maxChars));
+}
+
+function boundedMetrics(value, maxItems = BRANCH_NEGATIVE_METRIC_LIMIT) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item) => item && typeof item === 'object' && typeof item.name === 'string' && item.name.trim())
+    .slice(0, maxItems)
+    .map((item) => ({
+      name: text(item.name.trim(), 80),
+      value: text(String(item.value ?? ''), 80),
+      ...(item.unit ? { unit: text(String(item.unit), 24) } : {}),
+    }));
+}
+
+function failedConditionsOf(node) {
+  const report = node?.report && typeof node.report === 'object' ? node.report : {};
+  return [
+    ...boundedStringList(report.blockers, BRANCH_NEGATIVE_LIST_LIMIT),
+    ...boundedStringList(report.risks, BRANCH_NEGATIVE_LIST_LIMIT),
+  ].slice(0, BRANCH_NEGATIVE_LIST_LIMIT);
+}
+
+/**
+ * Compact raw snapshot reserved strictly for current branch event nodes so L0
+ * and L1 retain exact metrics, success criteria, and failure diagnostics
+ * without duplicating full reports for every historical node in the branch.
+ */
+function focusNodeSnapshot(node) {
+  const report = node?.report && typeof node.report === 'object' && !Array.isArray(node.report)
+    ? node.report
+    : null;
+  const row = {
+    id: node.id,
+    title: text(node.title, 160),
+    status: node.status,
+    currentEvent: true,
+  };
+  const criteria = text(node.successCriteria, 300);
+  if (criteria) row.successCriteria = criteria;
+  if (report) {
+    const compact = {
+      summary: text(report.summary, 360),
+      success: report.success === true,
+    };
+    const metrics = boundedMetrics(report.metrics, 8);
+    if (metrics.length > 0) compact.metrics = metrics;
+    const changes = boundedStringList(report.changes, 4, 140);
+    if (changes.length > 0) compact.changes = changes;
+    const risks = boundedStringList(report.risks, 4, 140);
+    if (risks.length > 0) compact.risks = risks;
+    const blockers = boundedStringList(report.blockers, 4, 140);
+    if (blockers.length > 0) compact.blockers = blockers;
+    row.report = compact;
+  }
+  if (isExecutionFailure(node)) {
+    row.failureReason = nodeFailureReason(node, BRANCH_FAILURE_CHARS);
+  }
+  return row;
+}
+
+/**
+ * Structured negative result for Lead/Worker reuse. Omits empty optional fields
+ * to stay compact while preserving nodeId, criteria, failed conditions and
+ * measured metrics across the full branch history.
+ */
+function negativeFindingRow(node) {
+  const report = node?.report && typeof node.report === 'object' ? node.report : {};
+  const row = {
+    nodeId: node.id,
+    doNotRetry: true,
+    title: text(node.title, 140),
+    reason: text(report.summary, BRANCH_NEGATIVE_TEXT_CHARS)
+      || text(report.headline, BRANCH_NEGATIVE_TEXT_CHARS)
+      || nodeFailureReason(node, BRANCH_NEGATIVE_TEXT_CHARS),
+  };
+  const hypothesis = text(node.hypothesis ?? report.hypothesis, 200);
+  if (hypothesis) row.hypothesis = hypothesis;
+  const criteria = text(node.successCriteria, 200);
+  if (criteria) row.successCriteria = criteria;
+  const failedConditions = failedConditionsOf(node);
+  if (failedConditions.length > 0) row.failedConditions = failedConditions;
+  const metrics = boundedMetrics(report.metrics);
+  if (metrics.length > 0) row.metrics = metrics;
+  return row;
+}
+
+function executionFailureRow(node) {
+  const row = {
+    nodeId: node.id,
+    outcome: 'execution_failure',
+    kind: executionFailureKind(node),
+    status: node.status,
+    reason: nodeFailureReason(node, BRANCH_FAILURE_CHARS),
+  };
+  const title = text(node.title, 140);
+  if (title) row.title = title;
+  const stopReason = node.termination?.kind ?? node.attempts?.at(-1)?.stopReason ?? null;
+  if (stopReason) row.stopReason = stopReason;
+  const errorCode = node.error?.code ?? node.attempts?.at(-1)?.errorCode ?? null;
+  if (errorCode) row.errorCode = errorCode;
+  return row;
+}
+
+function packRowsUnderBudget(rows, maxBytes) {
+  const out = [];
+  let bytes = 2;
+  for (const row of rows) {
+    const rowBytes = jsonBytes(row);
+    const nextBytes = out.length === 0 ? 2 + rowBytes : bytes + 1 + rowBytes;
+    if (out.length > 0 && nextBytes > maxBytes) break;
+    out.push(row);
+    bytes = nextBytes;
+  }
+  return out;
+}
+
+/**
+ * Shared branch-death gate used by both `normalizeBranchOutput` and
+ * `review-pass.mergeReport` so model-output sanitisation and cycle summaries
+ * cannot drift.
+ *
+ * A branch may NOT be marked `dead` when:
+ * - active work (`running`/`planned`/`proposed`) still exists (`healthy`),
+ * - it has execution failures with zero scientific refutations, OR
+ * - it is not already deterministically dead and the triggering events for
+ *   this review are exclusively execution failures (e.g. a timeout on a mixed
+ *   branch that also happens to have an older scientific refutation).
+ */
+export function branchCanBeDead(report) {
+  if (!report || typeof report !== 'object') return false;
+  if (report.health === 'healthy') return false;
+  if (report.health === 'dead') return true;
+  const ruledOutCount = Array.isArray(report.ruledOut)
+    ? report.ruledOut.length
+    : Number(report.ruledOutCount ?? 0);
+  const executionFailureIds = Array.isArray(report.executionFailures)
+    ? report.executionFailures.map((row) => row?.nodeId).filter(Boolean)
+    : (Array.isArray(report.executionFailureIds) ? report.executionFailureIds : []);
+  const executionFailureCount = Array.isArray(report.executionFailures)
+    ? report.executionFailures.length
+    : Number(report.executionFailureCount ?? executionFailureIds.length);
+  if (executionFailureCount > 0 && ruledOutCount === 0) return false;
+  const eventIds = Array.isArray(report.eventNodeIds) ? report.eventNodeIds.filter(Boolean) : [];
+  if (eventIds.length > 0 && executionFailureIds.length > 0) {
+    const execSet = new Set(executionFailureIds);
+    if (eventIds.every((id) => execSet.has(id))) return false;
+  }
+  return true;
+}
+
+/**
+ * Host-authoritative BranchReport output normaliser. A model may not move an
+ * execution failure into ruledOut, invent a ruledOut node that is not a
+ * completed negative experiment, leak hallucinated doNotRetryNodeIds, or
+ * declare a branch dead / escalating solely from runtime failures.
+ */
+export function normalizeBranchOutput(output, report) {
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return output;
+  const next = { ...output };
+  const ruledOut = Array.isArray(report?.ruledOut) ? report.ruledOut : [];
+  const executionFailures = Array.isArray(report?.executionFailures) ? report.executionFailures : [];
+  next.ruledOut = ruledOut;
+  next.executionFailures = executionFailures;
+  if (ruledOut.length > 0) next.doNotRetryNodeIds = ruledOut.map((row) => row.nodeId);
+  else delete next.doNotRetryNodeIds;
+
+  const canBeDead = branchCanBeDead(report);
+  const hadDeadClaim = output.health === 'dead'
+    || (Array.isArray(output.reasonCodes) && output.reasonCodes.includes('branch_death'));
+  if (!['healthy', 'watch', 'dead'].includes(next.health)) {
+    next.health = report?.health === 'dead' ? 'dead' : (report?.health === 'healthy' ? 'healthy' : 'watch');
+  } else if (next.health === 'dead' && !canBeDead) {
+    next.health = report?.health === 'healthy' ? 'healthy' : 'watch';
+  }
+  if (Array.isArray(next.reasonCodes)) {
+    next.reasonCodes = next.reasonCodes.filter((code) => code !== 'branch_death' || canBeDead);
+  }
+  if (!canBeDead && hadDeadClaim && (!Array.isArray(next.reasonCodes) || next.reasonCodes.length === 0)) {
+    next.escalate = false;
+  }
+  return next;
+}
+
 /** Compact one branch into a bounded BranchReport (<=15 newest nodes / <=20 KB). */
-export function buildBranchReport({ branchId, nodes = [], inputNodes = null, bucketNodes = null, now = Date.now() }) {
+export function buildBranchReport({ branchId, nodes = [], inputNodes = null, bucketNodes = null, eventNodeIds = [], now = Date.now() }) {
   // `bucketNodes` is the O(n) path used by buildHierarchyReview: the caller has
   // already assigned each node to this branch once. Keep the old public shape
   // for direct callers, which still need the branchNodes scan.
   const all = Array.isArray(bucketNodes) ? bucketNodes : branchNodes(nodes, branchId);
   const source = all.length > 0 ? all : (Array.isArray(inputNodes) ? inputNodes : []);
-  const selectedNewestFirst = [];
-  const compactNewestFirst = [];
   const inputBytes = jsonBytes(source);
-  // Pick the newest nodes first so long branches retain their live frontier
-  // (e.g. n19) under both the node-count cap and the byte cap, then restore
-  // chronological order for stable report sections.
-  const recentWindow = source.slice(-BRANCH_NODE_LIMIT).reverse();
-  for (const node of recentWindow) {
+  const focusIds = new Set((Array.isArray(eventNodeIds) ? eventNodeIds : [])
+    .filter((id) => typeof id === 'string' && id));
+  const sourceIndex = new Map(source.map((node, index) => [node.id, index]));
+  const newestFirst = [...source].sort((left, right) => nodeTime(right) - nodeTime(left) || String(right.id).localeCompare(String(left.id)));
+
+  // Target report budget obeys both the hard BRANCH_BYTES_LIMIT and the 3x
+  // compression ratio for branches above BRANCH_SMALL_INPUT_BYTES.
+  const targetBytes = inputBytes >= BRANCH_SMALL_INPUT_BYTES
+    ? Math.min(BRANCH_BYTES_LIMIT, Math.max(1_600, Math.floor(inputBytes / LAYER_COMPRESSION) - 256))
+    : BRANCH_BYTES_LIMIT;
+
+  // Deterministic do-not-retry and execution-failure lists come from ALL branch
+  // history, both sorted newest-first so truncation always keeps the latest
+  // evidence and drops oldest entries first.
+  const ruledOutBudget = Math.min(BRANCH_DO_NOT_RETRY_BYTES, Math.max(1_200, Math.floor(targetBytes * 0.35)));
+  const execFailBudget = Math.min(BRANCH_EXECUTION_FAILURE_BYTES, Math.max(800, Math.floor(targetBytes * 0.2)));
+  const ruledOut = packRowsUnderBudget(
+    newestFirst.filter(isScientificRefutation).slice(0, BRANCH_DO_NOT_RETRY_LIMIT).map(negativeFindingRow),
+    ruledOutBudget,
+  );
+  const executionFailures = packRowsUnderBudget(
+    newestFirst.filter(isExecutionFailure).slice(0, BRANCH_EXECUTION_FAILURE_LIMIT).map(executionFailureRow),
+    execFailBudget,
+  );
+
+  // Current branch events are prioritised first, then filled from the newest
+  // frontier up to BRANCH_NODE_LIMIT so live work is never displaced.
+  const candidateNodes = [];
+  const seen = new Set();
+  for (const node of source) {
+    if (focusIds.has(node.id) && !seen.has(node.id)) {
+      seen.add(node.id);
+      candidateNodes.push(node);
+    }
+  }
+  for (let index = source.length - 1; index >= 0; index -= 1) {
+    const node = source[index];
+    if (!node || seen.has(node.id)) continue;
+    seen.add(node.id);
+    candidateNodes.push(node);
+  }
+
+  const selectedRaw = [];
+  const compactBudget = Math.max(1_500, Math.floor(targetBytes * 0.45));
+  let compactBytes = 2;
+  for (const node of candidateNodes) {
+    if (selectedRaw.length >= BRANCH_NODE_LIMIT) break;
+    const currentEvent = focusIds.has(node.id);
     const row = {
       id: node.id,
       title: text(node.title, 120),
       status: node.status,
       hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160),
       confidence: parseFiniteNumber(node.confidence ?? node.report?.confidence),
-      summary: text(node.report?.summary, 240),
-      updatedAt: Number(node.timestamps?.updatedAt ?? node.timestamps?.createdAt ?? 0),
+      summary: text(node.report?.summary, 180),
+      updatedAt: nodeTime(node),
     };
-    const candidateBytes = jsonBytes([...selectedNewestFirst, row]);
-    if (selectedNewestFirst.length > 0 && candidateBytes > BRANCH_BYTES_LIMIT) break;
-    selectedNewestFirst.push(row);
-    compactNewestFirst.push(node);
+    const rowBytes = jsonBytes(row);
+    const nextBytes = selectedRaw.length === 0 ? 2 + rowBytes : compactBytes + 1 + rowBytes;
+    if (selectedRaw.length > 0 && nextBytes > compactBudget && !currentEvent) break;
+    selectedRaw.push({ row, node });
+    compactBytes = nextBytes;
   }
-  const selected = selectedNewestFirst.reverse();
-  const compact = compactNewestFirst.reverse();
+  const selectedWithSource = selectedRaw.sort((left, right) => (
+    (sourceIndex.get(left.node.id) ?? Number.MAX_SAFE_INTEGER)
+    - (sourceIndex.get(right.node.id) ?? Number.MAX_SAFE_INTEGER)
+  ));
+  const compact = selectedWithSource.map((entry) => entry.node);
+
+  // Rich raw snapshots ONLY for current branch events (metrics, criteria,
+  // failureReason) within a strict byte cap so BranchReport stays compressed.
+  const focusBudget = Math.min(BRANCH_FOCUS_NODE_BYTES, Math.max(800, Math.floor(targetBytes * 0.25)));
+  const focusNodes = packRowsUnderBudget(
+    compact.filter((node) => focusIds.has(node.id)).slice(0, BRANCH_FOCUS_NODE_LIMIT).map(focusNodeSnapshot),
+    focusBudget,
+  );
+
   const verified = compact.filter((node) => node.status === 'completed' && node.report?.success !== false)
-    .map((node) => ({ nodeId: node.id, hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160), confidence: Number(node.report?.confidence ?? node.confidence ?? 0) }));
-  const ruledOut = compact.filter((node) => node.status === 'failed' || node.status === 'cancelled'
-    || (node.status === 'completed' && node.report?.success === false))
-    .map((node) => ({ nodeId: node.id, hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160), reason: nodeFailureReason(node, 160) }));
+    .map((node) => ({
+      nodeId: node.id,
+      hypothesis: text(node.hypothesis ?? node.report?.hypothesis, 160),
+      confidence: Number(node.report?.confidence ?? node.confidence ?? 0),
+    }));
   const candidates = compact.filter((node) => node.status === 'proposed' || node.status === 'planned')
     .map((node) => ({ nodeId: node.id, title: text(node.title, 120), textOnly: true }));
-  const active = compact.some((node) => node.status === 'running' || node.status === 'planned' || node.status === 'proposed');
-  const health = active ? 'healthy' : (compact.length > 0 && ruledOut.length === compact.length ? 'dead' : 'watch');
-  const evidence = compact.filter((node) => node.status === 'completed' && typeof node.report?.summary === 'string' && node.report.summary.length > 0)
-    .slice(0, 5)
-    .map((node) => ({ nodeId: node.id, field: 'report.summary', quote: text(node.report.summary, 80) }));
+  const active = source.some((node) => node.status === 'running' || node.status === 'planned' || node.status === 'proposed');
+  const onlyScientificRefutations = source.length > 0
+    && executionFailures.length === 0
+    && source.every(isScientificRefutation);
+  const health = active ? 'healthy' : (onlyScientificRefutations ? 'dead' : 'watch');
+
+  // Evidence is ordered by decision priority: current event, then failures,
+  // then newest completed reports. Quotes stay bounded so total size stays
+  // strictly inside targetBytes.
+  const eventOrder = new Map([...focusIds].map((id, index) => [id, index]));
+  const evidenceNodes = [...compact].sort((left, right) => {
+    const leftEvent = eventOrder.has(left.id);
+    const rightEvent = eventOrder.has(right.id);
+    if (leftEvent !== rightEvent) return leftEvent ? -1 : 1;
+    if (leftEvent && rightEvent) return eventOrder.get(left.id) - eventOrder.get(right.id);
+    const leftFailure = isExecutionFailure(left);
+    const rightFailure = isExecutionFailure(right);
+    if (leftFailure !== rightFailure) return leftFailure ? -1 : 1;
+    return nodeTime(right) - nodeTime(left);
+  });
+  const evidenceBudget = Math.max(600, Math.floor(targetBytes * 0.2));
+  const rawEvidence = [];
+  for (const node of evidenceNodes) {
+    if (rawEvidence.length >= BRANCH_EVIDENCE_LIMIT) break;
+    const summary = typeof node.report?.summary === 'string'
+      ? node.report.summary.trim().slice(0, 240)
+      : '';
+    if (node.status === 'completed' && summary) {
+      rawEvidence.push({ nodeId: node.id, field: 'report.summary', quote: summary });
+    } else if (isExecutionFailure(node)) {
+      rawEvidence.push({ nodeId: node.id, field: 'failureReason', quote: nodeFailureReason(node, BRANCH_FAILURE_CHARS) });
+    }
+  }
+  const evidence = packRowsUnderBudget(rawEvidence, evidenceBudget);
+
   const report = {
     branchId,
     level: 'branch',
     health,
-    nodeCount: selected.length,
+    nodeCount: compact.length,
     totalNodes: all.length || source.length,
+    eventNodeIds: compact.filter((node) => focusIds.has(node.id)).map((node) => node.id),
+    ...(focusNodes.length > 0 ? { focusNodes } : {}),
     verified,
     ruledOut,
+    ...(ruledOut.length > 0 ? { doNotRetryNodeIds: ruledOut.map((row) => row.nodeId) } : {}),
+    executionFailures,
     candidates,
     escalate: health === 'dead' || ruledOut.length > 0,
     reasonCodes: health === 'dead' ? ['branch_death'] : [],
     evidence,
-    _truncated: (all.length || source.length) > selected.length || (all.length || source.length) > BRANCH_NODE_LIMIT
-      ? { shown: selected.length, total: all.length || source.length }
+    _truncated: (all.length || source.length) > compact.length || (all.length || source.length) > BRANCH_NODE_LIMIT
+      ? { shown: compact.length, total: all.length || source.length }
       : null,
     inputBytes,
     outputBytes: 0,
     createdAt: now,
   };
-  report.outputBytes = jsonBytes(report);
+  // Final hard ceiling enforcement: trim optional trailing items in reverse
+  // priority order if the assembled object still exceeds targetBytes.
+  const trimToTarget = () => {
+    const hardLimit = Math.min(BRANCH_BYTES_LIMIT, targetBytes);
+    let size = jsonBytes(report);
+    if (size <= hardLimit) return size;
+    const trimList = (arr, minLen) => {
+      while (size > hardLimit && Array.isArray(arr) && arr.length > minLen) {
+        arr.pop();
+        size = jsonBytes(report);
+      }
+    };
+    trimList(report.evidence, Math.min(1, report.evidence.length));
+    trimList(report.executionFailures, Math.min(3, report.executionFailures.length));
+    trimList(report.focusNodes, Math.min(1, (report.focusNodes ?? []).length));
+    trimList(report.ruledOut, Math.min(5, report.ruledOut.length));
+    if (report.doNotRetryNodeIds) {
+      report.doNotRetryNodeIds = report.ruledOut.map((row) => row.nodeId);
+      if (report.doNotRetryNodeIds.length === 0) delete report.doNotRetryNodeIds;
+      size = jsonBytes(report);
+    }
+    trimList(report.verified, Math.min(3, report.verified.length));
+    trimList(report.candidates, Math.min(3, report.candidates.length));
+    return size;
+  };
+  report.outputBytes = trimToTarget();
   report.compressionRatio = report.outputBytes > 0 ? Number((inputBytes / report.outputBytes).toFixed(3)) : null;
   return report;
 }
@@ -462,9 +821,21 @@ export function buildHierarchyReview({ project, nodes = [], now = Date.now() }) 
   }
   const branchIds = [...branchBuckets.keys()].sort();
   const activeBranchIds = [...new Set(active.map((node) => rootOf(node.id)))].sort();
+  const reviewedEvents = new Set((Array.isArray(project?.branchReviews) ? project.branchReviews : []).map((row) => row?.eventKey).filter(Boolean));
+  const branchEvents = present
+    .filter((node) => node.status === 'completed' || node.status === 'failed')
+    .map((node) => ({ nodeId: node.id, branchId: rootOf(node.id), eventKey: branchEventKey(node), status: node.status }))
+    .filter((event) => !reviewedEvents.has(event.eventKey));
+  const eventNodeIdsByBranch = new Map();
+  for (const event of branchEvents) {
+    const ids = eventNodeIdsByBranch.get(event.branchId) ?? [];
+    ids.push(event.nodeId);
+    eventNodeIdsByBranch.set(event.branchId, ids);
+  }
   const reports = branchIds.map((branchId) => buildBranchReport({
     branchId,
     bucketNodes: branchBuckets.get(branchId) ?? [],
+    eventNodeIds: eventNodeIdsByBranch.get(branchId) ?? [],
     now,
   }));
   const grouped = groupCount(activeBranchIds.length);
@@ -527,11 +898,6 @@ export function buildHierarchyReview({ project, nodes = [], now = Date.now() }) 
       if (escalations[branchId] && !escalations[branchId].includes(row.code)) escalations[branchId].push(row.code);
     }
   }
-  const reviewedEvents = new Set((Array.isArray(project?.branchReviews) ? project.branchReviews : []).map((row) => row?.eventKey).filter(Boolean));
-  const branchEvents = present
-    .filter((node) => node.status === 'completed' || node.status === 'failed')
-    .map((node) => ({ nodeId: node.id, branchId: rootOf(node.id), eventKey: branchEventKey(node), status: node.status }))
-    .filter((event) => !reviewedEvents.has(event.eventKey));
   const completed = present.filter((node) => node.status === 'completed').length;
   const coveredCompleted = reports.reduce((sum, report) => sum + report.verified.length
     + report.ruledOut.filter(row => byId.get(row.nodeId)?.status === 'completed').length, 0);

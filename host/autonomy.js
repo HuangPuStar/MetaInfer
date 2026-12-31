@@ -16,7 +16,7 @@ const MAX_REVIEW_ERRORS = 3;
 const MAX_HISTORICAL_MARKERS = 128;
 const MAX_LATE_WATCH_IDS = 128;
 const MAX_GOAL_CHECKS_PER_TICK = 4;
-const OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE = 0.25;
+const OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE = 0.08;
 const invalid = (message) => { throw new LabError('bad_request', message, 400); };
 export const nodeGoalMarker = (n) => JSON.stringify([n.id, n.currentAttempt ?? 0, n.status, n.git?.headCommit ?? null]);
 const marker = nodeGoalMarker;
@@ -49,7 +49,8 @@ function compareOrder(aTime, aId, bTime, bId) {
 
 export function autonomyOptions(input = {}, project) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('autonomy must be an object');
-  const { goal = '', maxRecoveries = 6, goalPolicy = 'stop', resumeOnRestart = true, extraPhases = 0 } = input;
+  const defaultMaxRecoveries = input.goalPolicy === 'optimize' ? 12 : 6;
+  const { goal = '', maxRecoveries = defaultMaxRecoveries, goalPolicy = 'stop', resumeOnRestart = true, extraPhases = 0 } = input;
   if (typeof goal !== 'string' || goal.length > 2000) invalid('goal must be text of at most 2000 characters');
   if (!['stop', 'optimize'].includes(goalPolicy)) invalid('goalPolicy must be stop or optimize');
   if (!Number.isSafeInteger(maxRecoveries) || maxRecoveries < 1 || maxRecoveries > 30) invalid('maxRecoveries must be 1..30');
@@ -318,7 +319,7 @@ function hasSubstantialOptimizeBudget(project, policy, nodes, wallBudget) {
   if (!(wallBudget.remainingRatio > OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE)) return false;
   if (capacityFull(project, nodes)) return false;
   if ((policy.recoveries ?? 0) >= (policy.maxRecoveries ?? 0)) return false;
-  const maxNudges = Math.max(2, Math.min(4, Number(policy.maxRecoveries ?? 6)));
+  const maxNudges = Math.max(2, Math.min(8, Number(policy.maxRecoveries ?? 6)));
   return (policy.optimizeNudges ?? 0) < maxNudges;
 }
 
@@ -618,6 +619,18 @@ export function createAutonomyDriver({
     }
     const latestNodes = store.listNodes(projectId);
     const latestHasWork = latestNodes.some(n => n.kind !== 'gpu_job' && n.status === 'running') || runnableQueue(latestNodes).length > 0;
+    // In optimize mode, normal next-step exploration belongs to L1 Lead, not
+    // auto-recovery's bounded failure-recovery quota. When goalCheck returns an
+    // `alternative` suggestion in optimize mode, record it as steering guidance
+    // and let Lead plan without consuming a recovery slot.
+    if (goalCheck && policy.goalPolicy === 'optimize' && decision.action === 'alternative') {
+      markChecked(policy, live);
+      policy.reviewFailures = 0;
+      policy.lastDecision = explanation;
+      policy.lastAction = explanation;
+      await write('auto/goal_check', { ...record, decision: 'continue', delegatedToLead: true });
+      return { handled: false, continueBatch: true };
+    }
     if (goalCheck && (latestHasWork || capacityFull(fresh, latestNodes) || attempt > policy.maxRecoveries)) {
       markChecked(policy, live);
       policy.lastAction = explanation;

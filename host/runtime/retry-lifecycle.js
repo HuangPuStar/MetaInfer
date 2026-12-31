@@ -10,6 +10,7 @@ import { isAutoGenerationCurrent, isAutoSpendBudgetExhausted } from '../dispatch
 import { reportFault } from '../observability/faults.js';
 import { attemptKey as keyOf, lifecycleFault, isTerminal, scopeOf, sameOwner } from './attempt-lifecycle.js';
 import { parentAttemptGpuJobBlockers } from './gpu-job-node.js';
+import { captureAttemptRecovery } from './retry-context.js';
 
 export function hostUnresolved(node) {
   return Boolean(node.hostBudgetReservation || node.claim || node.admission || node.lease || node.resourcesHeld
@@ -53,6 +54,13 @@ export function createRetryLifecycle({ store, kernel, requireProject, requireNod
     if (sandbox && (options.model || options.upgrade || options.text)) throw new LabError('sandbox_not_supported', 'Sandbox retries must preserve the isolated profile.', 409);
     if (!isTerminal(source.status) || (sandbox && source.status === 'completed')) {
       throw new LabError('node_not_retryable', 'Retry requires a supported terminal state.', 409);
+    }
+    // Automatic retry is for transient execution failures only. A completed
+    // node (especially a successful/negative scientific result) must never be
+    // silently reopened by a timer; a human or Lead must create a new node or
+    // call the explicit manual retry path instead.
+    if ((options.automatic === true || options.autoGeneration != null) && source.status === 'completed') {
+      throw new LabError('node_not_retryable', 'Automatic retry cannot reopen a completed node.', 409);
     }
     await store.withProjectLock(projectId, async () => {
       await kernel.executor.ensureRecoveredLocked?.(projectId);
@@ -121,6 +129,9 @@ export function createRetryLifecycle({ store, kernel, requireProject, requireNod
         delete n.sandbox;
         delete n.sandboxCleanupReview;
       }
+      // Capture the prior terminal report/error on the attempt row before the
+      // fields below are cleared; a new Worker receives this as retry context.
+      captureAttemptRecovery(n);
       n.status = 'planned'; n.report = null; n.deadlineAt = null;
       delete n.error; delete n.termination; delete n.executionThreadId; delete n.leaseTtlWarning; delete n.resourceWait;
       n.timestamps = { ...n.timestamps, lastActivityAt: Date.now(), completedAt: null };

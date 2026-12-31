@@ -28,8 +28,9 @@ import { assertModelSchema } from './schema-check.js';
 import { classifyRoleFailure, formatRoleFailure } from './role-errors.js';
 import {
   ADVISOR_SCHEMA, SCHEDULER_SCHEMA, CHIEF_SCHEMA, ROLE_BUDGETS, roleTimeoutMs,
-  roleTimeoutSource, leadPromptParts, advisorPrompt, schedulerPrompt, sessionFailure,
-  sessionUsage, mergeAdvisorOutputs, blocksText, runId, cycleId,
+  roleTimeoutSource, leadPromptParts, advisorPrompt, schedulerPrompt,
+  extractLiveSessionEvents, sessionOutcome, sessionUsage,
+  mergeAdvisorOutputs, blocksText, runId, cycleId,
   } from './experts/planning.js';
 export {
   DEFAULT_ADVISOR_TIMEOUT_SECONDS, NODE_TIMEOUT_DEFAULTS, nodeTimeboxBounds, ROLE_PRESETS,
@@ -249,6 +250,10 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
   }
 
   const AUTONOMOUS_SETTLE_TIMEOUT_MS = 5_000;
+  // Cold persisted readSurface scans all historical session directories on disk
+  // when live-session capture is unavailable; keep disposal snappy at 5s while
+  // giving the cold fallback enough headroom not to false-timeout under I/O.
+  const AUTONOMOUS_USAGE_READ_TIMEOUT_MS = 20_000;
 
   async function runRole(project, role, cycle, promptText, schema, inputSnapshot, options = {}) {
     const currentProject = () => {
@@ -256,15 +261,16 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
       if (options.isCurrent && !options.isCurrent()) throw new LabError('auto_stopped', 'Review stopped.', 409);
       return fresh;
     };
+    const effectiveTimeoutRole = options.timeoutRole ?? (options.expertId === 'auto-recovery' ? 'recovery' : role);
     const resolvedTimeoutMs = Number(options.timeoutMs);
     const minRoleTimeoutMs = cycle.autonomous && Number.isFinite(resolvedTimeoutMs) && resolvedTimeoutMs > 0 ? 1_000 : 30_000;
     const timeoutMs = Math.max(
       minRoleTimeoutMs,
       Math.min(1_800_000, Number.isFinite(resolvedTimeoutMs) && resolvedTimeoutMs > 0
         ? resolvedTimeoutMs
-        : roleTimeoutMs(project, role)),
+        : roleTimeoutMs(project, effectiveTimeoutRole)),
     );
-    const timeoutSource = roleTimeoutSource(project, role);
+    const timeoutSource = roleTimeoutSource(project, effectiveTimeoutRole);
     const makeRunTimeout = () => new LabError(
       'run_timeout',
       `${role} run exceeded ${timeoutMs / 1000}s (role=${role}, timeoutMs=${timeoutMs}, source=${timeoutSource})`,
@@ -343,8 +349,15 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
       record.status = 'cancelled';
       record.stopReason = 'cancelled';
       record.endedAt = Date.now();
+      record.durationMs = Math.max(0, record.endedAt - record.startedAt);
+      record.abortSource = 'auto_stop';
+      record.abortReason = error?.code ?? 'auto_stopped';
+      record.aborted = true;
+      record.timedOut = false;
+      record.exitStopReason = null;
       record.error = error instanceof Error ? error.message : String(error);
       record.errorCode = error?.code ?? 'auto_stopped';
+      record.failureCause = record.errorCode;
       try {
         await saveRun(project.id, record, `${role}/cancelled`, {
           runId: id,
@@ -365,13 +378,32 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
     let childError = null;
     let childAgent = null;
     let offChildError = null;
+    let offSessionDisposed = null;
+    let capturedSessionEvents = null;
     let timeoutTimer = null;
+    let timeoutFired = false;
+    let controllerAborted = false;
     let startUnconfirmed = false;
     let stopUnconfirmed = false;
     let usageUnsettled = false;
     const entry = { activation: null, projectId: project.id, record, controllerSignal };
     let onAbort;
     try {
+      // Capture committed session events in memory right before DSH detaches
+      // the subagent session (dsh-subagent disposes before activation.result
+      // resolves, which otherwise forces readSurface into a full persisted
+      // corpus scan on disk).
+      if (typeof ctx?.on === 'function') {
+        try {
+          offSessionDisposed = ctx.on('session/disposed', (session) => {
+            if (!session || session.id !== sessionId) return;
+            const events = extractLiveSessionEvents(session);
+            if (events) capturedSessionEvents = events;
+          });
+        } catch (fault) {
+          reportFault('orchestrator.runRole:sessionDisposedListener', fault);
+        }
+      }
       // Include an activation that has not yet returned a handle in auto.stop.
       if (controllerSignal) roleActivations.set(sessionId, entry);
       const pending = startActivation(ctx, {
@@ -390,7 +422,10 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
         },
       });
       const cancelled = controllerSignal ? new Promise((_, reject) => {
-        onAbort = () => reject(new LabError('auto_stopped', 'Planning role stopped.', 409));
+        onAbort = () => {
+          controllerAborted = true;
+          reject(new LabError('auto_stopped', 'Planning role stopped.', 409));
+        };
         if (signal.aborted) onAbort();
         else signal.addEventListener('abort', onAbort, { once: true });
       }) : null;
@@ -399,6 +434,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
         let startSettled = false;
         runTimeoutPromise = new Promise((_, reject) => {
           timeoutTimer = setTimeout(() => {
+            timeoutFired = true;
             controllerSignal?.abort();
             reject(makeRunTimeout());
           }, remainingBudgetMs());
@@ -451,7 +487,10 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
         ...(cancelled ? [cancelled] : []),
         runTimeoutPromise ?? new Promise((_, reject) => {
           timeoutTimer = setTimeout(
-            () => reject(makeRunTimeout()),
+            () => {
+              timeoutFired = true;
+              reject(makeRunTimeout());
+            },
             timeoutMs,
           );
           timeoutTimer.unref?.();
@@ -471,6 +510,11 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
       } catch (fault) {
         reportFault('orchestrator.runRole:268', fault);
         // listener already detached
+      }
+      if (!capturedSessionEvents) {
+        const liveSession = ctx.sessions?.get?.(sessionId) ?? childAgent?.session ?? null;
+        const events = extractLiveSessionEvents(liveSession);
+        if (events) capturedSessionEvents = events;
       }
       roleActivations.delete(sessionId);
       if (activation) {
@@ -492,47 +536,75 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
           // already settled or bounded out
         }
       }
+      try {
+        if (typeof offSessionDisposed === 'function') offSessionDisposed();
+      } catch (fault) {
+        reportFault('orchestrator.runRole:offSessionDisposed', fault);
+      }
     }
 
     record.endedAt = Date.now();
+    record.durationMs = Math.max(0, record.endedAt - record.startedAt);
+    const hostTimedOut = timeoutFired || failure?.code === 'run_timeout';
+    const childTimedOut = !hostTimedOut && result?.stopReason === 'timeout';
+    record.timedOut = hostTimedOut || childTimedOut;
+    record.exitStopReason = result?.stopReason ?? null;
+    record.abortSource = hostTimedOut
+      ? 'role_timeout'
+      : childTimedOut
+        ? 'child_timeout'
+        : (controllerAborted || failure?.code === 'auto_stopped')
+          ? 'auto_stop'
+          : (result && result.stopReason && result.stopReason !== 'completed')
+            ? 'child'
+            : 'none';
+    record.abortReason = failure?.code
+      ?? (result?.stopReason && result.stopReason !== 'completed' ? result.stopReason : null);
+    record.aborted = record.abortSource !== 'none';
     const hasSpendBudget = (Number(project?.config?.auto?.maxTokens) || 0) > 0
       || (Number(project?.config?.auto?.maxCostUsd) || 0) > 0;
     let usageUnsettledReason = null;
-    if (cycle.autonomous) {
+    let usageSource = 'none';
+    if (capturedSessionEvents) {
+      const outcome = await sessionOutcome(ctx, sessionId, { events: capturedSessionEvents });
+      record.usage = outcome.usage;
+      usageSource = outcome.source;
+      if (!childError && outcome.childError) childError = outcome.childError;
+    } else if (cycle.autonomous) {
       try {
-        record.usage = await raceWithTimeout(
-          sessionUsage(ctx, sessionId, { throwOnError: hasSpendBudget }),
-          AUTONOMOUS_SETTLE_TIMEOUT_MS,
-          () => new LabError('autonomous_review_unsettled', `${role} sessionUsage timed out after ${AUTONOMOUS_SETTLE_TIMEOUT_MS}ms`, 504),
+        const outcome = await raceWithTimeout(
+          sessionOutcome(ctx, sessionId, { throwOnError: hasSpendBudget }),
+          AUTONOMOUS_USAGE_READ_TIMEOUT_MS,
+          () => new LabError('autonomous_review_unsettled', `${role} sessionUsage timed out after ${AUTONOMOUS_USAGE_READ_TIMEOUT_MS}ms`, 504),
         );
+        record.usage = outcome.usage;
+        usageSource = outcome.source;
+        if (!childError && outcome.childError) childError = outcome.childError;
       } catch (fault) {
         usageUnsettled = true;
+        usageSource = 'unavailable';
         usageUnsettledReason = fault?.code === 'autonomous_review_unsettled' ? 'usage_timeout' : 'usage_read_error';
         record.usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0, turns: 0, toolCalls: 0 };
         reportFault('orchestrator.runRole:sessionUsageUnsettled', fault);
       }
     } else {
-      record.usage = await sessionUsage(ctx, sessionId);
+      const outcome = await sessionOutcome(ctx, sessionId);
+      record.usage = outcome.usage;
+      usageSource = outcome.source;
+      if (!childError && outcome.childError) childError = outcome.childError;
     }
+    record.usageSource = usageSource;
     const rawText = blocksText(result?.output);
-    if (!childError && !usageUnsettled) {
-      if (cycle.autonomous) {
-        try {
-          childError = await raceWithTimeout(
-            sessionFailure(ctx, sessionId),
-            AUTONOMOUS_SETTLE_TIMEOUT_MS,
-            () => new LabError('autonomous_review_unsettled', `${role} sessionFailure timed out after ${AUTONOMOUS_SETTLE_TIMEOUT_MS}ms`, 504),
-          );
-        } catch (fault) {
-          usageUnsettled = true;
-          usageUnsettledReason = 'usage_timeout';
-          reportFault('orchestrator.runRole:sessionFailureTimeout', fault);
-        }
-      } else {
-        childError = await sessionFailure(ctx, sessionId);
-      }
+    // Keep fail-closed protection for runaway activations (start/stop unconfirmed)
+    // and whenever a hard spend cap (maxTokens/maxCostUsd) requires exact usage
+    // accounting. When there is no spend cap and disposal succeeded, a cold disk
+    // readSurface lag must not discard a completed role decision or halt the run.
+    const billingSensitiveUnsettled = Boolean(usageUnsettled && hasSpendBudget);
+    const unsettled = Boolean(cycle.autonomous && (startUnconfirmed || stopUnconfirmed || billingSensitiveUnsettled));
+    if (usageUnsettled && !unsettled) {
+      record.usageUnavailable = true;
+      record.usageUnsettledReason = usageUnsettledReason ?? 'usage_timeout';
     }
-    const unsettled = Boolean(cycle.autonomous && (startUnconfirmed || stopUnconfirmed || usageUnsettled));
     if (unsettled) {
       record.unsettledBilling = true;
       record.unsettledReason = startUnconfirmed
@@ -592,6 +664,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
       record.errorDetail = info.errorDetail;
       record.retryable = info.retryable;
       record.failureSummary = formatRoleFailure(record);
+      record.failureCause = record.errorCode ?? record.exitStopReason ?? null;
       record.partialOutput = rawText ? rawText.slice(0, 2000) : null;
     } else {
       record.status = 'completed';
@@ -1125,33 +1198,72 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
     } else if (!schedCapacity.canStart) {
       cycle.skipped.push({ stage: 'scheduler', reason: 'no free worker slots (maxRunningNodes reached)' });
     } else {
-      const snapshot = buildSchedulerSnapshot(store, project, cluster);
-      try {
-        const { record, failure } = await runRole(
-          project,
-          'scheduler',
-          cycle,
-          schedulerPrompt(project, snapshot),
-          SCHEDULER_SCHEMA,
-          snapshot,
-        );
-        cycle.schedulerRunId = record.id;
-        if (failure) {
-          cycle.errors.push(`scheduler: ${record.failureSummary ?? formatRoleFailure(record)}`);
-        } else {
-          const applied = await applySchedulerOutput(projectId, cycle, record.output);
+      // Deterministic scheduler fast-path for automatic cycles: when there is
+      // only 1 runnable planned node, or every runnable node fits simultaneously
+      // into free worker slots and free resource pools without contention, no
+      // LLM prioritization decision exists — dispatch directly with 0 tokens.
+      const isAutoTrigger = trigger === 'auto' || trigger === 'low_water';
+      const maxRunning = Math.max(1, Number(project.config?.maxRunningNodes ?? 4));
+      const freeSlots = Math.max(0, maxRunning - Number(schedCapacity.runningCount ?? 0));
+      const clusterEnabled = cluster?.enabled === true && !['local', 'opensandbox'].includes(project.config?.executionMode);
+      const allFitSimultaneously = (() => {
+        if (clusterEnabled) return false;
+        if (planned.length === 1) return true;
+        if (planned.length > freeSlots) return false;
+        const needed = {};
+        for (const node of planned) {
+          for (const [key, rawAmount] of Object.entries(node.needs ?? {})) {
+            const amount = Number(rawAmount) || 0;
+            if (amount > 0) needed[key] = (needed[key] ?? 0) + amount;
+          }
+        }
+        return Object.entries(needed).every(([key, amount]) => Number(schedCapacity.free?.[key] ?? 0) >= amount);
+      })();
+      if (isAutoTrigger && allFitSimultaneously) {
+        try {
+          cycle.schedulerFastPath = true;
+          const applied = await applySchedulerOutput(projectId, cycle, {
+            analysis: 'deterministic fast-path: trivial runnable queue fits free capacity',
+            starts: planned.map((node) => ({ nodeId: node.id, reason: 'no slot/resource contention' })),
+          });
           cycle.startedNodeIds.push(...applied.startedNodeIds);
           cycle.skipped.push(...applied.skipped.map((row) => ({ stage: 'scheduler', ...row })));
-          record.startedNodeIds = applied.startedNodeIds;
-          record.rejected = applied.rejected;
-          await saveRun(projectId, record, 'run/updated', { started: applied.startedNodeIds.length });
           if (applied.rejected.length > 0) {
             cycle.skipped.push({ stage: 'scheduler', reason: `${applied.rejected.length} start(s) rejected` });
           }
+        } catch (error) {
+          if (isAutoCycleAbortError(error)) throw error;
+          cycle.errors.push(`scheduler: ${error instanceof Error ? error.message : String(error)}`);
         }
-      } catch (error) {
-        if (isAutoCycleAbortError(error)) throw error;
-        cycle.errors.push(`scheduler: ${error instanceof Error ? error.message : String(error)}`);
+      } else {
+        const snapshot = buildSchedulerSnapshot(store, project, cluster);
+        try {
+          const { record, failure } = await runRole(
+            project,
+            'scheduler',
+            cycle,
+            schedulerPrompt(project, snapshot),
+            SCHEDULER_SCHEMA,
+            snapshot,
+          );
+          cycle.schedulerRunId = record.id;
+          if (failure) {
+            cycle.errors.push(`scheduler: ${record.failureSummary ?? formatRoleFailure(record)}`);
+          } else {
+            const applied = await applySchedulerOutput(projectId, cycle, record.output);
+            cycle.startedNodeIds.push(...applied.startedNodeIds);
+            cycle.skipped.push(...applied.skipped.map((row) => ({ stage: 'scheduler', ...row })));
+            record.startedNodeIds = applied.startedNodeIds;
+            record.rejected = applied.rejected;
+            await saveRun(projectId, record, 'run/updated', { started: applied.startedNodeIds.length });
+            if (applied.rejected.length > 0) {
+              cycle.skipped.push({ stage: 'scheduler', reason: `${applied.rejected.length} start(s) rejected` });
+            }
+          }
+        } catch (error) {
+          if (isAutoCycleAbortError(error)) throw error;
+          cycle.errors.push(`scheduler: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
     } catch (error) {
@@ -1303,6 +1415,12 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
           record.status = 'failed';
           record.stopReason = 'cancelled';
           record.endedAt = Date.now();
+          record.durationMs = Math.max(0, record.endedAt - record.startedAt);
+          record.abortSource = 'auto_stop';
+          record.abortReason = 'auto_stopped';
+          record.aborted = true;
+          record.timedOut = false;
+          record.exitStopReason = 'cancelled';
           const cancelled = classifyRoleFailure({
             role: record.role ?? 'role',
             failure: new Error('cancelled because auto mode was stopped'),
@@ -1313,6 +1431,7 @@ export function createOrchestrator({ ctx, store, git, runtime, cluster, kernel, 
           record.errorDetail = cancelled.errorDetail;
           record.retryable = cancelled.retryable;
           record.failureSummary = formatRoleFailure(record);
+          record.failureCause = record.errorCode ?? 'run_cancelled';
           await saveRun(projectId, record, 'run/cancelled', { status: record.status, errorCode: record.errorCode, retryable: record.retryable });
         }
       } catch (fault) {

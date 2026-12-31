@@ -943,9 +943,10 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
 
   function reviewTimeoutMs(project, state) {
     const autoCfg = project?.config?.auto ?? {};
+    const recoveryMs = roleTimeoutMs(project, 'recovery');
     const cycleCap = Number.isFinite(Number(autoCfg.cycleTimeoutMs)) && Number(autoCfg.cycleTimeoutMs) > 0
       ? Number(autoCfg.cycleTimeoutMs)
-      : Math.max(10 * 60_000, roleTimeoutMs(project, 'scheduler'));
+      : Math.max(10 * 60_000, recoveryMs);
     const maxWall = Number(autoCfg.maxWallClockMs ?? 72 * 60 * 60 * 1000);
     const remainingWindow = Number.isFinite(maxWall) && maxWall > 0
       ? Math.max(1_000, maxWall - currentWindowWallMs(state))
@@ -954,7 +955,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     const remainingTotal = Number.isFinite(maxTotal) && maxTotal > 0
       ? Math.max(1_000, maxTotal - currentActiveWallMs(state))
       : Infinity;
-    return Math.max(1_000, Math.min(cycleCap, roleTimeoutMs(project, 'scheduler'), remainingWindow, remainingTotal));
+    return Math.max(1_000, Math.min(cycleCap, recoveryMs, remainingWindow, remainingTotal));
   }
 
   async function deferNodeForRecovery(projectId, nodeId, reason) {
@@ -1763,6 +1764,14 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         state.resumeAt = 0;
       }
 
+      // In optimize mode, goalCheck never pauses on achieved — drain runnable
+      // planned nodes BEFORE running goalCheck so GPUs stay busy immediately
+      // while goalCheck evaluates the completed result concurrently.
+      const drainedBeforeGoalCheck = isAutonomous(state) && state.autonomy.goalPolicy === 'optimize'
+        ? await drain()
+        : 0;
+      if (!current()) return undefined;
+
       // Autonomous mode: verify newly completed successful results against the
       // goal BEFORE approving proposals, dispatching new tasks, or planning.
       if (isAutonomous(state)) {
@@ -1809,7 +1818,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       // A node cap forbids creation, not draining previously planned work.
       // Dispatch before evaluating cluster GPU saturation so CPU-only and
       // sandbox nodes can still start. Spending limits apply to both paths.
-      if (await drain() > 0 || !current()) return undefined;
+      if (drainedBeforeGoalCheck > 0 || await drain() > 0 || !current()) return undefined;
 
       // Round 41: a short quota/rate-limit wait only skips LLM planning;
       // budget enforcement and draining runnable nodes already ran above.

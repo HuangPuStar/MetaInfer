@@ -225,6 +225,13 @@ test('a changed source invalidates the verdict and releases the review lock', as
 for (const [strategy,trigger,expected] of [['autonomous','auto',true],['standard','auto',false],['autonomous','manual',false]]) {
   test('planning goal is scoped to ' + strategy + ' and ' + trigger, async t=>{
     const f=await fixture(t,{state:{strategy},node:{status:'planned'},output:{analysis:'wait',starts:[]}});
+    // Add a second planned node so maxRunningNodes=1 has genuine slot contention
+    // and invokes the LLM lab-scheduler instead of the single-node auto fast-path.
+    await f.store.saveNode('p', {
+      id: 'n-0002', projectId: 'p', rev: 1, title: 'Alternative kernel', prompt: 'Test second variant',
+      status: 'planned', git: { baseCommit: 'a'.repeat(40) }, needs: { gpu: 2 },
+      timestamps: { createdAt: 2 },
+    });
     await f.orchestrator.step('p',trigger);
     const scheduler=f.calls.find(c=>c.agentPreset==='lab-scheduler');
     assert.ok(scheduler);

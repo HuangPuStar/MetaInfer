@@ -7,6 +7,7 @@ import { LabError } from '../git-engine.js';
 import { costOfUsage } from '../models.js';
 import { isAutoGenerationCurrent, isCappedDrainPaused, currentAutoWindowWallMs, currentAutoActiveWallMs } from '../dispatch/project-request.js';
 import { reportFault } from '../observability/faults.js';
+import { captureAttemptRecovery } from './retry-context.js';
 
 export const attemptKey = (projectId, nodeId) => JSON.stringify([projectId, nodeId]);
 export const isTerminal = status => ['completed', 'failed', 'cancelled'].includes(status);
@@ -95,6 +96,9 @@ export function openAttempt(node, { project, lease, sessionId, anchorSessionId, 
   node.timestamps = { ...node.timestamps, startedAt: now, lastActivityAt: now, completedAt: null };
   const model = { provider: selection.provider, model: selection.model, source: selection.source ?? 'user' };
   for (const key of ['reasoningEffort', 'profileId', 'effortFallbackFrom']) if (selection[key]) model[key] = selection[key];
+  // Preserve any still-present terminal diagnostics on the previous attempt
+  // before clearing the node fields below (retry() normally captured them first).
+  if (Array.isArray(node.attempts) && node.attempts.length > 0) captureAttemptRecovery(node);
   node.attempts = [...(node.attempts ?? []), { index: attempt, attempt, sessionId, anchorSessionId, startedAt: now,
     status: 'running', model, ...(autoGeneration != null ? { autoGeneration } : {}) }];
   for (const field of ['error', 'termination', 'resourceWait', 'hostBudgetCleanup', 'leaseTtlWarning', 'executionThreadId',

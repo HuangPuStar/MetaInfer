@@ -13,6 +13,7 @@ import { DEFAULT_EXPERIMENT_STALL_MS, experimentAttemptStalled, mergeAttemptStal
 import { createWorkerLivelockDetector, createWorkerStepGuard } from './worker-guards.js';
 import { formatLocalLeaseConstraint } from './merge.js';
 import { attemptKey as keyOf, lifecycleFault, openAttempt, scopeOf as hostScope } from './attempt-lifecycle.js';
+import { formatPreviousAttemptContext } from './retry-context.js';
 
 const hostCopy = structuredClone;
 const DEVICE_INSTRUCTION = 'Run directly in this node’s machine worktree. Use only metainfer_device_exec for shell and file operations. The lease controls GPU access; physical IDs are listed in METAINFER_PHYSICAL_DEVICES. Do not override visibility, change device assignments, start containers, or leave background processes.';
@@ -169,14 +170,14 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
     const report = parent?.report && typeof parent.report === 'object' ? parent.report : null;
     const rawSummary = typeof report?.summary === 'string' && report.summary.trim()
       ? report.summary.trim()
-      : (parent?.reportText ?? '').trim().slice(0, 600);
+      : (parent?.reportText ?? '').trim().slice(0, 1_200);
     const metrics = Array.isArray(report?.metrics)
       ? report.metrics
         .filter((item) => item && typeof item.name === 'string' && item.name.trim())
-        .slice(0, 8)
+        .slice(0, 16)
         .map((item) => `${item.name.trim()}=${String(item.value ?? '').trim()}${item.unit ? ` ${String(item.unit).trim()}` : ''}`)
       : [];
-    const pickList = (list, maxItems, maxChars = 220) => (Array.isArray(list)
+    const pickList = (list, maxItems, maxChars = 400) => (Array.isArray(list)
       ? list
         .filter((item) => typeof item === 'string' && item.trim())
         .slice(0, maxItems)
@@ -189,15 +190,15 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
       summary: rawSummary,
       headCommit: parent.git?.headCommit ?? null,
       metrics,
-      changes: pickList(report?.changes, 5),
-      next: pickList(report?.next, 3),
-      risks: pickList(report?.risks, 3),
-      blockers: pickList(report?.blockers, 3),
+      changes: pickList(report?.changes, 10),
+      next: pickList(report?.next, 6),
+      risks: pickList(report?.risks, 6),
+      blockers: pickList(report?.blockers, 6),
       isMergeParent,
     };
   }
 
-  function ancestorSummaries(projectId, nodeOrParentId, depth = 4) {
+  function ancestorSummaries(projectId, nodeOrParentId, depth = 8) {
     const out = [];
     const visited = new Set();
     const startNode = nodeOrParentId && typeof nodeOrParentId === 'object' ? nodeOrParentId : null;
@@ -214,7 +215,7 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
     const extraParentIds = Array.isArray(startNode?.parentIds)
       ? startNode.parentIds.filter((id) => typeof id === 'string' && id && !visited.has(id))
       : [];
-    for (const extraId of extraParentIds.slice(0, 4)) {
+    for (const extraId of extraParentIds.slice(0, 8)) {
       visited.add(extraId);
       const extraParent = store.getNode(projectId, extraId);
       if (!extraParent) continue;
@@ -223,7 +224,7 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
     return out;
   }
 
-  function formatAncestorContext(ancestors, maxTotalChars = 6_000) {
+  function formatAncestorContext(ancestors, maxTotalChars = 12_000) {
     if (!Array.isArray(ancestors) || ancestors.length === 0) return '';
     const blocks = [];
     let used = 0;
@@ -235,7 +236,7 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
       if (item.metrics.length > 0) lines.push(`   Metrics: ${item.metrics.join('; ')}`);
       if (item.changes.length > 0) lines.push(`   Changes: ${item.changes.join(' | ')}`);
       if (item.next.length > 0) lines.push(`   Next: ${item.next.join(' | ')}`);
-      const caveats = [...item.risks, ...item.blockers].slice(0, 4);
+      const caveats = [...item.risks, ...item.blockers].slice(0, 8);
       if (caveats.length > 0) lines.push(`   Risks/Blockers: ${caveats.join(' | ')}`);
       const block = lines.join('\n');
       if (used > 0 && used + block.length + 1 > maxTotalChars) {
@@ -288,6 +289,7 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
         : `- Resources requested: ${needs}. Do not launch work beyond these.`;
     const ancestorList = ancestorSummaries(project.id, node);
     const ancestors = formatAncestorContext(ancestorList);
+    const previousAttempts = formatPreviousAttemptContext(node);
     const deviceRestricted = Boolean(node.lease?.devicePolicy || project.config?.devicePolicy);
     const baseRules = deviceRestricted
       ? WORKER_RULES.replace(
@@ -322,6 +324,7 @@ export function createHostLaunch({ ctx, git, store, hostAdmission, cluster, acti
       '# Success criteria',
       node.successCriteria || "The task's code/data/artifacts are written into the working directory and are reproducible.",
       '',
+      ...(previousAttempts ? [previousAttempts, ''] : []),
       '# Reference: ancestor experiments (titles are labels; the reports carry the findings)',
       ...(ancestors
         ? [

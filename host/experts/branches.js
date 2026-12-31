@@ -364,6 +364,17 @@ export function createBranches({
       if (parents.some((parent) => !parent.git?.headCommit)) {
         throw new LabError('merge_parent_not_ready', 'all merge parents must have a commit', 409);
       }
+      // Reject parent lists that redundantly include both a completed merge
+      // node and one of its already-merged parents.
+      for (const parent of parents) {
+        if (parent.kind !== 'merge' || parent.status !== 'completed' || !Array.isArray(parent.parentIds)) continue;
+        const redundant = parent.parentIds.filter((pid) => pid !== parent.id && ids.includes(pid));
+        if (redundant.length > 0) {
+          throw new LabError('merge_duplicate',
+            `parentIds redundantly includes merge ${parent.id} alongside its already-merged parent(s): ${redundant.join(', ')}`,
+            409);
+        }
+      }
       // Duplicate join guard (wave9 report): two merge nodes with the SAME
       // parent set were both created and both committed — the same merge done
       // twice, each holding a worker slot. An identical live merge (any

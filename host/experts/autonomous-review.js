@@ -6,13 +6,14 @@ import { LabError } from '../git-engine.js';
 import { isLaunchFailureHold } from '../reconcile.js';
 import { runnableQueue } from '../kernel/runnable.js';
 import { sandboxAdmissionBlock } from '../sandbox-state.js';
+import { roleTimeoutMs } from './planning.js';
 
 const ACTIONS = ['diagnose', 'repair', 'alternative', 'verify', 'achieved', 'infeasible', 'plateau', 'continue', 'blocked'];
 const NODE_ACTIONS = new Set(ACTIONS.slice(0, 4));
 const MIN_OPTIMIZE_PLATEAU_COMPLETED = 5;
 const MIN_OPTIMIZE_PLATEAU_COMPLETED_WITH_BUDGET = 10;
 const MIN_OPTIMIZE_PLATEAU_COMPLETED_WITHOUT_GOAL = 8;
-const OPTIMIZE_PLATEAU_REMAINING_WALL_RATIO = 0.35;
+const OPTIMIZE_PLATEAU_REMAINING_WALL_RATIO = 0.20;
 const text = (value, n) => typeof value === 'string' ? value.trim().slice(0, n) : '';
 const list = (value, n) => Array.isArray(value) ? value.slice(0, n) : [];
 
@@ -188,6 +189,26 @@ function buildSnapshot(project, store, input) {
       outcome: text(node.report?.summary || node.error?.message, 240),
       recovery: node.recovery?.kind ?? null,
     }));
+  // Structured completed scientific refutations across the whole project so
+  // auto-recovery never re-creates an already-disproved experiment direction.
+  const doNotRetry = allExperimentNodes
+    .filter(node => node.status === 'completed' && node.report?.success === false)
+    .sort((a, b) => (b.timestamps?.completedAt ?? b.timestamps?.updatedAt ?? 0) - (a.timestamps?.completedAt ?? a.timestamps?.updatedAt ?? 0))
+    .slice(0, 10)
+    .map(node => ({
+      nodeId: node.id,
+      title: text(node.title, 100),
+      reason: text(node.report?.summary, 180),
+      ...(Array.isArray(node.report?.metrics) && node.report.metrics.length > 0
+        ? {
+            metrics: node.report.metrics.slice(0, 4).map((row) => ({
+              name: text(row?.name, 60),
+              value: text(String(row?.value ?? ''), 60),
+              ...(row?.unit ? { unit: text(row.unit, 20) } : {}),
+            })).filter((row) => row.name && row.value),
+          }
+        : {}),
+    }));
   return {
     reason: text(reason, 60),
     attempt: Number.isSafeInteger(attempt) ? attempt : 0,
@@ -217,6 +238,7 @@ function buildSnapshot(project, store, input) {
     },
     ...(incumbentBest ? { incumbentBest } : {}),
     ...(mergeConflict ? { mergeConflict } : {}),
+    ...(doNotRetry.length > 0 ? { doNotRetry } : {}),
     ...(project.autoState?.autonomy?.watchdogGuidance ? {
       watchdogGuidance: {
         wrapUp: project.autoState.autonomy.watchdogGuidance.wrapUp === true,
@@ -229,6 +251,8 @@ function buildSnapshot(project, store, input) {
 }
 
 function reviewPrompt(snapshot) {
+  const fastOptimizeGoalCheck = snapshot.reason === 'goalCheck'
+    && (snapshot.goalPolicy === 'optimize' || (snapshot.explorationStats?.inFlightCount ?? 0) > 0);
   return [
     'You are scheduling the next step as the independent recovery and acceptance reviewer.',
     'Do not execute commands, edit files, create nodes, approve requests or change settings. Output only a structured decision.',
@@ -238,12 +262,16 @@ function reviewPrompt(snapshot) {
     'find a safe in-project alternative. Only when none is possible return blocked with scope=requiresApproval.',
     'Use the exact source.id. Use an empty sourceId and continue when there is no source for an experiment.',
     'For goalCheck, independently compare all success conditions to the successful source and cite an exact evidence key for achieved.',
+    ...(fastOptimizeGoalCheck ? [
+      'FAST VERDICT MODE (goalCheck): keep your reasoning brief and decisive (<= 4 sentences in reason). Only classify whether source strictly beats incumbentBest (`achieved`), needs a missing check (`verify`), or should `continue`. Do NOT spend tokens writing a full `alternative` experiment prompt here — the L1 Lead owns normal next-step planning.',
+    ] : []),
     'Inspect source.blockers carefully: only return achieved if every goal condition is met and any items in source.blockers are non-blocking caveats already covered by the goal (not unresolved defects or missing requirements).',
     'A self-assertion of success is insufficient. Prefer verify for a missing reproducible check, or continue while progress is possible.',
     'When goalPolicy is optimize and incumbentBest is present, only return achieved if source preserves or strictly improves on incumbentBest without regression.',
     'When goalPolicy is optimize and substantial wall-clock budget remains (see explorationStats.remainingWallMinutes / remainingWallRatio), NEVER stop early merely because a baseline passes or a few small tweaks stalled: propose a concrete alternative optimization node with a fundamentally stronger algorithmic or low-level approach instead of returning plateau or achieved on noProgress.',
-    'Return infeasible only when measured evidence proves the target violates a physical/hardware bound (cite an exact evidence key). Return plateau ONLY when explorationStats.inFlightCount is 0, at least 5 completed experiment nodes have been evaluated, remaining wall-clock budget is low (<= 35%) or >= 10 completed nodes have converged with no viable unattempted path (never declare plateau while parallel branches are running or while speedup is still <= 1.0x baseline).',
+    'Return infeasible only when measured evidence proves the target violates a physical/hardware bound (cite an exact evidence key). Return plateau ONLY when explorationStats.inFlightCount is 0, at least 5 completed experiment nodes have been evaluated, remaining wall-clock budget is low (<= 20%) or >= 10 completed nodes have converged with no viable unattempted path (never declare plateau while parallel branches are running or while speedup is still <= 1.0x baseline).',
     'Otherwise diagnose an unclear failure, repair a known defect, or try an alternative after repeated attempts.',
+    'When doNotRetry is present, NEVER propose a diagnose/repair/alternative that repeats any completed refuted hypothesis listed in doNotRetry unless a specific new mechanism or condition changes why it failed (cite the nodeId in reason).',
     'When mergeConflict is present (a multi-parent git merge failed with conflicts), decompose instead of repeating a blind git merge: anchor a single-parent repair/alternative node on the strongest base parent (Host anchors recovery to bestNodeId or highest-success parent) and instruct the worker to selectively port ONLY the isolated algorithmic optimization from the conflicted parent while avoiding the colliding architecture in conflictFiles.',
     'For any new node, supply a concrete title and a stand-alone prompt with one measurable acceptance check. Never repeat an unchanged failing action.',
     'If operatorResumedAfterBlocked is true, the reviewed source finished BEFORE a human operator explicitly resumed Full Auto after a prior blocked pause. Treat previously reported external/environment/platform/lease blockers in that older source as potentially resolved by the operator: do NOT return blocked solely from that historical report—instead propose a concrete in-project repair or diagnose successor node from source.id to re-verify on the live environment and finish the remaining goal. Only return blocked if running an in-project experiment itself would require unauthorized privileges or external actions outside project authority.',
@@ -379,11 +407,15 @@ function decisionOf(record, snapshot, node, project) {
 
 export async function reviewAutonomousStep(project, store, runRole, cycle, input) {
   const snapshot = buildSnapshot(project, store, input);
+  const timeoutMs = Number.isFinite(Number(input.timeoutMs)) && Number(input.timeoutMs) > 0
+    ? Number(input.timeoutMs)
+    : roleTimeoutMs(project, 'recovery');
   const { record, failure } = await runRole(project, 'scheduler', cycle, reviewPrompt(snapshot),
     AUTONOMOUS_REVIEW_SCHEMA, snapshot, {
       expertId: 'auto-recovery', lens: 'autonomous-' + snapshot.reason,
       maxQueries: 2, isCurrent: input.isCurrent,
-      ...(Number.isFinite(Number(input.timeoutMs)) && Number(input.timeoutMs) > 0 ? { timeoutMs: Number(input.timeoutMs) } : {}),
+      timeoutRole: 'recovery',
+      timeoutMs,
     });
   if (failure) {
     const err = new LabError(

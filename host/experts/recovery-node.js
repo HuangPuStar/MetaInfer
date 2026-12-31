@@ -12,6 +12,7 @@ import { clampNodeTitle } from '../titles.js';
 import { nodeTimeboxBounds } from './planning.js';
 import { isModelInAllowlist } from '../models.js';
 import { resolveNodeGpuDemand } from '../resource-needs.js';
+import { findSemanticDuplicate } from './dedup.js';
 
 const commitId = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value);
 const eligible = (node, { allowLaunchFailureHold = false } = {}) => node.kind !== 'gpu_job'
@@ -185,6 +186,20 @@ export function recoveryNodeCreator({ store, kernel, git, requireProject, normal
       const duplicate = hot.find(node => node.recovery?.generation === generation
         && node.recovery.sourceId === sourceId && node.recovery.kind === kind && promptHash(node.prompt) === hash);
       if (duplicate) return { node: duplicate, created: false };
+      if (kind === 'alternative' || kind === 'diagnose') {
+        const semDup = findSemanticDuplicate(
+          { title: spec.title, prompt: spec.prompt },
+          hot,
+          { parentId: parent?.id ?? null, replacementTarget: source.status === 'failed' ? source.id : null },
+        );
+        if (semDup.duplicate) {
+          throw new LabError(
+            'duplicate_recovery',
+            `Recovery ${kind} duplicates ${semDup.conflictStatus} node ${semDup.conflictNodeId}: ${semDup.reason}`,
+            409,
+          );
+        }
+      }
 
       const recovery = { sourceId, generation, kind, attempt, baseCommit, reason: String(input.reason ?? '').slice(0, 500) };
       const node = await createChild(project, parent, spec, {

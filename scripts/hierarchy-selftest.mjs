@@ -126,8 +126,9 @@ const failedNodes = [
   },
 ];
 const failedReport = buildBranchReport({ branchId: 'n-0005', nodes: failedNodes, now: Date.now() });
-check('failure reason: a failed node with an error object keeps code + message', failedReport.ruledOut[0]?.reason?.includes('ETIMEDOUT') && failedReport.ruledOut[0]?.reason?.includes('stream disconnected'), JSON.stringify(failedReport.ruledOut));
-check('failure reason: an error-less failed node falls back to its execution error', failedReport.ruledOut[1]?.reason?.includes('external driver exited'), JSON.stringify(failedReport.ruledOut));
+check('failure classification: execution failures are not scientific ruledOut', failedReport.ruledOut.length === 0 && failedReport.executionFailures.length === 2 && failedReport.health === 'watch' && failedReport.escalate === false, JSON.stringify({ ruledOut: failedReport.ruledOut, executionFailures: failedReport.executionFailures, health: failedReport.health }));
+check('failure reason: a failed node with an error object keeps code + message', failedReport.executionFailures.find((r) => r.nodeId === 'n-0005')?.reason?.includes('ETIMEDOUT') && failedReport.executionFailures.find((r) => r.nodeId === 'n-0005')?.reason?.includes('stream disconnected'), JSON.stringify(failedReport.executionFailures));
+check('failure reason: an error-less failed node falls back to its execution error', failedReport.executionFailures.find((r) => r.nodeId === 'n-0006')?.reason?.includes('external driver exited'), JSON.stringify(failedReport.executionFailures));
 const nullDiagnostic = failureDiagnostic({}, 'run', null);
 check('failure reason: a null failure still records a non-empty diagnostic', typeof nullDiagnostic.message === 'string' && nullDiagnostic.message.length > 0 && typeof nullDiagnostic.at === 'number', JSON.stringify(nullDiagnostic));
 const coded = Object.assign(new Error('stream failed'), { code: 'ETIMEDOUT' });

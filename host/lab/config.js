@@ -541,7 +541,7 @@ function normalizeConfig(raw, base = undefined, { allowMigration = false } = {})
       }
       const roles = {};
       for (const [role, raw] of Object.entries(table)) {
-        if (!['branch', 'lead', 'advisor', 'expert', 'chief'].includes(role)) {
+        if (!['branch', 'lead', 'scheduler', 'recovery', 'advisor', 'expert', 'chief'].includes(role)) {
           throw new LabError('bad_request', `config.advisor.roleTimeouts.${role} is not a known role`);
         }
         roles[role] = integer(raw, `config.advisor.roleTimeouts.${role}`, null, 30, 1800);

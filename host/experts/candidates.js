@@ -276,6 +276,11 @@ export function buildBranchCandidateQueue({ project = {}, runs = [], nodes = [],
       branchId,
       runId: run.id ?? null,
       output: run.output,
+      // Keep the Host-owned deterministic slice that produced this report so a
+      // later Lead cycle can still inspect raw metrics/failure evidence.
+      report: run.inputSnapshot?.report && typeof run.inputSnapshot.report === 'object'
+        ? run.inputSnapshot.report
+        : null,
       events: [],
       stored: true,
       status: 'completed',

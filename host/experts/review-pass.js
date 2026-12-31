@@ -1,7 +1,7 @@
 import { reportFault } from '../observability/faults.js';
 import { registeredProviderIds } from '../models.js';
 import { buildAdvisorSnapshot } from '../snapshot.js';
-import { BRANCH_REPORT_SCHEMA, EVIDENCE_FIELDS, branchIdOf, buildHierarchyReview, escalationQuota, validateChiefDecision } from './hierarchy.js';
+import { BRANCH_REPORT_SCHEMA, EVIDENCE_FIELDS, branchCanBeDead, branchIdOf, buildHierarchyReview, escalationQuota, normalizeBranchOutput, validateChiefDecision } from './hierarchy.js';
 import { isAutonomousOptimizeProject } from './triggers.js';
 import { EXPERT_ACTIVATION_CAP, buildExpertPrompt, expertProposes, expertSchemaFor, firedTriggers, resolveRoster, selectActivations } from './activation.js';
 import { buildBranchCandidateQueue, candidateSkipReason, candidateStats, LEAD_DECLINE_PERSIST_CODES, leadDeclineStructureKey, MAX_DECLINES } from './candidates.js';
@@ -51,6 +51,10 @@ export function createReviewPass({
         totalNodes: report.totalNodes,
         escalate: report.escalate,
         reasonCodes: report.reasonCodes,
+        ruledOutCount: report.ruledOut.length,
+        executionFailureCount: (report.executionFailures ?? []).length,
+        executionFailureIds: (report.executionFailures ?? []).map((row) => row.nodeId),
+        eventNodeIds: Array.isArray(report.eventNodeIds) ? report.eventNodeIds : [],
         evidence: report.evidence,
       })),
     };
@@ -299,13 +303,21 @@ export function createReviewPass({
     const mergeReport = ({branchId, output}) => {
       const summary = summaries.get(branchId);
       if (!summary || !output) return;
-      if (['healthy', 'watch', 'dead'].includes(output.health)) summary.health = output.health;
-      const rawOutputCodes = Array.isArray(output.reasonCodes) ? output.reasonCodes.filter(code => typeof code === 'string' && code) : [];
+      const canBeDead = branchCanBeDead(summary);
+      const hadBlockedDead = !canBeDead && (output.health === 'dead'
+        || (Array.isArray(output.reasonCodes) && output.reasonCodes.includes('branch_death')));
+      if (['healthy', 'watch', 'dead'].includes(output.health)
+        && (output.health !== 'dead' || canBeDead)) summary.health = output.health;
+      const rawOutputCodes = Array.isArray(output.reasonCodes)
+        ? output.reasonCodes.filter(code => typeof code === 'string' && code
+          && (code !== 'branch_death' || canBeDead))
+        : [];
       const codes = suppressNewDirection ? rawOutputCodes.filter(code => code !== 'new_direction') : rawOutputCodes;
-      if (summary.health === 'dead') codes.push('branch_death');
+      if (summary.health === 'dead' && canBeDead) codes.push('branch_death');
       summary.reasonCodes = [...new Set(codes)];
       const onlySuppressedNewDirection = suppressNewDirection && rawOutputCodes.length > 0 && codes.length === 0;
-      summary.escalate = (!onlySuppressedNewDirection && output.escalate === true) || summary.reasonCodes.length > 0;
+      const suppressEscalate = onlySuppressedNewDirection || (hadBlockedDead && codes.length === 0);
+      summary.escalate = (!suppressEscalate && output.escalate === true) || summary.reasonCodes.length > 0;
       const reviewCodes = suppressNewDirection
         ? (review.escalations[branchId] ?? []).filter(code => code !== 'new_direction')
         : (review.escalations[branchId] ?? []);
@@ -344,10 +356,19 @@ export function createReviewPass({
           : queue.blockedCount > 0
             ? 'candidate_blocked'
             : 'noop';
+    const latestReportByBranch = new Map(review.reports.map((row) => [row.branchId, row]));
+    const hydrateStoredRuns = (storedRuns) => storedRuns.map((row) => {
+      const freshReport = latestReportByBranch.get(row.branchId) ?? row.report ?? null;
+      return {
+        ...row,
+        report: freshReport,
+        output: freshReport && row.output ? normalizeBranchOutput(row.output, freshReport) : row.output,
+      };
+    });
     // A noop still carries the latest successful L0 view, without notifying
     // Chief again. A fresh event supersedes the earlier opinion on its branch.
     const changed = new Set(events.map(row => row.branchId));
-    for (const row of queue.reports) if (!changed.has(row.branchId)) mergeReport(row);
+    for (const row of hydrateStoredRuns(queue.reports)) if (!changed.has(row.branchId)) mergeReport(row);
     const initialSkip = events.length === 0 && queue.pendingCount === 0 && !canRunDecisionFollowUp
       ? candidateSkipReason(queue, { events, reports: queue.reports.length })
       : null;
@@ -372,7 +393,7 @@ export function createReviewPass({
       // nothing new to compress, but L1 still has real work: pending candidates
       // or a single bounded autonomous technical-decision follow-up pass.
       if (queue.reports.length > 0) {
-        branchRuns = queue.reports;
+        branchRuns = hydrateStoredRuns(queue.reports);
         cycle.skipped.push({
           stage: 'branch',
           reason: canRunDecisionFollowUp && queue.pendingCount === 0
@@ -394,7 +415,7 @@ export function createReviewPass({
             escalate: false,
             reasonCodes: [],
           },
-          report: null,
+          report: latestReportByBranch.get(branchId) ?? null,
         }];
         cycle.skipped.push({
           stage: 'branch',
@@ -418,6 +439,14 @@ export function createReviewPass({
         if (run.failure) {
           cycle.errors.push(`branch[${branchId}]: ${run.record.failureSummary ?? formatRoleFailure(run.record)}`);
           continue;
+        }
+        // The Host report is authoritative for negative/execution-failure
+        // classification. Normalise the L0 model output before it is stored or
+        // shown to L1 so a model cannot move a failed/cancelled node into
+        // ruledOut (or declare an execution-only branch dead).
+        if (report && run.record.output) {
+          run.record.output = normalizeBranchOutput(run.record.output, report);
+          await saveRun(projectId, run.record, 'run/updated', { branchId, sanitized: true });
         }
         branchRuns.push({ branchId, runId: run.record.id, events: branchEvents, output: run.record.output ?? null, report });
         const fresh = requireProject(projectId);
@@ -458,7 +487,7 @@ export function createReviewPass({
     }
     if (branchRuns.length === 0) {
       if (queue.pendingCount > 0 && queue.reports.length > 0) {
-        branchRuns = queue.reports;
+        branchRuns = hydrateStoredRuns(queue.reports);
         cycle.branchReports = branchRuns;
         cycle.skipped.push({
           stage: 'branch',
@@ -484,6 +513,23 @@ export function createReviewPass({
         .filter((node) => node.status === 'completed')
         .map((node) => [node.id, node.git?.headCommit ?? null]),
     );
+    const bestNodeId = project.autoState?.autonomy?.bestNodeId ?? null;
+    const bestNode = bestNodeId
+      ? latestNodesBeforeLead.find((node) => node.id === bestNodeId && !node.archivedAt && node.status === 'completed')
+      : null;
+    const incumbentBest = bestNode ? {
+      id: bestNode.id,
+      headCommit: bestNode.git?.headCommit ?? null,
+      title: boundedText(bestNode.title, 160),
+      summary: boundedText(bestNode.report?.summary, 360),
+      metrics: Array.isArray(bestNode.report?.metrics)
+        ? bestNode.report.metrics.slice(0, 8).map((m) => ({
+          name: boundedText(m?.name, 80),
+          value: boundedText(String(m?.value ?? ''), 80),
+          ...(m?.unit ? { unit: boundedText(String(m.unit), 24) } : {}),
+        }))
+        : [],
+    } : null;
     const leadParts = leadPromptParts(
       project,
       { ...review, escalations: cycle.hierarchy.escalations },
@@ -491,6 +537,7 @@ export function createReviewPass({
       queue.pending,
       {
         previousLeadFeedback,
+        incumbentBest,
         resources: resourceFacts(project, latestNodesBeforeLead, cluster),
         atRiskNodes: runningAtRiskNodes(latestNodesBeforeLead),
         activeDedupRegistry: buildActiveDedupRegistry(latestNodesBeforeLead),

@@ -473,22 +473,10 @@ export function createExperts({
     if (!orchestrator || typeof orchestrator.createMergeNode !== 'function') return { ok: true, projectId, created: [] };
     if (!git) return { ok: true, projectId, created: [] };
     const nodes = store.listNodes(projectId);
-    const merges = nodes.filter((node) => node.kind === 'merge' && Array.isArray(node.parentIds));
-    const existing = new Set(merges.map((node) => [...node.parentIds].sort().join(',')));
-    // #21 (08): a duplicate join is not an identical set, it is an INCREASING set --
-    // siblings complete one by one, so {a,b} becomes {a,b,c} then {a,b,c,d}, and the
-    // exact-set check lets every increment through. Each duplicate holds a slot for a
-    // full timebox (08 saw >=12 copies on one arm; joins were 38% of all nodes with a
-    // 1.8% completion rate). Dedupe by lineage: one in-flight join per child set, and
-    // only when at least two children have never been joined.
-    const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
-    const inFlight = merges.filter((node) => !TERMINAL.has(node.status));
-    const mergedChildren = new Set(merges.flatMap((node) => node.parentIds));
-    // A single-slot arm must never hold two joins at once; configurable for multi-GPU.
-    const maxActiveJoins = Number(project.config?.scheduling?.maxActiveJoins ?? 1);
-    if (inFlight.length >= Math.max(1, maxActiveJoins)) return { ok: true, projectId, created: [], skipped: 'join_in_flight' };
+    const byId = new Map(nodes.filter((node) => node?.id).map((node) => [node.id, node]));
     // Exclude nodes that were superseded by a completed non-failed replacement or
-    // recovery node so Host never merges a broken node with its own fix.
+    // recovery node so Host never merges a broken node with its own fix or folds
+    // into a superseded merge.
     const supersededIds = new Set();
     for (const node of nodes) {
       if (!node || node.archivedAt || node.kind === 'gpu_job') continue;
@@ -496,6 +484,49 @@ export function createExperts({
       if (node.replacesNodeId) supersededIds.add(node.replacesNodeId);
       if (node.recovery?.sourceId) supersededIds.add(node.recovery.sourceId);
     }
+    const merges = nodes.filter((node) => node && !node.archivedAt && node.kind === 'merge' && Array.isArray(node.parentIds));
+    const existing = new Set(merges.map((node) => [...node.parentIds].sort().join(',')));
+    const completedMerges = merges
+      .filter((node) => node.status === 'completed'
+        && node.parentIds.length >= 2
+        && Boolean(node.git?.headCommit)
+        && node.report?.success !== false
+        && !supersededIds.has(node.id))
+      .sort((left, right) => right.parentIds.length - left.parentIds.length || String(left.id).localeCompare(String(right.id)));
+    // #21 (08): a duplicate join is not an identical set, it is an INCREASING set --
+    // siblings complete one by one, so {a,b} becomes {a,b,c} then {a,b,c,d}, and the
+    // exact-set check lets every increment through. Require at least TWO unmerged
+    // children before creating a new join; once >= 2 new siblings complete, fold any
+    // previously-completed merge subsets into their merge node so {a,b,c,d} merges
+    // {m-ab, c, d} instead of re-merging {a,b} from scratch, and never re-include
+    // parents whose earlier merge failed/cancelled.
+    const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
+    const inFlight = merges.filter((node) => !TERMINAL.has(node.status));
+    const mergedChildren = new Set(merges.flatMap((node) => node.parentIds));
+    const canonicaliseParents = (ids, unmergedNewSet) => {
+      let current = [...new Set(ids)].sort();
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const merged of completedMerges) {
+          const parents = merged.parentIds;
+          if (!parents.every((id) => current.includes(id))) continue;
+          if (current.length === parents.length) return [merged.id];
+          if (current.includes(merged.id)) continue;
+          current = [...current.filter((id) => !parents.includes(id)), merged.id].sort();
+          changed = true;
+          break;
+        }
+      }
+      // Drop any parent that belonged only to a failed/cancelled/non-reusable
+      // merge (still in mergedChildren after completed-merge folding) so we
+      // never drag a previously failed merge subset into a fresh join.
+      const completedMergeIds = new Set(completedMerges.map((node) => node.id));
+      return current.filter((id) => unmergedNewSet.has(id) || completedMergeIds.has(id));
+    };
+    // A single-slot arm must never hold two joins at once; configurable for multi-GPU.
+    const maxActiveJoins = Number(project.config?.scheduling?.maxActiveJoins ?? 1);
+    if (inFlight.length >= Math.max(1, maxActiveJoins)) return { ok: true, projectId, created: [], skipped: 'join_in_flight' };
     const byParent = new Map();
     for (const node of nodes) {
       if (!node || node.archivedAt) continue;
@@ -511,15 +542,21 @@ export function createExperts({
     }
     for (const [parentId, children] of byParent) {
       if (children.length < 2) continue;
-      if (new Set(children.map((node) => node.git.headCommit)).size < 2) continue;
-      const ids = children.map((node) => node.id).sort();
-      if (existing.has(ids.join(','))) continue;
-      // A child already covered by a live or finished join must not be joined again.
-      if (ids.filter((id) => !mergedChildren.has(id)).length < 2) continue;
+      const rawIds = children.map((node) => node.id).sort();
+      if (existing.has(rawIds.join(','))) continue;
+      // Preserve #21 (08): require at least two newly completed children that
+      // have never been part of a live or finished join before spawning a join.
+      const unmergedNew = rawIds.filter((id) => !mergedChildren.has(id));
+      if (unmergedNew.length < 2) continue;
+      const ids = canonicaliseParents(rawIds, new Set(unmergedNew));
+      if (ids.length < 2 || existing.has(ids.join(','))) continue;
+      const idNodes = ids.map((id) => byId.get(id)).filter(Boolean);
+      if (idNodes.length < 2) continue;
+      if (new Set(idNodes.map((node) => node.git?.headCommit).filter(Boolean)).size < 2) continue;
       try {
         const result = await orchestrator.createMergeNode(projectId, {
           parentIds: ids,
-          title: `Join ${children.map((node) => node.title).join(' + ').slice(0, 120)}`,
+          title: `Join ${idNodes.map((node) => node.title).join(' + ').slice(0, 120)}`,
         });
         return { ok: true, projectId, created: [result?.node?.id ?? result?.id ?? null], parentId, parentIds: ids };
       } catch (error) {

@@ -1893,6 +1893,22 @@ test('W1-3: REPORT_LIMITS.summary=1200 and worker prompts carry 4-level rich anc
     execution: DEFAULT_EXEC,
     needs: { gpu: 1 },
     timeboxMs: 600_000,
+    currentAttempt: 1,
+    attempts: [{
+      index: 1, attempt: 1, status: 'failed', stopReason: 'timeout', startedAt: 1, endedAt: 601_000,
+      error: 'previous attempt timed out at 600s',
+      model: { provider: 'deepseek', model: 'deepseek-v4.1-flash' },
+      recovery: {
+        status: 'failed', stopReason: 'timeout', errorCode: 'run_timeout',
+        error: 'previous attempt timed out at 600s',
+        report: {
+          summary: 'previous partial result', success: false,
+          metrics: [{ name: 'old_ms', value: '12', unit: 'ms' }],
+          risks: ['previous risk'],
+        },
+        git: { headCommit: COMMIT_2, baseCommit: BASE_COMMIT },
+      },
+    }],
     claim: { leaseId: 'l-rich', projectId, nodeId: 'n-0005', broker: 'local-pool', resources: { gpu: 1 } },
     git: { baseCommit: COMMIT_1, worktreePath: wtDir },
     timestamps: { createdAt: 10 },
@@ -1960,7 +1976,9 @@ test('W1-3: REPORT_LIMITS.summary=1200 and worker prompts carry 4-level rich anc
   for (const needle of [
     'Summary gen 1', 'Summary gen 4', 'ms_g1=4.5 ms', 'changed_tile_4', 'try_v_mmac_4', 'unverified_claim_1',
     'Fast epilogue path', 'epilogue_ms=0.89 ms', 'merge-parent', 'Treat ancestor reports as working notes',
-    'at most 1200 characters',
+    'at most 1200 characters', 'Previous attempts on this node', 'Attempt 1', 'stopReason=timeout',
+    'errorCode=run_timeout', 'previous attempt timed out at 600s', 'old_ms=12 ms', 'previous risk',
+    'does NOT by itself prove the research hypothesis is false',
   ]) {
     assert.ok(capturedPrompt.includes(needle), `worker prompt missing expected context: ${needle}`);
   }

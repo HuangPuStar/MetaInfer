@@ -10,6 +10,7 @@ import { DEFAULT_ADVISOR_PROMPT, DEFAULT_SCHEDULER_PROMPT } from '../prompts.js'
 import { EVIDENCE_FIELDS, childVoteQuota } from './hierarchy.js';
 import { capacityOf } from '../kernel/capacity.js';
 import { supportsOnDemandGpu } from '../execution.js';
+import { isAutonomousOptimizeProject } from './triggers.js';
 
 const ROLE_RUN_TIMEOUT_MS = 180_000;
 // 5.3.8: O1 measured advisor p90 at the old 180 s ceiling; the default budget
@@ -241,6 +242,11 @@ const ROLE_BUDGETS = Object.freeze({
 export const ROLE_TIMEOUT_DEFAULTS = Object.freeze({
   branch: 60_000,
   lead: 90_000,
+  scheduler: 180_000,
+  // Autonomous recovery/goalCheck runs on heavy reasoning models (same class as
+  // chief); 180s caused 31/33 stream interrupts in field runs. Give recovery a
+  // dedicated 360s default while keeping plain scheduler at 180s.
+  recovery: 360_000,
   advisor: DEFAULT_ADVISOR_TIMEOUT_SECONDS * 1000,
   // 08: 180 s was too tight for arbitration on a reasoning model (35 timeouts at
   // ~181.5 s vs p90 completed 158.7 s over 48 h). 360 s keeps the separate-exception
@@ -255,12 +261,15 @@ export const ROLE_TIMEOUT_DEFAULTS = Object.freeze({
 // model (p90 completed 159 s, failures clustered at 181 s). Its own default is
 // 360 s (ROLE_TIMEOUT_DEFAULTS) and a project may raise it either through
 // `config.advisor.roleTimeouts.chief` or the shared advisor timeout below.
-const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'advisor', 'expert', 'chief']);
+const CONFIGURABLE_ROLE_TIMEOUTS = new Set(['branch', 'lead', 'scheduler', 'recovery', 'advisor', 'expert', 'chief']);
 /** Per-role override: config.advisor.roleTimeouts = { lead: 300, expert: 600 }. */
 function configuredRoleSeconds(project, role) {
   const table = project?.config?.advisor?.roleTimeouts;
   if (!table || typeof table !== 'object') return null;
-  const raw = table[role];
+  let raw = table[role];
+  if ((raw === undefined || raw === null || raw === '') && role === 'recovery') {
+    raw = table.scheduler;
+  }
   if (raw === undefined || raw === null || raw === '') return null;
   const value = Number(raw);
   return Number.isFinite(value) ? value : null;
@@ -280,13 +289,25 @@ export function roleTimeoutMs(project, role) {
   if (perRole !== null) return Math.max(30_000, Math.min(1_800_000, Math.round(perRole) * 1000));
   const configured = configuredAdvisorSeconds(project);
   if (configured === null) return fallback;
-  return Math.max(30_000, Math.min(1_800_000, Math.round(configured) * 1000));
+  const advisorMs = Math.max(30_000, Math.min(1_800_000, Math.round(configured) * 1000));
+  // normalizeConfig always populates advisor.timeoutSeconds = 180 by default;
+  // do not shrink recovery below its 360s floor unless explicitly overridden
+  // via config.advisor.roleTimeouts.recovery / .scheduler.
+  if (role === 'recovery') return Math.max(fallback, advisorMs);
+  return advisorMs;
 }
 
 function roleTimeoutSource(project, role) {
   if (!CONFIGURABLE_ROLE_TIMEOUTS.has(role)) return 'role-default';
   if (configuredRoleSeconds(project, role) !== null) return 'config.advisor.roleTimeouts';
-  return configuredAdvisorSeconds(project) !== null ? 'config.advisor.timeoutSeconds' : 'role-default';
+  const configured = configuredAdvisorSeconds(project);
+  if (configured === null) return 'role-default';
+  if (role === 'recovery') {
+    const fallback = ROLE_TIMEOUT_DEFAULTS[role] ?? ROLE_RUN_TIMEOUT_MS;
+    const advisorMs = Math.max(30_000, Math.min(1_800_000, Math.round(configured) * 1000));
+    return advisorMs > fallback ? 'config.advisor.timeoutSeconds' : 'role-default';
+  }
+  return 'config.advisor.timeoutSeconds';
 }
 
 const RESOURCE_OMIT_ADVICE = 'omit needs to use the default pool';
@@ -386,8 +407,11 @@ function branchPrompt(project, event, report, resources = null) {
   return [
     'You are the L0 branch reviewer. Compress exactly one branch subtree into a BranchReport.',
     'Do not create nodes, do not edit the ledger, and do not review other branches.',
-    'Return the BranchReport through structured_output: branchId, health, verified, ruledOut, candidates, escalate, evidence.',
+    'Return the BranchReport through structured_output: branchId, health, verified, ruledOut, executionFailures, candidates, escalate, evidence.',
+    'The deterministic slice already contains the Host-authoritative ruledOut (do-not-retry) and executionFailures lists generated from the full branch history. Preserve those nodeIds; ruledOut items carry successCriteria, failedConditions and original metrics.',
+    'Execution failures (failed/cancelled, timeout, resource/GPU, provider/API, tool/compile/environment) are NOT scientific refutations: list them only in executionFailures, never in ruledOut, and do not mark the branch dead solely because of them.',
     'Every evidence pointer must cite a real nodeId, a whitelisted field and a quote from that field.',
+    'Prioritize the current branch event, success criteria/metrics, failure reasons and raw node evidence snapshots. Preserve original numbers and fields; do not paraphrase them into new values.',
     `Budget: no external tool calls; use the deterministic slice below, submit directly through structured_output, and finish within ${roleTimeoutMs(project, 'branch') / 1000} seconds.`,
     timeboxLimitLine(project, 'branch'),
     'Evidence fields must be exact literals from this list: ' + EVIDENCE_FIELDS.join(', ') + '.',
@@ -404,10 +428,10 @@ function branchPrompt(project, event, report, resources = null) {
 }
 
 const LEAD_MAX_CANDIDATES = 8;
-const LEAD_QUOTE_CHARS = 240;
-const LEAD_TEXT_CHARS = 320;
-const LEAD_MAX_REPORT_ROWS = 6;
-const LEAD_MAX_EVIDENCE = 4;
+const LEAD_QUOTE_CHARS = 320;
+const LEAD_TEXT_CHARS = 360;
+const LEAD_MAX_REPORT_ROWS = 8;
+const LEAD_MAX_EVIDENCE = 6;
 
 function priorityRank(priority) {
   const raw = typeof priority === 'string' ? priority.toLowerCase() : '';
@@ -508,16 +532,76 @@ function selectLeadCandidates(project, pendingCandidates) {
   };
 }
 
+function compactNegativeFinding(row) {
+  const out = {
+    nodeId: row?.nodeId ?? null,
+    doNotRetry: row?.doNotRetry !== false,
+    title: boundedText(row?.title, 140),
+    reason: boundedText(row?.reason, LEAD_TEXT_CHARS),
+  };
+  const hypothesis = boundedText(row?.hypothesis, 200);
+  if (hypothesis) out.hypothesis = hypothesis;
+  const successCriteria = boundedText(row?.successCriteria, 200);
+  if (successCriteria) out.successCriteria = successCriteria;
+  if (Array.isArray(row?.failedConditions)) {
+    const conds = row.failedConditions
+      .filter((item) => typeof item === 'string' && item.trim())
+      .slice(0, 4)
+      .map((item) => boundedText(item.trim(), 160));
+    if (conds.length > 0) out.failedConditions = conds;
+  }
+  if (Array.isArray(row?.metrics) && row.metrics.length > 0) {
+    out.metrics = row.metrics.slice(0, 5).map((metric) => ({
+      name: boundedText(metric?.name, 80),
+      value: boundedText(String(metric?.value ?? ''), 80),
+      ...(metric?.unit ? { unit: boundedText(String(metric.unit), 24) } : {}),
+    }));
+  }
+  return out;
+}
+
 function compactBranchReport(run) {
   const output = run?.output && typeof run.output === 'object' ? run.output : {};
   const compactRows = (rows, mapper) => (Array.isArray(rows) ? rows.slice(0, LEAD_MAX_REPORT_ROWS).map(mapper) : []);
+  const sourceReport = run?.report && typeof run.report === 'object'
+    ? run.report
+    : (run?.inputSnapshot?.report && typeof run.inputSnapshot.report === 'object' ? run.inputSnapshot.report : null);
+  const compactExecutionFailure = (row) => {
+    const out = {
+      nodeId: row?.nodeId ?? null,
+      outcome: row?.outcome ?? 'execution_failure',
+      kind: row?.kind ?? null,
+      status: row?.status ?? null,
+      reason: boundedText(row?.reason, LEAD_TEXT_CHARS),
+    };
+    if (row?.stopReason) out.stopReason = row.stopReason;
+    if (row?.errorCode) out.errorCode = row.errorCode;
+    return out;
+  };
+  const authoritativeRuledOut = Array.isArray(sourceReport?.ruledOut) ? sourceReport.ruledOut : null;
+  const authoritativeFailures = Array.isArray(sourceReport?.executionFailures) ? sourceReport.executionFailures : null;
+  const doNotRetryNodeIds = authoritativeRuledOut
+    ? authoritativeRuledOut.map((row) => row?.nodeId).filter(Boolean)
+    : (Array.isArray(output.ruledOut) ? output.ruledOut.map((row) => row?.nodeId).filter(Boolean) : []);
   return {
     branchId: run?.branchId ?? output.branchId ?? null,
     status: run?.status ?? null,
     candidateCount: Array.isArray(output.candidates) ? output.candidates.length : 0,
     events: Array.isArray(run?.events)
-      ? run.events.slice(0, 3).map((event) => ({ eventKey: event?.eventKey ?? null, nodeId: event?.nodeId ?? null, status: event?.status ?? null }))
+      ? run.events.slice(0, 6).map((event) => ({ eventKey: event?.eventKey ?? null, nodeId: event?.nodeId ?? null, status: event?.status ?? null }))
       : [],
+    // Compact Host-owned raw evidence for current events only (metrics,
+    // successCriteria, failureReason). Full do-not-retry details appear ONCE in
+    // the top-level do-not-retry block instead of repeating per branch.
+    evidenceSnapshot: sourceReport ? {
+      branchId: sourceReport.branchId ?? null,
+      eventNodeIds: Array.isArray(sourceReport.eventNodeIds) ? sourceReport.eventNodeIds : [],
+      nodeCount: sourceReport.nodeCount ?? 0,
+      totalNodes: sourceReport.totalNodes ?? 0,
+      focusNodes: Array.isArray(sourceReport.focusNodes) ? sourceReport.focusNodes : [],
+      evidence: Array.isArray(sourceReport.evidence) ? sourceReport.evidence.slice(0, LEAD_MAX_EVIDENCE) : [],
+      doNotRetryNodeIds,
+    } : null,
     output: {
       branchId: output.branchId ?? run?.branchId ?? null,
       health: output.health ?? null,
@@ -530,12 +614,10 @@ function compactBranchReport(run) {
         claim: boundedText(row?.claim ?? row?.hypothesis ?? row?.reason, LEAD_TEXT_CHARS),
         evidence: compactEvidencePointer(row?.evidence),
       })),
-      ruledOut: compactRows(output.ruledOut, (row) => ({
-        nodeId: row?.nodeId ?? null,
-        kind: row?.kind ?? null,
-        reason: boundedText(row?.reason, LEAD_TEXT_CHARS),
-        evidence: compactEvidencePointer(row?.evidence),
-      })),
+      doNotRetryNodeIds,
+      executionFailures: authoritativeFailures
+        ? authoritativeFailures.slice(0, LEAD_MAX_REPORT_ROWS).map(compactExecutionFailure)
+        : compactRows(output.executionFailures, compactExecutionFailure),
       evidence: Array.isArray(output.evidence)
         ? output.evidence.slice(0, LEAD_MAX_EVIDENCE).map(compactEvidencePointer)
         : [],
@@ -548,7 +630,8 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
   const resourceText = resourcePromptSection(project, options.resources ?? null);
   const selection = selectLeadCandidates(project, pendingCandidates);
   const candidates = selection.selected.map(leadCandidateRow);
-  const reports = (Array.isArray(branchRuns) ? branchRuns : []).map(compactBranchReport);
+  const rawBranchRuns = Array.isArray(branchRuns) ? branchRuns : [];
+  const reports = rawBranchRuns.map(compactBranchReport);
   const rawCandidates = pendingCandidates.slice(0, 24).map((candidate) => ({
     candidateId: candidate.candidateId,
     branchId: candidate.branchId,
@@ -563,15 +646,38 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
     expected: candidate.expected,
     lowConfidence: candidate.lowConfidence,
   }));
-  const branchBytesBefore = Buffer.byteLength(JSON.stringify(branchRuns ?? []), 'utf8');
+  const branchBytesBefore = Buffer.byteLength(JSON.stringify(rawBranchRuns), 'utf8');
   const candidateBytesBefore = Buffer.byteLength(JSON.stringify(rawCandidates), 'utf8');
   const branchBytesAfter = Buffer.byteLength(JSON.stringify(reports), 'utf8');
   const candidateBytesAfter = Buffer.byteLength(JSON.stringify(candidates), 'utf8');
   const atRisk = (options.atRiskNodes ?? []).slice(0, 12);
   const dedupRegistry = options.activeDedupRegistry ?? null;
+  const incumbentBest = options.incumbentBest ?? null;
+  const optimizeMode = isAutonomousOptimizeProject(project);
+  const doNotRetryFindings = [];
+  const seenNegativeNodeIds = new Set();
+  for (const run of rawBranchRuns) {
+    const sourceReport = run?.report && typeof run.report === 'object'
+      ? run.report
+      : (run?.inputSnapshot?.report && typeof run.inputSnapshot.report === 'object' ? run.inputSnapshot.report : null);
+    const rows = Array.isArray(sourceReport?.ruledOut)
+      ? sourceReport.ruledOut
+      : (Array.isArray(run?.output?.ruledOut) ? run.output.ruledOut : []);
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      const nodeId = typeof row.nodeId === 'string' && row.nodeId ? row.nodeId : null;
+      if (nodeId && seenNegativeNodeIds.has(nodeId)) continue;
+      if (nodeId) seenNegativeNodeIds.add(nodeId);
+      doNotRetryFindings.push(compactNegativeFinding(row));
+      if (doNotRetryFindings.length >= 24) break;
+    }
+    if (doNotRetryFindings.length >= 24) break;
+  }
   const text = [
     'You are the L1 lead. Use the bounded L0 BranchReports and the pending candidate queue to materialize the next useful nodes.',
-    'Decompose big goals: a task that cannot finish in one timebox must be split into parallel staged nodes (probe first, then measure, then aggregate), not left as one giant running node. When a running node is likely to time out or a completed node reports partial/unmet results, prefer proposing the smaller next-stage nodes that finish the remaining work instead of one more monolithic retry.',
+    optimizeMode
+      ? 'Optimize-mode depth over fragmentation: prefer deep, self-contained algorithmic optimization nodes anchored on the incumbent best commit (let one Worker run a full profile -> implement -> benchmark -> refine loop within its timebox) rather than fragmenting into shallow probe/micro-tweak steps. Only branch in parallel for genuinely distinct algorithmic families (e.g. Winograd / implicit GEMM / fused epilogue vs direct kernel).'
+      : 'Decompose big goals: a task that cannot finish in one timebox must be split into parallel staged nodes (probe first, then measure, then aggregate), not left as one giant running node. When a running node is likely to time out or a completed node reports partial/unmet results, prefer proposing the smaller next-stage nodes that finish the remaining work instead of one more monolithic retry.',
     ...(supportsOnDemandGpu(project?.config) ? [
       'Parallel exploration in on_demand GPU mode: experiment nodes hold 0 GPUs while coding/thinking and borrow GPUs transiently via gpu_job_run. When free worker slots (maxRunningNodes - running) >= 2 and independent hypotheses exist, propose multiple parallel branches (2..maxRunningNodes) instead of serializing on pools.gpu=1.',
     ] : []),
@@ -587,9 +693,16 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
     resourceText,
     childVoteQuotaLine(project),
     'Escalate an exception instead of silently guessing; the chief is invisible to peers.',
+    'Each branch report may include evidenceSnapshot.focusNodes from the Host. Treat its metrics, successCriteria, failureReason and report fields as the authoritative raw evidence for the current branch event.',
+    'The Host-authoritative do-not-retry block below lists completed scientific refutations by nodeId, successCriteria, failedConditions and original metrics. NEVER propose a node that repeats one of these hypotheses/conditions; if a genuinely new condition or method is proposed, cite the nodeId it differs from in the rationale.',
+    'executionFailures in branch reports are operational failures (timeout/provider/resource/tool/cancellation), not scientific refutations; do not treat them as do-not-retry evidence or a dead branch.',
     `Budget: no external tool calls; use the branch reports and candidate queue below, submit directly through structured_output, and finish within ${roleTimeoutMs(project, 'lead') / 1000} seconds.`,
     '',
     ...(previousLeadFeedback ? ['', '# Previous lead rejection feedback', JSON.stringify(previousLeadFeedback)] : []),
+    ...(incumbentBest ? ['', '# Incumbent best verified node (protect this baseline; prefer building stronger optimizations directly on its commit)', JSON.stringify(incumbentBest)] : []),
+    '',
+    '# Authoritative do-not-retry findings (Host-derived, by nodeId, with success criteria, failed conditions and metrics)',
+    JSON.stringify({ count: doNotRetryFindings.length, findings: doNotRetryFindings }),
     '',
     '# Branch reports',
     JSON.stringify(reports),
@@ -634,6 +747,7 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
       candidateOmitted: selection.omitted,
       dedupedConsumedKinds: selection.dedupedConsumed.length,
       branchReportCount: reports.length,
+      doNotRetryCount: doNotRetryFindings.length,
       previousRejectionCount: previousLeadFeedback?.rejectedCount ?? 0,
     },
   };
@@ -1076,15 +1190,97 @@ function schedulerPrompt(project, snapshot) {
   ].filter((line, index, lines) => !(line === '' && lines[index - 1] === '')).join('\n');
 }
 
+/** Extract committed events directly from a live in-memory DSH Session (zero disk I/O). */
+function extractLiveSessionEvents(session) {
+  if (!session || typeof session !== 'object') return null;
+  try {
+    if (typeof session.snapshotEvents === 'function') {
+      const events = session.snapshotEvents();
+      if (Array.isArray(events) && events.length > 0) return events;
+    }
+    if (typeof session.seq === 'number' && typeof session.eventAt === 'function') {
+      const events = [];
+      for (let seq = 0; seq < session.seq; seq += 1) {
+        const ev = session.eventAt(seq);
+        if (ev !== undefined) events.push(ev);
+      }
+      if (events.length > 0) return events;
+    }
+  } catch (fault) {
+    reportFault('experts/planning.extractLiveSessionEvents', fault);
+  }
+  return null;
+}
+
+function extractEventsFailure(events) {
+  const list = Array.isArray(events) ? events : [];
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    const event = list[index];
+    if (event?.type === 'turn/end' && event.data?.error) return event.data.error;
+  }
+  return null;
+}
+
+function extractEventsUsage(events) {
+  const totals = { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, toolCalls: 0 };
+  for (const event of Array.isArray(events) ? events : []) {
+    if (typeof event?.type === 'string' && /tool/.test(event.type) && !/result/.test(event.type)) totals.toolCalls += 1;
+    if (event?.type !== 'assistant/message') continue;
+    const usage = event?.data?.usage;
+    if (!usage) continue;
+    totals.inputTokens += usage.inputTokens ?? 0;
+    totals.outputTokens += usage.outputTokens ?? 0;
+    totals.cacheReadTokens += usage.cacheReadTokens ?? 0;
+    totals.cacheWriteTokens += usage.cacheWriteTokens ?? 0;
+    totals.totalTokens += usage.totalTokens ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0));
+  }
+  if (totals.totalTokens === 0) totals.totalTokens = totals.inputTokens + totals.outputTokens;
+  return totals;
+}
+
+/**
+ * Extract both token usage and durable turn error from either an in-memory
+ * live session snapshot (0 disk I/O) or a SINGLE `readSurface` fallback read.
+ */
+async function sessionOutcome(ctx, sessionId, { throwOnError = false, events = null } = {}) {
+  if (Array.isArray(events)) {
+    return {
+      usage: extractEventsUsage(events),
+      childError: extractEventsFailure(events),
+      source: 'live_session',
+    };
+  }
+  if (typeof ctx?.sessionQuery?.readSurface !== 'function') {
+    return {
+      usage: extractEventsUsage(null),
+      childError: null,
+      source: 'none',
+    };
+  }
+  try {
+    const snapshot = await ctx.sessionQuery.readSurface(sessionId);
+    const surfaceEvents = Array.isArray(snapshot?.events) ? snapshot.events : [];
+    return {
+      usage: extractEventsUsage(surfaceEvents),
+      childError: extractEventsFailure(surfaceEvents),
+      source: 'read_surface',
+    };
+  } catch (fault) {
+    reportFault('experts/planning.sessionUsage:1048', fault);
+    if (throwOnError) throw fault;
+    return {
+      usage: extractEventsUsage(null),
+      childError: null,
+      source: 'unavailable',
+    };
+  }
+}
+
 /** Round 38: recover the durable turn error when the live child event was missed. */
 async function sessionFailure(ctx, sessionId) {
   try {
     const snapshot = await ctx.sessionQuery.readSurface(sessionId);
-    const events = Array.isArray(snapshot?.events) ? snapshot.events : [];
-    for (let index = events.length - 1; index >= 0; index -= 1) {
-      const event = events[index];
-      if (event?.type === 'turn/end' && event.data?.error) return event.data.error;
-    }
+    return extractEventsFailure(snapshot?.events);
   } catch (fault) {
     reportFault('experts/planning.sessionFailure:1027', fault);
     // surface unavailable
@@ -1093,28 +1289,8 @@ async function sessionFailure(ctx, sessionId) {
 }
 
 async function sessionUsage(ctx, sessionId, { throwOnError = false } = {}) {
-  const totals = { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, toolCalls: 0 };
-  if (typeof ctx?.sessionQuery?.readSurface !== 'function') return totals;
-  try {
-    const snapshot = await ctx.sessionQuery.readSurface(sessionId);
-    for (const event of snapshot?.events ?? []) {
-      if (typeof event?.type === 'string' && /tool/.test(event.type) && !/result/.test(event.type)) totals.toolCalls += 1;
-      if (event?.type !== 'assistant/message') continue;
-      const usage = event?.data?.usage;
-      if (!usage) continue;
-      totals.inputTokens += usage.inputTokens ?? 0;
-      totals.outputTokens += usage.outputTokens ?? 0;
-      totals.cacheReadTokens += usage.cacheReadTokens ?? 0;
-      totals.cacheWriteTokens += usage.cacheWriteTokens ?? 0;
-      totals.totalTokens += usage.totalTokens ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0));
-    }
-  } catch (fault) {
-    reportFault('experts/planning.sessionUsage:1048', fault);
-    if (throwOnError) throw fault;
-    // surface unavailable
-  }
-  if (totals.totalTokens === 0) totals.totalTokens = totals.inputTokens + totals.outputTokens;
-  return totals;
+  const outcome = await sessionOutcome(ctx, sessionId, { throwOnError });
+  return outcome.usage;
 }
 
 function mergeAdvisorOutputs(project, outputs) {
@@ -1263,6 +1439,6 @@ export {
   runningAtRiskNodes, resourceFacts, branchPrompt, leadPromptParts, boundedText,
   leadDecisionMap, STRUCTURAL_REJECTION_CODES, candidateDecisionRows, decisionSummary,
   leadStallReason, mostRecentLeadFeedback, buildLeadTrace, chiefPrompt, advisorPrompt,
-  schedulerPrompt, sessionFailure, sessionUsage, mergeAdvisorOutputs, blocksText, runId,
-  cycleId,
+  schedulerPrompt, extractLiveSessionEvents, sessionOutcome, sessionFailure, sessionUsage,
+  mergeAdvisorOutputs, blocksText, runId, cycleId,
   };
