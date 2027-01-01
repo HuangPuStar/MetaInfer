@@ -1294,4 +1294,82 @@ test('Arch-4 improvements: suppress routine conflict/low_confidence Chief escala
   // Explicit auto.stop / revocation MUST immediately reject running-node GPU jobs
   revokeAutoGeneration('p-paused-mc', gen);
   assert.equal(isAutoGenerationAliveForRunningNode(pausedMaxCyclesProj, gen, now), false);
+
+  // 5) Two-tier late convergence (10%..25% exploit focus vs <=10% final wrap-up vs <2m deadline imminent)
+  //    and autonomy dead-tail guard (<2m remaining must not spawn doomed recovery nodes).
+  const optProj = {
+    id: 'p-conv-2tier', mode: 'auto',
+    autoState: { strategy: 'autonomous', autonomy: { goal: 'speedup', goalPolicy: 'optimize' } },
+    config: { resourcePools: { gpu: 2 }, maxRunningNodes: 4, gpuMode: 'on_demand', advisor: { timeoutSeconds: 90 } },
+  };
+  const exploitLateLead = leadPromptParts(
+    optProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: { maxWallClockMs: 240 * 60_000, remainingWallMs: 45 * 60_000, remainingRatio: 0.188, remainingMinutes: 45 } },
+  ).text;
+  assert.match(exploitLateLead, /LATE-PHASE CONVERGENCE WINDOW/);
+  assert.match(exploitLateLead, /DO NOT freeze into delivery-only sign-off yet/);
+
+  const finalWrapLead = leadPromptParts(
+    optProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: { maxWallClockMs: 240 * 60_000, remainingWallMs: 12 * 60_000, remainingRatio: 0.05, remainingMinutes: 12 } },
+  ).text;
+  assert.match(finalWrapLead, /FINAL WRAP-UP/);
+
+  const imminentLead = leadPromptParts(
+    optProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: { maxWallClockMs: 25 * 60_000, remainingWallMs: 45_000, remainingRatio: 0.03, remainingMinutes: 1 } },
+  ).text;
+  assert.match(imminentLead, /DEADLINE IMMINENT/);
+
+  const { createAutonomyDriver } = await import('../host/autonomy.js');
+  let reviewCalls = 0;
+  let pausedReason = null;
+  const driver = createAutonomyDriver({
+    store,
+    orchestrator: {
+      autonomousReview: async () => { reviewCalls += 1; return { action: 'alternative', sourceId: 'n-0001', title: 'x', prompt: 'run something long' }; },
+      createRecoveryNode: async () => { throw new Error('must not create doomed node when <2m left'); },
+    },
+    saveEvent: async () => {},
+    pause: async (_pid, code) => { pausedReason = code; },
+    ensureBudget: async () => false,
+    handleProviderBackoff: async () => false,
+    wallBudgetOf: () => ({ configured: true, maxWallClockMs: 25 * 60_000, remainingWallMs: 9_000, remainingRatio: 0.006 }),
+  });
+  const pidDeadTail = 'p-dead-tail-guard';
+  await store.saveProject({
+    id: pidDeadTail, name: pidDeadTail, brief: 'opt', mode: 'auto', revision: 1,
+    repo: { path: '/tmp/repo', worktreeRoot: '/tmp/wt', baseCommit: '0'.repeat(40) },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    config: normalizeConfig({ executionMode: 'local', auto: { maxWallClockMs: 25 * 60_000, maxCycles: 20 } }),
+    autoState: {
+      status: 'running', strategy: 'autonomous', startedAt: now - 24 * 60_000,
+      bootId, cycles: 2, windowWallTracked: true, windowActiveWallMs: 24 * 60_000,
+      autonomy: { goal: 'opt', goalPolicy: 'optimize', maxRecoveries: 6, recoveries: 0, goalReached: true },
+    },
+  });
+  await store.saveNode(pidDeadTail, {
+    id: 'n-0001', projectId: pidDeadTail, rev: 1, status: 'completed', title: 'root', prompt: 'root',
+    git: { baseCommit: '0'.repeat(40), headCommit: '1'.repeat(40) },
+    report: { success: true, summary: 'ok' }, timestamps: { createdAt: now - 120_000, completedAt: now - 20_000 },
+  });
+  await store.saveNode(pidDeadTail, {
+    id: 'n-0002', projectId: pidDeadTail, rev: 1, parentId: 'n-0001', status: 'completed', title: 'failed child', prompt: 'try',
+    git: { baseCommit: '1'.repeat(40), headCommit: '2'.repeat(40) },
+    report: { success: false, summary: 'did not beat baseline' }, timestamps: { createdAt: now - 19_000, completedAt: now - 5_000 },
+  });
+  const stDeadTail = {
+    status: 'running', startedAt: now - 24 * 60_000,
+    autonomy: { goal: 'opt', goalPolicy: 'optimize', maxRecoveries: 6, recoveries: 0, goalReached: true, retryAt: 0 },
+  };
+  const handled = await driver.intervene(pidDeadTail, stDeadTail, () => true, 'failed', 'sibling failed');
+  assert.equal(handled, true);
+  assert.equal(reviewCalls, 0, 'must not call autonomousReview or spawn doomed node when <2m wall clock remains');
+  assert.equal(pausedReason, 'goalReached');
 });

@@ -17,6 +17,16 @@ const MAX_HISTORICAL_MARKERS = 128;
 const MAX_LATE_WATCH_IDS = 128;
 const MAX_GOAL_CHECKS_PER_TICK = 4;
 const OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE = 0.08;
+const MIN_NEW_NODE_WALL_MS = 2 * 60_000;
+const MIN_NEW_NODE_BUDGET_FLOOR_MS = 10 * 60_000;
+
+function hasInsufficientWallForNewNode(wallBudget) {
+  if (!wallBudget || wallBudget.configured !== true) return false;
+  const maxMs = Number(wallBudget.maxWallClockMs ?? 0);
+  const remMs = Number(wallBudget.remainingWallMs ?? 0);
+  if (!(maxMs >= MIN_NEW_NODE_BUDGET_FLOOR_MS)) return false;
+  return remMs < MIN_NEW_NODE_WALL_MS;
+}
 const invalid = (message) => { throw new LabError('bad_request', message, 400); };
 export const nodeGoalMarker = (n) => JSON.stringify([n.id, n.currentAttempt ?? 0, n.status, n.git?.headCommit ?? null]);
 const marker = nodeGoalMarker;
@@ -420,6 +430,10 @@ export function createAutonomyDriver({
       && !optimizeCanKeepExploring) {
       return stop('goalReached', policy.lastAction || '目标已达成，当前无更多可探索的优化方案。');
     }
+    if (!goalCheck && hasInsufficientWallForNewNode(wallBudget)) {
+      const code = policy.goalReached ? 'goalReached' : 'maxWallClock';
+      return stop(code, '剩余墙钟时间不足 2 分钟，不再新开恢复节点，保留当前最优成果收尾。');
+    }
     if (!goalCheck && policy.recoveries >= policy.maxRecoveries) {
       return stop('recoveryExhausted', '本轮自主恢复次数已用完，已保留实验记录。');
     }
@@ -638,6 +652,17 @@ export function createAutonomyDriver({
       return { handled: false, continueBatch: true };
     }
     if (capacityFull(fresh, latestNodes)) return stop('maxNodes', '项目已达到节点容量上限。');
+    const postReviewWall = typeof wallBudgetOf === 'function' ? wallBudgetOf(fresh, state) : wallBudget;
+    if (hasInsufficientWallForNewNode(postReviewWall)) {
+      if (goalCheck) {
+        markChecked(policy, live);
+        policy.lastAction = explanation;
+        await write('auto/goal_check', { ...record, skippedRecoveryNearDeadline: true });
+        return { handled: false, continueBatch: true };
+      }
+      const code = policy.goalReached ? 'goalReached' : 'maxWallClock';
+      return stop(code, '剩余墙钟时间不足 2 分钟，跳过新开恢复节点，保留当前最优成果。');
+    }
     // Reserve before the kernel write. Generation + attempt is the idempotency
     // key, so a crash cannot mint a second node or refund a spent recovery.
     policy.recoveries = attempt;

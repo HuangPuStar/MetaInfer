@@ -666,6 +666,18 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
     && Number.isFinite(Number(wallBudget.remainingRatio))
     && Number(wallBudget.remainingRatio) <= 0.25,
   );
+  const deadlineImminent = Boolean(
+    wallBudget
+    && Number(wallBudget.maxWallClockMs ?? 0) >= 10 * 60_000
+    && Number(wallBudget.remainingWallMs ?? Infinity) < 2 * 60_000,
+  );
+  const finalWrapUp = Boolean(
+    optimizeMode
+    && (
+      project?.autoState?.autonomy?.watchdogGuidance?.wrapUp === true
+      || (wallBudget && Number.isFinite(Number(wallBudget.remainingRatio)) && Number(wallBudget.remainingRatio) <= 0.10)
+    ),
+  );
   const earlyExploreWindow = Boolean(
     optimizeMode
     && (!wallBudget || !Number.isFinite(Number(wallBudget.remainingRatio)) || Number(wallBudget.remainingRatio) > 0.40),
@@ -701,8 +713,14 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
     ...(optimizeMode ? [
       'No premature algorithmic-family lock-out: treat do-not-retry entries as banning the same already-tested variant/parameters, NOT as permanently forbidding a redesigned high-ceiling algorithmic family (e.g., Winograd, MMAC/MFMA, persistent kernel) whose earlier prototype was untuned or truncated; when proposing a redesigned family, cite the prior nodeId and the specific architectural bottleneck being removed.',
     ] : []),
-    ...(lateConvergence ? [
-      `LATE-PHASE CONVERGENCE WINDOW (${wallBudget.remainingMinutes} min / ${Math.round(wallBudget.remainingRatio * 100)}% wall budget left): STOP opening speculative rewrites or unrequested merge branches. Propose at most 1–2 focused high-confidence refinements or full-matrix numerical-generalization & steady-state hardening checks directly on incumbentBest (or return proposals: [] if incumbentBest is already near hardware roofline and clean). Never let speculative late branches overwrite a stronger verified incumbent delivery.`,
+    ...(deadlineImminent ? [
+      `DEADLINE IMMINENT (< 2 min wall budget remaining): DO NOT start a new experiment node that cannot compile and benchmark before deadline. Return proposals: [] so the run settles cleanly on the verified incumbent.`,
+    ] : []),
+    ...(lateConvergence && !deadlineImminent && !finalWrapUp ? [
+      `LATE-PHASE CONVERGENCE WINDOW (${wallBudget.remainingMinutes} min / ${Math.round(wallBudget.remainingRatio * 100)}% wall budget left): STOP opening speculative scratch rewrites or unrequested merge branches, but DO NOT freeze into delivery-only sign-off yet while >10% budget remains. Concentrate 1–2 focused deep optimization tracks directly on incumbentBest's winning algorithmic family (tiling, fusion, occupancy/register/LDS tuning, vectorization, MMAC/Winograd refinement) to push speedup higher, and deliver only verified strict improvements.`,
+    ] : []),
+    ...(finalWrapUp && !deadlineImminent ? [
+      `LATE-PHASE CONVERGENCE WINDOW / FINAL WRAP-UP (${wallBudget ? `${wallBudget.remainingMinutes} min / ${Math.round(wallBudget.remainingRatio * 100)}%` : 'wrap-up active'}): STOP opening new exploratory optimizations. Propose at most 1 focused cold-build verification / numerical-generalization & steady-state hardening sign-off on incumbentBest if not already verified, or return proposals: [] if incumbentBest is already verified and delivered. Never overwrite a stronger verified incumbent delivery.`,
     ] : []),
     ...(supportsOnDemandGpu(project?.config) && !lateConvergence ? [
       'Parallel exploration in on_demand GPU mode: experiment nodes hold 0 GPUs while coding/thinking and borrow GPUs transiently via gpu_job_run. When free worker slots (maxRunningNodes - running) >= 2 and independent hypotheses exist, propose multiple parallel branches (preferring 2 distinct deep tracks over shallow micro-tweaks) instead of serializing on pools.gpu=1.',
