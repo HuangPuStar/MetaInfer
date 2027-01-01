@@ -1132,12 +1132,22 @@ test('WDOG-7 (P1-04): real DSH event.data.source.rpcId, strict turn/end classifi
     await h.wdMgr.tick(tPause + 5_000);
     assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.enabled, true, 'unsettled owner cleanup must keep watchdog enabled');
 
-    // Once cleanly settled and Watchdog already completed its turn without auto_resume -> closes cleanly!
+    // Once cleanly settled, Host wakes Watchdog ONE post-drain turn so it can inspect
+    // the finished node instead of closing on the stale pre-drain turn!
     await h.store.saveNode('p-wd-planned-guard', {
       ...h.store.getNode('p-wd-planned-guard', 'n-plan-1'),
       cleanup: { verifiedClean: true },
     });
+    const msgsBeforePostDrain = h.messages.length;
     await h.wdMgr.tick(tPause + 6_000);
+    assert.equal(h.messages.length, msgsBeforePostDrain + 1, 'must wake Watchdog once after in-flight work drains');
+    assert.match(h.messages.at(-1).content[0].text, /此前在跑\/待执行的节点已全部结清/);
+    assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.enabled, true, 'must wait for post-drain turn before closing');
+    assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-planned-guard'), h.store.listNodes('p-wd-planned-guard')), false);
+
+    // After Watchdog completes the post-drain inspection turn cleanly without calling auto_resume -> closes cleanly!
+    h.events.push({ type: 'turn/end', time: tPause + 8_000, data: { reason: { kind: 'completed' } } });
+    await h.wdMgr.tick(tPause + 9_000);
     assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.enabled, false);
     assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.lastStopReason, 'paused_concluded');
     assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-planned-guard'), h.store.listNodes('p-wd-planned-guard')), true);

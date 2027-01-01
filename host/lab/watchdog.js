@@ -890,7 +890,7 @@ export function createWatchdogManager({
       `2. 休眠期间由 MetaInfer Host 零 token 盯盘：一旦发生暂停、待审批/高风险复核/争议、连续失败/启动卡死、节点卡住或进入收尾窗口，Host 会第一时间唤醒你；一切健康正常时每隔 ${checkIntervalMinutes} 分钟起做低频定时巡检。`,
       '3. 禁止在本对话的 bash/shell 中直接启动占 GPU/显存的训练或评测进程（不得与 MetaInfer 节点抢卡）；禁止用 bash/shell 搜查、阅读或逆向 MetaInfer/DSH 宿主源码或项目仓库之外的目录，优先仅通过 metainfer_lab 工具决策，单轮工具调用保持精简（通常 <= 6 次）以防上下文暴涨。',
       reason === 'paused'
-        ? '4. 项目已暂停，你必须做出明确动作：若仍有明显优化空间且时间充足，请先定位根因/调整策略并调用 auto_resume 恢复；若已收敛或无继续价值，请确认最终交付后调用 auto_stop 结束运行，切勿在暂停态直接休眠空转。'
+        ? '4. 项目已暂停，你必须做出明确动作：若仍有明显优化空间且剩余墙钟充足，请先定位根因/调整策略并调用 auto_resume 恢复（注：maxCycles / idleLimit / noProgress 属于单窗口检查点而非硬性总预算上限，剩余墙钟充足时调用 auto_resume 开启新窗口是合规且推荐的）；若已收敛或总时间将尽，请确认最终交付后调用 auto_stop 结束运行，切勿在暂停态直接休眠空转。'
         : '4. 遇到暂停/待审批/连续失败时，务必先查日志/节点报告/代码定位根因再给出针对性修复方案，不要盲目原样重试；只有确认为外部不可自愈硬故障时才停机向人类汇报。',
       '5. 进入收尾窗口（或临近截止）时，立即通过 metainfer_lab({ action: "watchdog_guidance", projectId, wrapUp: true, guidance: "..." }) 通知 MetaInfer 规划层进入收尾收敛，同时用 message_node 提醒在跑节点收尾提交并推进 deliver_to_main 交付最优成果。',
     ].join('\n');
@@ -1246,6 +1246,7 @@ export function createWatchdogManager({
         markIssueNotified(evt.projectId, key);
         healthyScheduledStreak.set(evt.projectId, 0);
         if (TERMINAL_PAUSE_REASONS.has(pauseReason)) {
+          const hadUnsettledWork = hasUnsettledWatchdogWork(project, store.listNodes(evt.projectId), now);
           notifiedTerminalPause.set(evt.projectId, {
             key,
             at: Math.max(now, sentRes.sentAt),
@@ -1258,6 +1259,9 @@ export function createWatchdogManager({
             lastPauseAt,
             retries: 0,
             exhausted: false,
+            hadUnsettledWork,
+            deferredForUnsettled: false,
+            postDrainCount: 0,
           });
         }
       }
@@ -1343,10 +1347,46 @@ export function createWatchdogManager({
           }
           const allNodes = store.listNodes(project.id);
           const unsettledWork = hasUnsettledWatchdogWork(project, allNodes, now);
+          if (unsettledWork) {
+            prevPause.deferredForUnsettled = true;
+          }
           const outcome = inspectPauseTurnOutcome(liveAgent, prevPause);
           if (outcome === 'completed') {
             if (!unsettledWork) {
-              // Watchdog cleanly completed its pause-inspection turn without calling
+              // If Watchdog's completed pause turn happened WHILE running/planned/unsettled
+              // work was still in flight, Watchdog has not yet inspected the newly settled
+              // results. Wake Watchdog once after drain so it can inspect the finished work
+              // and decide `auto_resume` / `deliver_to_main` / conclusion instead of closing
+              // on a stale pre-drain turn!
+              if ((prevPause.hadUnsettledWork || prevPause.deferredForUnsettled) && (prevPause.postDrainCount ?? 0) < 3) {
+                const nextPostDrain = (prevPause.postDrainCount ?? 0) + 1;
+                const postDrainRes = await nudgeIfIdle(project.id, {
+                  reason: 'paused',
+                  detail: `此前在跑/待执行的节点已全部结清，项目仍处于暂停状态（原因=${autoStatus.pauseReason}）。请核查最新完成的节点结果：若仍有优化空间且总墙钟充足，请调用 auto_resume 开启新窗口继续推进；若已收敛或时间将尽，请确认最终交付后结束。`,
+                  urgentKey: `${pausedKey}:post-drain:${nextPostDrain}`,
+                  now,
+                }).catch((fault) => {
+                  reportFault('lab/watchdog.pausePostDrain', fault);
+                  return { sent: false };
+                });
+                if (postDrainRes.sent) {
+                  notifiedTerminalPause.set(project.id, {
+                    ...prevPause,
+                    at: now,
+                    beforeSeq: postDrainRes.beforeSeq,
+                    postSeq: postDrainRes.postSeq,
+                    beforeLastEventTime: postDrainRes.beforeLastEventTime,
+                    rpcId: postDrainRes.rpcId,
+                    retries: 0,
+                    exhausted: false,
+                    hadUnsettledWork: false,
+                    deferredForUnsettled: false,
+                    postDrainCount: nextPostDrain,
+                  });
+                }
+                continue;
+              }
+              // Watchdog cleanly completed its settled pause-inspection turn without calling
               // auto_resume and zero running/planned/pending/unsettled work remains.
               // Re-verify generation, pauseReason, lastPauseAt, and unsettled work
               // inside the project lock before concluding supervision.
@@ -1422,6 +1462,7 @@ export function createWatchdogManager({
           markIssueNotified(project.id, urgentIssue.key);
           healthyScheduledStreak.set(project.id, 0);
           if (urgentIssue.reason === 'paused' && TERMINAL_PAUSE_REASONS.has(autoStatus.pauseReason)) {
+            const hadUnsettledWork = hasUnsettledWatchdogWork(project, store.listNodes(project.id), now);
             notifiedTerminalPause.set(project.id, {
               key: urgentIssue.key,
               at: now,
@@ -1434,6 +1475,9 @@ export function createWatchdogManager({
               lastPauseAt: autoStatus.lastPauseAt ?? 0,
               retries: 0,
               exhausted: false,
+              hadUnsettledWork,
+              deferredForUnsettled: false,
+              postDrainCount: 0,
             });
           }
         }
@@ -1468,6 +1512,7 @@ export function createWatchdogManager({
           if (reason === 'paused' && TERMINAL_PAUSE_REASONS.has(autoStatus.pauseReason)) {
             const pausedKey = pauseNotificationKey(autoStatus, project.autoState?.startedAt ?? null);
             const existingPause = notifiedTerminalPause.get(project.id);
+            const hadUnsettledWork = hasUnsettledWatchdogWork(project, store.listNodes(project.id), now);
             notifiedTerminalPause.set(project.id, {
               key: pausedKey,
               at: now,
@@ -1480,6 +1525,9 @@ export function createWatchdogManager({
               lastPauseAt: autoStatus.lastPauseAt ?? 0,
               retries: existingPause && existingPause.key === pausedKey ? existingPause.retries : 0,
               exhausted: false,
+              hadUnsettledWork,
+              deferredForUnsettled: false,
+              postDrainCount: existingPause && existingPause.key === pausedKey ? (existingPause.postDrainCount ?? 0) : 0,
             });
           }
           if (reason === 'scheduled' && healthyRunning) {

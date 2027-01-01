@@ -1068,18 +1068,24 @@ test('P0/P1 improvements: 260-step worker cap, lab-intake tool lockdown + verbat
   fakeAgent.session.eventAt = () => ({ type: 'turn/end', time: tPause + 8_000 });
   await wdMgr.tick(tPause + 10_000);
   assert.equal(store.getProject(wdProjectId).watchdog.enabled, true, 'running node must prevent premature paused_concluded');
-  // Once n-run completes and Watchdog is idle after concluding its turn without auto_resume, Host stops Watchdog!
+  // Once n-run completes, Host gives Watchdog one post-drain wakeup to inspect the finished result;
+  // after Watchdog concludes THAT settled turn without auto_resume, Host stops Watchdog cleanly!
   await store.saveNode(wdProjectId, {
     ...store.getNode(wdProjectId, 'n-run'),
     status: 'completed',
     timestamps: { createdAt: now - 60_000, startedAt: now - 60_000, completedAt: tPause + 12_000 },
   });
   await wdMgr.tick(tPause + 15_000);
+  assert.equal(wdMessages.length, 5, 'post-drain wakeup must let Watchdog inspect newly completed node');
+  assert.equal(store.getProject(wdProjectId).watchdog.enabled, true, 'must not close before post-drain turn finishes');
+  fakeAgent.session.seq = 5;
+  fakeAgent.session.eventAt = () => ({ type: 'turn/end', time: tPause + 18_000, data: { reason: { kind: 'completed' } } });
+  await wdMgr.tick(tPause + 20_000);
   assert.equal(store.getProject(wdProjectId).watchdog.enabled, false, 'terminal pause concluded without auto_resume must disable watchdog instead of zombie-polling');
   assert.equal(store.getProject(wdProjectId).watchdog.lastStopReason, 'paused_concluded');
   // Further ticks do not send any more watchdog prompts
   await wdMgr.tick(tPause + 20 * 60_000);
-  assert.equal(wdMessages.length, 4);
+  assert.equal(wdMessages.length, 5);
 
   // 8) Round-robin local GPU selection balances sequential single-GPU jobs per project (isolated across projects)
   const { createGpuJobLeaseManager } = await import('../host/runtime/gpu-job-lease.js');
