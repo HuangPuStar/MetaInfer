@@ -234,6 +234,11 @@ function hasInteractiveWatchdogActivity(agent, lastHostPromptAt) {
     const ts = Number(last?.time ?? 0);
     if (!Number.isFinite(ts) || ts <= lastHostPromptAt) return false;
     if (last?.type === 'user/message') {
+      const sourceKind = String(last?.data?.source?.kind ?? last?.data?.message?.source?.kind ?? '');
+      // Real DSH 0.2.2-rc.5 injects system `user/message` events (`agent-instructions`,
+      // `runtime-context`, `time-context`) without rpcId; only genuine user messages
+      // (non-`wd-*`) represent interactive human chat.
+      if (sourceKind && sourceKind !== 'user') return false;
       const rpcId = extractUserMessageRpcId(last);
       return !rpcId.startsWith('wd-');
     }
@@ -262,7 +267,7 @@ export function inspectPauseTurnOutcome(agent, prevPause) {
     if (!Number.isFinite(seqLen) || seqLen <= 0 || typeof session.eventAt !== 'function') return 'pending';
     const beforeSeq = Number.isFinite(Number(prevPause.beforeSeq)) ? Math.max(0, Math.trunc(Number(prevPause.beforeSeq))) : 0;
     const postSeq = Number.isFinite(Number(prevPause.postSeq)) ? Math.max(beforeSeq, Math.trunc(Number(prevPause.postSeq))) : beforeSeq;
-    const scanStart = Math.max(0, Math.min(beforeSeq, seqLen - 1), seqLen - 512);
+    const scanStart = Math.max(0, Math.min(beforeSeq, seqLen - 1), seqLen - 4096);
     const events = [];
     for (let i = scanStart; i < seqLen; i += 1) {
       const ev = session.eventAt(i);

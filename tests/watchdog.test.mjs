@@ -905,6 +905,8 @@ test('WDOG-7 (P1-04): real DSH event.data.source.rpcId, strict turn/end classifi
   assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'stream reset' } } } }), 'failed');
   assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'aborted' } } }), 'failed');
   assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'blocked' } } }), 'failed');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } }), 'failed');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'interrupted' } } }), 'failed');
   assert.equal(classifyTurnEnd({ type: 'turn/end', data: { error: 'boom' } }), 'failed');
   assert.equal(classifyTurnEnd({ type: 'user/message', data: { source: { rpcId: 'wd-1' } } }), null);
 
@@ -1026,7 +1028,10 @@ test('WDOG-7 (P1-04): real DSH event.data.source.rpcId, strict turn/end classifi
     assert.equal(h.messages.length, 2, 'initial pause wakeup sent');
     assert.equal(h.events.at(-1).data.source.rpcId.startsWith('wd-'), true);
 
-    // Immediate tick while idle with ONLY the real-format wd-* user/message in session.
+    // Immediate tick while idle with ONLY the real-format wd-* user/message + DSH runtime/time-context injections in session.
+    h.events.push({ type: 'user/message', time: tPause + 1_000, data: { source: { kind: 'agent-instructions' } } });
+    h.events.push({ type: 'user/message', time: tPause + 1_100, data: { source: { kind: 'runtime-context' } } });
+    h.events.push({ type: 'user/message', time: tPause + 1_200, data: { source: { kind: 'time-context' } } });
     await h.wdMgr.tick(tPause + 5_000);
     assert.equal(h.store.getProject('p-wd-only-wakeup').watchdog.enabled, true);
     assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-only-wakeup'), []), false);
