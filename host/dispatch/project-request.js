@@ -111,6 +111,35 @@ export function isAutoGenerationCurrent(project, generation, now = Date.now()) {
   return true;
 }
 
+/**
+ * Already-running worker nodes may still execute on-demand `gpu_job_run` calls
+ * while auto planning is `paused` (e.g. `pauseReason: 'maxCycles'`, `maxNodes`,
+ * `idle_limit`), provided the auto generation was not explicitly stopped/revoked,
+ * still belongs to this live process, and has not exceeded its spend or wall-clock
+ * budget. New planned nodes still use the stricter `isAutoGenerationCurrent`.
+ */
+export function isAutoGenerationAliveForRunningNode(project, generation, now = Date.now()) {
+  if (generation == null) return true;
+  if (project?.id && isAutoGenerationRevoked(project.id, generation)) return false;
+  if (project?.mode !== 'auto') return false;
+  const autoState = project.autoState;
+  if (!autoState || autoState.status === 'off') return false;
+  if ((autoState.startedAt ?? 0) !== generation) return false;
+  if (autoState.bootId && !liveAutoBootIds.has(autoState.bootId)) return false;
+  if (autoState.strategy === 'autonomous'
+    && autoState.autonomy?.goalReached === true
+    && autoState.autonomy?.goalPolicy === 'stop') {
+    return false;
+  }
+  if (isAutoSpendBudgetExhausted(project)) return false;
+  const autoCfg = project.config?.auto ?? {};
+  const maxWindow = Number(autoCfg.maxWallClockMs);
+  if (Number.isFinite(maxWindow) && maxWindow > 0 && currentAutoWindowWallMs(autoState, now) >= maxWindow) return false;
+  const maxTotal = Number(autoCfg.maxTotalWallClockMs);
+  if (Number.isFinite(maxTotal) && maxTotal > 0 && currentAutoActiveWallMs(autoState, now) >= maxTotal) return false;
+  return true;
+}
+
 /** An autonomous decision must belong to a live, funded planning window.
  * Unlike a queued worker, it may never start in waiting or capped-drain mode. */
 export function isAutonomousRunCurrent(project, generation, now = Date.now()) {

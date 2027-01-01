@@ -10,8 +10,11 @@ import { createLivelockDetector, DEFAULT_LIVELOCK_WINDOW_MS } from './activity.j
 /** Default lightweight livelock window (15 min) for manual and standard auto projects. */
 export const DEFAULT_NON_AUTONOMOUS_LIVELOCK_WINDOW_MS = 15 * 60_000;
 
-/** Default per-attempt step limit for experiment/merge workers (0 disables). */
-export const DEFAULT_MAX_WORKER_STEPS = 120;
+/** Default per-attempt step limit for experiment/merge workers (0 disables).
+ * 260 steps gives deep kernel/algorithmic workers enough continuous context
+ * depth (~208-step soft warning, 260 hard stop) to match single-agent deep
+ * optimization loops without premature mid-flight termination. */
+export const DEFAULT_MAX_WORKER_STEPS = 260;
 export const MIN_MAX_WORKER_STEPS = 10;
 export const MAX_MAX_WORKER_STEPS = 1000;
 export const WORKER_STEP_SOFT_RATIO = 0.8;

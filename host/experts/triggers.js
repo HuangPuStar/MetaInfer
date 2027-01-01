@@ -14,6 +14,45 @@ import { ESCALATION_REASON_CODES } from '../kernel/intent.js';
 
 export const ESCALATION_TRIGGER_CODES = ESCALATION_REASON_CODES;
 
+export const CANONICAL_ESCALATION_CODE_SET = Object.freeze(new Set(ESCALATION_TRIGGER_CODES));
+
+/**
+ * Routine exploration signals suppressed from waking L2 Chief under autonomous
+ * `goalPolicy === 'optimize'`. Comparing alternative variants (`conflict`),
+ * exploring novel hypotheses (`new_direction`), or trying speculative ideas
+ * (`low_confidence`) is normal optimization search; genuine emergencies
+ * (`branch_death`, `budget_shift`, `ledger_conflict`) still escalate to Chief.
+ */
+export const OPTIMIZE_SUPPRESSED_ESCALATION_CODES = Object.freeze(new Set([
+  'new_direction',
+  'conflict',
+  'low_confidence',
+]));
+
+export const OPTIMIZE_ALLOWED_ESCALATION_CODES = Object.freeze(new Set([
+  'branch_death',
+  'budget_shift',
+  'ledger_conflict',
+]));
+
+/**
+ * Filter escalation reason codes strictly to canonical ESCALATION_TRIGGER_CODES
+ * (dropping free-form status tags an LLM may invent, such as `baseline_verified`),
+ * optionally disallowing `branch_death` and enforcing the autonomous-optimize
+ * emergency allowlist.
+ */
+export function filterEscalationCodes(codes, { autonomousOptimize = false, allowBranchDeath = true } = {}) {
+  if (!Array.isArray(codes)) return [];
+  const out = [];
+  for (const code of codes) {
+    if (typeof code !== 'string' || !CANONICAL_ESCALATION_CODE_SET.has(code)) continue;
+    if (code === 'branch_death' && !allowBranchDeath) continue;
+    if (autonomousOptimize && !OPTIMIZE_ALLOWED_ESCALATION_CODES.has(code)) continue;
+    if (!out.includes(code)) out.push(code);
+  }
+  return out;
+}
+
 // The old name is kept as an export alias because existing callers import it;
 // the values are now the checklist codes, not the implementation's old six.
 export const TRIGGER_CODES = ESCALATION_TRIGGER_CODES;
@@ -92,26 +131,32 @@ export function evaluateEscalationTriggers(input = {}) {
   const now = Number.isFinite(input.now) ? input.now : Date.now();
   const triggers = [];
 
+  const suppressOptimizeNoise = input.suppressNewDirection === true || isAutonomousOptimizeProject(project);
+
   // conflict: same hypothesis, different concrete variant.
-  const variants = new Map();
-  for (const node of nodes) {
-    const hypothesis = hypothesisKey(node);
-    if (!hypothesis) continue;
-    if (!variants.has(hypothesis)) variants.set(hypothesis, new Map());
-    const variant = typeof node.variant === 'string' && node.variant.trim() ? node.variant.trim() : '';
-    if (!variants.get(hypothesis).has(variant)) variants.get(hypothesis).set(variant, []);
-    variants.get(hypothesis).get(variant).push(node.id);
-  }
-  for (const [hypothesis, byVariant] of variants) {
-    if (byVariant.size < 2) continue;
-    const nonEmpty = [...byVariant.keys()].filter(Boolean);
-    if (nonEmpty.length >= 2) {
-      triggers.push({ code: 'conflict', detail: { hypothesis, variants: nonEmpty.slice(0, 10), nodeIds: [...byVariant.values()].flat().slice(0, 20) } });
-      break;
+  // In autonomous optimization, comparing multiple concrete variants of the
+  // same hypothesis is normal search rather than a governance conflict.
+  if (!suppressOptimizeNoise) {
+    const variants = new Map();
+    for (const node of nodes) {
+      const hypothesis = hypothesisKey(node);
+      if (!hypothesis) continue;
+      if (!variants.has(hypothesis)) variants.set(hypothesis, new Map());
+      const variant = typeof node.variant === 'string' && node.variant.trim() ? node.variant.trim() : '';
+      if (!variants.get(hypothesis).has(variant)) variants.get(hypothesis).set(variant, []);
+      variants.get(hypothesis).get(variant).push(node.id);
     }
-  }
-  if (triggers.length === 0 && nodes.some((node) => node?.conflict === true)) {
-    triggers.push({ code: 'conflict', detail: { nodeIds: nodes.filter((node) => node?.conflict === true).map((node) => node.id).slice(0, 20) } });
+    for (const [hypothesis, byVariant] of variants) {
+      if (byVariant.size < 2) continue;
+      const nonEmpty = [...byVariant.keys()].filter(Boolean);
+      if (nonEmpty.length >= 2) {
+        triggers.push({ code: 'conflict', detail: { hypothesis, variants: nonEmpty.slice(0, 10), nodeIds: [...byVariant.values()].flat().slice(0, 20) } });
+        break;
+      }
+    }
+    if (triggers.length === 0 && nodes.some((node) => node?.conflict === true)) {
+      triggers.push({ code: 'conflict', detail: { nodeIds: nodes.filter((node) => node?.conflict === true).map((node) => node.id).slice(0, 20) } });
+    }
   }
 
   // budget_shift: the project is above 80% of any declared budget.
@@ -128,11 +173,7 @@ export function evaluateEscalationTriggers(input = {}) {
   }
 
   // new_direction: a hypothesis not present in the known set.
-  // In autonomous optimization (`goalPolicy === 'optimize'`), exploring new
-  // optimization hypotheses is normal progress rather than an anomaly; waking
-  // lab-chief on every new direction creates severe control-plane friction.
-  const suppressNewDirection = input.suppressNewDirection === true || isAutonomousOptimizeProject(project);
-  if (!suppressNewDirection) {
+  if (!suppressOptimizeNoise) {
     const known = new Set((Array.isArray(input.knownHypotheses) ? input.knownHypotheses : [])
       .filter((value) => typeof value === 'string' && value.trim()).map((value) => value.trim()));
     const newDirection = nodes.find((node) => {
@@ -152,12 +193,14 @@ export function evaluateEscalationTriggers(input = {}) {
   }
 
   // low_confidence: strict `< 0.6`.
-  const low = nodes.filter((node) => {
-    const confidence = confidenceOf(node);
-    return confidence !== null && confidence < 0.6;
-  });
-  if (low.length > 0) {
-    triggers.push({ code: 'low_confidence', detail: { nodeIds: low.map((node) => node.id).slice(0, 20), minConfidence: Math.min(...low.map((node) => confidenceOf(node))), threshold: 0.6 } });
+  if (!suppressOptimizeNoise) {
+    const low = nodes.filter((node) => {
+      const confidence = confidenceOf(node);
+      return confidence !== null && confidence < 0.6;
+    });
+    if (low.length > 0) {
+      triggers.push({ code: 'low_confidence', detail: { nodeIds: low.map((node) => node.id).slice(0, 20), minConfidence: Math.min(...low.map((node) => confidenceOf(node))), threshold: 0.6 } });
+    }
   }
 
   // ledger_conflict: two ledger claims on one target disagree, or the same

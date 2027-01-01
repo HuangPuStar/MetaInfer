@@ -810,3 +810,488 @@ test('runRole captures live session events via session/disposed (0 readSurface c
     assert.equal(run.unsettledReason, 'usage_timeout');
   });
 });
+
+test('P0/P1 improvements: 260-step worker cap, lab-intake tool lockdown + verbatim auto-repair, watchdog backoff & paused conclusion, late convergence, and round-robin GPU selection', async (t) => {
+  // 1) Worker step cap raised to 260 (soft 208, hard 260)
+  const { DEFAULT_MAX_WORKER_STEPS, resolveWorkerStepLimits } = await import('../host/runtime/worker-guards.js');
+  assert.equal(DEFAULT_MAX_WORKER_STEPS, 260);
+  assert.deepEqual(resolveWorkerStepLimits({ config: {} }), { enabled: true, softSteps: 208, hardSteps: 260 });
+
+  // 2) lab-intake tool lockdown via role-tool-policy (blocks bash & non-intake metainfer_lab actions using DSH call.arguments)
+  const { applyControlRoleToolPolicy, CONTROL_ROLE_POLICIES } = await import('../host/experts/role-tool-policy.js');
+  assert.equal(CONTROL_ROLE_POLICIES['lab-intake']?.kind, 'intake_only');
+  let restrictedSpec = null;
+  let guardFn = null;
+  const fakeIntakeAgent = {
+    session: { header: { agentPreset: 'lab-intake' } },
+    ctx: {
+      tools: {
+        get: (name) => name === 'metainfer_lab',
+        restrict: (spec) => { restrictedSpec = spec; },
+        guard: (fn) => { guardFn = fn; },
+      },
+      on: () => () => {},
+    },
+  };
+  assert.equal(applyControlRoleToolPolicy(fakeIntakeAgent), true);
+  assert.deepEqual(restrictedSpec, { allow: ['metainfer_lab'] });
+  assert.ok(typeof guardFn({ name: 'bash', arguments: { command: 'ls' } }) === 'string', 'bash must be blocked in lab-intake');
+  assert.ok(typeof guardFn({ name: 'metainfer_lab', arguments: { action: 'create_project' } }) === 'string', 'non-intake action must be blocked');
+  assert.ok(typeof guardFn({ name: 'metainfer_lab', arguments: '{"action":"delete_project"}' }) === 'string', 'JSON-stringified non-intake action must be blocked');
+  assert.ok(typeof guardFn({ name: 'metainfer_lab', arguments: {} }) === 'string', 'missing action must be blocked');
+  assert.equal(guardFn({ name: 'metainfer_lab', arguments: { action: 'intake_patch', intakeId: 'i1', values: {} } }), undefined);
+  assert.equal(guardFn({ name: 'metainfer_lab', arguments: '{"action":"intake_ready","intakeId":"i1"}' }), undefined);
+
+  // 3) createIntake verbatim auto-repair fixes over-copied Section 1..4 into exact Section 1 slice with 0 rejections
+  const { createIntake } = await import('../host/lab/intake.js');
+  const intake = createIntake({ createProject: async () => ({}), startNode: async () => ({}), chatTextOf: () => '', ctx: {} });
+  const startedIntake = intake.startIntake({
+    schema: {
+      version: 1,
+      fields: [
+        { id: 'name', path: 'name', type: 'text', label: 'Project Name', required: true },
+        { id: 'brief', path: 'brief', type: 'textarea', label: 'Project Brief', help: 'Copy the complete user task message verbatim without summarizing.', required: true },
+        { id: 'initialPrompt', path: 'initialPrompt', type: 'textarea', label: 'Initial Prompt', help: 'Copy Section 1 (from "## 1." up to before "## 2.") verbatim from the user task message without summarizing.', required: true },
+      ],
+    },
+  });
+  const fullTaskMsg = [
+    '# Task Title',
+    '## 1. Goal and HIP Requirements',
+    'Define ModelNew with custom HIP kernel.',
+    '',
+    '## 2. Hardware Rules',
+    'Use only assigned GPU.',
+  ].join('\n');
+  // Multi-turn intake: greeting (turn 1) -> full task (turn 2) -> short confirmation (turn 3)
+  // must resolve brief & initialPrompt to the actual task message, never clobbering with greeting/confirmation.
+  const draftState = intake.readIntake(startedIntake.intakeId);
+  draftState.messages.push({ role: 'user', text: '帮我新建一个项目', at: 1 });
+  draftState.messages.push({ role: 'user', text: fullTaskMsg, at: 2 });
+  draftState.messages.push({ role: 'user', text: '确认，请标记就绪', at: 3 });
+  const patched = intake.patchIntake(startedIntake.intakeId, {
+    name: 'kb_l3_p021',
+    brief: 'summarized brief',
+    initialPrompt: fullTaskMsg, // model accidentally copied Section 1 + Section 2!
+  });
+  assert.deepEqual(patched.rejected, [], 'verbatim auto-repair must not emit rejected entries');
+  assert.equal(patched.values.brief, fullTaskMsg);
+  assert.equal(patched.values.initialPrompt, '## 1. Goal and HIP Requirements\nDefine ModelNew with custom HIP kernel.');
+  assert.deepEqual(patched.autoNormalized?.sort(), ['brief', 'initialPrompt']);
+
+  // 4) Worker prompt rules include shared delivery protection, numerical generalization & steady-state verification
+  const { WORKER_RULES } = await import('../host/prompts.js');
+  assert.match(WORKER_RULES, /Shared delivery protection/);
+  assert.match(WORKER_RULES, /Numerical-generalization & repeated-invocation steady-state gate/);
+  assert.match(WORKER_RULES, /peaked.*scale_up.*scale_down.*negate/s);
+
+  // 5) Lead & Branch prompts enforce anti-anchoring dual-track in early phase, anti-fragmentation,
+  //    untuned-prototype distinction, and late-phase convergence window when <=25% wall left
+  const optProj = {
+    id: 'p-conv', mode: 'auto',
+    autoState: { strategy: 'autonomous', autonomy: { goal: 'speedup', goalPolicy: 'optimize' } },
+    config: { resourcePools: { gpu: 2 }, maxRunningNodes: 4, gpuMode: 'on_demand', advisor: { timeoutSeconds: 90 } },
+  };
+  const { branchPrompt } = await import('../host/experts/planning.js');
+  const brText = branchPrompt(optProj, [], { branchId: 'n-0001' });
+  assert.match(brText, /Prototype vs fundamental refutation/);
+
+  const earlyLead = leadPromptParts(
+    optProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: { remainingRatio: 0.75, remainingMinutes: 180 } },
+  ).text;
+  assert.match(earlyLead, /Multi-GPU anti-anchoring dual-track utilization/);
+  assert.match(earlyLead, /REQUIRED in first 60% budget/);
+  assert.match(earlyLead, /No premature algorithmic-family lock-out/);
+  assert.doesNotMatch(earlyLead, /LATE-PHASE CONVERGENCE WINDOW/);
+
+  const lateLead = leadPromptParts(
+    optProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: { remainingRatio: 0.18, remainingMinutes: 43 } },
+  ).text;
+  assert.match(lateLead, /LATE-PHASE CONVERGENCE WINDOW/);
+  assert.doesNotMatch(lateLead, /Multi-GPU anti-anchoring dual-track utilization/);
+
+  // 6) autoJoinCompleted is disabled by default in autonomous optimize mode; when explicitly
+  //    opted in (`scheduling.autoJoin: true`), still skips speculative joins in late window (<=20% left)
+  const { openStore } = await import('../host/store.js');
+  const { createKernel } = await import('../host/kernel/instance.js');
+  const { memoryDomain, storeContext } = await import('../scripts/lib/memory-domain.mjs');
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  t.after(async () => { kernel.dispose(); await store.close(); });
+  const now = Date.now();
+  await store.saveProject({
+    id: 'p-late-join', name: 'p-late-join', brief: 'opt', mode: 'auto', revision: 1,
+    autoState: {
+      status: 'running', strategy: 'autonomous',
+      startedAt: now - 30 * 60_000, // early window (87.5% left)
+      autonomy: { goal: 'opt', goalPolicy: 'optimize' },
+    },
+    repo: { path: '/tmp/repo', worktreeRoot: '/tmp/wt', baseCommit: '0'.repeat(40) },
+    counters: { nodes: 3, nextNodeSeq: 4, eventSeq: 0 },
+    config: normalizeConfig({ executionMode: 'local', auto: { maxWallClockMs: 240 * 60_000 } }),
+  });
+  for (const [id, commit] of [['n-0002', '2'.repeat(40)], ['n-0003', '3'.repeat(40)]]) {
+    await store.saveNode('p-late-join', {
+      id, projectId: 'p-late-join', rev: 1, parentId: 'n-0001', status: 'completed',
+      title: id, prompt: 'run', git: { baseCommit: '0'.repeat(40), headCommit: commit },
+      report: { success: true, summary: 'ok' }, timestamps: { createdAt: 1, completedAt: 2 },
+    });
+  }
+  kernel.load('p-late-join');
+  let mergeCreates = 0;
+  const svc = createLabService({
+    ctx: { agents: {}, agentPresets: {}, sessionQuery: {} },
+    store, kernel, git: {},
+    orchestrator: { createMergeNode: async () => { mergeCreates += 1; return { id: 'm-1' }; } },
+  });
+  const defaultOptJoinRes = await svc.autoJoinCompleted('p-late-join');
+  assert.equal(defaultOptJoinRes.skipped, 'optimize_auto_join_disabled', 'mechanical autoJoin must be disabled by default in autonomous optimize mode');
+  assert.equal(mergeCreates, 0);
+
+  // Explicit opt-in (`scheduling.autoJoin: true`) in late window still enforces late_convergence_window
+  const pLate = store.getProject('p-late-join');
+  await store.saveProject({
+    ...pLate,
+    autoState: { ...pLate.autoState, startedAt: now - 210 * 60_000 },
+    config: normalizeConfig({ executionMode: 'local', auto: { maxWallClockMs: 240 * 60_000 }, scheduling: { autoJoin: true } }),
+  });
+  const lateJoinRes = await svc.autoJoinCompleted('p-late-join');
+  assert.equal(lateJoinRes.skipped, 'late_convergence_window');
+  assert.equal(mergeCreates, 0);
+
+  // Active-window wall budget must exclude paused/quota-backoff downtime (same as auto.js)
+  const { windowWallBudgetOf } = await import('../host/experts/planning.js');
+  const pausedThenResumed = {
+    config: { auto: { maxWallClockMs: 240 * 60_000 } },
+    autoState: {
+      status: 'running',
+      startedAt: now - 220 * 60_000, // 220m ago on wall clock, but 160m were paused!
+      windowWallTracked: true,
+      windowActiveWallMs: 50 * 60_000,
+      segmentStartedAt: now - 10 * 60_000,
+    },
+  };
+  const activeBudget = windowWallBudgetOf(pausedThenResumed, now);
+  assert.equal(activeBudget.remainingMinutes, 180, 'paused downtime must not be counted against active wall budget');
+  assert.equal(activeBudget.remainingRatio, 0.75);
+
+  // 7) Watchdog adaptive healthy backoff (10m -> 20m -> 30m) + terminal paused conclusion (no zombie polling!)
+  const { createWatchdogManager } = await import('../host/lab/watchdog.js');
+  const wdProjectId = 'p-wd-opt';
+  await store.saveProject({
+    id: wdProjectId, name: 'WD Opt', brief: 'opt', mode: 'auto', revision: 1,
+    repo: { path: '/tmp/repo', worktreeRoot: '/tmp/wt', baseCommit: '0'.repeat(40) },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 5 },
+    config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 2 }, auto: { maxWallClockMs: 240 * 60_000 } }),
+  });
+  await store.saveNode(wdProjectId, {
+    id: 'n-run', projectId: wdProjectId, rev: 1, status: 'running', title: 'active', prompt: 'opt',
+    git: { baseCommit: '0'.repeat(40) }, timestamps: { createdAt: now - 60_000, startedAt: now - 60_000 },
+  });
+  kernel.load(wdProjectId);
+  let autoStateView = { status: 'running', strategy: 'autonomous', startedAt: now, pauseReason: null, lastPauseAt: null, autonomy: { goal: 'opt', goalPolicy: 'optimize', bestNodeId: null } };
+  const wdMessages = [];
+  let createdWdSid = null;
+  const fakeAgent = {
+    id: 'wd-sess-1', status: 'idle', inbox: { nextTurn: [], nextStep: [] },
+    session: { id: 'wd-sess-1', seq: 0, eventAt: () => null },
+    model: { select() {} },
+    followup(msg) { wdMessages.push(msg); },
+  };
+  const wdCtx = {
+    agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-flash', reasoningEffort: 'max' }) },
+    agentPresets: { async mount() {} },
+    agents: {
+      get: (id) => (id && id === createdWdSid ? fakeAgent : null),
+      create: async ({ sessionId }) => {
+        createdWdSid = sessionId;
+        fakeAgent.id = sessionId;
+        fakeAgent.session.id = sessionId;
+        return { agent: fakeAgent };
+      },
+      resume: async ({ resumeSessionId }) => {
+        createdWdSid = resumeSessionId;
+        return { agent: fakeAgent };
+      },
+    },
+  };
+  const wdMgr = createWatchdogManager({
+    ctx: wdCtx, store, kernel,
+    auto: { statusOf: () => autoStateView, wallBudgetStatus: () => ({ configured: true, maxWallClockMs: 240 * 60_000, elapsedWallMs: 30 * 60_000, remainingWallMs: 210 * 60_000, remainingRatio: 0.875 }) },
+    requireProject: (pid) => store.getProject(pid),
+    commitProjectFields: async (pid, fields) => {
+      const p = store.getProject(pid);
+      await store.saveProject({ ...p, ...fields });
+    },
+    observerSnapshot: () => ({ stalled: [], starving: [] }),
+    waitForEvents: async () => ({ events: [], next: 5, cursor: 5, timedOut: true }),
+    tickIntervalMs: 0,
+  });
+  t.after(() => wdMgr.dispose());
+  await wdMgr.startWatchdog(wdProjectId, { enabled: true, wrapUpMinutes: 5 });
+  const tStart = Date.now();
+  // First scheduled check at +10m01s fires and embeds inline snapshot with no-tool hint
+  await wdMgr.tick(tStart + 10 * 60_000 + 1_000);
+  assert.equal(wdMessages.length, 2);
+  assert.match(wdMessages[1].content[0].text, /请勿调用 watchdog_wait/);
+  // Simulate Watchdog's own assistant reply 3s later — must NOT reset backoff!
+  fakeAgent.session.seq = 2;
+  fakeAgent.session.eventAt = () => ({ type: 'assistant/message', time: tStart + 10 * 60_000 + 4_000 });
+  // +20m (only 10m after 1st check): backed off to 20m interval, so MUST stay silent!
+  await wdMgr.tick(tStart + 20 * 60_000 + 5_000);
+  assert.equal(wdMessages.length, 2, 'healthy routine watchdog check must back off to 20m');
+  // +30m05s (20m after 1st check): fires 2nd scheduled check!
+  await wdMgr.tick(tStart + 30 * 60_000 + 5_000);
+  assert.equal(wdMessages.length, 3);
+
+  // Terminal pause (goalPlateau): notifies once. Must NOT stop while a node is still running
+  // or when only Host's own wd-* wakeup message is recorded; once nodes finish and Watchdog
+  // completes its turn without calling auto_resume, Host stops watchdog cleanly!
+  const tPause = tStart + 35 * 60_000;
+  autoStateView = { ...autoStateView, status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause };
+  await wdMgr.tick(tPause);
+  assert.equal(wdMessages.length, 4, 'paused state wakes watchdog once');
+  assert.match(wdMessages[3].content[0].text, /切勿在暂停态直接休眠空转/);
+  // Simulate Host's own wd-* user/message stamped 1s later — must NOT falsely count as concluded turn!
+  fakeAgent.session.seq = 3;
+  fakeAgent.session.eventAt = () => ({ type: 'user/message', time: tPause + 1_000, data: { message: { source: { rpcId: 'wd-test-1' } } } });
+  await wdMgr.tick(tPause + 5_000);
+  assert.equal(store.getProject(wdProjectId).watchdog.enabled, true, 'Host own wd-* prompt must not trigger paused_concluded');
+  // Even after Watchdog replies, while n-run is still running, Watchdog stays enabled
+  fakeAgent.session.seq = 4;
+  fakeAgent.session.eventAt = () => ({ type: 'turn/end', time: tPause + 8_000 });
+  await wdMgr.tick(tPause + 10_000);
+  assert.equal(store.getProject(wdProjectId).watchdog.enabled, true, 'running node must prevent premature paused_concluded');
+  // Once n-run completes and Watchdog is idle after concluding its turn without auto_resume, Host stops Watchdog!
+  await store.saveNode(wdProjectId, {
+    ...store.getNode(wdProjectId, 'n-run'),
+    status: 'completed',
+    timestamps: { createdAt: now - 60_000, startedAt: now - 60_000, completedAt: tPause + 12_000 },
+  });
+  await wdMgr.tick(tPause + 15_000);
+  assert.equal(store.getProject(wdProjectId).watchdog.enabled, false, 'terminal pause concluded without auto_resume must disable watchdog instead of zombie-polling');
+  assert.equal(store.getProject(wdProjectId).watchdog.lastStopReason, 'paused_concluded');
+  // Further ticks do not send any more watchdog prompts
+  await wdMgr.tick(tPause + 20 * 60_000);
+  assert.equal(wdMessages.length, 4);
+
+  // 8) Round-robin local GPU selection balances sequential single-GPU jobs per project (isolated across projects)
+  const { createGpuJobLeaseManager } = await import('../host/runtime/gpu-job-lease.js');
+  const leaseMgr = createGpuJobLeaseManager({ store: { listNodes: () => [], listProjects: () => [] } });
+  const twoGpuProj = { id: 'p-rr', config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [6, 7] } } };
+  const otherProj = { id: 'p-other', config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [0, 1] } } };
+  const dev1 = await leaseMgr.acquireLocal(twoGpuProj, 1, { projectId: 'p-rr', nodeId: 'n-1', jobId: 'j-1' }, 0);
+  leaseMgr.releaseBusyDevices(dev1, 'j-1');
+  // Interleaved job on another project must not skew p-rr's round-robin cursor
+  const otherDev = await leaseMgr.acquireLocal(otherProj, 1, { projectId: 'p-other', nodeId: 'n-x', jobId: 'j-x' }, 0);
+  leaseMgr.releaseBusyDevices(otherDev, 'j-x');
+  const dev2 = await leaseMgr.acquireLocal(twoGpuProj, 1, { projectId: 'p-rr', nodeId: 'n-1', jobId: 'j-2' }, 0);
+  leaseMgr.releaseBusyDevices(dev2, 'j-2');
+  const dev3 = await leaseMgr.acquireLocal(twoGpuProj, 1, { projectId: 'p-rr', nodeId: 'n-1', jobId: 'j-3' }, 0);
+  leaseMgr.releaseBusyDevices(dev3, 'j-3');
+  assert.deepEqual(dev1, ['6']);
+  assert.deepEqual(otherDev, ['0']);
+  assert.deepEqual(dev2, ['7'], 'second sequential single-GPU job should round-robin to card 7 even with interleaved project');
+  assert.deepEqual(dev3, ['6'], 'third sequential single-GPU job wraps back to card 6');
+});
+
+test('Arch-4 improvements: suppress routine conflict/low_confidence Chief escalations in optimize mode and trigger immediate planning on failed parallel sibling', async (t) => {
+  // 1) Triggers: under autonomous goalPolicy=optimize, routine variant `conflict`, `low_confidence`,
+  //    and `new_direction` are suppressed from waking L2 Chief, while real anomalies (`branch_death`,
+  //    `budget_shift`, `ledger_conflict`) still fire; under goalPolicy=stop all triggers stay active.
+  const { evaluateEscalationTriggers, OPTIMIZE_SUPPRESSED_ESCALATION_CODES } = await import('../host/experts/triggers.js');
+  assert.deepEqual([...OPTIMIZE_SUPPRESSED_ESCALATION_CODES].sort(), ['conflict', 'low_confidence', 'new_direction']);
+  const variantNodes = [
+    { id: 'n-1', hypothesis: 'mmac_conv', variant: 'bk16', confidence: 0.45 },
+    { id: 'n-2', hypothesis: 'mmac_conv', variant: 'bk32', confidence: 0.5 },
+  ];
+  const optTriggers = evaluateEscalationTriggers({
+    nodes: variantNodes,
+    knownHypotheses: ['direct_fma'],
+    project: { autoState: { strategy: 'autonomous', autonomy: { goalPolicy: 'optimize' } } },
+  });
+  assert.deepEqual(optTriggers.map((x) => x.code), [], 'optimize mode must suppress routine conflict/low_confidence/new_direction noise');
+
+  const stopTriggers = evaluateEscalationTriggers({
+    nodes: variantNodes,
+    knownHypotheses: ['direct_fma'],
+    project: { autoState: { strategy: 'autonomous', autonomy: { goalPolicy: 'stop' } } },
+  });
+  const stopCodes = new Set(stopTriggers.map((x) => x.code));
+  assert.equal(stopCodes.has('conflict'), true);
+  assert.equal(stopCodes.has('low_confidence'), true);
+  assert.equal(stopCodes.has('new_direction'), true);
+
+  const emergencyOpt = evaluateEscalationTriggers({
+    nodes: [{ id: 'n-dead', branchDead: true }],
+    budget: { usedPct: 90 },
+    ledger: [{ target: 'n-1', value: 'a' }, { target: 'n-1', value: 'b' }],
+    project: { autoState: { strategy: 'autonomous', autonomy: { goalPolicy: 'optimize' } } },
+  });
+  const emCodes = new Set(emergencyOpt.map((x) => x.code));
+  assert.equal(emCodes.has('branch_death'), true);
+  assert.equal(emCodes.has('budget_shift'), true);
+  assert.equal(emCodes.has('ledger_conflict'), true);
+
+  // 2) Auto controller: when one parallel worker fails while a sibling is still running,
+  //    autonomous mode immediately plans (instead of stranding GPU #2 idle until the sibling finishes).
+  const { openStore } = await import('../host/store.js');
+  const { createKernel } = await import('../host/kernel/instance.js');
+  const { createAutoController } = await import('../host/auto.js');
+  const { memoryDomain, storeContext } = await import('../scripts/lib/memory-domain.mjs');
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  t.after(async () => { kernel.dispose(); await store.close(); });
+
+  const pid = 'p-failed-sibling';
+  const now = Date.now();
+  await store.saveProject({
+    id: pid, name: pid, brief: 'opt', mode: 'manual', revision: 1,
+    repo: { path: '/tmp/repo', worktreeRoot: '/tmp/wt', baseCommit: '0'.repeat(40) },
+    counters: { nodes: 3, nextNodeSeq: 4, eventSeq: 0 },
+    config: normalizeConfig({
+      executionMode: 'local', gpuMode: 'on_demand',
+      resourcePools: { gpu: 2 }, maxRunningNodes: 2, maxNodes: 10,
+      auto: { maxWallClockMs: 240 * 60_000, maxCycles: 10 },
+    }),
+  });
+  await store.saveNode(pid, {
+    id: 'n-0001', projectId: pid, rev: 1, status: 'completed', title: 'root', prompt: 'root',
+    git: { baseCommit: '0'.repeat(40), headCommit: '1'.repeat(40) },
+    review: { reviewedHeadCommit: '1'.repeat(40) },
+    report: { success: true, summary: 'baseline' }, timestamps: { createdAt: now - 120_000, completedAt: now - 60_000 },
+  });
+  await store.saveNode(pid, {
+    id: 'n-0002', projectId: pid, rev: 1, parentId: 'n-0001', status: 'running', title: 'track A', prompt: 'track A',
+    git: { baseCommit: '1'.repeat(40) }, timestamps: { createdAt: now - 50_000, startedAt: now - 50_000 },
+  });
+  await store.saveNode(pid, {
+    id: 'n-0003', projectId: pid, rev: 1, parentId: 'n-0001', status: 'failed', title: 'track B crashed', prompt: 'track B',
+    git: { baseCommit: '1'.repeat(40) }, error: { code: 'worker_step_limit', message: 'step limit' },
+    timestamps: { createdAt: now - 50_000, startedAt: now - 50_000, completedAt: now - 5_000 },
+  });
+  kernel.load(pid);
+
+  let stepCalls = 0;
+  const auto = createAutoController({
+    store, kernel, cluster: null,
+    dispatchOnce: async () => ({ started: 0, startedNodeIds: [], skipped: [] }),
+    orchestrator: {
+      step: async () => {
+        stepCalls += 1;
+        // Simulate L0 marking n-0003 reviewed and L1 spawning replacement n-0004
+        const p = store.getProject(pid);
+        await store.saveProject({
+          ...p,
+          branchReviews: [{ branchId: 'n-0001', eventKey: 'n-0003:failed:none', nodeId: 'n-0003', at: Date.now() }],
+        });
+        return { created: ['n-0004'], started: [], errors: [], cycle: { id: 'c1', createdNodeIds: ['n-0004'] } };
+      },
+      autonomousReview: async () => ({ action: 'continue', sourceId: '', reason: 'ok', runId: 'r1' }),
+      cancelProjectRuns: async () => {},
+    },
+    intervalMs: 60_000,
+  });
+  t.after(() => auto.dispose());
+  await auto.start(pid, {
+    strategy: 'autonomous',
+    autonomy: { goal: 'maximize speedup', goalPolicy: 'optimize', maxRecoveries: 6 },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(stepCalls, 1, 'unreviewed failed sibling while another worker is running must trigger immediate L0+L1 planning to refill idle GPU');
+
+  // 3) Free-form LLM reasonCodes (e.g. `baseline_verified`, `no_optimization_attempted_yet`)
+  //    must be stripped by filterEscalationCodes & normalizeBranchOutput so they never create
+  //    spurious pendingHighReview / L2 Chief / Watchdog wakeups.
+  const { filterEscalationCodes, OPTIMIZE_ALLOWED_ESCALATION_CODES } = await import('../host/experts/triggers.js');
+  assert.deepEqual(
+    filterEscalationCodes(['baseline_verified', 'no_optimization_attempted_yet', 'new_direction', 'conflict', 'low_confidence'], { autonomousOptimize: true }),
+    [],
+  );
+  assert.deepEqual(
+    filterEscalationCodes(['baseline_verified', 'budget_shift', 'branch_death'], { autonomousOptimize: true, allowBranchDeath: false }),
+    ['budget_shift'],
+  );
+  assert.deepEqual(
+    filterEscalationCodes(['baseline_verified', 'low_confidence', 'budget_shift'], { autonomousOptimize: false }),
+    ['low_confidence', 'budget_shift'],
+  );
+  assert.equal(OPTIMIZE_ALLOWED_ESCALATION_CODES.has('branch_death'), true);
+
+  const normalizedInvented = normalizeBranchOutput({
+    branchId: 'n-0001',
+    health: 'healthy',
+    verified: [],
+    ruledOut: [],
+    candidates: [],
+    escalate: false,
+    reasonCodes: ['baseline_verified', 'no_optimization_attempted_yet'],
+    evidence: [],
+  }, { branchId: 'n-0001', health: 'healthy', ruledOut: [], executionFailures: [] });
+  assert.deepEqual(normalizedInvented.reasonCodes, []);
+  assert.equal(normalizedInvented.escalate, false);
+
+  const normalizedInventedEscalate = normalizeBranchOutput({
+    branchId: 'n-0001',
+    health: 'healthy',
+    verified: [],
+    ruledOut: [],
+    candidates: [],
+    escalate: true,
+    reasonCodes: ['baseline_verified'],
+    evidence: [],
+  }, { branchId: 'n-0001', health: 'healthy', ruledOut: [], executionFailures: [] });
+  assert.deepEqual(normalizedInventedEscalate.reasonCodes, []);
+  assert.equal(normalizedInventedEscalate.escalate, false);
+
+  // 4) Running nodes must still be allowed to run on-demand gpu_job_run while auto is
+  //    paused (e.g. pauseReason: 'maxCycles'), while new-node dispatch remains blocked
+  //    and real stop / revocation / budget / wall-clock exhaustion still rejects.
+  const {
+    isAutoGenerationCurrent,
+    isAutoGenerationAliveForRunningNode,
+    registerAutoBootId,
+    revokeAutoGeneration,
+    unregisterAutoBootId,
+  } = await import('../host/dispatch/project-request.js');
+  const bootId = 'boot-test-live-running-gpu';
+  registerAutoBootId(bootId);
+  t.after(() => unregisterAutoBootId(bootId));
+  const gen = now - 60_000;
+  const pausedMaxCyclesProj = {
+    id: 'p-paused-mc',
+    mode: 'auto',
+    config: { auto: { maxCycles: 2, maxWallClockMs: 12 * 60_000 } },
+    counters: { tokensUsed: 0, costUsd: 0 },
+    autoState: {
+      status: 'paused',
+      pauseReason: 'maxCycles',
+      strategy: 'autonomous',
+      startedAt: gen,
+      bootId,
+      cycles: 2,
+      windowWallTracked: true,
+      windowActiveWallMs: 3 * 60_000,
+      autonomy: { goalPolicy: 'optimize', goalReached: false },
+    },
+  };
+  assert.equal(isAutoGenerationCurrent(pausedMaxCyclesProj, gen, now), false, 'new node dispatch must still stay blocked on maxCycles pause');
+  assert.equal(isAutoGenerationAliveForRunningNode(pausedMaxCyclesProj, gen, now), true, 'already-running worker gpu_job_run must NOT fail with auto_stopped on maxCycles pause');
+
+  // Wall-clock exhaustion MUST still reject running-node GPU jobs
+  const wallExhaustedProj = {
+    ...pausedMaxCyclesProj,
+    autoState: { ...pausedMaxCyclesProj.autoState, windowActiveWallMs: 12 * 60_000 },
+  };
+  assert.equal(isAutoGenerationAliveForRunningNode(wallExhaustedProj, gen, now), false);
+
+  // Explicit auto.stop / revocation MUST immediately reject running-node GPU jobs
+  revokeAutoGeneration('p-paused-mc', gen);
+  assert.equal(isAutoGenerationAliveForRunningNode(pausedMaxCyclesProj, gen, now), false);
+});

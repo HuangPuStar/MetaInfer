@@ -404,12 +404,17 @@ function resourcePromptSection(project, facts = null) {
 }
 
 function branchPrompt(project, event, report, resources = null) {
+  const optimizeMode = isAutonomousOptimizeProject(project);
   return [
     'You are the L0 branch reviewer. Compress exactly one branch subtree into a BranchReport.',
     'Do not create nodes, do not edit the ledger, and do not review other branches.',
     'Return the BranchReport through structured_output: branchId, health, verified, ruledOut, executionFailures, candidates, escalate, evidence.',
     'The deterministic slice already contains the Host-authoritative ruledOut (do-not-retry) and executionFailures lists generated from the full branch history. Preserve those nodeIds; ruledOut items carry successCriteria, failedConditions and original metrics.',
     'Execution failures (failed/cancelled, timeout, resource/GPU, provider/API, tool/compile/environment) are NOT scientific refutations: list them only in executionFailures, never in ruledOut, and do not mark the branch dead solely because of them.',
+    'Escalation contract: set escalate=false and reasonCodes=[] for normal progress. Populate reasonCodes ONLY when escalate=true using exact canonical codes (conflict, budget_shift, new_direction, branch_death, low_confidence, ledger_conflict); never invent custom status strings.',
+    ...(optimizeMode ? [
+      'Prototype vs fundamental refutation (optimize mode): distinguish a proven hardware/math ceiling or semantic impossibility from an untuned/incomplete first prototype (e.g., an initial Winograd, hardware matrix/MMAC/MFMA, or persistent kernel draft that ran slower than a heavily tuned baseline). Record the specific tested variant and bottleneck without declaring an entire high-ceiling algorithmic family permanently dead.',
+    ] : []),
     'Every evidence pointer must cite a real nodeId, a whitelisted field and a quote from that field.',
     'Prioritize the current branch event, success criteria/metrics, failure reasons and raw node evidence snapshots. Preserve original numbers and fields; do not paraphrase them into new values.',
     `Budget: no external tool calls; use the deterministic slice below, submit directly through structured_output, and finish within ${roleTimeoutMs(project, 'branch') / 1000} seconds.`,
@@ -653,7 +658,19 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
   const atRisk = (options.atRiskNodes ?? []).slice(0, 12);
   const dedupRegistry = options.activeDedupRegistry ?? null;
   const incumbentBest = options.incumbentBest ?? null;
+  const wallBudget = options.wallBudget ?? null;
   const optimizeMode = isAutonomousOptimizeProject(project);
+  const lateConvergence = Boolean(
+    optimizeMode
+    && wallBudget
+    && Number.isFinite(Number(wallBudget.remainingRatio))
+    && Number(wallBudget.remainingRatio) <= 0.25,
+  );
+  const earlyExploreWindow = Boolean(
+    optimizeMode
+    && (!wallBudget || !Number.isFinite(Number(wallBudget.remainingRatio)) || Number(wallBudget.remainingRatio) > 0.40),
+  );
+  const gpuPoolSize = Number(project?.config?.resourcePools?.gpu ?? 0) || 0;
   const doNotRetryFindings = [];
   const seenNegativeNodeIds = new Set();
   for (const run of rawBranchRuns) {
@@ -676,10 +693,19 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
   const text = [
     'You are the L1 lead. Use the bounded L0 BranchReports and the pending candidate queue to materialize the next useful nodes.',
     optimizeMode
-      ? 'Optimize-mode depth over fragmentation: prefer deep, self-contained algorithmic optimization nodes anchored on the incumbent best commit (let one Worker run a full profile -> implement -> benchmark -> refine loop within its timebox) rather than fragmenting into shallow probe/micro-tweak steps. Only branch in parallel for genuinely distinct algorithmic families (e.g. Winograd / implicit GEMM / fused epilogue vs direct kernel).'
+      ? 'Optimize-mode depth over fragmentation (anti-fragmentation discipline): keep active exploration concentrated in at most 2 long-lived deep tracks rather than splintering into dozens of shallow 10–25-step probes, micro-tweak cascades, or audit/reconciliation-only nodes. Give each deep Worker a full timebox to run a complete multi-iteration profile -> implement -> benchmark -> refine loop (up to 260 steps) on par with a deep single-session optimizer.'
       : 'Decompose big goals: a task that cannot finish in one timebox must be split into parallel staged nodes (probe first, then measure, then aggregate), not left as one giant running node. When a running node is likely to time out or a completed node reports partial/unmet results, prefer proposing the smaller next-stage nodes that finish the remaining work instead of one more monolithic retry.',
-    ...(supportsOnDemandGpu(project?.config) ? [
-      'Parallel exploration in on_demand GPU mode: experiment nodes hold 0 GPUs while coding/thinking and borrow GPUs transiently via gpu_job_run. When free worker slots (maxRunningNodes - running) >= 2 and independent hypotheses exist, propose multiple parallel branches (2..maxRunningNodes) instead of serializing on pools.gpu=1.',
+    ...(optimizeMode && !lateConvergence && gpuPoolSize >= 2 ? [
+      `Multi-GPU anti-anchoring dual-track utilization (gpuPool=${gpuPoolSize}): avoid leaving the second GPU idle behind a single serial branch AND avoid anchoring every branch on the root node's initial conservative architecture. Maintain 2 complementary deep tracks when fewer than 2 deep workers are active — Track A (Exploitation): deep iterative optimization anchored on incumbentBest; Track B (Paradigm Shift${earlyExploreWindow ? ' — REQUIRED in first 60% budget if incumbentBest is still below hardware roofline or uses scalar/vector FMA' : ''}): a genuinely higher-ceiling algorithmic family or hardware primitive (e.g., hardware matrix/tensor/MMAC/MFMA instructions, Winograd/implicit-GEMM reformulation, cross-operator fusion, or layout restructuring) rather than incremental tweaks to Track A.`,
+    ] : []),
+    ...(optimizeMode ? [
+      'No premature algorithmic-family lock-out: treat do-not-retry entries as banning the same already-tested variant/parameters, NOT as permanently forbidding a redesigned high-ceiling algorithmic family (e.g., Winograd, MMAC/MFMA, persistent kernel) whose earlier prototype was untuned or truncated; when proposing a redesigned family, cite the prior nodeId and the specific architectural bottleneck being removed.',
+    ] : []),
+    ...(lateConvergence ? [
+      `LATE-PHASE CONVERGENCE WINDOW (${wallBudget.remainingMinutes} min / ${Math.round(wallBudget.remainingRatio * 100)}% wall budget left): STOP opening speculative rewrites or unrequested merge branches. Propose at most 1–2 focused high-confidence refinements or full-matrix numerical-generalization & steady-state hardening checks directly on incumbentBest (or return proposals: [] if incumbentBest is already near hardware roofline and clean). Never let speculative late branches overwrite a stronger verified incumbent delivery.`,
+    ] : []),
+    ...(supportsOnDemandGpu(project?.config) && !lateConvergence ? [
+      'Parallel exploration in on_demand GPU mode: experiment nodes hold 0 GPUs while coding/thinking and borrow GPUs transiently via gpu_job_run. When free worker slots (maxRunningNodes - running) >= 2 and independent hypotheses exist, propose multiple parallel branches (preferring 2 distinct deep tracks over shallow micro-tweaks) instead of serializing on pools.gpu=1.',
     ] : []),
     'Do not spawn unbounded derivations from a REFUTED goal: when a completed node reports success=false (goal refuted), propose a successor only if it can change that conclusion (new hypothesis, new method, or closing a specific blocker), and say which one in the rationale. Re-running the same refuted hypothesis with cosmetic changes is duplicate work and will be rejected.',
     'Any completed node may receive a successor, including one that already has children: the DAG is a graph, not a frontier-only tree. Branching from an older node is the supported way to re-open a state whose experiment was missing or wrong.',
@@ -750,6 +776,37 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
       doNotRetryCount: doNotRetryFindings.length,
       previousRejectionCount: previousLeadFeedback?.rejectedCount ?? 0,
     },
+  };
+}
+
+export function windowWallBudgetOf(project, now = Date.now()) {
+  const maxWallClockMs = Number(project?.config?.auto?.maxWallClockMs ?? 0);
+  if (!(maxWallClockMs > 0)) return null;
+  const state = project?.autoState;
+  if (!state || typeof state !== 'object') return null;
+  const hasTrackedWindow = state.windowWallTracked === true
+    || Number.isFinite(state.segmentStartedAt)
+    || (Number.isFinite(state.windowActiveWallMs) && state.windowActiveWallMs > 0);
+  let elapsedWallMs = null;
+  if (hasTrackedWindow) {
+    const prior = Number.isFinite(state.windowActiveWallMs) ? state.windowActiveWallMs : 0;
+    const segStart = Number.isFinite(state.segmentStartedAt) && state.segmentStartedAt > 0
+      ? state.segmentStartedAt
+      : (state.windowWallTracked !== true && Number.isFinite(state.startedAt) && state.startedAt > 1_000_000_000_000 ? state.startedAt : null);
+    elapsedWallMs = state.status === 'running' && segStart !== null
+      ? prior + Math.max(0, now - segStart)
+      : prior;
+  } else if (Number.isFinite(state.startedAt) && state.startedAt > 0) {
+    elapsedWallMs = Math.max(0, now - state.startedAt);
+  }
+  if (elapsedWallMs === null) return null;
+  const remainingWallMs = Math.max(0, maxWallClockMs - elapsedWallMs);
+  return {
+    maxWallClockMs,
+    elapsedWallMs,
+    remainingWallMs,
+    remainingRatio: Number(Math.max(0, Math.min(1, remainingWallMs / maxWallClockMs)).toFixed(3)),
+    remainingMinutes: Math.max(0, Math.round(remainingWallMs / 60_000)),
   };
 }
 

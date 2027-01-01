@@ -40,6 +40,20 @@ export const WATCHDOG_WAIT_MAX_SECONDS = 60;
 export const WATCHDOG_WAIT_DEFAULT_SECONDS = 0;
 const WATCHDOG_URGENT_COOLDOWN_MS = 20_000;
 const WATCHDOG_FINAL_WRAPUP_MINUTES = 5;
+const WATCHDOG_HEALTHY_BACKOFF_MAX_MULT = 3;
+const TERMINAL_PAUSE_REASONS = Object.freeze(new Set([
+  'goalReached',
+  'goalPlateau',
+  'goalInfeasible',
+  'maxCycles',
+  'maxWallClock',
+  'maxTotalWallClock',
+  'maxTokens',
+  'maxCost',
+  'idleLimit',
+  'noProgress',
+  'recoveryExhausted',
+]));
 
 /**
  * High-signal event types that justify returning early from an explicit
@@ -177,6 +191,43 @@ function lastSessionActivityAt(agent) {
   return 0;
 }
 
+function hasInteractiveWatchdogActivity(agent, lastHostPromptAt) {
+  const session = agent?.session;
+  if (!session || typeof session !== 'object') return false;
+  try {
+    if (typeof session.seq !== 'number' || session.seq <= 0 || typeof session.eventAt !== 'function') return false;
+    const last = session.eventAt(session.seq - 1);
+    const ts = Number(last?.time ?? 0);
+    if (!Number.isFinite(ts) || ts <= lastHostPromptAt) return false;
+    if (last?.type === 'user/message') {
+      const rpcId = String(last?.data?.message?.source?.rpcId ?? '');
+      return !rpcId.startsWith('wd-');
+    }
+    // Untyped test stubs or delayed user interaction well after Host's own prompt.
+    if (!last?.type && ts > lastHostPromptAt + 60_000) return true;
+  } catch { /* ignore */ }
+  return false;
+}
+
+function hasWatchdogTurnConcluded(agent, prevPause) {
+  const session = agent?.session;
+  if (!session || typeof session !== 'object') return false;
+  try {
+    if (typeof session.seq !== 'number' || session.seq <= 0 || typeof session.eventAt !== 'function') return false;
+    const last = session.eventAt(session.seq - 1);
+    if (!last || typeof last !== 'object') return false;
+    // Host's own injected wakeup message must never count as a concluded turn.
+    if (last.type === 'user/message') {
+      const rpcId = String(last?.data?.message?.source?.rpcId ?? '');
+      if (rpcId.startsWith('wd-')) return false;
+    }
+    const ts = Number(last.time ?? 0);
+    if (Number.isFinite(ts) && ts > prevPause.at) return true;
+    if (Number.isFinite(prevPause.seq) && session.seq > prevPause.seq && Number.isFinite(ts) && ts >= prevPause.at) return true;
+  } catch { /* ignore */ }
+  return false;
+}
+
 function watchdogTitleFor(project) {
   const name = typeof project?.name === 'string' && project.name.trim() ? project.name.trim() : project?.id || 'Project';
   return `[Watchdog] ${name}`.slice(0, 120);
@@ -208,6 +259,8 @@ export function createWatchdogManager({
   const lastUrgentKey = new Map(); // projectId -> { key, at }
   const notifiedIssueKeys = new Map(); // projectId -> Set<string>
   const baselineFailureIds = new Map(); // projectId -> Set<string>
+  const healthyScheduledStreak = new Map(); // projectId -> consecutive healthy scheduled checks
+  const notifiedTerminalPause = new Map(); // projectId -> { key, at }
   let timer = null;
   let unsubscribeAuto = null;
   let disposed = false;
@@ -224,6 +277,8 @@ export function createWatchdogManager({
     lastUrgentKey.delete(projectId);
     notifiedIssueKeys.set(projectId, new Set());
     baselineFailureIds.set(projectId, failedNodeIdsOf(projectId));
+    healthyScheduledStreak.set(projectId, 0);
+    notifiedTerminalPause.delete(projectId);
   }
 
   function hasNotifiedIssue(projectId, key) {
@@ -664,18 +719,30 @@ export function createWatchdogManager({
             ? `[MetaInfer Watchdog 异常反馈提醒] MetaInfer 检测到项目「${project.name}」（${project.id}）出现需要关注的问题：${detail}`
             : `[MetaInfer Watchdog 定时巡检（每 ${checkIntervalMinutes} 分钟）] 请对项目「${project.name}」（${project.id}）做一次例行状态检查。${detail}`;
 
+    const runningBrief = view.runningNodes.length > 0
+      ? view.runningNodes.slice(0, 6).map((n) => `${n.id}(${n.elapsedMinutes}m/idle ${n.idleMinutes}m)`).join(', ')
+      : '无';
+    const failuresBrief = view.recentFailures.length > 0
+      ? view.recentFailures.slice(0, 3).map((n) => `${n.id}:${n.errorCode || 'failed'}`).join(', ')
+      : '无';
+    const healthyScheduled = reason === 'scheduled' && !hasImmediateAttention(view);
+
     return [
       header,
       '',
       `目标（goalPolicy=${view.goalPolicy}）：${view.goal}`,
       budgetLine,
-      `当前状态：auto=${view.autoStatus.status}${view.autoStatus.pauseReason ? ` (pauseReason=${view.autoStatus.pauseReason})` : ''}，bestNode=${view.bestNodeId || '暂无'}，在跑节点=${view.runningNodes.length}，待审批=${view.pendingProposals.length}，开放争议=${view.openDisputes.length}。`,
+      `实时快照（seq=${store.maxEventSeq(project.id)}）：auto=${view.autoStatus.status}${view.autoStatus.pauseReason ? ` (pauseReason=${view.autoStatus.pauseReason})` : ''}，cycles=${view.autoStatus.cycles}，bestNode=${view.bestNodeId || '暂无'}，在跑节点(${view.runningNodes.length})=[${runningBrief}]，待审批=${view.pendingProposals.length}，开放争议=${view.openDisputes.length}，近期失败=[${failuresBrief}]。`,
       '',
       '执行要求：',
-      `1. 本轮只做**一次**检查：可调用 metainfer_lab({ action: "watchdog_wait", projectId: "${project.id}", afterSeq: ${store.maxEventSeq(project.id)} }) 获取即时快照（默认 timeoutSeconds=0，禁止反复循环轮询消耗 token）；确认运行正常且无待处理问题后，请简短汇报现状并**立刻结束本轮回复进入休眠**。`,
-      `2. 休眠期间由 MetaInfer Host 零 token 盯盘：一旦发生暂停、待审批/高风险复核/争议、连续失败/启动卡死、节点卡住或进入收尾窗口，Host 会第一时间唤醒你；一切正常时每隔 ${checkIntervalMinutes} 分钟定时唤醒巡检一次。`,
-      '3. 禁止在本对话的 bash/shell 中直接启动占 GPU/显存的训练或评测进程（不得与 MetaInfer 节点抢卡）；所有实验通过 metainfer_lab 驱动。',
-      '4. 遇到暂停/待审批/连续失败时，务必先查日志/节点报告/代码定位根因再给出针对性修复方案，不要盲目原样重试；只有确认为外部不可自愈硬故障时才停机向人类汇报。',
+      healthyScheduled
+        ? `1. 上方已附最新实时快照且当前无待处理问题：**请勿调用 watchdog_wait 或其他只读查询工具**（避免多轮调用膨胀会话上下文），直接用 1–2 句话确认状态并**立刻结束本轮回复进入休眠**。`
+        : `1. 本轮只做**一次**必要核查（如需事件明细再调用 metainfer_lab({ action: "watchdog_wait", projectId: "${project.id}", afterSeq: ${store.maxEventSeq(project.id)} })，默认 timeoutSeconds=0，禁止循环轮询）；处理完毕后简短汇报现状并**立刻结束本轮回复进入休眠**。`,
+      `2. 休眠期间由 MetaInfer Host 零 token 盯盘：一旦发生暂停、待审批/高风险复核/争议、连续失败/启动卡死、节点卡住或进入收尾窗口，Host 会第一时间唤醒你；一切健康正常时每隔 ${checkIntervalMinutes} 分钟起做低频定时巡检。`,
+      '3. 禁止在本对话的 bash/shell 中直接启动占 GPU/显存的训练或评测进程（不得与 MetaInfer 节点抢卡）；禁止用 bash/shell 搜查、阅读或逆向 MetaInfer/DSH 宿主源码或项目仓库之外的目录，优先仅通过 metainfer_lab 工具决策，单轮工具调用保持精简（通常 <= 6 次）以防上下文暴涨。',
+      reason === 'paused'
+        ? '4. 项目已暂停，你必须做出明确动作：若仍有明显优化空间且时间充足，请先定位根因/调整策略并调用 auto_resume 恢复；若已收敛或无继续价值，请确认最终交付后调用 auto_stop 结束运行，切勿在暂停态直接休眠空转。'
+        : '4. 遇到暂停/待审批/连续失败时，务必先查日志/节点报告/代码定位根因再给出针对性修复方案，不要盲目原样重试；只有确认为外部不可自愈硬故障时才停机向人类汇报。',
       '5. 进入收尾窗口（或临近截止）时，立即通过 metainfer_lab({ action: "watchdog_guidance", projectId, wrapUp: true, guidance: "..." }) 通知 MetaInfer 规划层进入收尾收敛，同时用 message_node 提醒在跑节点收尾提交并推进 deliver_to_main 交付最优成果。',
     ].join('\n');
   }
@@ -740,6 +807,8 @@ export function createWatchdogManager({
     lastUrgentKey.delete(projectId);
     notifiedIssueKeys.delete(projectId);
     baselineFailureIds.delete(projectId);
+    healthyScheduledStreak.delete(projectId);
+    notifiedTerminalPause.delete(projectId);
     return { ok: true, projectId, watchdog: nextWatchdog };
   }
 
@@ -947,12 +1016,27 @@ export function createWatchdogManager({
       const pauseReason = evt.data?.reason ?? evt.status?.pauseReason ?? 'paused';
       const detail = `原因=${pauseReason}${evt.status?.pauseNote ? `；详情=${evt.status.pauseNote}` : ''}`;
       const key = `paused:${pauseReason}:${evt.status?.lastPauseAt ?? 0}`;
+      const now = Date.now();
       const sent = await nudgeIfIdle(evt.projectId, {
         reason: 'paused',
         detail,
         urgentKey: key,
+        now,
       });
-      if (sent) markIssueNotified(evt.projectId, key);
+      if (sent) {
+        markIssueNotified(evt.projectId, key);
+        healthyScheduledStreak.set(evt.projectId, 0);
+        if (TERMINAL_PAUSE_REASONS.has(pauseReason)) {
+          const postAgent = typeof ctx?.agents?.get === 'function'
+            ? (ctx.agents.get(wd.sessionId)?.agent ?? ctx.agents.get(wd.sessionId) ?? null)
+            : null;
+          notifiedTerminalPause.set(evt.projectId, {
+            key,
+            at: Math.max(now, Date.now()),
+            seq: Number(postAgent?.session?.seq ?? 0),
+          });
+        }
+      }
       return;
     }
     if (evt.type === 'auto/waiting' && evt.data?.reason === 'awaitingConfirmation') {
@@ -1020,6 +1104,31 @@ export function createWatchdogManager({
       }
 
       const view = buildWatchdogStateView(project.id, now);
+      const liveAgent = typeof ctx?.agents?.get === 'function'
+        ? (ctx.agents.get(wd.sessionId)?.agent ?? ctx.agents.get(wd.sessionId) ?? null)
+        : null;
+
+      if (autoStatus.status === 'running') {
+        notifiedTerminalPause.delete(project.id);
+      } else if (autoStatus.status === 'paused' && TERMINAL_PAUSE_REASONS.has(autoStatus.pauseReason)) {
+        const pausedKey = `paused:${autoStatus.pauseReason}:${autoStatus.lastPauseAt ?? 0}`;
+        const prevPause = notifiedTerminalPause.get(project.id);
+        const noActiveWork = view.runningNodes.length === 0
+          && view.pendingProposals.length === 0
+          && view.openDisputes.length === 0;
+        if (prevPause && prevPause.key === pausedKey && noActiveWork && !isAgentRunning(liveAgent) && !hasPendingInbox(liveAgent)) {
+          const concludedTurn = hasWatchdogTurnConcluded(liveAgent, prevPause);
+          const graceElapsed = now - prevPause.at >= Math.max(effectiveCheckIntervalMs, 60_000);
+          if (concludedTurn || graceElapsed) {
+            // Watchdog already inspected this terminal/converged pause and chose
+            // not to call auto_resume (and no running nodes/approvals remain);
+            // conclude watchdog supervision cleanly instead of zombie-polling.
+            await stopWatchdog(project.id, { reason: 'paused_concluded' }).catch((fault) => reportFault('lab/watchdog.tickStopPaused', fault));
+            continue;
+          }
+        }
+      }
+
       const urgentIssue = detectUrgentIssue(project.id, view, now);
       if (urgentIssue) {
         const sent = await nudgeIfIdle(project.id, {
@@ -1031,24 +1140,54 @@ export function createWatchdogManager({
           reportFault('lab/watchdog.urgentIssue', fault);
           return false;
         });
-        if (sent) markIssueNotified(project.id, urgentIssue.key);
+        if (sent) {
+          markIssueNotified(project.id, urgentIssue.key);
+          healthyScheduledStreak.set(project.id, 0);
+          if (urgentIssue.reason === 'paused' && TERMINAL_PAUSE_REASONS.has(autoStatus.pauseReason)) {
+            const postAgent = typeof ctx?.agents?.get === 'function'
+              ? (ctx.agents.get(wd.sessionId)?.agent ?? ctx.agents.get(wd.sessionId) ?? null)
+              : null;
+            notifiedTerminalPause.set(project.id, {
+              key: urgentIssue.key,
+              at: now,
+              seq: Number(postAgent?.session?.seq ?? 0),
+            });
+          }
+        }
         continue;
       }
 
-      const liveAgent = typeof ctx?.agents?.get === 'function'
-        ? (ctx.agents.get(wd.sessionId)?.agent ?? ctx.agents.get(wd.sessionId) ?? null)
-        : null;
-      const lastAt = Math.max(
-        lastPromptAt.get(project.id) ?? 0,
-        wd.lastStartedAt ?? 0,
-        lastSessionActivityAt(liveAgent),
-      );
-      if (now - lastAt >= effectiveCheckIntervalMs) {
+      const sessionActivity = lastSessionActivityAt(liveAgent);
+      const lastHostPrompt = lastPromptAt.get(project.id) ?? 0;
+      // Human chat or interactive activity inside the Watchdog conversation
+      // resets the adaptive healthy check backoff back to base cadence, while
+      // Watchdog's own routine reply preserves backoff.
+      if (hasInteractiveWatchdogActivity(liveAgent, lastHostPrompt)) {
+        healthyScheduledStreak.set(project.id, 0);
+      }
+      const lastAt = Math.max(lastHostPrompt, wd.lastStartedAt ?? 0, sessionActivity);
+      const healthyRunning = autoStatus.status === 'running'
+        && view.runningNodes.length > 0
+        && !hasImmediateAttention(view);
+      const streak = healthyRunning ? (healthyScheduledStreak.get(project.id) ?? 0) : 0;
+      const adaptiveMultiplier = Math.min(WATCHDOG_HEALTHY_BACKOFF_MAX_MULT, 1 + streak);
+      const nextCheckIntervalMs = effectiveCheckIntervalMs * adaptiveMultiplier;
+      if (now - lastAt >= nextCheckIntervalMs) {
         const reason = autoStatus.status === 'paused' ? 'paused' : 'scheduled';
         const detail = autoStatus.status === 'paused'
           ? `当前处于暂停状态（${autoStatus.pauseReason || 'paused'}），请核查并处理。`
           : '';
-        await nudgeIfIdle(project.id, { reason, detail, now }).catch((fault) => reportFault('lab/watchdog.scheduledCheck', fault));
+        const sent = await nudgeIfIdle(project.id, { reason, detail, now }).catch((fault) => {
+          reportFault('lab/watchdog.scheduledCheck', fault);
+          return false;
+        });
+        if (sent) {
+          if (reason === 'scheduled' && healthyRunning) {
+            healthyScheduledStreak.set(project.id, Math.min(WATCHDOG_HEALTHY_BACKOFF_MAX_MULT - 1, streak + 1));
+          } else {
+            healthyScheduledStreak.set(project.id, 0);
+          }
+        }
       }
     }
   }
@@ -1080,6 +1219,8 @@ export function createWatchdogManager({
     lastUrgentKey.clear();
     notifiedIssueKeys.clear();
     baselineFailureIds.clear();
+    healthyScheduledStreak.clear();
+    notifiedTerminalPause.clear();
   }
 
   return {

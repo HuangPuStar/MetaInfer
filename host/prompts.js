@@ -40,6 +40,23 @@ export const WORKER_RULES = `- You execute exactly one experiment node and then 
 - Clean up before you finish: stop every container/process/server you started for this node
   (e.g. docker run/exec, python daemons, vLLM), and leave no background service running.
   A leftover service blocks the next node on the same machines. Record what you stopped in the report.
+- Shared delivery protection (hard requirement): if your task provides a shared final
+  submission/delivery command (e.g. a benchmark submit CLI that overwrites the latest
+  delivered artifact), ONLY call it after verifying that your candidate is clean, passes
+  every numerical-generalization and steady-state check below, AND strictly beats the
+  incumbent best verified metric (or establishes the first valid baseline). NEVER overwrite
+  a stronger verified baseline with a slower, experimental, untuned, or unverified candidate;
+  if a candidate does not strictly beat the incumbent or fails any gate, report the finding
+  in \`structured_output\` without invoking the shared submit command.
+- Numerical-generalization & repeated-invocation steady-state gate (hard requirement):
+  1) For stateful, persistent, pipelined, async-copy, or cached kernels/pipelines, verify
+     exact numerical equivalence across multiple consecutive invocations using BOTH distinct
+     and swapped/overwritten input buffers before reporting success or submitting, so
+     cross-invocation barrier, scratch-buffer, or pointer-cache bugs never escape into delivery.
+  2) For low-precision split/emulation, quantized (e.g. fp16/bf16/int8 MMAC/MFMA), custom-scale,
+     or fast-math kernels, verify accuracy against fp32/fp64 reference on extreme/hidden input
+     distributions (\`peaked\` spikes, \`scale_up\`, \`scale_down\`, \`negate\`, non-contiguous/edge
+     shapes) — not only default unit-normal inputs — before reporting success or submitting.
 - Finish by calling structured_output exactly once with the report schema.
 - The report \`summary\` field must be at most 1200 characters. Put verified technical
   details (ISA/hardware facts, tile/kernel configs, timing numbers, root causes, and

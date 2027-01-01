@@ -15,7 +15,7 @@
 import { LabError } from '../git-engine.js';
 import { SANDBOX_MAX_GPUS, SANDBOX_MAX_MINUTES } from '../execution.js';
 import { reportFault } from '../observability/faults.js';
-import { isAutoGenerationCurrent } from '../dispatch/project-request.js';
+import { isAutoGenerationAliveForRunningNode } from '../dispatch/project-request.js';
 import { validateRelativePath } from '../sandbox-files.js';
 import { operationsUnresolved } from '../sandbox-reconciliation.js';
 import { detectHardcodedGpuVisibility, scrubJobSummary, scrubJobText } from './gpu-job-exec.js';
@@ -229,7 +229,7 @@ export async function runSandboxGpuJob({
       throw new LabError('gpu_job_aborted', `node ${nodeId} sandbox owner changed or stopped before GPU job startup`, 409);
     }
     assertParentEligible(curProject, curParent);
-    if (expectedAutoGeneration != null && !isAutoGenerationCurrent(curProject, expectedAutoGeneration)) {
+    if (expectedAutoGeneration != null && !isAutoGenerationAliveForRunningNode(curProject, expectedAutoGeneration)) {
       throw new LabError('auto_stopped', 'Auto run stopped during OpenSandbox GPU acquisition', 409);
     }
     return computeWindow(curParent);

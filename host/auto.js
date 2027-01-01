@@ -1589,9 +1589,15 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
     if (state.status === 'running') tickOne(projectId).catch(fault => reportFault('auto.notifyChange:519', fault));
   }
 
-  function actionableLeaves(project, nodes) {
+  function actionableLeaves(project, nodes, { includeFailed = false } = {}) {
     const children = new Set();
+    const replacedIds = new Set();
     for (const node of nodes) {
+      if (!node || node.archivedAt) continue;
+      if (node.status !== 'cancelled') {
+        if (node.replacesNodeId) replacedIds.add(node.replacesNodeId);
+        if (node.recovery?.sourceId) replacedIds.add(node.recovery.sourceId);
+      }
       if (node.status === 'proposed' || isNonBlockingSuccessor(node)) continue;
       const ids = Array.isArray(node.parentIds) && node.parentIds.length > 0
         ? node.parentIds
@@ -1605,11 +1611,14 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
         .filter(Boolean),
     );
     return nodes.filter((node) => {
-      if (node.kind === 'gpu_job') return false;
-      if (node.status !== 'completed') return false;
+      if (!node || node.archivedAt || node.kind === 'gpu_job') return false;
+      const isCompleted = node.status === 'completed';
+      const isUnreviewedFailed = includeFailed && node.status === 'failed' && !replacedIds.has(node.id);
+      if (!isCompleted && !isUnreviewedFailed) return false;
       if (children.has(node.id)) return false;
       if (pendingParents.has(node.id)) return false;
       if (reviewedEvents.has(branchEventKey(node))) return false;
+      if (isUnreviewedFailed) return true;
       return (node.review?.reviewedHeadCommit ?? null) !== (node.git?.headCommit ?? null);
     });
   }
@@ -1838,7 +1847,13 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
       // but never runnable, so they must not keep `canRunPlanned` true.
       const runnable = runnableQueue(freshNodes);
       const proposed = freshNodes.filter((node) => node.status === 'proposed');
-      const actionables = actionableLeaves(project, freshNodes);
+      // When a parallel worker fails while a sibling is still running in
+      // autonomous mode, treat the unreviewed failed leaf as actionable right
+      // away so L0+L1 can refill the idle GPU instead of leaving it stranded
+      // until every surviving sibling finishes.
+      const actionables = actionableLeaves(project, freshNodes, {
+        includeFailed: isAutonomous(state) && running.length > 0,
+      });
       // The dispatch just above can itself be the first to discover a conflict.
       // The dispatcher applies class budgets and may only inspect a prefix of
       // the queue. A cap must not strand that queue before devices become free.

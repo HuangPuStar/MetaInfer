@@ -13,7 +13,7 @@ import { LabError } from '../git-engine.js';
 import { DEFAULT_EXECUTION_PROFILES, supportsOnDemandGpu } from '../execution.js';
 import { reportFault } from '../observability/faults.js';
 import { actorFromToolExecution } from '../kernel/policy.js';
-import { isAutoGenerationCurrent } from '../dispatch/project-request.js';
+import { isAutoGenerationAliveForRunningNode } from '../dispatch/project-request.js';
 import { isSandboxNode } from '../gc.js';
 import { deviceCommand } from '../dispatch/device-worker.js';
 import {
@@ -673,7 +673,7 @@ export function createGpuJobRunner({
         if (!liveNodeBudgetCheck.ok) {
           throw new LabError('gpu_busy', `Node ${nodeId} requestedGpu budget reached before spawning (${liveNodeBudgetCheck.inUse}/${liveNodeBudgetCheck.nodeCap})`, 503);
         }
-        if (expectedAutoGeneration != null && !isAutoGenerationCurrent(curProject, expectedAutoGeneration)) {
+        if (expectedAutoGeneration != null && !isAutoGenerationAliveForRunningNode(curProject, expectedAutoGeneration)) {
           throw new LabError('auto_stopped', 'Auto run stopped during GPU acquisition; releasing GPU without spawning', 409);
         }
         const now = Date.now();

@@ -2,13 +2,13 @@ import { reportFault } from '../observability/faults.js';
 import { registeredProviderIds } from '../models.js';
 import { buildAdvisorSnapshot } from '../snapshot.js';
 import { BRANCH_REPORT_SCHEMA, EVIDENCE_FIELDS, branchCanBeDead, branchIdOf, buildHierarchyReview, escalationQuota, normalizeBranchOutput, validateChiefDecision } from './hierarchy.js';
-import { isAutonomousOptimizeProject } from './triggers.js';
+import { filterEscalationCodes, isAutonomousOptimizeProject } from './triggers.js';
 import { EXPERT_ACTIVATION_CAP, buildExpertPrompt, expertProposes, expertSchemaFor, firedTriggers, resolveRoster, selectActivations } from './activation.js';
 import { buildBranchCandidateQueue, candidateSkipReason, candidateStats, LEAD_DECLINE_PERSIST_CODES, leadDeclineStructureKey, MAX_DECLINES } from './candidates.js';
 import { buildActiveDedupRegistry } from './dedup.js';
 import { formatRoleFailure } from '../role-errors.js';
 import { highReviewResolution } from '../high-review.js';
-import { ADVISOR_SCHEMA, CHIEF_SCHEMA, ROLE_BUDGETS, roleTimeoutMs, runningAtRiskNodes, resourceFacts, branchPrompt, leadPromptParts, boundedText, leadDecisionMap, candidateDecisionRows, decisionSummary, leadStallReason, mostRecentLeadFeedback, buildLeadTrace, chiefPrompt } from './planning.js';
+import { ADVISOR_SCHEMA, CHIEF_SCHEMA, ROLE_BUDGETS, roleTimeoutMs, runningAtRiskNodes, resourceFacts, branchPrompt, leadPromptParts, windowWallBudgetOf, boundedText, leadDecisionMap, candidateDecisionRows, decisionSummary, leadStallReason, mostRecentLeadFeedback, buildLeadTrace, chiefPrompt } from './planning.js';
 
 export function createReviewPass({
   requireProject, withProjectLockIfNeeded, commitMutations, saveRun, runRole, assertAutoCycleActive = null,
@@ -230,13 +230,19 @@ export function createReviewPass({
   // Chief; replaying a stored report must not spend a second activation.
   async function notifyBranchExceptions(projectId, cycle, branchRuns) {
     const initialProject = requireProject(projectId);
-    const suppressNewDirection = isAutonomousOptimizeProject(initialProject);
+    const suppressOptimizeNoise = isAutonomousOptimizeProject(initialProject);
+    const createdNodesThisCycle = Array.isArray(cycle?.createdNodeIds) && cycle.createdNodeIds.length > 0;
     for (const run of branchRuns) {
       if (run.stored || !run.runId) continue;
       const {branchId, runId} = run;
       const report = cycle.hierarchy.reports.find(row => row.branchId === branchId);
       const rawCodes = cycle.hierarchy.escalations[branchId] ?? [];
-      const codes = suppressNewDirection ? rawCodes.filter((code) => code !== 'new_direction') : rawCodes;
+      const codes = filterEscalationCodes(rawCodes, { autonomousOptimize: suppressOptimizeNoise, allowBranchDeath: true });
+      // In autonomous optimize mode, once L1 Lead has already materialized new
+      // nodes this cycle, do not delay dispatching them for an advisory-only L2
+      // chief opinion unless a hard emergency (branch_death/budget_shift) fired.
+      if (suppressOptimizeNoise && createdNodesThisCycle
+        && !codes.some((code) => code === 'branch_death' || code === 'budget_shift')) continue;
       if (!report?.escalate || !codes.length) continue;
       const escalation = await withProjectLockIfNeeded(projectId, async () => {
         const project = requireProject(projectId);
@@ -299,7 +305,7 @@ export function createReviewPass({
     const events = Array.isArray(review.branchEvents) ? review.branchEvents : [];
     cycle.chiefRunIds = [];
     const summaries = new Map(cycle.hierarchy.reports.map(row => [row.branchId, row]));
-    const suppressNewDirection = isAutonomousOptimizeProject(project);
+    const suppressOptimizeNoise = isAutonomousOptimizeProject(project);
     const mergeReport = ({branchId, output}) => {
       const summary = summaries.get(branchId);
       if (!summary || !output) return;
@@ -308,19 +314,19 @@ export function createReviewPass({
         || (Array.isArray(output.reasonCodes) && output.reasonCodes.includes('branch_death')));
       if (['healthy', 'watch', 'dead'].includes(output.health)
         && (output.health !== 'dead' || canBeDead)) summary.health = output.health;
-      const rawOutputCodes = Array.isArray(output.reasonCodes)
-        ? output.reasonCodes.filter(code => typeof code === 'string' && code
-          && (code !== 'branch_death' || canBeDead))
+      const rawOutputCodes = (output.escalate === true || output.health === 'dead') && Array.isArray(output.reasonCodes)
+        ? output.reasonCodes.filter(code => typeof code === 'string' && code)
         : [];
-      const codes = suppressNewDirection ? rawOutputCodes.filter(code => code !== 'new_direction') : rawOutputCodes;
-      if (summary.health === 'dead' && canBeDead) codes.push('branch_death');
+      const codes = filterEscalationCodes(rawOutputCodes, { autonomousOptimize: suppressOptimizeNoise, allowBranchDeath: canBeDead });
+      if (summary.health === 'dead' && canBeDead && !codes.includes('branch_death')) codes.push('branch_death');
       summary.reasonCodes = [...new Set(codes)];
-      const onlySuppressedNewDirection = suppressNewDirection && rawOutputCodes.length > 0 && codes.length === 0;
-      const suppressEscalate = onlySuppressedNewDirection || (hadBlockedDead && codes.length === 0);
+      const onlyFilteredOut = rawOutputCodes.length > 0 && codes.length === 0;
+      const suppressEscalate = onlyFilteredOut || (hadBlockedDead && codes.length === 0);
       summary.escalate = (!suppressEscalate && output.escalate === true) || summary.reasonCodes.length > 0;
-      const reviewCodes = suppressNewDirection
-        ? (review.escalations[branchId] ?? []).filter(code => code !== 'new_direction')
-        : (review.escalations[branchId] ?? []);
+      const reviewCodes = filterEscalationCodes(review.escalations[branchId] ?? [], {
+        autonomousOptimize: suppressOptimizeNoise,
+        allowBranchDeath: canBeDead,
+      });
       cycle.hierarchy.escalations[branchId] = [...new Set([...reviewCodes, ...summary.reasonCodes])];
     };
     const recordCandidates = (queue, options = {}) => {
@@ -530,6 +536,7 @@ export function createReviewPass({
         }))
         : [],
     } : null;
+    const leadWallBudget = windowWallBudgetOf(project);
     const leadParts = leadPromptParts(
       project,
       { ...review, escalations: cycle.hierarchy.escalations },
@@ -538,6 +545,7 @@ export function createReviewPass({
       {
         previousLeadFeedback,
         incumbentBest,
+        wallBudget: leadWallBudget,
         resources: resourceFacts(project, latestNodesBeforeLead, cluster),
         atRiskNodes: runningAtRiskNodes(latestNodesBeforeLead),
         activeDedupRegistry: buildActiveDedupRegistry(latestNodesBeforeLead),

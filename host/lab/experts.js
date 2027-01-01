@@ -10,6 +10,7 @@ import { EXPERT_TEMPLATE_CATALOG, EXPERT_TOOL_CATALOG, EXPERT_TRIGGER_CATALOG, E
 import { recallExperts } from '../experts/similarity.js';
 import { applyNomination } from '../experts/curator.js';
 import { filterVisibleExperts } from '../experts/hierarchy.js';
+import { windowWallBudgetOf } from '../experts/planning.js';
 import { text, integer, actorFromDisputeExecution } from './config.js';
 
 export function createExperts({
@@ -527,6 +528,32 @@ export function createExperts({
     // A single-slot arm must never hold two joins at once; configurable for multi-GPU.
     const maxActiveJoins = Number(project.config?.scheduling?.maxActiveJoins ?? 1);
     if (inFlight.length >= Math.max(1, maxActiveJoins)) return { ok: true, projectId, created: [], skipped: 'join_in_flight' };
+    // In autonomous optimize mode, parallel branches frequently explore mutually
+    // incompatible kernel/algorithm families (e.g. direct vs MMAC vs Winograd) in
+    // the same source file; mechanical autoJoin causes merge storms, file bloat,
+    // and regression overwrites. Disable autoJoin by default in autonomous
+    // optimize unless explicitly opted in (`scheduling.autoJoin === true`), and
+    // even when opted in, skip speculative late joins (final 20% wall clock) and
+    // cap total auto-joins.
+    const isAutonomousOptimize = project.mode === 'auto'
+      && project.autoState?.strategy === 'autonomous'
+      && project.autoState?.autonomy?.goalPolicy === 'optimize';
+    if (isAutonomousOptimize) {
+      if (project.config?.scheduling?.autoJoin !== true) {
+        return { ok: true, projectId, created: [], skipped: 'optimize_auto_join_disabled' };
+      }
+      const wallBudget = windowWallBudgetOf(project);
+      if (wallBudget && wallBudget.remainingRatio <= 0.20) {
+        return { ok: true, projectId, created: [], skipped: 'late_convergence_window' };
+      }
+      const rawMaxAutoJoins = project.config?.scheduling?.maxAutoJoins;
+      const maxAutoJoins = rawMaxAutoJoins === 0
+        ? 0
+        : (Number.isInteger(Number(rawMaxAutoJoins)) && Number(rawMaxAutoJoins) > 0 ? Number(rawMaxAutoJoins) : 4);
+      if (maxAutoJoins > 0 && completedMerges.length >= maxAutoJoins) {
+        return { ok: true, projectId, created: [], skipped: 'max_auto_joins_reached' };
+      }
+    }
     const byParent = new Map();
     for (const node of nodes) {
       if (!node || node.archivedAt) continue;

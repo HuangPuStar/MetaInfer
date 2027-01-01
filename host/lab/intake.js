@@ -252,6 +252,43 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx, record
     return intakeSummary(requireIntake(intakeId));
   }
 
+  function deriveVerbatimFromHelp(field, messages) {
+    if (!field || (field.type !== 'textarea' && field.type !== 'text')) return null;
+    const help = typeof field.help === 'string' ? field.help : '';
+    if (!/verbatim/i.test(help)) return null;
+    const userTexts = (Array.isArray(messages) ? messages : [])
+      .filter((m) => m && m.role === 'user' && typeof m.text === 'string' && m.text.trim().length > 0)
+      .map((m) => m.text.replace(/\r\n?/g, '\n').trim());
+    if (userTexts.length === 0) return null;
+    const boundedMatch = help.match(/from\s+["'`]([^"'`]+)["'`]\s+up\s+to\s+before\s+["'`]([^"'`]+)["'`]/i);
+    if (boundedMatch) {
+      const startMarker = boundedMatch[1];
+      const endMarker = boundedMatch[2];
+      // Search newest-to-oldest so multi-turn greetings or task corrections
+      // resolve to the latest user message containing both delimiters.
+      for (let i = userTexts.length - 1; i >= 0; i -= 1) {
+        const sourceText = userTexts[i];
+        const startIdx = sourceText.indexOf(startMarker);
+        if (startIdx < 0) continue;
+        const endIdx = sourceText.indexOf(endMarker, startIdx + startMarker.length);
+        if (endIdx <= startIdx) continue;
+        const slice = sourceText.slice(startIdx, endIdx).trim();
+        if (slice.length > 0 && slice.length <= 8000) return slice;
+      }
+      return null;
+    }
+    if (/copy\s+the\s+complete\s+user\s+(?:task\s+)?message\s+verbatim/i.test(help)) {
+      // Pick the longest user message (tie-breaking toward latest) so neither a
+      // short opening greeting nor a short confirmation turn overwrites the task.
+      let best = userTexts[0];
+      for (let i = 1; i < userTexts.length; i += 1) {
+        if (userTexts[i].length >= best.length) best = userTexts[i];
+      }
+      return best.length > 0 && best.length <= 8000 ? best : null;
+    }
+    return null;
+  }
+
   function patchIntake(intakeId, patch) {
     const draft = requireIntake(intakeId);
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
@@ -259,6 +296,7 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx, record
     }
     const byId = new Map(draft.schema.fields.map((field) => [field.id, field]));
     const rejected = [];
+    const autoNormalized = [];
     for (const [fieldId, raw] of Object.entries(patch)) {
       const field = byId.get(fieldId);
       if (!field) {
@@ -270,11 +308,23 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx, record
         rejected.push({ id: fieldId, error: normalized.error });
         continue;
       }
-      if (normalized.value === undefined) delete draft.values[fieldId];
-      else draft.values[fieldId] = normalized.value;
+      let finalValue = normalized.value;
+      if (typeof finalValue === 'string' && finalValue.length > 0) {
+        const expectedVerbatim = deriveVerbatimFromHelp(field, draft.messages);
+        if (expectedVerbatim && finalValue !== expectedVerbatim) {
+          finalValue = expectedVerbatim;
+          autoNormalized.push(fieldId);
+        }
+      }
+      if (finalValue === undefined) delete draft.values[fieldId];
+      else draft.values[fieldId] = finalValue;
     }
     draft.updatedAt = Date.now();
-    return { ...intakeSummary(draft), rejected };
+    return {
+      ...intakeSummary(draft),
+      rejected,
+      ...(autoNormalized.length > 0 ? { autoNormalized } : {}),
+    };
   }
 
   function readyIntake(intakeId) {
@@ -331,8 +381,9 @@ export function createIntake({ createProject, startNode, chatTextOf, ctx, record
     return [
       'You are the new-project intake assistant of MetaInfer Research Lab.',
       `The intakeId for the metainfer_lab tool is: ${draft.intakeId}`,
+      'Use ONLY the metainfer_lab tool (never call bash, read, write, edit, glob, grep, or any other tool during intake).',
       'Use metainfer_lab({action:"intake_read", intakeId:"..."}) to inspect the schema and current values.',
-      'Use metainfer_lab({action:"intake_patch", intakeId:"...", values:{fieldId:value}}) to fill fields.',
+      'Use metainfer_lab({action:"intake_patch", intakeId:"...", values:{fieldId:value}}) to fill fields. Obey each field help strictly, including exact verbatim boundaries.',
       'Use metainfer_lab({action:"intake_ready", intakeId:"..."}) only after the required fields are present and the human agrees.',
       'The human clicks the confirm button in the UI; never create the project yourself.',
       'Ask for an existing absolute local directory, not a pre-initialized repository. The Host initializes Git and a local baseline when the human confirms.',

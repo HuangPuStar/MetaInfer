@@ -13,7 +13,7 @@
  * those rules cannot drift between call sites.
  */
 
-import { evaluateEscalationTriggers } from './triggers.js';
+import { ESCALATION_TRIGGER_CODES, evaluateEscalationTriggers, filterEscalationCodes } from './triggers.js';
 import { getExpertDescriptor } from './registry.js';
 import { nodeFailureReason } from '../failure.js';
 import { isNonBlockingSuccessor } from '../kernel/runnable.js';
@@ -72,7 +72,7 @@ export const BRANCH_REPORT_SCHEMA = Object.freeze({
     executionFailures: { type: 'array' },
     candidates: { type: 'array' },
     escalate: { type: 'boolean' },
-    reasonCodes: { type: 'array' },
+    reasonCodes: { type: 'array', items: { type: 'string', enum: [...ESCALATION_TRIGGER_CODES] } },
     evidence: { type: 'array' },
     // `_truncated` is host-only: the deterministic report carries it for the
     // prompt, but the model-facing schema may not declare `type: ['object','null']`
@@ -487,17 +487,23 @@ export function normalizeBranchOutput(output, report) {
   else delete next.doNotRetryNodeIds;
 
   const canBeDead = branchCanBeDead(report);
-  const hadDeadClaim = output.health === 'dead'
-    || (Array.isArray(output.reasonCodes) && output.reasonCodes.includes('branch_death'));
+  const rawReasonCodes = Array.isArray(output.reasonCodes) ? output.reasonCodes : [];
+  const hadDeadClaim = output.health === 'dead' || rawReasonCodes.includes('branch_death');
   if (!['healthy', 'watch', 'dead'].includes(next.health)) {
     next.health = report?.health === 'dead' ? 'dead' : (report?.health === 'healthy' ? 'healthy' : 'watch');
   } else if (next.health === 'dead' && !canBeDead) {
     next.health = report?.health === 'healthy' ? 'healthy' : 'watch';
   }
+  // Enforce canonical ESCALATION_TRIGGER_CODES only; never let free-form LLM
+  // status tags (e.g. `baseline_verified`) survive into escalation routing,
+  // and clear reasonCodes whenever the reviewer did not request escalation.
+  const canonicalCodes = filterEscalationCodes(rawReasonCodes, { autonomousOptimize: false, allowBranchDeath: canBeDead });
   if (Array.isArray(next.reasonCodes)) {
-    next.reasonCodes = next.reasonCodes.filter((code) => code !== 'branch_death' || canBeDead);
+    next.reasonCodes = next.escalate === true || next.health === 'dead' ? canonicalCodes : [];
   }
   if (!canBeDead && hadDeadClaim && (!Array.isArray(next.reasonCodes) || next.reasonCodes.length === 0)) {
+    next.escalate = false;
+  } else if (next.escalate === true && rawReasonCodes.length > 0 && canonicalCodes.length === 0) {
     next.escalate = false;
   }
   return next;

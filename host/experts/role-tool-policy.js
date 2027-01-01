@@ -20,6 +20,7 @@ const GC_READ_TOOLS = Object.freeze([
   'fs_read', 'fs_list', 'fs_search',
 ]);
 const GC_READ_SET = new Set(GC_READ_TOOLS);
+const INTAKE_ALLOWED_ACTIONS = new Set(['intake_read', 'intake_patch', 'intake_ready']);
 
 /**
  * Global delegation / interactive-question tools forbidden inside autonomous
@@ -66,6 +67,7 @@ export const CONTROL_ROLE_POLICIES = Object.freeze({
   'lab-lead': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
   'lab-chief': Object.freeze({ kind: 'output_only', globalAllow: Object.freeze([]), maxReadCalls: 0, maxSteps: 4 }),
   'lab-gc': Object.freeze({ kind: 'gc_read', globalAllow: Object.freeze([]), maxReadCalls: 4, maxSteps: 6 }),
+  'lab-intake': Object.freeze({ kind: 'intake_only', globalAllow: Object.freeze(['metainfer_lab']), maxSteps: 8 }),
   'lab-worker': Object.freeze({ kind: 'worker_deny', deny: WORKER_DENIED_TOOLS }),
   'lab-merge': Object.freeze({ kind: 'worker_deny', deny: WORKER_DENIED_TOOLS }),
 });
@@ -125,6 +127,22 @@ function denyGlobalTools(tools, desired) {
   }
 }
 
+function parseToolCallArgs(call) {
+  const raw = call?.arguments ?? call?.args ?? call?.input ?? null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return {};
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
+      return {};
+    }
+  }
+  return null;
+}
+
 export function applyControlRoleToolPolicy(agent) {
   const preset = presetIdOfAgent(agent);
   const policy = preset ? CONTROL_ROLE_POLICIES[preset] : null;
@@ -144,6 +162,33 @@ export function applyControlRoleToolPolicy(agent) {
         }
         return undefined;
       });
+      return;
+    }
+
+    if (policy.kind === 'intake_only') {
+      restrictGlobalTools(tools, policy.globalAllow);
+      tools.guard((call) => {
+        const toolName = call?.name;
+        if (toolName !== 'metainfer_lab') {
+          return `Tool "${toolName}" is disabled during intake ("${preset}"). Use only metainfer_lab with actions intake_read, intake_patch, or intake_ready.`;
+        }
+        const parsedArgs = parseToolCallArgs(call);
+        if (parsedArgs !== null) {
+          const action = typeof parsedArgs.action === 'string' ? parsedArgs.action.trim() : '';
+          if (!INTAKE_ALLOWED_ACTIONS.has(action)) {
+            return `Action "${action || '(missing)'}" on metainfer_lab is not permitted during intake ("${preset}"). Use only intake_read, intake_patch, or intake_ready.`;
+          }
+        }
+        return undefined;
+      });
+      if (typeof agent.ctx?.on === 'function' && Number.isInteger(policy.maxSteps) && policy.maxSteps > 0) {
+        agent.ctx.on('agent/pre-step', async (payload, next) => {
+          if (payload?.agent && payload.agent !== agent) return next();
+          const step = Number(payload?.step ?? 0);
+          if (step > policy.maxSteps) return { kind: 'reject' };
+          return next();
+        });
+      }
       return;
     }
 

@@ -264,7 +264,9 @@ function reviewPrompt(snapshot) {
     'For goalCheck, independently compare all success conditions to the successful source and cite an exact evidence key for achieved.',
     ...(fastOptimizeGoalCheck ? [
       'FAST VERDICT MODE (goalCheck): keep your reasoning brief and decisive (<= 4 sentences in reason). Only classify whether source strictly beats incumbentBest (`achieved`), needs a missing check (`verify`), or should `continue`. Do NOT spend tokens writing a full `alternative` experiment prompt here — the L1 Lead owns normal next-step planning.',
-    ] : []),
+    ] : [
+      'Keep reasoning concise and strictly grounded in the snapshot evidence: do not re-derive full kernel math or write lengthy essays; keep `reason` to 1–4 concise sentences.',
+    ]),
     'Inspect source.blockers carefully: only return achieved if every goal condition is met and any items in source.blockers are non-blocking caveats already covered by the goal (not unresolved defects or missing requirements).',
     'A self-assertion of success is insufficient. Prefer verify for a missing reproducible check, or continue while progress is possible.',
     'When goalPolicy is optimize and incumbentBest is present, only return achieved if source preserves or strictly improves on incumbentBest without regression.',

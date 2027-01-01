@@ -10,7 +10,7 @@ import { clampNodeTitle, isBlank } from '../titles.js';
 import { basisFor, createIntent, intentId, intentMutation } from '../kernel/intent.js';
 import { baselineFor, normalizeExpected } from '../kernel/prediction.js';
 import { HIGH_REVIEW_WINDOW_MS, branchIdOf, childVoteWeight, escalationQuota } from './hierarchy.js';
-import { isAutonomousOptimizeProject } from './triggers.js';
+import { filterEscalationCodes, isAutonomousOptimizeProject } from './triggers.js';
 import { MAX_CONSUMPTIONS, candidateStructureKey, replacementChainForNode } from './candidates.js';
 import { findSemanticDuplicate } from './dedup.js';
 import { recoveryNodeCreator } from './recovery-node.js';
@@ -759,10 +759,8 @@ export function createProposals({
           const hierarchy = useHierarchy && cycle.hierarchy?.enabled ? cycle.hierarchy : null;
           const parentBranchId = hierarchy ? branchIdOf(check.parent.id, new Map(nodes.map((node) => [node.id, node]))) : null;
           const rawReasonCodes = hierarchy?.escalations?.[parentBranchId] ?? [];
-          const suppressNewDirection = isAutonomousOptimizeProject(project);
-          const reasonCodes = suppressNewDirection
-            ? rawReasonCodes.filter((code) => code !== 'new_direction')
-            : rawReasonCodes;
+          const suppressOptimizeNoise = isAutonomousOptimizeProject(project);
+          const reasonCodes = filterEscalationCodes(rawReasonCodes, { autonomousOptimize: suppressOptimizeNoise, allowBranchDeath: true });
           const now = Date.now();
           const epoch = String(project.config?.reviewEpoch ?? cycle?.id ?? project.revision ?? 0);
           // Dedup (acceptance requirement 三): the same hypothesis must not

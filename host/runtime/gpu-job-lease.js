@@ -47,6 +47,7 @@ export function createGpuJobLeaseManager({
   const pendingClusterSlots = new Map(); // jobId -> { projectId, gpuCount }
   const unconfirmedReleases = new Map(); // leaseId -> { leaseId, jobId, projectId, nodeId, gpuNodeId, gpuCount, allocated, hold, timer, attempts }
   const waiters = [];
+  const localRrCursors = new Map(); // projectId -> next candidate start index
 
   function activeJobIds() {
     const ids = new Set();
@@ -447,9 +448,29 @@ export function createGpuJobLeaseManager({
     const effectiveUnpinned = project?.config?.devicePolicy ? 0 : unpinnedRunningGpus;
     const usableCount = Math.max(0, free.length - effectiveUnpinned);
     if (usableCount < count) return null;
-    const allocated = effectiveUnpinned > 0
-      ? free.slice(free.length - count)
-      : free.slice(0, count);
+    let allocated;
+    const rrKey = project?.id || 'default';
+    const currentCursor = localRrCursors.get(rrKey) ?? 0;
+    if (effectiveUnpinned > 0) {
+      allocated = free.slice(free.length - count);
+    } else if (free.length > count && candidates.length > 1) {
+      // Round-robin starting offset across allowed candidates so sequential
+      // single-GPU jobs balance across all available cards instead of always
+      // saturating card 0.
+      const start = currentCursor % candidates.length;
+      const rotated = [...candidates.slice(start), ...candidates.slice(0, start)];
+      const freeSet = new Set(free);
+      allocated = rotated.filter((id) => freeSet.has(id)).slice(0, count);
+      const lastPicked = allocated[allocated.length - 1];
+      const lastIdx = candidates.indexOf(lastPicked);
+      localRrCursors.set(rrKey, lastIdx >= 0 ? (lastIdx + 1) % candidates.length : (currentCursor + count) % candidates.length);
+    } else {
+      allocated = free.slice(0, count);
+      if (candidates.length > 1 && allocated.length > 0) {
+        const lastIdx = candidates.indexOf(allocated[allocated.length - 1]);
+        if (lastIdx >= 0) localRrCursors.set(rrKey, (lastIdx + 1) % candidates.length);
+      }
+    }
     for (const id of allocated) busyDevices.set(id, jobMeta);
     return allocated;
   }
