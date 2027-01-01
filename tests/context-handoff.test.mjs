@@ -1373,3 +1373,305 @@ test('Arch-4 improvements: suppress routine conflict/low_confidence Chief escala
   assert.equal(reviewCalls, 0, 'must not call autonomousReview or spawn doomed node when <2m wall clock remains');
   assert.equal(pausedReason, 'goalReached');
 });
+
+test('P1-05: effective wall-clock budget enforces min(windowRemaining, totalRemaining) across auto_resume generations', async (t) => {
+  const { effectiveWallBudgetOf, registerAutoBootId, unregisterAutoBootId } = await import('../host/dispatch/project-request.js');
+  const { windowWallBudgetOf } = await import('../host/experts/planning.js');
+  const { createAutoController } = await import('../host/auto.js');
+  const { createAutonomyDriver } = await import('../host/autonomy.js');
+  const { openStore } = await import('../host/store.js');
+  const { createKernel } = await import('../host/kernel/instance.js');
+  const { memoryDomain, storeContext } = await import('../scripts/lib/memory-domain.mjs');
+
+  const now = Date.now();
+  const FOUR_H = 4 * 60 * 60_000; // 14,400,000 ms
+  const baseCfg = normalizeConfig({
+    executionMode: 'local',
+    gpuMode: 'on_demand',
+    resourcePools: { gpu: 2 },
+    maxRunningNodes: 4,
+    auto: {
+      maxWallClockMs: FOUR_H,
+      maxTotalWallClockMs: FOUR_H,
+      maxCycles: 20,
+    },
+    scheduling: { autoJoin: true },
+  });
+
+  // Exact GPT-6.3 Astra ultra audit reproduction:
+  // 4h total budget has 90s remaining; after auto_resume the new window has run 60s
+  // (cumulative activeWallMs carried forward = 14,250s, windowActiveWallMs = 0, segmentStartedAt = now - 60s).
+  const preResumeProj = {
+    id: 'p-p105-pre',
+    mode: 'auto',
+    config: baseCfg,
+    autoState: {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: now - 14_310_000,
+      windowWallTracked: true,
+      activeWallMs: 0,
+      windowActiveWallMs: 0,
+      segmentStartedAt: now - 14_310_000,
+      autonomy: { goal: 'speedup', goalPolicy: 'optimize' },
+    },
+  };
+  const postResumeProj = {
+    id: 'p-p105-post',
+    mode: 'auto',
+    config: baseCfg,
+    autoState: {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: now - 60_000,
+      windowWallTracked: true,
+      activeWallMs: 14_250_000,
+      windowActiveWallMs: 0,
+      segmentStartedAt: now - 60_000,
+      autonomy: { goal: 'speedup', goalPolicy: 'optimize' },
+    },
+  };
+
+  // 1) Pre-resume and post-resume BOTH compute 90s remaining (NEVER 14,340s!).
+  const preBudget = windowWallBudgetOf(preResumeProj, now);
+  const postBudget = windowWallBudgetOf(postResumeProj, now);
+  assert.equal(preBudget.remainingWallMs, 90_000);
+  assert.equal(postBudget.remainingWallMs, 90_000, 'post-resume must deduct cumulative activeWallMs against maxTotalWallClockMs');
+  assert.equal(postBudget.limitingBudget, 'total');
+  assert.equal(postBudget.windowRemainingWallMs, 14_340_000);
+  assert.equal(postBudget.totalRemainingWallMs, 90_000);
+
+  // 2) Lead prompt after auto_resume triggers DEADLINE IMMINENT and suppresses dual-track exploration!
+  const postLeadText = leadPromptParts(
+    postResumeProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: postBudget },
+  ).text;
+  assert.match(postLeadText, /DEADLINE IMMINENT/);
+  assert.doesNotMatch(postLeadText, /Multi-GPU anti-anchoring dual-track utilization/);
+  assert.doesNotMatch(postLeadText, /REQUIRED in first 60% budget/);
+
+  // 3) Split convergence tiers (10%..25% exploit focus vs <=10% final wrap-up) also respect cumulative total budget after auto_resume!
+  const postExploitProj = {
+    ...postResumeProj,
+    autoState: {
+      ...postResumeProj.autoState,
+      activeWallMs: 11_400_000, // 190m prior + 5m new window = 195m used -> 45m left (18.75%)
+      segmentStartedAt: now - 5 * 60_000,
+      startedAt: now - 5 * 60_000,
+    },
+  };
+  const postExploitBudget = windowWallBudgetOf(postExploitProj, now);
+  assert.equal(postExploitBudget.limitingBudget, 'total');
+  assert.equal(postExploitBudget.remainingMinutes, 45);
+  const exploitLead = leadPromptParts(
+    postExploitProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: postExploitBudget },
+  ).text;
+  assert.match(exploitLead, /LATE-PHASE CONVERGENCE WINDOW/);
+  assert.match(exploitLead, /DO NOT freeze into delivery-only sign-off yet/);
+  assert.doesNotMatch(exploitLead, /Multi-GPU anti-anchoring dual-track utilization/);
+
+  const postFinalWrapProj = {
+    ...postResumeProj,
+    autoState: {
+      ...postResumeProj.autoState,
+      activeWallMs: 13_200_000, // 220m prior + 5m new window = 225m used -> 15m left (6.25%)
+      segmentStartedAt: now - 5 * 60_000,
+      startedAt: now - 5 * 60_000,
+    },
+  };
+  const postFinalBudget = windowWallBudgetOf(postFinalWrapProj, now);
+  assert.equal(postFinalBudget.limitingBudget, 'total');
+  assert.equal(postFinalBudget.remainingMinutes, 15);
+  const finalWrapLead = leadPromptParts(
+    postFinalWrapProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: postFinalBudget },
+  ).text;
+  assert.match(finalWrapLead, /FINAL WRAP-UP/);
+
+  // 4) Only maxTotalWallClockMs configured (either maxWallClockMs omitted/0 or default 72h) still works!
+  const totalOnlyProj = {
+    ...postResumeProj,
+    config: { ...postResumeProj.config, auto: { maxWallClockMs: 0, maxTotalWallClockMs: FOUR_H } },
+  };
+  assert.equal(effectiveWallBudgetOf(totalOnlyProj, totalOnlyProj.autoState, now).remainingWallMs, 90_000);
+  assert.equal(windowWallBudgetOf(totalOnlyProj, now).remainingWallMs, 90_000);
+  const default72hWith4hTotalProj = {
+    ...postResumeProj,
+    config: normalizeConfig({ executionMode: 'local', auto: { maxTotalWallClockMs: FOUR_H } }),
+  };
+  assert.equal(windowWallBudgetOf(default72hWith4hTotalProj, now).limitingBudget, 'total');
+  assert.equal(windowWallBudgetOf(default72hWith4hTotalProj, now).remainingWallMs, 90_000);
+
+  // 5) Real cross-generation auto_resume end-to-end: auto.wallBudgetStatus, autonomy <2m dead-tail guard,
+  //    autoJoinCompleted late_convergence_window, and Watchdog wallBudget view ALL observe 90s remaining!
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  t.after(async () => { kernel.dispose(); await store.close(); });
+  const bootId = 'boot-p105-e2e';
+  registerAutoBootId(bootId);
+  t.after(() => unregisterAutoBootId(bootId));
+
+  const pid = 'p-p105-e2e';
+  await store.saveProject({
+    id: pid,
+    name: pid,
+    brief: 'optimize',
+    mode: 'auto',
+    revision: 1,
+    repo: { path: '/tmp/repo', worktreeRoot: '/tmp/wt', baseCommit: '0'.repeat(40) },
+    counters: { nodes: 3, nextNodeSeq: 4, eventSeq: 0 },
+    config: baseCfg,
+    // Persisted paused Gen 1 state after spending 14,250s out of 14,400s total wall clock.
+    autoState: {
+      status: 'paused',
+      pauseReason: 'maxCycles',
+      strategy: 'autonomous',
+      startedAt: now - 14_300_000,
+      firstStartedAt: now - 14_300_000,
+      activeWallMs: 14_250_000,
+      windowActiveWallMs: 14_250_000,
+      windowWallTracked: true,
+      segmentStartedAt: null,
+      cycles: 20,
+      cyclesTotal: 20,
+      autonomy: { goal: 'optimize', goalPolicy: 'optimize', maxRecoveries: 6, recoveries: 0, extraPhases: 0, phase: 1, resumeOnRestart: true, goalReached: false },
+    },
+  });
+  await store.saveNode(pid, {
+    id: 'n-0001', projectId: pid, rev: 1, status: 'completed', title: 'root', prompt: 'root',
+    git: { baseCommit: '0'.repeat(40), headCommit: '1'.repeat(40) },
+    report: { success: true, summary: 'ok' }, timestamps: { createdAt: now - 200_000, completedAt: now - 100_000 },
+  });
+  await store.saveNode(pid, {
+    id: 'n-0002', projectId: pid, rev: 1, parentId: 'n-0001', status: 'completed', title: 'branch A', prompt: 'a',
+    git: { baseCommit: '1'.repeat(40), headCommit: '2'.repeat(40) },
+    report: { success: true, summary: 'ok' }, timestamps: { createdAt: now - 90_000, completedAt: now - 50_000 },
+  });
+  await store.saveNode(pid, {
+    id: 'n-0003', projectId: pid, rev: 1, parentId: 'n-0001', status: 'completed', title: 'branch B failed', prompt: 'b',
+    git: { baseCommit: '1'.repeat(40), headCommit: '3'.repeat(40) },
+    report: { success: false, summary: 'regressed' }, timestamps: { createdAt: now - 80_000, completedAt: now - 40_000 },
+  });
+  kernel.load(pid);
+
+  let reviewCalls = 0;
+  let recoveryNodeCreates = 0;
+  const auto = createAutoController({
+    store,
+    kernel,
+    dispatchOnce: async () => ({ started: 0, startedNodeIds: [], skipped: [] }),
+    orchestrator: {
+      step: async () => ({ created: [], started: [], errors: [], cycle: { id: 'c1' } }),
+      autonomousReview: async () => { reviewCalls += 1; return { action: 'alternative', sourceId: 'n-0003', title: 'bad', prompt: 'bad' }; },
+      createRecoveryNode: async () => { recoveryNodeCreates += 1; throw new Error('must not create recovery node with <2m total left'); },
+      cancelProjectRuns: async () => {},
+    },
+    intervalMs: 60_000,
+  });
+  t.after(() => auto.dispose());
+
+  // Execute REAL auto.resume() -> resets windowActiveWallMs to 0 while retaining activeWallMs = 14,250,000!
+  await auto.resume(pid);
+  const resumedProj = store.getProject(pid);
+  assert.equal(resumedProj.autoState.strategy, 'autonomous', 'resumed run must remain in autonomous strategy');
+  assert.equal(resumedProj.autoState.activeWallMs, 14_250_000, 'auto_resume must carry forward cumulative activeWallMs');
+  assert.equal(resumedProj.autoState.windowActiveWallMs, 0, 'auto_resume resets per-window counter');
+  const resumedStart = resumedProj.autoState.startedAt;
+  const tPlus60s = resumedStart + 60_000;
+
+  // auto.wallBudgetStatus at +60s into Gen 2 must report 90s remaining (NOT 14,340s)!
+  const liveAutoBudget = auto.wallBudgetStatus(pid, tPlus60s);
+  assert.equal(liveAutoBudget.configured, true);
+  assert.equal(liveAutoBudget.limitingBudget, 'total');
+  assert.equal(liveAutoBudget.remainingWallMs, 90_000);
+  assert.equal(liveAutoBudget.windowRemainingWallMs, 14_340_000);
+  assert.equal(liveAutoBudget.totalRemainingWallMs, 90_000);
+
+  // Also verify Watchdog buildWallBudgetView sees 90s remaining & inWrapUpWindow=true after auto_resume!
+  const { createWatchdogManager } = await import('../host/lab/watchdog.js');
+  const wdCheckMgr = createWatchdogManager({
+    ctx: { agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }) } },
+    store,
+    kernel,
+    auto,
+    requireProject: (p) => store.getProject(p),
+    commitProjectFields: async () => {},
+    observerSnapshot: () => ({}),
+    waitForEvents: async () => ({ events: [], next: 0, cursor: 0, timedOut: true }),
+    tickIntervalMs: 0,
+  });
+  t.after(() => wdCheckMgr.dispose());
+  // Temporarily shift auto state's activeWallMs by +60s to simulate 60s elapsed at Date.now() for watchdog.getWatchdog()
+  const wdViewNow = wdCheckMgr.getWatchdog(pid);
+  assert.equal(wdViewNow.wallBudget.configured, true);
+  assert.equal(wdViewNow.wallBudget.limitingBudget, 'total');
+  assert.equal(wdViewNow.wallBudget.inWrapUpWindow, true, 'Watchdog wrap-up window must trigger from cumulative total remaining after auto_resume');
+  assert.ok(wdViewNow.wallBudget.remainingWallMs <= 150_000, 'Watchdog must see <=150s cumulative total remaining, never 14,400s');
+
+  // Stop background auto controller timer before invoking standalone autonomy driver with simulated tPlus60s clock.
+  auto.dispose();
+
+  // windowWallBudgetOf on persisted post-resume project at +60s also reports 90s remaining!
+  const persistedBudget = windowWallBudgetOf(resumedProj, tPlus60s);
+  assert.equal(persistedBudget.remainingWallMs, 90_000);
+  assert.equal(persistedBudget.limitingBudget, 'total');
+
+  // autonomy.intervene using effective wallBudget blocks recovery node creation and pauses with maxTotalWallClock!
+  let pausedCode = null;
+  let driverReviewCalls = 0;
+  const p105Driver = createAutonomyDriver({
+    store,
+    orchestrator: {
+      autonomousReview: async () => { driverReviewCalls += 1; return { action: 'alternative', sourceId: 'n-0003', title: 'x', prompt: 'x' }; },
+      createRecoveryNode: async () => { recoveryNodeCreates += 1; throw new Error('must not spawn doomed node'); },
+    },
+    saveEvent: async () => {},
+    pause: async (_pid, code) => { pausedCode = code; },
+    ensureBudget: async () => false,
+    handleProviderBackoff: async () => false,
+    wallBudgetOf: (proj, st) => effectiveWallBudgetOf(proj, st, tPlus60s, { requireStarted: false }) ?? { configured: false },
+  });
+  // Bind persisted autoState bootId so isAutonomousRunCurrent passes cleanly.
+  await store.saveProject({
+    ...resumedProj,
+    autoState: { ...resumedProj.autoState, bootId },
+  });
+  const stGen2 = {
+    ...store.getProject(pid).autoState,
+    autonomy: { goal: 'optimize', goalPolicy: 'optimize', maxRecoveries: 6, recoveries: 0, goalReached: false, retryAt: 0 },
+  };
+  const handledPostResume = await p105Driver.intervene(pid, stGen2, () => true, 'failed', 'branch B failed');
+  assert.equal(handledPostResume, true);
+  assert.equal(driverReviewCalls, 0, '<2m dead-tail guard must block autonomousReview after auto_resume when cumulative total <= 90s');
+  assert.equal(recoveryNodeCreates, 0);
+  assert.equal(pausedCode, 'maxTotalWallClock');
+
+  // autoJoinCompleted with autoJoin=true also respects cumulative total budget after auto_resume!
+  await store.saveNode(pid, {
+    id: 'n-0004', projectId: pid, rev: 1, parentId: 'n-0001', status: 'completed', title: 'branch C', prompt: 'c',
+    git: { baseCommit: '1'.repeat(40), headCommit: '4'.repeat(40) },
+    report: { success: true, summary: 'ok' }, timestamps: { createdAt: now - 70_000, completedAt: now - 30_000 },
+  });
+  let mergeCreates = 0;
+  const svc = createLabService({
+    ctx: { agents: {}, agentPresets: {}, sessionQuery: {} },
+    store, kernel, git: {},
+    orchestrator: { createMergeNode: async () => { mergeCreates += 1; return { id: 'm-1' }; } },
+  });
+  // Wait — advance persisted segmentStartedAt by -60s relative to Date.now() so default now=Date.now() sees 90s left!
+  const pCur = store.getProject(pid);
+  await store.saveProject({
+    ...pCur,
+    autoState: { ...pCur.autoState, segmentStartedAt: Date.now() - 60_000 },
+  });
+  const joinRes = await svc.autoJoinCompleted(pid);
+  assert.equal(joinRes.skipped, 'late_convergence_window', 'autoJoin must honor cumulative total budget after auto_resume');
+  assert.equal(mergeCreates, 0);
+});

@@ -11,6 +11,7 @@ import { EVIDENCE_FIELDS, childVoteQuota } from './hierarchy.js';
 import { capacityOf } from '../kernel/capacity.js';
 import { supportsOnDemandGpu } from '../execution.js';
 import { isAutonomousOptimizeProject } from './triggers.js';
+import { effectiveWallBudgetOf } from '../dispatch/project-request.js';
 
 const ROLE_RUN_TIMEOUT_MS = 180_000;
 // 5.3.8: O1 measured advisor p90 at the old 180 s ceiling; the default budget
@@ -798,33 +799,11 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
 }
 
 export function windowWallBudgetOf(project, now = Date.now()) {
-  const maxWallClockMs = Number(project?.config?.auto?.maxWallClockMs ?? 0);
-  if (!(maxWallClockMs > 0)) return null;
-  const state = project?.autoState;
-  if (!state || typeof state !== 'object') return null;
-  const hasTrackedWindow = state.windowWallTracked === true
-    || Number.isFinite(state.segmentStartedAt)
-    || (Number.isFinite(state.windowActiveWallMs) && state.windowActiveWallMs > 0);
-  let elapsedWallMs = null;
-  if (hasTrackedWindow) {
-    const prior = Number.isFinite(state.windowActiveWallMs) ? state.windowActiveWallMs : 0;
-    const segStart = Number.isFinite(state.segmentStartedAt) && state.segmentStartedAt > 0
-      ? state.segmentStartedAt
-      : (state.windowWallTracked !== true && Number.isFinite(state.startedAt) && state.startedAt > 1_000_000_000_000 ? state.startedAt : null);
-    elapsedWallMs = state.status === 'running' && segStart !== null
-      ? prior + Math.max(0, now - segStart)
-      : prior;
-  } else if (Number.isFinite(state.startedAt) && state.startedAt > 0) {
-    elapsedWallMs = Math.max(0, now - state.startedAt);
-  }
-  if (elapsedWallMs === null) return null;
-  const remainingWallMs = Math.max(0, maxWallClockMs - elapsedWallMs);
+  const budget = effectiveWallBudgetOf(project, project?.autoState, now, { requireStarted: true });
+  if (!budget) return null;
   return {
-    maxWallClockMs,
-    elapsedWallMs,
-    remainingWallMs,
-    remainingRatio: Number(Math.max(0, Math.min(1, remainingWallMs / maxWallClockMs)).toFixed(3)),
-    remainingMinutes: Math.max(0, Math.round(remainingWallMs / 60_000)),
+    ...budget,
+    remainingRatio: Number(budget.remainingRatio.toFixed(3)),
   };
 }
 

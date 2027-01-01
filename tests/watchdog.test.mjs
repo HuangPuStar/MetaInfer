@@ -10,11 +10,16 @@ import { createAutoController } from '../host/auto.js';
 import { createLabService } from '../host/lab-service.js';
 import { registerAgentTool } from '../host/agent-tool.js';
 import {
+  classifyTurnEnd,
   createWatchdogManager,
+  extractUserMessageRpcId,
+  hasUnsettledWatchdogWork,
+  inspectPauseTurnOutcome,
   isSignificantWatchdogEvent,
   normalizeWatchdogOptions,
   WATCHDOG_CHECK_INTERVAL_MS,
   WATCHDOG_DEFAULT_CHECK_INTERVAL_MINUTES,
+  WATCHDOG_PAUSE_MAX_RETRIES,
   WATCHDOG_PRESET,
   WATCHDOG_WAIT_DEFAULT_SECONDS,
 } from '../host/lab/watchdog.js';
@@ -890,4 +895,385 @@ test('WDOG-6: event-driven problem push + 10-minute periodic check + heartbeat f
   assert.match(liveAgent.messages.at(-1).content[0].text, /卡死/);
   await wdMgr.tick(tQuiet + 60_000);
   assert.equal(liveAgent.messages.length, countBeforeIssue + 2, 'same stalled node must not re-spam');
+});
+
+test('WDOG-7 (P1-04): real DSH event.data.source.rpcId, strict turn/end classification, planned/unsettled guards, and bounded pause retries', async (t) => {
+  // Unit checks for real DSH 0.2.2-rc.5 event shapes + legacy fallback.
+  assert.equal(extractUserMessageRpcId({ type: 'user/message', data: { source: { rpcId: 'wd-real-1' } } }), 'wd-real-1');
+  assert.equal(extractUserMessageRpcId({ type: 'user/message', data: { message: { source: { rpcId: 'wd-legacy-1' } } } }), 'wd-legacy-1');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'completed' } } }), 'completed');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'error', error: { message: 'stream reset' } } } }), 'failed');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'aborted' } } }), 'failed');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { reason: { kind: 'blocked' } } }), 'failed');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { error: 'boom' } }), 'failed');
+  assert.equal(classifyTurnEnd({ type: 'user/message', data: { source: { rpcId: 'wd-1' } } }), null);
+
+  // Mirror Arm A's `isProjectCleanlyTerminal` gate to assert premature exit never fires.
+  const isArmACleanlyTerminal = (autoStatus, project, nodes) => {
+    if (!['off', 'paused', 'stopped'].includes(autoStatus?.status)) return false;
+    if (autoStatus.status === 'paused' && project?.watchdog?.enabled !== false) return false;
+    for (const n of nodes) {
+      if (!n || n.archivedAt) continue;
+      if (n.status === 'running') return false;
+    }
+    return true;
+  };
+
+  async function makePauseHarness(sub, projectId) {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    await store.saveProject({
+      id: projectId,
+      name: `P1-04 ${projectId}`,
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 5 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 2 }, auto: { maxWallClockMs: 4 * 60 * 60_000 } }),
+    });
+    kernel.load(projectId);
+
+    const events = [];
+    const messages = [];
+    let liveSid = null;
+    const fakeAgent = {
+      id: 'wd-s',
+      status: 'idle',
+      inbox: { nextTurn: [], nextStep: [] },
+      session: {
+        id: 'wd-s',
+        get seq() { return events.length; },
+        eventAt(i) { return events[i]; },
+      },
+      model: { select() {} },
+      followup(msg) {
+        messages.push(msg);
+        // Real DSH 0.2.2-rc.5 appends user/message with `data.source.rpcId` (NOT data.message.source.rpcId).
+        events.push({
+          type: 'user/message',
+          time: Date.now(),
+          data: {
+            content: msg.content,
+            source: { kind: 'user', rpcId: msg.source.rpcId },
+          },
+        });
+      },
+    };
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }) },
+      agentPresets: { async mount() {} },
+      agents: {
+        get: (id) => (id && id === liveSid ? fakeAgent : null),
+        create: async ({ sessionId }) => {
+          liveSid = sessionId;
+          fakeAgent.id = sessionId;
+          fakeAgent.session.id = sessionId;
+          return { agent: fakeAgent };
+        },
+        resume: async ({ resumeSessionId }) => {
+          liveSid = resumeSessionId;
+          return { agent: fakeAgent };
+        },
+      },
+    };
+    let autoStatus = {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: now,
+      pauseReason: null,
+      lastPauseAt: null,
+      autonomy: { goal: 'opt', goalPolicy: 'optimize', bestNodeId: null },
+    };
+    const wdMgr = createWatchdogManager({
+      ctx,
+      store,
+      kernel,
+      auto: {
+        statusOf: () => autoStatus,
+        wallBudgetStatus: () => ({ configured: true, maxWallClockMs: 4 * 60 * 60_000, elapsedWallMs: 30 * 60_000, remainingWallMs: 210 * 60_000, remainingRatio: 0.875 }),
+      },
+      requireProject: (pid) => store.getProject(pid),
+      commitProjectFields: async (pid, fields) => {
+        const cur = store.getProject(pid);
+        await store.saveProject({ ...cur, ...fields });
+      },
+      observerSnapshot: () => ({ stalled: [], starving: [] }),
+      waitForEvents: async () => ({ events: [], next: 5, cursor: 5, timedOut: true }),
+      tickIntervalMs: 0,
+    });
+    sub.after(() => wdMgr.dispose());
+    await wdMgr.startWatchdog(projectId, { enabled: true, wrapUpMinutes: 30 });
+    events.push({ type: 'turn/end', time: now + 500, data: { reason: { kind: 'completed' } } });
+    return {
+      now,
+      store,
+      events,
+      messages,
+      fakeAgent,
+      wdMgr,
+      setAutoStatus(next) { autoStatus = next; },
+      getAutoStatus() { return autoStatus; },
+    };
+  }
+
+  // Row A: Only real DSH `wd-*` wakeup `user/message` (data.source.rpcId), agent idle -> NEVER closes; enters bounded retries.
+  await t.test('real DSH wd-* wakeup without turn/end stays open and uses bounded retries', async (sub) => {
+    const h = await makePauseHarness(sub, 'p-wd-only-wakeup');
+    const tPause = h.now + 60_000;
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause });
+    await h.wdMgr.tick(tPause);
+    assert.equal(h.messages.length, 2, 'initial pause wakeup sent');
+    assert.equal(h.events.at(-1).data.source.rpcId.startsWith('wd-'), true);
+
+    // Immediate tick while idle with ONLY the real-format wd-* user/message in session.
+    await h.wdMgr.tick(tPause + 5_000);
+    assert.equal(h.store.getProject('p-wd-only-wakeup').watchdog.enabled, true);
+    assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-only-wakeup'), []), false);
+
+    // Advancing well past old graceElapsed (10m, 20m, 30m, 50m) must NEVER falsely close;
+    // it performs at most WATCHDOG_PAUSE_MAX_RETRIES bounded retries and stays enabled.
+    await h.wdMgr.tick(tPause + 11 * 60_000);
+    assert.equal(h.messages.length, 3, 'bounded retry #1');
+    assert.equal(h.store.getProject('p-wd-only-wakeup').watchdog.enabled, true);
+    await h.wdMgr.tick(tPause + 22 * 60_000);
+    assert.equal(h.messages.length, 4, 'bounded retry #2');
+    assert.equal(h.store.getProject('p-wd-only-wakeup').watchdog.enabled, true);
+    await h.wdMgr.tick(tPause + 33 * 60_000);
+    await h.wdMgr.tick(tPause + 55 * 60_000);
+    assert.equal(h.messages.length, 2 + WATCHDOG_PAUSE_MAX_RETRIES, 'retries must stay strictly bounded');
+    assert.equal(h.store.getProject('p-wd-only-wakeup').watchdog.enabled, true, 'exhausted pause retries must NEVER falsely emit paused_concluded');
+    assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-only-wakeup'), []), false);
+  });
+
+  // Row B: turn/end with error / aborted / blocked -> NEVER closes; bounded retries; recovers cleanly if a retry completes!
+  await t.test('turn/end error, aborted, and blocked enter bounded retries and never trigger paused_concluded', async (sub) => {
+    const h = await makePauseHarness(sub, 'p-wd-abnormal-end');
+    const tPause = h.now + 60_000;
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause });
+    await h.wdMgr.tick(tPause);
+    assert.equal(h.messages.length, 2);
+
+    // Attempt 0 ends with `error` -> must NOT close; triggers retry #1.
+    h.events.push({ type: 'turn/end', time: tPause + 2_000, data: { reason: { kind: 'error', error: { message: '502' } } } });
+    await h.wdMgr.tick(tPause + 3_000);
+    assert.equal(h.store.getProject('p-wd-abnormal-end').watchdog.enabled, true);
+    assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-abnormal-end'), []), false);
+    assert.equal(h.messages.length, 3, 'error turn/end triggers bounded retry #1');
+
+    // Retry #1 ends with `aborted` -> must NOT close; triggers retry #2.
+    h.events.push({ type: 'turn/end', time: tPause + 5_000, data: { reason: { kind: 'aborted' } } });
+    await h.wdMgr.tick(tPause + 6_000);
+    assert.equal(h.store.getProject('p-wd-abnormal-end').watchdog.enabled, true);
+    assert.equal(h.messages.length, 4, 'aborted turn/end triggers bounded retry #2');
+
+    // Retry #2 ends with `blocked` -> retries exhausted, STILL must NOT close!
+    h.events.push({ type: 'turn/end', time: tPause + 8_000, data: { reason: { kind: 'blocked' } } });
+    await h.wdMgr.tick(tPause + 9_000);
+    await h.wdMgr.tick(tPause + 20 * 60_000);
+    assert.equal(h.store.getProject('p-wd-abnormal-end').watchdog.enabled, true);
+    assert.equal(h.messages.length, 4, 'no further retries after WATCHDOG_PAUSE_MAX_RETRIES');
+    assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-abnormal-end'), []), false);
+
+    // Separate run: error -> retry #1 completes cleanly -> closes with paused_concluded!
+    const h2 = await makePauseHarness(sub, 'p-wd-retry-recovers');
+    h2.setAutoStatus({ ...h2.getAutoStatus(), status: 'paused', pauseReason: 'goalReached', lastPauseAt: tPause });
+    await h2.wdMgr.tick(tPause);
+    h2.events.push({ type: 'turn/end', time: tPause + 2_000, data: { reason: { kind: 'error' } } });
+    await h2.wdMgr.tick(tPause + 3_000);
+    assert.equal(h2.store.getProject('p-wd-retry-recovers').watchdog.enabled, true);
+    assert.equal(h2.messages.length, 3);
+    h2.events.push({ type: 'turn/end', time: tPause + 5_000, data: { reason: { kind: 'completed' } } });
+    await h2.wdMgr.tick(tPause + 6_000);
+    assert.equal(h2.store.getProject('p-wd-retry-recovers').watchdog.enabled, false);
+    assert.equal(h2.store.getProject('p-wd-retry-recovers').watchdog.lastStopReason, 'paused_concluded');
+  });
+
+  // Row C & D & E: ordinary `planned` node, `running` node, and `hasUnsettledOwner` prevent paused_concluded; clean completion closes.
+  await t.test('ordinary planned node, running node, and unsettled owner block paused_concluded; clean empty completion closes', async (sub) => {
+    const h = await makePauseHarness(sub, 'p-wd-planned-guard');
+    const tPause = h.now + 60_000;
+    await h.store.saveNode('p-wd-planned-guard', {
+      id: 'n-plan-1',
+      projectId: 'p-wd-planned-guard',
+      rev: 1,
+      status: 'planned',
+      title: 'Queued deep experiment',
+      prompt: 'optimize',
+      execution: DEFAULT_EXEC,
+      needs: { gpu: 1 },
+      git: { baseCommit: BASE_COMMIT },
+      timestamps: { createdAt: h.now },
+    });
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'maxCycles', lastPauseAt: tPause });
+    await h.wdMgr.tick(tPause);
+    h.events.push({ type: 'turn/end', time: tPause + 2_000, data: { reason: { kind: 'completed' } } });
+    await h.wdMgr.tick(tPause + 3_000);
+    assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.enabled, true, 'ordinary planned node must keep watchdog enabled');
+    assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-planned-guard'), h.store.listNodes('p-wd-planned-guard')), false);
+
+    // Transition to `running` -> still stays open.
+    await h.store.saveNode('p-wd-planned-guard', { ...h.store.getNode('p-wd-planned-guard', 'n-plan-1'), status: 'running' });
+    await h.wdMgr.tick(tPause + 4_000);
+    assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.enabled, true, 'running node must keep watchdog enabled');
+
+    // Completed with unverified cleanup (hasUnsettledOwner) -> still stays open!
+    await h.store.saveNode('p-wd-planned-guard', {
+      ...h.store.getNode('p-wd-planned-guard', 'n-plan-1'),
+      status: 'completed',
+      cleanup: { verifiedClean: false },
+    });
+    assert.equal(hasUnsettledWatchdogWork(h.store.getProject('p-wd-planned-guard'), h.store.listNodes('p-wd-planned-guard'), tPause + 5_000), true);
+    await h.wdMgr.tick(tPause + 5_000);
+    assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.enabled, true, 'unsettled owner cleanup must keep watchdog enabled');
+
+    // Once cleanly settled and Watchdog already completed its turn without auto_resume -> closes cleanly!
+    await h.store.saveNode('p-wd-planned-guard', {
+      ...h.store.getNode('p-wd-planned-guard', 'n-plan-1'),
+      cleanup: { verifiedClean: true },
+    });
+    await h.wdMgr.tick(tPause + 6_000);
+    assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.enabled, false);
+    assert.equal(h.store.getProject('p-wd-planned-guard').watchdog.lastStopReason, 'paused_concluded');
+    assert.equal(isArmACleanlyTerminal(h.getAutoStatus(), h.store.getProject('p-wd-planned-guard'), h.store.listNodes('p-wd-planned-guard')), true);
+
+    // Direct helper check: inspectPauseTurnOutcome ignores stale turn/end before wakeup.
+    const staleAgent = {
+      session: {
+        seq: 2,
+        eventAt: (i) => [
+          { type: 'turn/end', time: 100, data: { reason: { kind: 'completed' } } },
+          { type: 'user/message', time: 200, data: { source: { rpcId: 'wd-fresh' } } },
+        ][i],
+      },
+    };
+    assert.equal(inspectPauseTurnOutcome(staleAgent, { at: 200, beforeSeq: 1, postSeq: 2, rpcId: 'wd-fresh' }), 'pending');
+  });
+});
+
+test('WDOG-8 (P1-04): stopWatchdog re-verifies generation, pauseReason, lastPauseAt, and unsettled work inside project lock (TOCTOU safe)', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const now = Date.now();
+  const projectId = 'p-wd-toctou';
+  await store.saveProject({
+    id: projectId,
+    name: 'TOCTOU Guard',
+    brief: 'opt',
+    mode: 'auto',
+    revision: 1,
+    repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 5 },
+    config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 2 }, auto: { maxWallClockMs: 4 * 60 * 60_000 } }),
+  });
+  kernel.load(projectId);
+
+  const events = [];
+  let liveSid = null;
+  const fakeAgent = {
+    id: 'wd-race',
+    status: 'idle',
+    inbox: { nextTurn: [], nextStep: [] },
+    session: { id: 'wd-race', get seq() { return events.length; }, eventAt: (i) => events[i] },
+    model: { select() {} },
+    followup(msg) {
+      events.push({ type: 'user/message', time: Date.now(), data: { source: { kind: 'user', rpcId: msg.source.rpcId } } });
+    },
+  };
+  const ctx = {
+    agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }) },
+    agentPresets: { async mount() {} },
+    agents: {
+      get: (id) => (id && id === liveSid ? fakeAgent : null),
+      create: async ({ sessionId }) => {
+        liveSid = sessionId;
+        fakeAgent.id = sessionId;
+        fakeAgent.session.id = sessionId;
+        return { agent: fakeAgent };
+      },
+      resume: async ({ resumeSessionId }) => { liveSid = resumeSessionId; return { agent: fakeAgent }; },
+    },
+  };
+
+  let autoStatus = {
+    status: 'running',
+    strategy: 'autonomous',
+    startedAt: now,
+    pauseReason: null,
+    lastPauseAt: null,
+    autonomy: { goal: 'opt', goalPolicy: 'optimize', bestNodeId: null },
+  };
+  let onFlushHook = null;
+  const wdMgr = createWatchdogManager({
+    ctx,
+    store,
+    kernel,
+    auto: {
+      statusOf: () => autoStatus,
+      wallBudgetStatus: () => ({ configured: true, maxWallClockMs: 4 * 60 * 60_000, elapsedWallMs: 60_000, remainingWallMs: 4 * 60 * 60_000 - 60_000, remainingRatio: 0.99 }),
+    },
+    requireProject: (pid) => store.getProject(pid),
+    commitProjectFields: async (pid, fields) => {
+      const cur = store.getProject(pid);
+      await store.saveProject({ ...cur, ...fields });
+    },
+    observerSnapshot: () => ({ stalled: [], starving: [] }),
+    waitForEvents: async () => ({ events: [], next: 5, cursor: 5, timedOut: true }),
+    recordSessionUsage: async () => {
+      if (typeof onFlushHook === 'function') await onFlushHook();
+    },
+    tickIntervalMs: 0,
+  });
+  t.after(() => wdMgr.dispose());
+
+  await wdMgr.startWatchdog(projectId, { enabled: true, wrapUpMinutes: 30 });
+  events.push({ type: 'turn/end', time: now + 100, data: { reason: { kind: 'completed' } } });
+
+  // Case 1: During flushWatchdogUsage (before lock acquisition), project resumes to `running`!
+  const tPause1 = now + 10_000;
+  autoStatus = { ...autoStatus, status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause1 };
+  await wdMgr.tick(tPause1);
+  events.push({ type: 'turn/end', time: tPause1 + 500, data: { reason: { kind: 'completed' } } });
+  onFlushHook = async () => {
+    autoStatus = { ...autoStatus, status: 'running', startedAt: tPause1 + 1_000, pauseReason: null, lastPauseAt: null };
+  };
+  await wdMgr.tick(tPause1 + 600);
+  assert.equal(store.getProject(projectId).watchdog.enabled, true, 'resuming to running during stopWatchdog flush must abort paused_concluded');
+  assert.notEqual(store.getProject(projectId).watchdog.lastStopReason, 'paused_concluded');
+
+  // Next tick while running clears stale pause state.
+  onFlushHook = null;
+  await wdMgr.tick(tPause1 + 2_000);
+
+  // Case 2: During flushWatchdogUsage, a NEW pause with different lastPauseAt/pauseReason arrives!
+  const tPause2 = tPause1 + 10_000;
+  autoStatus = { ...autoStatus, status: 'paused', pauseReason: 'maxCycles', lastPauseAt: tPause2 };
+  await wdMgr.tick(tPause2);
+  events.push({ type: 'turn/end', time: tPause2 + 500, data: { reason: { kind: 'completed' } } });
+  onFlushHook = async () => {
+    autoStatus = { ...autoStatus, status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause2 + 999 };
+  };
+  await wdMgr.tick(tPause2 + 600);
+  assert.equal(store.getProject(projectId).watchdog.enabled, true, 'pauseReason/lastPauseAt change during flush must abort paused_concluded');
+
+  // Case 3: During flushWatchdogUsage, a new ordinary `planned` node is inserted!
+  const tPause3 = tPause2 + 20_000;
+  autoStatus = { ...autoStatus, status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause3 };
+  await wdMgr.tick(tPause3);
+  events.push({ type: 'turn/end', time: tPause3 + 500, data: { reason: { kind: 'completed' } } });
+  onFlushHook = async () => {
+    await store.saveNode(projectId, {
+      id: 'n-raced-plan',
+      projectId,
+      rev: 1,
+      status: 'planned',
+      title: 'Raced planned node',
+      prompt: 'run',
+      execution: DEFAULT_EXEC,
+      needs: {},
+      git: { baseCommit: BASE_COMMIT },
+      timestamps: { createdAt: tPause3 + 550 },
+    });
+  };
+  await wdMgr.tick(tPause3 + 600);
+  assert.equal(store.getProject(projectId).watchdog.enabled, true, 'newly added planned node during flush must abort paused_concluded');
 });

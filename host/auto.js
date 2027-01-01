@@ -6,7 +6,7 @@ import { reportFault } from './observability/faults.js';
  */
 import { randomUUID } from 'node:crypto';
 import { LabError } from './git-engine.js';
-import { CAPPED_DRAIN_PAUSE_REASONS, registerAutoBootId, revokeAutoGeneration, unregisterAutoBootId } from './dispatch/project-request.js';
+import { CAPPED_DRAIN_PAUSE_REASONS, effectiveWallBudgetOf, registerAutoBootId, revokeAutoGeneration, unregisterAutoBootId } from './dispatch/project-request.js';
 import { autonomyOptions, buildGoalScope, restoreAutonomy, hasUnsettledOwner, hasUncheckedGoalCandidate, checkedGoalMarkers, nodeGoalMarker, createAutonomyDriver } from './autonomy.js';
 import { isDeferredNode, isNonBlockingSuccessor, runnableQueue, runnableSummary } from './kernel/runnable.js';
 import { isLaunchFailureHold } from './reconcile.js';
@@ -1033,14 +1033,7 @@ export function createAutoController({ store, kernel, orchestrator, cluster, run
   }
 
   function wallBudgetOf(project, state, now = Date.now()) {
-    const rawMax = project?.config?.auto?.maxWallClockMs;
-    const configured = Number.isFinite(Number(rawMax)) && Number(rawMax) > 0;
-    if (!configured) return { configured: false };
-    const maxWallClockMs = Number(rawMax);
-    const elapsedWallMs = currentWindowWallMs(state, now);
-    const remainingWallMs = Math.max(0, maxWallClockMs - elapsedWallMs);
-    const remainingRatio = maxWallClockMs > 0 ? Math.max(0, Math.min(1, remainingWallMs / maxWallClockMs)) : 0;
-    return { configured: true, maxWallClockMs, elapsedWallMs, remainingWallMs, remainingRatio };
+    return effectiveWallBudgetOf(project, state, now, { requireStarted: false }) ?? { configured: false };
   }
 
   const autonomyDriver = createAutonomyDriver({

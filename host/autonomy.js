@@ -431,7 +431,9 @@ export function createAutonomyDriver({
       return stop('goalReached', policy.lastAction || '目标已达成，当前无更多可探索的优化方案。');
     }
     if (!goalCheck && hasInsufficientWallForNewNode(wallBudget)) {
-      const code = policy.goalReached ? 'goalReached' : 'maxWallClock';
+      const code = policy.goalReached
+        ? 'goalReached'
+        : (wallBudget.limitingBudget === 'total' ? 'maxTotalWallClock' : 'maxWallClock');
       return stop(code, '剩余墙钟时间不足 2 分钟，不再新开恢复节点，保留当前最优成果收尾。');
     }
     if (!goalCheck && policy.recoveries >= policy.maxRecoveries) {
@@ -660,7 +662,9 @@ export function createAutonomyDriver({
         await write('auto/goal_check', { ...record, skippedRecoveryNearDeadline: true });
         return { handled: false, continueBatch: true };
       }
-      const code = policy.goalReached ? 'goalReached' : 'maxWallClock';
+      const code = policy.goalReached
+        ? 'goalReached'
+        : (postReviewWall.limitingBudget === 'total' ? 'maxTotalWallClock' : 'maxWallClock');
       return stop(code, '剩余墙钟时间不足 2 分钟，跳过新开恢复节点，保留当前最优成果。');
     }
     // Reserve before the kernel write. Generation + attempt is the idempotency

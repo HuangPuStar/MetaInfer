@@ -31,17 +31,23 @@ export function isAutoGenerationRevoked(projectId, generation) {
   return revokedAutoGenerations.has(`${projectId}:${generation}`);
 }
 
-export function activeAutoSegmentStart(state) {
+function isUsableLegacyStartedAt(startedAt, now) {
+  if (!Number.isFinite(startedAt) || startedAt <= 0) return false;
+  if (startedAt > 1_000_000_000_000) return true;
+  return Number.isFinite(now) && now <= 1_000_000_000_000 && startedAt <= now;
+}
+
+export function activeAutoSegmentStart(state, now = Date.now()) {
   if (Number.isFinite(state?.segmentStartedAt) && state.segmentStartedAt > 0) return state.segmentStartedAt;
-  if (state?.windowWallTracked !== true && Number.isFinite(state?.startedAt) && state.startedAt > 1_000_000_000_000) {
-    return state.startedAt;
+  if (state?.windowWallTracked !== true && isUsableLegacyStartedAt(Number(state?.startedAt), now)) {
+    return Number(state.startedAt);
   }
   return null;
 }
 
 export function currentAutoActiveWallMs(state, now = Date.now()) {
   const prior = Number.isFinite(Number(state?.activeWallMs)) ? Number(state.activeWallMs) : 0;
-  const segStart = activeAutoSegmentStart(state);
+  const segStart = activeAutoSegmentStart(state, now);
   if (state?.status === 'running' && segStart !== null) {
     return prior + Math.max(0, now - segStart);
   }
@@ -54,14 +60,85 @@ export function currentAutoWindowWallMs(state, now = Date.now()) {
     || (Number.isFinite(Number(state?.windowActiveWallMs)) && Number(state.windowActiveWallMs) > 0);
   if (hasTrackedWindow) {
     const prior = Number.isFinite(Number(state?.windowActiveWallMs)) ? Number(state.windowActiveWallMs) : 0;
-    const segStart = activeAutoSegmentStart(state);
+    const segStart = activeAutoSegmentStart(state, now);
     if (state?.status === 'running' && segStart !== null) {
       return prior + Math.max(0, now - segStart);
     }
     return prior;
   }
   const startedAt = Number(state?.startedAt);
-  return Number.isFinite(startedAt) && startedAt > 1_000_000_000_000 ? Math.max(0, now - startedAt) : 0;
+  return isUsableLegacyStartedAt(startedAt, now) ? Math.max(0, now - startedAt) : 0;
+}
+
+/**
+ * Single source of truth for effective remaining wall-clock budget across both
+ * the per-window cap (`maxWallClockMs`) and the cumulative cross-resume cap
+ * (`maxTotalWallClockMs`). Always picks the tighter remaining budget
+ * `min(windowRemaining, totalRemaining)` so `auto_resume` can never reset
+ * planning, `<2m` dead-tail recovery guards, late-phase convergence, or
+ * wrap-up countdowns back to a fresh window.
+ */
+export function effectiveWallBudgetOf(project, state = project?.autoState, now = Date.now(), { requireStarted = false } = {}) {
+  const autoCfg = project?.config?.auto ?? {};
+  const rawWindowMax = Number(autoCfg.maxWallClockMs ?? 0);
+  const rawTotalMax = Number(autoCfg.maxTotalWallClockMs ?? 0);
+  const hasWindowCap = Number.isFinite(rawWindowMax) && rawWindowMax > 0;
+  const hasTotalCap = Number.isFinite(rawTotalMax) && rawTotalMax > 0;
+  if (!hasWindowCap && !hasTotalCap) return null;
+  const s = state && typeof state === 'object' ? state : null;
+  if (requireStarted) {
+    if (!s) return null;
+    const started = s.windowWallTracked === true
+      || (Number.isFinite(Number(s.segmentStartedAt)) && Number(s.segmentStartedAt) > 0)
+      || (Number.isFinite(Number(s.windowActiveWallMs)) && Number(s.windowActiveWallMs) > 0)
+      || (Number.isFinite(Number(s.activeWallMs)) && Number(s.activeWallMs) > 0)
+      || (Number.isFinite(Number(s.startedAt)) && Number(s.startedAt) > 0);
+    if (!started) return null;
+  }
+  let windowBudget = null;
+  if (hasWindowCap) {
+    const elapsedMs = s ? currentAutoWindowWallMs(s, now) : 0;
+    const remainingMs = Math.max(0, rawWindowMax - elapsedMs);
+    const ratio = Math.max(0, Math.min(1, remainingMs / rawWindowMax));
+    windowBudget = { kind: 'window', maxMs: rawWindowMax, elapsedMs, remainingMs, ratio };
+  }
+  let totalBudget = null;
+  if (hasTotalCap) {
+    const elapsedMs = s ? currentAutoActiveWallMs(s, now) : 0;
+    const remainingMs = Math.max(0, rawTotalMax - elapsedMs);
+    const ratio = Math.max(0, Math.min(1, remainingMs / rawTotalMax));
+    totalBudget = { kind: 'total', maxMs: rawTotalMax, elapsedMs, remainingMs, ratio };
+  }
+  let chosen = windowBudget ?? totalBudget;
+  if (windowBudget && totalBudget) {
+    if (totalBudget.remainingMs < windowBudget.remainingMs
+      || (totalBudget.remainingMs === windowBudget.remainingMs && totalBudget.ratio <= windowBudget.ratio)) {
+      chosen = totalBudget;
+    } else {
+      chosen = windowBudget;
+    }
+  }
+  return {
+    configured: true,
+    limitingBudget: chosen.kind,
+    maxWallClockMs: chosen.maxMs,
+    elapsedWallMs: chosen.elapsedMs,
+    remainingWallMs: chosen.remainingMs,
+    remainingRatio: chosen.ratio,
+    remainingMinutes: Math.max(0, Math.round(chosen.remainingMs / 60_000)),
+    ...(windowBudget ? {
+      windowMaxWallClockMs: windowBudget.maxMs,
+      windowElapsedWallMs: windowBudget.elapsedMs,
+      windowRemainingWallMs: windowBudget.remainingMs,
+      windowRemainingRatio: windowBudget.ratio,
+    } : {}),
+    ...(totalBudget ? {
+      totalMaxWallClockMs: totalBudget.maxMs,
+      totalElapsedWallMs: totalBudget.elapsedMs,
+      totalRemainingWallMs: totalBudget.remainingMs,
+      totalRemainingRatio: totalBudget.ratio,
+    } : {}),
+  };
 }
 
 export function isAutoSpendBudgetExhausted(project) {
