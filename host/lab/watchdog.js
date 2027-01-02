@@ -1263,19 +1263,69 @@ export function createWatchdogManager({
     };
   }
 
+  async function cancelLiveWatchdogAgent(sessionId, { reason = 'stopped', callerSessionId = null, waitIdleMs = 0 } = {}) {
+    if (!sessionId || typeof ctx?.agents?.get !== 'function') return false;
+    const live = ctx.agents.get(sessionId)?.agent ?? ctx.agents.get(sessionId) ?? null;
+    if (!live) return false;
+    let cancelled = false;
+    if (typeof live.cancel === 'function') {
+      try {
+        const cause = reason === 'disposed'
+          ? { kind: 'disposed' }
+          : { kind: 'hook', reason: `watchdog_stopped:${String(reason || 'stopped')}` };
+        live.cancel(cause);
+        cancelled = true;
+      } catch (fault) {
+        reportFault('lab/watchdog.cancelAgent', fault);
+      }
+    }
+    const isSelf = Boolean(
+      callerSessionId
+      && (live.id === callerSessionId || live.session?.id === callerSessionId || sessionId === callerSessionId),
+    );
+    if (!isSelf && waitIdleMs > 0 && typeof live.whenIdle === 'function') {
+      let idleTimer = null;
+      try {
+        await Promise.race([
+          Promise.resolve().then(() => live.whenIdle()).catch(() => {}),
+          new Promise((resolve) => {
+            idleTimer = setTimeout(resolve, waitIdleMs);
+            idleTimer.unref?.();
+          }),
+        ]);
+      } finally {
+        if (idleTimer) clearTimeout(idleTimer);
+      }
+    }
+    return cancelled;
+  }
+
   async function stopWatchdog(
     projectId,
-    { reason = 'stopped', expectedPause = null, expectedInactive = false, expectedGeneration = null, expectedRev = null } = {},
+    {
+      reason = 'stopped',
+      expectedPause = null,
+      expectedInactive = false,
+      expectedGeneration = null,
+      expectedRev = null,
+      cancelAgent = undefined,
+      callerSessionId = null,
+      waitIdleMs = 0,
+    } = {},
   ) {
     const preProject = store.getProject(projectId);
     if (!preProject?.watchdog) return { ok: true, projectId, watchdog: null };
     const isGuarded = Boolean(expectedPause || expectedInactive || expectedGeneration !== null);
-    // Unconditional stops (e.g. explicit human stopWatchdog) immediately bump
-    // lifecycleRev so any concurrently awaiting `nudgeIfIdle` or `ensureWatchdogSession`
-    // sees the stop and refuses to overwrite `enabled=false` or send late prompts.
+    const shouldCancelAgent = cancelAgent !== undefined ? Boolean(cancelAgent) : reason !== 'paused_concluded';
+    // Unconditional stops (e.g. explicit human stopWatchdog / autoStop) immediately
+    // bump lifecycleRev AND cancel any active Watchdog turn/inbox before awaiting
+    // usage flush so no extra LLM step can fire into a closing/sealed relay.
     const capturedRev = isGuarded
       ? (expectedRev ?? getLifecycleRev(projectId))
       : bumpLifecycleRev(projectId);
+    if (!isGuarded && shouldCancelAgent && preProject.watchdog.sessionId) {
+      await cancelLiveWatchdogAgent(preProject.watchdog.sessionId, { reason, callerSessionId, waitIdleMs });
+    }
     await flushWatchdogUsage(projectId).catch((fault) => reportFault('lab/watchdog.stopUsage', fault));
     let aborted = false;
     let finalWatchdog = null;
@@ -1342,6 +1392,11 @@ export function createWatchdogManager({
     });
     if (aborted) {
       return { ok: true, projectId, aborted: true, watchdog: finalWatchdog };
+    }
+    // For guarded stops (e.g. auto/stopped event), cancel the live Watchdog agent
+    // ONLY AFTER lock verification succeeds so stale Gen-1 events never abort Gen-2.
+    if (isGuarded && shouldCancelAgent && finalWatchdog?.sessionId) {
+      await cancelLiveWatchdogAgent(finalWatchdog.sessionId, { reason, callerSessionId, waitIdleMs });
     }
     lastUrgentKey.delete(projectId);
     notifiedIssueKeys.delete(projectId);
@@ -1982,6 +2037,18 @@ export function createWatchdogManager({
     if (unsubscribeAuto) {
       try { unsubscribeAuto(); } catch { /* ignore */ }
       unsubscribeAuto = null;
+    }
+    if (typeof ctx?.agents?.get === 'function') {
+      try {
+        for (const project of store.listProjects()) {
+          const sid = project?.watchdog?.enabled === true ? project.watchdog.sessionId : null;
+          if (!sid) continue;
+          const live = ctx.agents.get(sid)?.agent ?? ctx.agents.get(sid) ?? null;
+          if (live && typeof live.cancel === 'function') {
+            try { live.cancel({ kind: 'disposed' }); } catch { /* ignore */ }
+          }
+        }
+      } catch { /* ignore */ }
     }
     sessionLocks.clear();
     lastPromptAt.clear();

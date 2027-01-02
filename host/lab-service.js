@@ -788,8 +788,20 @@ function text(value, field, { required = false, max = 8000 } = {}) {
   }
 
   async function autoStop(projectId, options = {}) {
+    const callerSessionId = typeof options?.callerSessionId === 'string' && options.callerSessionId.trim()
+      ? options.callerSessionId.trim()
+      : null;
+    const wdSid = store.getProject(projectId)?.watchdog?.sessionId ?? null;
+    const isSelfWatchdog = Boolean(callerSessionId && wdSid && callerSessionId === wdSid);
+    // Fence & cancel Watchdog BEFORE rawAutoStop so neither periodic ticks nor a
+    // post-auto_stop Watchdog LLM step can fire into a closing/sealed relay.
+    await stopWatchdog(projectId, {
+      reason: 'auto_stopped',
+      cancelAgent: true,
+      callerSessionId,
+      waitIdleMs: isSelfWatchdog ? 0 : 1500,
+    }).catch((fault) => reportFault('lab-service.autoStop:stopWatchdog', fault));
     const status = await rawAutoStop(projectId, options);
-    await stopWatchdog(projectId, { reason: 'auto_stopped' }).catch((fault) => reportFault('lab-service.autoStop:stopWatchdog', fault));
     return status;
   }
 
@@ -1013,7 +1025,10 @@ function text(value, field, { required = false, max = 8000 } = {}) {
     if (action === 'approve_node') return approveProposal(input?.projectId, input?.nodeId);
     if (action === 'reject_node') return rejectProposal(input?.projectId, input?.nodeId);
     if (action === 'auto_start') return autoStart(input?.projectId);
-    if (action === 'auto_stop') return autoStop(input?.projectId);
+    if (action === 'auto_stop') {
+      const callerSessionId = exec?.agent?.session?.id ?? exec?.agent?.id ?? null;
+      return autoStop(input?.projectId, callerSessionId ? { callerSessionId } : {});
+    }
     if (action === 'auto_resume') return autoResume(input?.projectId);
     if (action === 'auto_status') return autoStatus(input?.projectId);
     if (action === 'advance_migration') return advanceMigration(input?.projectId, input ?? {}, exec);

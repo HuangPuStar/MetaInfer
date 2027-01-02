@@ -2152,3 +2152,137 @@ test('WDOG-10 (Audit P1-01..P1-04, P2-01..P2-04): strict turn correlation, empty
     assert.equal(h.messages.length, 3, 'P2-04: human message >1,024 events back must still reset backoff from 20m to 10m');
   });
 });
+
+test('WDOG-11 (Graceful shutdown from Wave1 log audit): autoStop & stopWatchdog cancel active Watchdog turn/inbox without self-deadlock or post-stop LLM calls', async (t) => {
+  const { root, store, kernel } = await makeStore(t);
+  const now = Date.now();
+  const projectId = 'p-wd11-shutdown';
+  await store.saveProject({
+    id: projectId,
+    name: 'Graceful Shutdown',
+    brief: 'opt',
+    mode: 'auto',
+    revision: 1,
+    repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+    counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 5 },
+    config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 2 }, auto: { maxWallClockMs: 4 * 60 * 60_000 } }),
+  });
+  kernel.load(projectId);
+
+  const cancels = [];
+  const callOrder = [];
+  let idleResolver = null;
+  let idlePromise = Promise.resolve();
+  let liveSid = null;
+  const fakeAgent = {
+    id: 'wd-shutdown',
+    status: 'running',
+    inbox: { nextTurn: [], nextStep: [] },
+    session: { id: 'wd-shutdown', seq: 0, eventAt: () => null },
+    model: { select() {} },
+    followup() {},
+    cancel(cause) {
+      cancels.push(cause);
+      callOrder.push(`cancel:${cause?.kind}:${cause?.reason ?? ''}`);
+      if (idleResolver) {
+        const r = idleResolver;
+        idleResolver = null;
+        setTimeout(() => { fakeAgent.status = 'idle'; r(); }, 15);
+      }
+    },
+    whenIdle() {
+      callOrder.push('whenIdle');
+      return idlePromise;
+    },
+  };
+  const ctx = {
+    agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }) },
+    agentPresets: { async mount() {} },
+    agents: {
+      get: (id) => (id && id === liveSid ? fakeAgent : null),
+      create: async ({ sessionId }) => {
+        liveSid = sessionId;
+        fakeAgent.id = sessionId;
+        fakeAgent.session.id = sessionId;
+        return { agent: fakeAgent };
+      },
+      resume: async ({ resumeSessionId }) => { liveSid = resumeSessionId; return { agent: fakeAgent }; },
+    },
+  };
+  const autoListeners = new Set();
+  let autoStatus = { status: 'running', strategy: 'autonomous', startedAt: now, pauseReason: null, lastPauseAt: null };
+  const fakeAuto = {
+    statusOf: () => autoStatus,
+    wallBudgetStatus: () => ({ configured: true, maxWallClockMs: 4 * 60 * 60_000, elapsedWallMs: 60_000, remainingWallMs: 4 * 60 * 60_000 - 60_000, remainingRatio: 0.99 }),
+    stop: async () => {
+      callOrder.push('rawAutoStop');
+      autoStatus = { ...autoStatus, status: 'off' };
+      return autoStatus;
+    },
+    onEvent: (fn) => { autoListeners.add(fn); return () => autoListeners.delete(fn); },
+  };
+  const service = createLabService({
+    ctx,
+    store,
+    kernel,
+    git: {},
+    runtime: { decorateNodes: (_p, l) => l, cancel: async () => ({ status: 'cancelled' }) },
+    transcript: null,
+    orchestrator: { cancelProjectRuns: async () => {} },
+    auto: fakeAuto,
+    cluster: null,
+    clusterAdmin: null,
+  });
+  t.after(() => service.disposeWatchdogSupervisor());
+
+  // 1) Watchdog itself invokes `auto_stop` via agentTool while its turn is active (`whenIdle` never resolves until tool returns!):
+  //    MUST cancel Watchdog synchronously (preventing post-auto_stop LLM call) WITHOUT deadlocking on `whenIdle`!
+  await service.startWatchdog(projectId, { enabled: true });
+  assert.ok(liveSid);
+  idlePromise = new Promise(() => {}); // would hang forever if self-awaited!
+  callOrder.length = 0;
+  cancels.length = 0;
+  await service.agentTool(
+    { action: 'auto_stop', projectId },
+    { agent: { id: liveSid, session: { id: liveSid, header: { meta: { agentPreset: WATCHDOG_PRESET } } } } },
+  );
+  assert.equal(store.getProject(projectId).watchdog.enabled, false);
+  assert.equal(cancels.length, 1);
+  assert.deepEqual(cancels[0], { kind: 'hook', reason: 'watchdog_stopped:auto_stopped' });
+  assert.ok(!callOrder.includes('whenIdle'), 'self auto_stop from Watchdog must NEVER deadlock awaiting its own whenIdle()');
+  assert.ok(
+    callOrder.indexOf('cancel:hook:watchdog_stopped:auto_stopped') < callOrder.indexOf('rawAutoStop'),
+    'Watchdog must be cancelled BEFORE rawAutoStop flips autoStatus to off',
+  );
+
+  // 2) External caller (Arm A driver / operator) calls `service.autoStop(projectId)` while Watchdog is busy:
+  //    MUST cancel Watchdog AND await `whenIdle()` BEFORE calling `rawAutoStop`!
+  autoStatus = { status: 'running', strategy: 'autonomous', startedAt: now + 1000, pauseReason: null, lastPauseAt: null };
+  fakeAgent.status = 'running';
+  await service.startWatchdog(projectId, { enabled: true });
+  idlePromise = new Promise((r) => { idleResolver = r; });
+  callOrder.length = 0;
+  cancels.length = 0;
+  await service.autoStop(projectId);
+  assert.equal(fakeAgent.status, 'idle', 'external autoStop must wait for cancelled Watchdog turn to settle to idle');
+  assert.equal(cancels.length, 1);
+  assert.ok(callOrder.includes('whenIdle'));
+  assert.ok(callOrder.indexOf('whenIdle') < callOrder.indexOf('rawAutoStop'), 'external autoStop must drain Watchdog before rawAutoStop');
+
+  // 3) Stale `auto/stopped` event from old generation MUST NOT cancel active Gen-3 Watchdog!
+  const gen3 = now + 5000;
+  autoStatus = { status: 'running', strategy: 'autonomous', startedAt: gen3, pauseReason: null, lastPauseAt: null };
+  fakeAgent.status = 'running';
+  await service.startWatchdog(projectId, { enabled: true });
+  cancels.length = 0;
+  for (const fn of autoListeners) {
+    fn({ type: 'auto/stopped', projectId, status: { status: 'stopped', startedAt: now } });
+  }
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(cancels.length, 0, 'stale Gen-1 auto/stopped must NOT cancel active Gen-3 Watchdog agent');
+  assert.equal(store.getProject(projectId).watchdog.enabled, true);
+
+  // 4) Disposing watchdog supervisor cancels any remaining enabled Watchdog with `{ kind: 'disposed' }`!
+  service.disposeWatchdogSupervisor();
+  assert.deepEqual(cancels.at(-1), { kind: 'disposed' });
+});
