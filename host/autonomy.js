@@ -3,7 +3,7 @@
  * changes execution policy, or owns a worker. All writes go through the kernel.
  */
 import { LabError } from './git-engine.js';
-import { isAutonomousRunCurrent } from './dispatch/project-request.js';
+import { insufficientWallReasonForNewNode, isAutonomousRunCurrent, isFinalWrapUpActive, minWallRemainingRatio } from './dispatch/project-request.js';
 import { canAutoApprove } from './experts/autonomous-approval.js';
 import { autonomyGoal } from './experts/autonomous-review.js';
 import { isDeferredNode, runnableQueue } from './kernel/runnable.js';
@@ -17,49 +17,6 @@ const MAX_HISTORICAL_MARKERS = 128;
 const MAX_LATE_WATCH_IDS = 128;
 const MAX_GOAL_CHECKS_PER_TICK = 4;
 const OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE = 0.08;
-const MIN_NEW_NODE_WALL_MS = 2 * 60_000;
-const MIN_NEW_NODE_BUDGET_FLOOR_MS = 10 * 60_000;
-
-/**
- * Independently evaluate window and cumulative total wall-clock caps against
- * the `<2m` dead-tail threshold so a short per-window cap (< 10m floor) can
- * never shadow a near-exhausted cumulative total budget (>= 10m floor).
- * Returns `'maxTotalWallClock' | 'maxWallClock' | null`.
- */
-function insufficientWallReasonForNewNode(wallBudget) {
-  if (!wallBudget || wallBudget.configured !== true) return null;
-  const hasWindow = Number.isFinite(Number(wallBudget.windowMaxWallClockMs)) && Number(wallBudget.windowMaxWallClockMs) > 0;
-  const hasTotal = Number.isFinite(Number(wallBudget.totalMaxWallClockMs)) && Number(wallBudget.totalMaxWallClockMs) > 0;
-  const totalImminent = hasTotal
-    && Number(wallBudget.totalMaxWallClockMs) >= MIN_NEW_NODE_BUDGET_FLOOR_MS
-    && Number(wallBudget.totalRemainingWallMs ?? Infinity) < MIN_NEW_NODE_WALL_MS;
-  const windowImminent = hasWindow
-    && Number(wallBudget.windowMaxWallClockMs) >= MIN_NEW_NODE_BUDGET_FLOOR_MS
-    && Number(wallBudget.windowRemainingWallMs ?? Infinity) < MIN_NEW_NODE_WALL_MS;
-  if (totalImminent) return 'maxTotalWallClock';
-  if (windowImminent) return 'maxWallClock';
-  if (!hasWindow && !hasTotal) {
-    const maxMs = Number(wallBudget.maxWallClockMs ?? 0);
-    const remMs = Number(wallBudget.remainingWallMs ?? Infinity);
-    if (maxMs >= MIN_NEW_NODE_BUDGET_FLOOR_MS && remMs < MIN_NEW_NODE_WALL_MS) {
-      return wallBudget.limitingBudget === 'total' ? 'maxTotalWallClock' : 'maxWallClock';
-    }
-  }
-  return null;
-}
-
-function minWallRemainingRatio(wallBudget) {
-  if (!wallBudget || wallBudget.configured !== true) return 0;
-  const candidates = [Number(wallBudget.remainingRatio)];
-  if (Number.isFinite(Number(wallBudget.windowRemainingRatio))) {
-    candidates.push(Number(wallBudget.windowRemainingRatio));
-  }
-  if (Number.isFinite(Number(wallBudget.totalRemainingRatio))) {
-    candidates.push(Number(wallBudget.totalRemainingRatio));
-  }
-  const finite = candidates.filter((v) => Number.isFinite(v));
-  return finite.length > 0 ? Math.min(...finite) : 0;
-}
 const invalid = (message) => { throw new LabError('bad_request', message, 400); };
 export const nodeGoalMarker = (n) => JSON.stringify([n.id, n.currentAttempt ?? 0, n.status, n.git?.headCommit ?? null]);
 const marker = nodeGoalMarker;
@@ -359,8 +316,10 @@ function capacityFull(project, nodes) {
 function hasSubstantialOptimizeBudget(project, policy, nodes, wallBudget) {
   if (!policy || policy.goalPolicy !== 'optimize') return false;
   if (!wallBudget || wallBudget.configured !== true) return false;
+  if (isFinalWrapUpActive(project, wallBudget, policy)) return false;
   if (insufficientWallReasonForNewNode(wallBudget)) return false;
-  if (!(minWallRemainingRatio(wallBudget) > OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE)) return false;
+  const minRatio = minWallRemainingRatio(wallBudget) ?? 0;
+  if (!(minRatio > OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE)) return false;
   if (capacityFull(project, nodes)) return false;
   if ((policy.recoveries ?? 0) >= (policy.maxRecoveries ?? 0)) return false;
   const maxNudges = Math.max(2, Math.min(8, Number(policy.maxRecoveries ?? 6)));
@@ -502,6 +461,11 @@ export function createAutonomyDriver({
       if (error?.code === 'cycle_busy' || error?.code === 'stale_basis') return { handled: true, continueBatch: false };
       if (await ensureBudget(projectId, state, current)) return { handled: true, continueBatch: false };
       if (error?.code === 'auto_stopped' || error?.code === 'auto_budget_exhausted') return { handled: true, continueBatch: false };
+      if (error?.code === 'wall_budget_imminent') {
+        const latestWall = typeof wallBudgetOf === 'function' ? wallBudgetOf(store.getProject(projectId), state) : wallBudget;
+        const code = policy.goalReached ? 'goalReached' : (insufficientWallReasonForNewNode(latestWall) ?? 'maxTotalWallClock');
+        return stop(code, '剩余墙钟时间不足 2 分钟，不再新开恢复节点，保留当前最优成果收尾。');
+      }
       if (error?.code === 'max_nodes') return stop('maxNodes', String(error.message || '项目已达到节点容量上限。').slice(0, 350));
       if (error?.code === 'recovery_exhausted') return stop('recoveryExhausted', String(error.message || '本轮自主恢复次数已用完。').slice(0, 350));
       // Never authorize further paid model actions while a timed-out review has
@@ -668,6 +632,20 @@ export function createAutonomyDriver({
     }
     const latestNodes = store.listNodes(projectId);
     const latestHasWork = latestNodes.some(n => n.kind !== 'gpu_job' && n.status === 'running') || runnableQueue(latestNodes).length > 0;
+    const postReviewWall = typeof wallBudgetOf === 'function' ? wallBudgetOf(fresh, state) : wallBudget;
+    // Share the final wrap-up policy with L1 Lead: once wrap-up is active
+    // (watchdogGuidance.wrapUp or <=10% budget), allow focused verification
+    // (`verify`) but NEVER spawn or delegate new exploratory `alternative` branches.
+    if (decision.action === 'alternative' && isFinalWrapUpActive(fresh, postReviewWall, policy)) {
+      if (goalCheck) {
+        markChecked(policy, live);
+        policy.lastAction = explanation;
+        await write('auto/goal_check', { ...record, skippedExplorationInWrapUp: true });
+        return { handled: false, continueBatch: true };
+      }
+      const code = policy.goalReached ? 'goalReached' : 'goalPlateau';
+      return stop(code, '当前已进入终局收尾阶段（final wrap-up），不再开启新的探索分支，保留当前最优成果收尾。');
+    }
     // In optimize mode, normal next-step exploration belongs to L1 Lead, not
     // auto-recovery's bounded failure-recovery quota. When goalCheck returns an
     // `alternative` suggestion in optimize mode, record it as steering guidance
@@ -687,7 +665,6 @@ export function createAutonomyDriver({
       return { handled: false, continueBatch: true };
     }
     if (capacityFull(fresh, latestNodes)) return stop('maxNodes', '项目已达到节点容量上限。');
-    const postReviewWall = typeof wallBudgetOf === 'function' ? wallBudgetOf(fresh, state) : wallBudget;
     const postReviewInsufficientCode = insufficientWallReasonForNewNode(postReviewWall);
     if (postReviewInsufficientCode) {
       if (goalCheck) {
@@ -708,6 +685,7 @@ export function createAutonomyDriver({
     try {
       const result = await orchestrator.createRecoveryNode(projectId, {
         ...context,
+        wallBudget: postReviewWall ?? undefined,
         sourceRevision: live.rev,
         runId: decision.runId ?? null,
         reason: explanation || context.reason,

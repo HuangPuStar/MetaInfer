@@ -141,6 +141,66 @@ export function effectiveWallBudgetOf(project, state = project?.autoState, now =
   };
 }
 
+export const MIN_NEW_NODE_WALL_MS = 2 * 60_000;
+export const MIN_NEW_NODE_BUDGET_FLOOR_MS = 10 * 60_000;
+
+/**
+ * Independently evaluate per-window and cumulative total wall-clock caps
+ * against the `<2m` dead-tail threshold so a short per-window cap (< 10m floor)
+ * can never shadow a near-exhausted cumulative total budget (>= 10m floor).
+ * Returns `'maxTotalWallClock' | 'maxWallClock' | null`.
+ */
+export function insufficientWallReasonForNewNode(wallBudget) {
+  if (!wallBudget || wallBudget.configured !== true) return null;
+  const hasWindow = Number.isFinite(Number(wallBudget.windowMaxWallClockMs)) && Number(wallBudget.windowMaxWallClockMs) > 0;
+  const hasTotal = Number.isFinite(Number(wallBudget.totalMaxWallClockMs)) && Number(wallBudget.totalMaxWallClockMs) > 0;
+  const totalImminent = hasTotal
+    && Number(wallBudget.totalMaxWallClockMs) >= MIN_NEW_NODE_BUDGET_FLOOR_MS
+    && Number(wallBudget.totalRemainingWallMs ?? Infinity) < MIN_NEW_NODE_WALL_MS;
+  const windowImminent = hasWindow
+    && Number(wallBudget.windowMaxWallClockMs) >= MIN_NEW_NODE_BUDGET_FLOOR_MS
+    && Number(wallBudget.windowRemainingWallMs ?? Infinity) < MIN_NEW_NODE_WALL_MS;
+  if (totalImminent) return 'maxTotalWallClock';
+  if (windowImminent) return 'maxWallClock';
+  if (!hasWindow && !hasTotal) {
+    const maxMs = Number(wallBudget.maxWallClockMs ?? 0);
+    const remMs = Number(wallBudget.remainingWallMs ?? Infinity);
+    if (maxMs >= MIN_NEW_NODE_BUDGET_FLOOR_MS && remMs < MIN_NEW_NODE_WALL_MS) {
+      return wallBudget.limitingBudget === 'total' ? 'maxTotalWallClock' : 'maxWallClock';
+    }
+  }
+  return null;
+}
+
+export function minWallRemainingRatio(wallBudget) {
+  if (!wallBudget || wallBudget.configured !== true) return null;
+  const candidates = [Number(wallBudget.remainingRatio)];
+  if (Number.isFinite(Number(wallBudget.windowMaxWallClockMs)) && Number(wallBudget.windowMaxWallClockMs) > 0) {
+    candidates.push(Number(wallBudget.windowRemainingRatio));
+  }
+  if (Number.isFinite(Number(wallBudget.totalMaxWallClockMs)) && Number(wallBudget.totalMaxWallClockMs) > 0) {
+    candidates.push(Number(wallBudget.totalRemainingRatio));
+  }
+  const finite = candidates.filter((v) => Number.isFinite(v));
+  return finite.length > 0 ? Math.min(...finite) : null;
+}
+
+/**
+ * Shared final wrap-up predicate used by both L1 Lead planning and autonomous
+ * recovery so both layers enter final wrap-up consistently (no new speculative
+ * optimization nudges or `alternative` branches once wrap-up is active).
+ */
+export function isFinalWrapUpActive(project, wallBudget, policyOverride = null) {
+  const policy = policyOverride ?? project?.autoState?.autonomy ?? null;
+  const optimizeMode = policy?.goalPolicy === 'optimize';
+  if (!optimizeMode) return false;
+  const guidanceWrapUp = policy?.watchdogGuidance?.wrapUp === true
+    || project?.autoState?.autonomy?.watchdogGuidance?.wrapUp === true;
+  if (guidanceWrapUp) return true;
+  const ratio = minWallRemainingRatio(wallBudget);
+  return ratio !== null && ratio <= 0.10;
+}
+
 export function isAutoSpendBudgetExhausted(project) {
   const autoCfg = project?.config?.auto ?? {};
   const maxTokens = Number(autoCfg.maxTokens);

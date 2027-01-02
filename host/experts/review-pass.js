@@ -664,7 +664,12 @@ export function createReviewPass({
         LEAD_DECLINE_PERSIST_CODES.has(row.reasonCode)
         || (persistPassLimitDefer && row.reasonCode === 'deferred_by_pass_limit')
       ))
-      || (row.decision === 'rejected' && row.code === 'declined_placeholder' && LEAD_DECLINE_PERSIST_CODES.has(row.reasonCode))
+      || (
+        row.decision === 'rejected'
+        && row.code === 'declined_placeholder'
+        && row.explicitCandidate === true
+        && LEAD_DECLINE_PERSIST_CODES.has(row.reasonCode)
+      )
     ));
     if (explicitDeclines.length > 0) {
       try {

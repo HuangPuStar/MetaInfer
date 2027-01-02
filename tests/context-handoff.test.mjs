@@ -1814,3 +1814,229 @@ test('P2-2 & P2-3: short per-window cap never shadows total <2m dead-tail protec
   assert.doesNotMatch(wrapUpEarlyLead, /Multi-GPU anti-anchoring dual-track utilization/, 'finalWrapUp must suppress mandatory dual-track exploration');
   assert.doesNotMatch(wrapUpEarlyLead, /Parallel exploration in on_demand GPU mode/, 'finalWrapUp must suppress on_demand parallel exploration');
 });
+
+test('Audit P1-08, P2-06, P2-07: shared final wrap-up policy in autonomy, consistent window vs total budget display in Lead prompt, and in-lock <2m budget guard in recoveryNodeCreator', async (t) => {
+  const { createAutonomyDriver } = await import('../host/autonomy.js');
+  const { openStore } = await import('../host/store.js');
+  const { createKernel } = await import('../host/kernel/instance.js');
+  const { memoryDomain, storeContext } = await import('../scripts/lib/memory-domain.mjs');
+  const { registerAutoBootId, unregisterAutoBootId, effectiveWallBudgetOf } = await import('../host/dispatch/project-request.js');
+
+  const now = Date.now();
+
+  // --- P2-06: Lead prompt displays effective % AND both window & total when they diverge ---
+  const divProj = {
+    id: 'p-p206',
+    mode: 'auto',
+    autoState: { strategy: 'autonomous', autonomy: { goal: 'speedup', goalPolicy: 'optimize' } },
+    config: { resourcePools: { gpu: 2 }, maxRunningNodes: 4, gpuMode: 'on_demand' },
+  };
+  const lateConvDiverged = {
+    configured: true,
+    limitingBudget: 'total',
+    maxWallClockMs: 240 * 60_000,
+    remainingWallMs: 48 * 60_000,
+    remainingRatio: 0.20,
+    remainingMinutes: 48,
+    windowMaxWallClockMs: 60 * 60_000,
+    windowRemainingWallMs: 58 * 60_000,
+    windowRemainingRatio: 58 / 60,
+    totalMaxWallClockMs: 240 * 60_000,
+    totalRemainingWallMs: 48 * 60_000,
+    totalRemainingRatio: 0.20,
+  };
+  const lateText = leadPromptParts(
+    divProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: lateConvDiverged },
+  ).text;
+  assert.match(lateText, /LATE-PHASE CONVERGENCE WINDOW \(effective 48 min \/ 20% \(window 58 min \/ 97%, total 48 min \/ 20%\) wall budget left\)/);
+
+  const finalDiverged = {
+    ...lateConvDiverged,
+    remainingWallMs: 19 * 60_000,
+    remainingRatio: 19 / 240,
+    remainingMinutes: 19,
+    totalRemainingWallMs: 19 * 60_000,
+    totalRemainingRatio: 19 / 240,
+  };
+  const finalText = leadPromptParts(
+    divProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: finalDiverged },
+  ).text;
+  assert.match(finalText, /FINAL WRAP-UP \(effective 19 min \/ 8% \(window 58 min \/ 97%, total 19 min \/ 8%\)\)/);
+
+  // --- P1-08: Autonomy shares finalWrapUp policy: blocks optimize nudges & `alternative` branches while allowing focused `verify` ---
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  t.after(async () => { kernel.dispose(); await store.close(); });
+  const bootId = 'boot-p108-p207';
+  registerAutoBootId(bootId);
+  t.after(() => unregisterAutoBootId(bootId));
+
+  const pid = 'p-p108';
+  await store.saveProject({
+    id: pid,
+    name: pid,
+    brief: 'opt',
+    mode: 'auto',
+    revision: 1,
+    repo: { path: '/tmp/repo', worktreeRoot: '/tmp/wt', baseCommit: '0'.repeat(40) },
+    counters: { nodes: 2, nextNodeSeq: 3, eventSeq: 0 },
+    config: normalizeConfig({ executionMode: 'local', auto: { maxWallClockMs: 4 * 60 * 60_000, maxTotalWallClockMs: 4 * 60 * 60_000, maxCycles: 20 } }),
+    autoState: {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: now - 30 * 60_000,
+      bootId,
+      cycles: 4,
+      autonomy: {
+        goal: 'opt',
+        goalPolicy: 'optimize',
+        maxRecoveries: 6,
+        recoveries: 0,
+        goalReached: false,
+        watchdogGuidance: { wrapUp: true, text: 'Enter final wrap-up now', updatedAt: now },
+      },
+    },
+  });
+  await store.saveNode(pid, {
+    id: 'n-0001', projectId: pid, rev: 1, status: 'completed', title: 'incumbent', prompt: 'opt',
+    git: { baseCommit: '0'.repeat(40), headCommit: '1'.repeat(40) },
+    report: { success: true, summary: '2.5x verified' }, timestamps: { createdAt: now - 20_000, completedAt: now - 10_000 },
+  });
+  await store.saveNode(pid, {
+    id: 'n-0002', projectId: pid, rev: 1, parentId: 'n-0001', status: 'completed', title: 'regressed', prompt: 'opt',
+    git: { baseCommit: '1'.repeat(40), headCommit: '2'.repeat(40) },
+    report: { success: false, summary: 'regressed' }, timestamps: { createdAt: now - 9_000, completedAt: now - 5_000 },
+  });
+
+  let reviewDecision = { action: 'alternative', sourceId: 'n-0002', title: 'new exploration branch', prompt: 'explore wild new algorithm', reason: 'explore' };
+  let recoveryCalls = [];
+  let paused = [];
+  let nudges = [];
+  const wrapUpBudget = {
+    configured: true,
+    maxWallClockMs: 4 * 60 * 60_000,
+    remainingWallMs: 180 * 60_000,
+    remainingRatio: 0.75,
+    remainingMinutes: 180,
+  };
+  const driver = createAutonomyDriver({
+    store,
+    orchestrator: {
+      autonomousReview: async () => reviewDecision,
+      createRecoveryNode: async (_pid, spec) => {
+        recoveryCalls.push(spec);
+        return { node: { id: 'n-rec-verify', title: spec.title } };
+      },
+    },
+    saveEvent: async (_pid, type, data) => { if (type === 'auto/optimize_nudge') nudges.push(data); },
+    pause: async (_pid, code, note) => { paused.push({ code, note }); },
+    ensureBudget: async () => false,
+    handleProviderBackoff: async () => false,
+    wallBudgetOf: () => wrapUpBudget,
+  });
+
+  // 1) During wrapUp, `alternative` decision MUST be blocked (never spawning new exploration branch!)
+  const stAlt = {
+    ...store.getProject(pid).autoState,
+    autonomy: { ...store.getProject(pid).autoState.autonomy, incumbentBest: { nodeId: 'n-0001' }, retryAt: 0 },
+  };
+  await driver.intervene(pid, stAlt, () => true, 'failed', 'regressed');
+  assert.equal(recoveryCalls.length, 0, 'P1-08: finalWrapUp must block autonomous recovery from creating alternative exploration branches');
+  assert.equal(paused[paused.length - 1]?.code, 'goalPlateau');
+
+  // 2) During wrapUp, `noProgress` with incumbentBest MUST NOT emit optimize nudges!
+  paused = [];
+  const stNudge = {
+    ...store.getProject(pid).autoState,
+    autonomy: { ...store.getProject(pid).autoState.autonomy, goalReached: true, incumbentBest: { nodeId: 'n-0001' }, retryAt: 0 },
+  };
+  await driver.intervene(pid, stNudge, () => true, 'noProgress', 'plateau');
+  assert.equal(nudges.length, 0, 'P1-08: finalWrapUp must suppress new optimize exploration nudges');
+  assert.equal(paused[paused.length - 1]?.code, 'goalReached');
+
+  // 3) During wrapUp, focused `verify` IS STILL ALLOWED!
+  paused = [];
+  reviewDecision = { action: 'verify', sourceId: 'n-0001', title: 'Final verification on incumbent', prompt: 'Run full correctness & latency suite on n-0001', reason: 'verify before delivery' };
+  const stVerify = {
+    ...store.getProject(pid).autoState,
+    autonomy: { ...store.getProject(pid).autoState.autonomy, retryAt: 0 },
+  };
+  await driver.intervene(pid, stVerify, () => true, 'failed', 'verify incumbent', store.getNode(pid, 'n-0001'));
+  assert.equal(recoveryCalls.length, 1, 'P1-08: finalWrapUp must still permit focused verify recovery');
+  assert.equal(recoveryCalls[0].kind, 'verify');
+
+  // --- P2-07: recoveryNodeCreator re-checks <2m total budget INSIDE project lock ---
+  const pid207 = 'p-p207';
+  const fourHoursMs = 4 * 60 * 60_000;
+  await store.saveProject({
+    id: pid207,
+    name: pid207,
+    brief: 'opt',
+    mode: 'auto',
+    revision: 1,
+    repo: { path: '/tmp/repo', worktreeRoot: '/tmp/wt', baseCommit: '0'.repeat(40) },
+    counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 0 },
+    config: normalizeConfig({ executionMode: 'local', auto: { maxWallClockMs: fourHoursMs, maxTotalWallClockMs: fourHoursMs } }),
+    autoState: {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: now - 60_000,
+      segmentStartedAt: now - 60_000,
+      activeWallMs: fourHoursMs - 150_000, // +60s elapsed -> 90s (<2m) remaining!
+      windowActiveWallMs: 0,
+      bootId,
+      autonomy: { goal: 'opt', goalPolicy: 'optimize', maxRecoveries: 6, recoveries: 0 },
+    },
+  });
+  await store.saveNode(pid207, {
+    id: 'n-0001', projectId: pid207, rev: 1, status: 'completed', title: 'base', prompt: 'opt',
+    git: { baseCommit: '0'.repeat(40), headCommit: '1'.repeat(40) },
+    report: { success: true, summary: 'ok' }, timestamps: { createdAt: now - 50_000, completedAt: now - 10_000 },
+  });
+  const createRec207 = recoveryNodeCreator({
+    store,
+    kernel: { executor: { ensureRecoveredLocked: async () => {} } },
+    git: {},
+    requireProject: (id) => store.getProject(id),
+    normalizeNeeds: (needs) => ({ needs: needs ?? {} }),
+    createChild: async () => { throw new Error('P2-07: must not create recovery child when in-lock budget < 2m'); },
+  });
+  await assert.rejects(
+    () => createRec207(pid207, {
+      generation: store.getProject(pid207).autoState.startedAt,
+      attempt: 1,
+      sourceId: 'n-0001',
+      kind: 'alternative',
+      title: 'Late recovery',
+      prompt: 'Implement tiled HIP kernel and run kb-eval',
+      isCurrent: () => true,
+    }),
+    (err) => err?.code === 'wall_budget_imminent',
+    'P2-07: recoveryNodeCreator must re-check cumulative wall budget inside project lock and reject with wall_budget_imminent',
+  );
+
+  // And autonomy.intervene handles wall_budget_imminent cleanly by pausing with maxTotalWallClock!
+  let p207Pause = null;
+  const driver207 = createAutonomyDriver({
+    store,
+    orchestrator: {
+      autonomousReview: async () => ({ action: 'verify', sourceId: 'n-0001', title: 'Verify', prompt: 'Run full benchmark suite on n-0001', reason: 'verify' }),
+      createRecoveryNode: (id, spec) => createRec207(id, spec),
+    },
+    saveEvent: async () => {},
+    pause: async (_pid, code) => { p207Pause = code; },
+    ensureBudget: async () => false,
+    handleProviderBackoff: async () => false,
+    // Simulate pre-lock stale budget showing 5 minutes left while real in-lock store has only 90s left!
+    wallBudgetOf: () => ({ configured: true, maxWallClockMs: fourHoursMs, remainingWallMs: 5 * 60_000, remainingRatio: 0.02, totalMaxWallClockMs: fourHoursMs, totalRemainingWallMs: 5 * 60_000 }),
+  });
+  const st207 = { ...store.getProject(pid207).autoState, autonomy: { ...store.getProject(pid207).autoState.autonomy, retryAt: 0 } };
+  await driver207.intervene(pid207, st207, () => true, 'noProgress', 'verify', store.getNode(pid207, 'n-0001'));
+  assert.equal(p207Pause, 'maxTotalWallClock', 'autonomy.intervene must pause cleanly with maxTotalWallClock on in-lock wall_budget_imminent');
+});

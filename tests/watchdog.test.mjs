@@ -35,6 +35,8 @@ import {
   watchdogBoundProjectId,
 } from '../host/kernel/policy.js';
 import { autonomousPlanningInstruction } from '../host/experts/autonomous-review.js';
+import { hasUnsettledOwner } from '../host/autonomy.js';
+import { faultSnapshot } from '../host/observability/faults.js';
 import { normalizeConfig } from '../host/lab/config.js';
 import { INTERNAL_MODE_PRESET_IDS } from '../host/mode-visibility.js';
 import { REQUIRED_PRESETS } from '../host/role-presets.js';
@@ -1506,6 +1508,7 @@ test('WDOG-9 (R2 audit P1-1..P1-3 + P2-1): strict turn-correlated pause inspecti
       remainingWallMs: 4 * 60 * 60_000 - 60_000,
       remainingRatio: 0.99,
     };
+    const autoListeners = new Set();
     const wdMgr = createWatchdogManager({
       ctx,
       store,
@@ -1513,6 +1516,10 @@ test('WDOG-9 (R2 audit P1-1..P1-3 + P2-1): strict turn-correlated pause inspecti
       auto: {
         statusOf: () => autoStatus,
         wallBudgetStatus: () => wallBudget,
+        onEvent: (fn) => {
+          autoListeners.add(fn);
+          return () => autoListeners.delete(fn);
+        },
       },
       requireProject: (pid) => store.getProject(pid),
       commitProjectFields: async (pid, fields) => {
@@ -1694,5 +1701,454 @@ test('WDOG-9 (R2 audit P1-1..P1-3 + P2-1): strict turn-correlated pause inspecti
     // At +10m15s after Watchdog's reply (well under the 20m backed-off cadence!), backoff MUST have reset to 10m!
     await h.wdMgr.tick(tHuman + 10_000 + 10 * 60_000 + 5_000);
     assert.equal(h.messages.length, 3, 'human activity followed by reply must reset backoff from 20m back to 10m');
+  });
+});
+
+test('WDOG-10 (Audit P1-01..P1-04, P2-01..P2-04): strict turn correlation, empty-DAG digest, lifecycle rev races, budget-exhausted suppression, numbered turn/end, legacy released leases, deferred wrapUp commit, and >1024-event interactive scan', async (t) => {
+  const makeSessionAgent = (evList) => ({
+    session: {
+      id: 'sess-unit',
+      get seq() { return evList.length; },
+      eventAt: (i) => evList[i],
+    },
+  });
+
+  // --- P1-01: Strict unambiguous turn correlation ---
+  // (a) Pause wakeup lacks turn/start, followed by next turn's turn/start + user/message + turn/end -> MUST NOT borrow turn 3!
+  const borrowNextTurnEvents = [
+    { type: 'user/message', time: 1000, data: { source: { kind: 'user', rpcId: 'wd-pause-no-start' } } },
+    { type: 'turn/start', time: 1010, data: { turn: 3 } },
+    { type: 'user/message', time: 1011, data: { source: { kind: 'user', rpcId: 'wd-wrapup-next' } } },
+    { type: 'turn/end', time: 1020, data: { turn: 3, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(borrowNextTurnEvents), { at: 1000, beforeSeq: 0, postSeq: 1, rpcId: 'wd-pause-no-start' }),
+    'pending',
+    'P1-01a: forward scan must NEVER borrow a later turn/start owned by the next user/Host message',
+  );
+
+  // (b) Duplicate turn/start with same turn number -> ambiguous -> fail closed 'pending'!
+  const dupTurnStartEvents = [
+    { type: 'turn/start', time: 990, data: { turn: 2 } },
+    { type: 'turn/start', time: 1000, data: { turn: 2 } },
+    { type: 'user/message', time: 1001, data: { source: { kind: 'user', rpcId: 'wd-dup-start' } } },
+    { type: 'turn/end', time: 1010, data: { turn: 2, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(dupTurnStartEvents), { at: 1000, beforeSeq: 0, postSeq: 3, rpcId: 'wd-dup-start' }),
+    'pending',
+    'P1-01b: duplicate turn/start numbers must fail closed',
+  );
+
+  // (c) Intervening user message inside turn span before turn/end -> fail closed 'pending'!
+  const interveningUserMsg = [
+    { type: 'turn/start', time: 1000, data: { turn: 2 } },
+    { type: 'user/message', time: 1001, data: { source: { kind: 'user', rpcId: 'wd-span-1' } } },
+    { type: 'user/message', time: 1005, data: { source: { kind: 'user', rpcId: 'human-interrupt' } } },
+    { type: 'turn/end', time: 1010, data: { turn: 2, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(interveningUserMsg), { at: 1000, beforeSeq: 0, postSeq: 2, rpcId: 'wd-span-1' }),
+    'pending',
+    'P1-01c: intervening user/Host message inside turn span must fail closed',
+  );
+
+  // (d) Structured numbered stream missing target rpcId -> fail closed 'pending' (never fall back to stub)!
+  const missingRpcStructured = [
+    { type: 'turn/start', time: 1000, data: { turn: 5 } },
+    { type: 'turn/end', time: 1010, data: { turn: 5, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(missingRpcStructured), { at: 1000, beforeSeq: 0, postSeq: 0, rpcId: 'wd-missing-rpc' }),
+    'pending',
+    'P1-01d: missing target rpcId in a structured numbered stream must fail closed',
+  );
+
+  // --- P2-01: Numbered turn/end without reason & explicit success marker must NOT be classified completed ---
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { turn: 2 } }), null);
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { turn: 2, ok: true } }), 'completed');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } }), 'completed');
+  assert.equal(classifyTurnEnd({ type: 'turn/end', data: {} }), 'completed', 'unnumbered legacy mock stub stays compatible');
+  const numberedMissingReason = [
+    { type: 'turn/start', time: 1000, data: { turn: 2 } },
+    { type: 'user/message', time: 1001, data: { source: { kind: 'user', rpcId: 'wd-no-reason' } } },
+    { type: 'turn/end', time: 1010, data: { turn: 2 } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(numberedMissingReason), { at: 1000, beforeSeq: 0, postSeq: 2, rpcId: 'wd-no-reason' }),
+    'pending',
+    'P2-01: numbered turn/end without reason or explicit success marker must remain pending',
+  );
+
+  // --- P2-02: Legacy released lease / zero resourcesHeld are settled in both hasUnsettledOwner & hasUnsettledWatchdogWork ---
+  const legacyZeroNode = {
+    id: 'gpu-legacy-0',
+    kind: 'gpu_job',
+    status: 'completed',
+    lease: { state: 'released', verifiedClean: true },
+    resourcesHeld: { gpu: 0 },
+  };
+  const legacyEmptyResNode = {
+    id: 'n-legacy-empty',
+    kind: 'experiment',
+    status: 'failed',
+    resourcesHeld: {},
+  };
+  assert.equal(hasUnsettledOwner(legacyZeroNode), false);
+  assert.equal(hasUnsettledOwner(legacyEmptyResNode), false);
+  assert.equal(hasUnsettledWatchdogWork({}, [legacyZeroNode, legacyEmptyResNode], Date.now()), false);
+  assert.equal(hasUnsettledOwner({ id: 'n-held', status: 'failed', resourcesHeld: { gpu: 1 } }), true);
+
+  // --- P2-04 unit: >1,024 events after human message MUST STILL detect human activity ---
+  const longEvents = [
+    { type: 'user/message', time: 1000, data: { source: { kind: 'user', rpcId: 'wd-host-old' } } },
+    { type: 'user/message', time: 2000, data: { source: { kind: 'user', rpcId: 'human-deep' } } },
+  ];
+  for (let i = 0; i < 1500; i += 1) {
+    longEvents.push({ type: 'tool/result', time: 2001 + i, data: { ok: true } });
+  }
+  assert.equal(
+    hasInteractiveWatchdogActivity(makeSessionAgent(longEvents), 1000),
+    true,
+    'P2-04: stateless check must detect human activity even >1,024 events behind head',
+  );
+  const scanCursor = { sessionId: 'sess-unit', lastScannedSeq: 0, lastHumanTs: 0, sawUntimedHumanAfterSeq: -1 };
+  assert.equal(hasInteractiveWatchdogActivity(makeSessionAgent(longEvents), 1000, scanCursor), true);
+  assert.equal(scanCursor.lastScannedSeq, longEvents.length);
+  // Adding 200 more tool events still remembers human activity via incremental cursor!
+  for (let i = 0; i < 200; i += 1) {
+    longEvents.push({ type: 'assistant/delta', time: 5000 + i, data: { text: '.' } });
+  }
+  assert.equal(hasInteractiveWatchdogActivity(makeSessionAgent(longEvents), 1000, scanCursor), true);
+  assert.equal(hasInteractiveWatchdogActivity(makeSessionAgent(longEvents), 2500, scanCursor), false);
+
+  // Helper to build full WatchdogManager harness for E2E checks (P1-02, P1-03, P1-04, P2-03, P2-04)
+  async function makeAuditHarness(sub, projectId, { onResume = null, onFlush = null } = {}) {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    await store.saveProject({
+      id: projectId,
+      name: projectId,
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 5 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 2 }, auto: { maxWallClockMs: 4 * 60 * 60_000 } }),
+    });
+    kernel.load(projectId);
+    const events = [];
+    const messages = [];
+    let turnCounter = 0;
+    let liveSid = null;
+    const fakeAgent = {
+      id: 'wd-audit',
+      status: 'idle',
+      inbox: { nextTurn: [], nextStep: [] },
+      session: { id: 'wd-audit', get seq() { return events.length; }, eventAt: (i) => events[i] },
+      model: { select() {} },
+      followup(msg) {
+        messages.push(msg);
+        turnCounter += 1;
+        events.push({ type: 'turn/start', time: Date.now(), data: { turn: turnCounter } });
+        events.push({ type: 'user/message', time: Date.now(), data: { source: { kind: 'user', rpcId: msg.source.rpcId } } });
+      },
+    };
+    let liveLookupEnabled = true;
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }) },
+      agentPresets: { async mount() {} },
+      agents: {
+        get: (id) => (liveLookupEnabled && id && id === liveSid ? fakeAgent : null),
+        create: async ({ sessionId }) => {
+          liveSid = sessionId;
+          fakeAgent.id = sessionId;
+          fakeAgent.session.id = sessionId;
+          return { agent: fakeAgent };
+        },
+        resume: async ({ resumeSessionId }) => {
+          if (typeof onResume === 'function') await onResume();
+          liveSid = resumeSessionId;
+          return { agent: fakeAgent };
+        },
+      },
+    };
+    let autoStatus = {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: now,
+      pauseReason: null,
+      lastPauseAt: null,
+      autonomy: { goal: 'opt', goalPolicy: 'optimize', bestNodeId: null },
+    };
+    let wallBudget = {
+      configured: true,
+      maxWallClockMs: 4 * 60 * 60_000,
+      elapsedWallMs: 60_000,
+      remainingWallMs: 4 * 60 * 60_000 - 60_000,
+      remainingRatio: 0.99,
+    };
+    const autoListeners = new Set();
+    const wdMgr = createWatchdogManager({
+      ctx,
+      store,
+      kernel,
+      auto: {
+        statusOf: () => autoStatus,
+        wallBudgetStatus: () => wallBudget,
+        onEvent: (fn) => {
+          autoListeners.add(fn);
+          return () => autoListeners.delete(fn);
+        },
+      },
+      requireProject: (pid) => store.getProject(pid),
+      commitProjectFields: async (pid, fields) => {
+        const cur = store.getProject(pid);
+        await store.saveProject({ ...cur, ...fields });
+      },
+      observerSnapshot: () => ({ stalled: [], starving: [] }),
+      waitForEvents: async () => ({ events: [], next: 5, cursor: 5, timedOut: true }),
+      recordSessionUsage: async () => { if (typeof onFlush === 'function') await onFlush(); },
+      tickIntervalMs: 0,
+    });
+    sub.after(() => wdMgr.dispose());
+    await wdMgr.startWatchdog(projectId, { enabled: true, wrapUpMinutes: 30, checkIntervalMinutes: 10 });
+    events.push({ type: 'turn/end', time: now + 100, data: { turn: turnCounter, reason: { kind: 'completed' } } });
+    return {
+      store,
+      wdMgr,
+      fakeAgent,
+      events,
+      messages,
+      now,
+      currentTurn: () => turnCounter,
+      nextTurn: () => { turnCounter += 1; return turnCounter; },
+      setAutoStatus: (s) => { autoStatus = s; },
+      getAutoStatus: () => autoStatus,
+      setWallBudget: (b) => { wallBudget = b; },
+      setLiveLookup: (v) => { liveLookupEnabled = v; },
+      emitAutoEvent: async (evt) => {
+        for (const fn of autoListeners) fn(evt);
+        await new Promise((r) => setTimeout(r, 20));
+      },
+    };
+  }
+
+  // --- P1-02 E2E: Empty DAG digest `""` detects newly added completed node & prevents premature paused_concluded ---
+  await t.test('P1-02 E2E: empty DAG digest "" triggers post-drain when new node settles instead of premature paused_concluded', async (sub) => {
+    let flushHook = null;
+    const h = await makeAuditHarness(sub, 'p-wd10-p102', { onFlush: async () => { if (flushHook) await flushHook(); } });
+    assert.equal(h.store.listNodes('p-wd10-p102').length, 0, 'precondition: empty DAG');
+    const tPause = h.now + 60_000;
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause });
+    await h.wdMgr.tick(tPause);
+    // While Watchdog runs its pause turn on an empty DAG, a new node is created & completes!
+    await h.store.saveNode('p-wd10-p102', {
+      id: 'n-from-empty',
+      projectId: 'p-wd10-p102',
+      rev: 1,
+      status: 'completed',
+      title: 'Appeared from empty DAG',
+      prompt: 'opt',
+      execution: DEFAULT_EXEC,
+      needs: {},
+      git: { baseCommit: BASE_COMMIT, headCommit: COMMIT_1 },
+      report: { success: true, summary: 'done' },
+      timestamps: { createdAt: tPause + 100, startedAt: tPause + 100, completedAt: tPause + 200 },
+    });
+    h.events.push({ type: 'turn/end', time: tPause + 500, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+    const msgsBefore = h.messages.length;
+    await h.wdMgr.tick(tPause + 600);
+    assert.equal(h.store.getProject('p-wd10-p102').watchdog.enabled, true, 'empty DAG digest "" -> non-empty must NOT conclude prematurely');
+    assert.equal(h.messages.length, msgsBefore + 1, 'must send post-drain wakeup for node added after empty DAG');
+
+    // Also test empty DAG -> new node arriving DURING stopWatchdog flush!
+    const h2 = await makeAuditHarness(sub, 'p-wd10-p102b', {
+      onFlush: async () => {
+        await h2.store.saveNode('p-wd10-p102b', {
+          id: 'n-during-flush',
+          projectId: 'p-wd10-p102b',
+          rev: 1,
+          status: 'completed',
+          title: 'Arrived during flush',
+          prompt: 'opt',
+          execution: DEFAULT_EXEC,
+          needs: {},
+          git: { baseCommit: BASE_COMMIT, headCommit: COMMIT_1 },
+          report: { success: true, summary: 'done' },
+          timestamps: { createdAt: tPause + 550, completedAt: tPause + 560 },
+        });
+      },
+    });
+    h2.setAutoStatus({ ...h2.getAutoStatus(), status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause });
+    await h2.wdMgr.tick(tPause);
+    h2.events.push({ type: 'turn/end', time: tPause + 500, data: { turn: h2.currentTurn(), reason: { kind: 'completed' } } });
+    await h2.wdMgr.tick(tPause + 600);
+    assert.equal(h2.store.getProject('p-wd10-p102b').watchdog.enabled, true, 'expectedPause.nodeDigest="" must abort stopWatchdog when node arrives during flush');
+  });
+
+  // --- P1-03 E2E: Lifecycle revision guards human stopWatchdog against racing nudge AND stale auto/stopped from old generation ---
+  await t.test('P1-03 E2E: lifecycle revision prevents in-flight nudge from clobbering human stop and blocks stale auto/stopped from killing Gen 2', async (sub) => {
+    let releaseResume;
+    let resumeEntered;
+    const resumeEnteredP = new Promise((r) => { resumeEntered = r; });
+    const resumeGateP = new Promise((r) => { releaseResume = r; });
+    const h = await makeAuditHarness(sub, 'p-wd10-p103', {
+      onResume: async () => {
+        resumeEntered();
+        await resumeGateP;
+      },
+    });
+    // Force ensureWatchdogSession to take the async resume path during nudge
+    h.setLiveLookup(false);
+    const tPause = h.now + 60_000;
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'maxCycles', lastPauseAt: tPause });
+    const msgsBefore = h.messages.length;
+    const racingTickP = h.wdMgr.tick(tPause);
+    await resumeEnteredP;
+
+    // Human explicitly stops Watchdog while tick's nudge is awaiting resume!
+    await h.wdMgr.stopWatchdog('p-wd10-p103', { reason: 'human_stop' });
+    assert.equal(h.store.getProject('p-wd10-p103').watchdog.enabled, false);
+
+    // Let the stale resume complete -> MUST NOT re-enable watchdog or dispatch a message!
+    releaseResume();
+    await racingTickP;
+    assert.equal(h.store.getProject('p-wd10-p103').watchdog.enabled, false, 'stale nudge must NOT overwrite human stopWatchdog');
+    assert.equal(h.messages.length, msgsBefore, 'stale nudge must NOT enqueue a followup after human stop');
+
+    // Now start Gen 2 and send a stale auto/stopped event belonging to old Gen 1 -> MUST NOT disable Gen 2!
+    h.setLiveLookup(true);
+    const gen1 = h.now;
+    const gen2 = h.now + 120_000;
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'running', startedAt: gen2, pauseReason: null, lastPauseAt: null });
+    await h.wdMgr.startWatchdog('p-wd10-p103', { enabled: true });
+    await h.emitAutoEvent({
+      type: 'auto/stopped',
+      projectId: 'p-wd10-p103',
+      status: { status: 'stopped', startedAt: gen1 },
+    });
+    assert.equal(h.store.getProject('p-wd10-p103').watchdog.enabled, true, 'stale auto/stopped from Gen 1 must NOT kill active Gen 2 Watchdog');
+  });
+
+  // --- P1-04 E2E: Budget-exhausted terminal pause + permanently unsettled work suppresses repeated paid prompts ---
+  await t.test('P1-04 E2E: exhausted total budget + permanently unsettled work stops paid pause spam and only re-wakes on settlement change', async (sub) => {
+    const h = await makeAuditHarness(sub, 'p-wd10-p104');
+    const tPause = h.now + 60_000;
+    // Simulate a 4h run that already emitted wrap-up & final countdown earlier before hitting 0m remaining.
+    const projInit = h.store.getProject('p-wd10-p104');
+    await h.store.saveProject({
+      ...projInit,
+      watchdog: { ...projInit.watchdog, wrapUpNotifiedWindow: h.now, finalWrapUpNotifiedWindow: h.now },
+    });
+    await h.store.saveNode('p-wd10-p104', {
+      id: 'gpu-stuck',
+      projectId: 'p-wd10-p104',
+      kind: 'gpu_job',
+      parentId: 'n-0001',
+      rev: 1,
+      status: 'failed',
+      title: 'Permanently unsettled gpu_job',
+      prompt: 'bench',
+      resourcesHeld: { gpu: 1 },
+      termination: { verifiedClean: false },
+      timestamps: { createdAt: h.now, startedAt: h.now, completedAt: tPause - 5_000 },
+    });
+    h.setWallBudget({
+      configured: true,
+      maxWallClockMs: 4 * 60 * 60_000,
+      elapsedWallMs: 4 * 60 * 60_000,
+      remainingWallMs: 0,
+      remainingRatio: 0,
+    });
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'maxTotalWallClock', lastPauseAt: tPause });
+
+    const faultsBefore = faultSnapshot(128).recent.filter((f) => f.operation === 'lab/watchdog.pauseUnsettledBudgetExhausted').length;
+    await h.wdMgr.tick(tPause);
+    const msgsAfterInitialPause = h.messages.length;
+    assert.equal(msgsAfterInitialPause, 2, 'initial pause wakeup sent');
+    // Watchdog cleanly completes initial pause turn
+    h.events.push({ type: 'turn/end', time: tPause + 1_000, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+
+    // Advance clock across 20 ticks (200 minutes) while state is unchanged -> ZERO extra paid prompts!
+    for (let i = 1; i <= 20; i += 1) {
+      await h.wdMgr.tick(tPause + i * 10 * 60_000);
+    }
+    assert.equal(h.messages.length, msgsAfterInitialPause, 'P1-04: must NOT send periodic paid pause prompts when budget exhausted & unsettled state unchanged');
+    const faultsAfter = faultSnapshot(128).recent.filter((f) => f.operation === 'lab/watchdog.pauseUnsettledBudgetExhausted').length;
+    assert.equal(faultsAfter - faultsBefore, 1, 'must emit at most ONE bounded warning fault per unchanged digest');
+
+    // Once the unsettled gpu_job finally settles cleanly, post-drain wakes Watchdog ONCE and then concludes!
+    await h.store.saveNode('p-wd10-p104', {
+      ...h.store.getNode('p-wd10-p104', 'gpu-stuck'),
+      resourcesHeld: null,
+      termination: { verifiedClean: true },
+    });
+    await h.wdMgr.tick(tPause + 210 * 60_000);
+    assert.equal(h.messages.length, msgsAfterInitialPause + 1, 'clearing unsettled gpu_job must re-wake Watchdog once for post-drain');
+    h.events.push({ type: 'turn/end', time: tPause + 210 * 60_000 + 1_000, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+    await h.wdMgr.tick(tPause + 210 * 60_000 + 2_000);
+    assert.equal(h.store.getProject('p-wd10-p104').watchdog.enabled, false);
+    assert.equal(h.store.getProject('p-wd10-p104').watchdog.lastStopReason, 'paused_concluded');
+  });
+
+  // --- P2-03 E2E: Wrap-up notification state is NOT persisted until enqueue actually succeeds ---
+  await t.test('P2-03 E2E: busy Watchdog defers wrapUpNotifiedWindow persistence until next idle tick delivers reminder', async (sub) => {
+    const h = await makeAuditHarness(sub, 'p-wd10-p203');
+    h.setWallBudget({
+      configured: true,
+      maxWallClockMs: 4 * 60 * 60_000,
+      elapsedWallMs: 3.6 * 60 * 60_000,
+      remainingWallMs: 24 * 60_000,
+      remainingRatio: 0.10,
+    });
+    const msgsBefore = h.messages.length;
+    h.fakeAgent.status = 'running'; // busy!
+    await h.wdMgr.tick(h.now + 60_000);
+    assert.equal(h.messages.length, msgsBefore, 'busy agent must not receive wrap-up nudge');
+    assert.equal(h.store.getProject('p-wd10-p203').watchdog.wrapUpNotifiedWindow ?? null, null, 'P2-03: wrapUpNotifiedWindow must NOT be persisted while enqueue was skipped');
+
+    // Next idle tick delivers the wrap-up reminder and THEN persists wrapUpNotifiedWindow!
+    h.fakeAgent.status = 'idle';
+    await h.wdMgr.tick(h.now + 70_000);
+    assert.equal(h.messages.length, msgsBefore + 1, 'wrap-up reminder must be delivered on next idle tick');
+    assert.equal(h.store.getProject('p-wd10-p203').watchdog.wrapUpNotifiedWindow, h.now);
+  });
+
+  // --- P2-04 E2E: Human message followed by >1,024 tool events still resets healthy backoff via incremental cursor ---
+  await t.test('P2-04 E2E: >1,024 events after human message still reset Watchdog healthy backoff', async (sub) => {
+    const h = await makeAuditHarness(sub, 'p-wd10-p204');
+    await h.store.saveNode('p-wd10-p204', {
+      id: 'n-healthy',
+      projectId: 'p-wd10-p204',
+      rev: 1,
+      status: 'running',
+      title: 'Healthy worker',
+      prompt: 'opt',
+      execution: DEFAULT_EXEC,
+      needs: {},
+      git: { baseCommit: BASE_COMMIT },
+      timestamps: { createdAt: h.now, startedAt: h.now, lastActivityAt: h.now },
+    });
+    // Trigger 1st healthy scheduled check -> raises backoff streak to 1 (20m)
+    const t1 = h.now + 11 * 60_000;
+    await h.wdMgr.tick(t1);
+    assert.equal(h.messages.length, 2);
+    h.events.push({ type: 'turn/end', time: t1 + 1_000, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+
+    // Human speaks, followed by 1,200 tool/delta events and Watchdog reply
+    const tHuman = t1 + 60_000;
+    const hTurn = h.nextTurn();
+    h.events.push({ type: 'turn/start', time: tHuman, data: { turn: hTurn } });
+    h.events.push({ type: 'user/message', time: tHuman + 1, data: { source: { kind: 'user', rpcId: 'human-1500' } } });
+    for (let i = 0; i < 1200; i += 1) {
+      h.events.push({ type: 'tool/result', time: tHuman + 10 + i, data: { idx: i } });
+    }
+    const tReplyEnd = tHuman + 5_000;
+    h.events.push({ type: 'turn/end', time: tReplyEnd, data: { turn: hTurn, reason: { kind: 'completed' } } });
+
+    // At +10m10s after reply end (far under 20m backed-off interval), backoff MUST have reset to 10m!
+    await h.wdMgr.tick(tReplyEnd + 10 * 60_000 + 10_000);
+    assert.equal(h.messages.length, 3, 'P2-04: human message >1,024 events back must still reset backoff from 20m to 10m');
   });
 });

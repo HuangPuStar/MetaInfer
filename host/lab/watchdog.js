@@ -27,6 +27,7 @@ import { newSessionId } from '../store.js';
 import { reportFault } from '../observability/faults.js';
 import { effectiveDispute } from '../kernel/disputes.js';
 import { hasUnsettledOwner } from '../autonomy.js';
+import { hasActiveLease, hasPositiveResourcesHeld } from '../runtime/retry-lifecycle.js';
 import { isDeferredNode } from '../kernel/runnable.js';
 
 export const WATCHDOG_PRESET = 'lab-watchdog';
@@ -214,6 +215,18 @@ export function classifyTurnEnd(event) {
   if (data?.ok === false || data?.aborted === true || data?.interrupted === true) return 'failed';
   const rawReason = data?.reason;
   if (rawReason === undefined || rawReason === null) {
+    if (data?.ok === true) return 'completed';
+    const explicitStatus = typeof data?.status === 'string'
+      ? data.status.trim().toLowerCase()
+      : (typeof data?.outcome === 'string' ? data.outcome.trim().toLowerCase() : '');
+    if (explicitStatus) {
+      return SUCCESS_TURN_END_KINDS.has(explicitStatus) ? 'completed' : 'failed';
+    }
+    // Numbered DSH turn/end events MUST carry an explicit success reason or
+    // status marker; fail closed (null -> 'pending') when missing so malformed
+    // or truncated numbered events are never assumed completed. Unnumbered
+    // legacy stub events retain backward-compatible `'completed'` fallback.
+    if (turnNumberOf(event) !== null) return null;
     return 'completed';
   }
   if (typeof rawReason === 'string') {
@@ -248,30 +261,76 @@ function turnNumberOf(event) {
   return Number.isSafeInteger(n) ? n : null;
 }
 
-export function hasInteractiveWatchdogActivity(agent, lastHostPromptAt) {
+function isInteractiveHumanEvent(ev, lastHostPromptAt) {
+  if (!ev || typeof ev !== 'object') return false;
+  const ts = Number(ev.time ?? NaN);
+  if (ev.type === 'user/message') {
+    const sourceKind = userMessageSourceKind(ev);
+    // Real DSH 0.2.2-rc.5 injects system `user/message` events (`agent-instructions`,
+    // `runtime-context`, `time-context`) without rpcId; only genuine user messages
+    // (non-`wd-*`) represent interactive human chat.
+    if (sourceKind && sourceKind !== 'user') return false;
+    const rpcId = extractUserMessageRpcId(ev);
+    if (!rpcId.startsWith('wd-')) {
+      return !Number.isFinite(ts) || ts > lastHostPromptAt;
+    }
+    return false;
+  }
+  // Untyped test stubs or delayed user interaction well after Host's own prompt.
+  if (!ev.type && Number.isFinite(ts) && ts > lastHostPromptAt + 60_000) return true;
+  return false;
+}
+
+export function hasInteractiveWatchdogActivity(agent, lastHostPromptAt, cursorState = null) {
   const session = agent?.session;
   if (!session || typeof session !== 'object') return false;
   try {
     const seqLen = Number(session.seq ?? 0);
     if (!Number.isFinite(seqLen) || seqLen <= 0 || typeof session.eventAt !== 'function') return false;
-    const scanStart = Math.max(0, seqLen - 1024);
-    for (let i = seqLen - 1; i >= scanStart; i -= 1) {
+
+    // Incremental cursor path: advance monotonically by `seq` so even >1,024
+    // streaming/tool events after a human message never scroll past a fixed cap.
+    if (cursorState && typeof cursorState === 'object') {
+      const sid = typeof session.id === 'string' ? session.id : null;
+      if (cursorState.sessionId !== sid || (cursorState.lastScannedSeq ?? 0) > seqLen) {
+        cursorState.sessionId = sid;
+        cursorState.lastScannedSeq = 0;
+        cursorState.lastHumanTs = 0;
+        cursorState.sawUntimedHumanAfterSeq = -1;
+      }
+      const start = Math.max(0, Math.trunc(cursorState.lastScannedSeq ?? 0));
+      for (let i = start; i < seqLen; i += 1) {
+        const ev = session.eventAt(i);
+        if (!ev || typeof ev !== 'object') continue;
+        const ts = Number(ev.time ?? NaN);
+        if (ev.type === 'user/message') {
+          const sourceKind = userMessageSourceKind(ev);
+          if (sourceKind && sourceKind !== 'user') continue;
+          const rpcId = extractUserMessageRpcId(ev);
+          if (!rpcId.startsWith('wd-')) {
+            if (Number.isFinite(ts)) {
+              cursorState.lastHumanTs = Math.max(cursorState.lastHumanTs ?? 0, ts);
+            } else {
+              cursorState.sawUntimedHumanAfterSeq = i;
+            }
+          }
+        } else if (!ev.type && Number.isFinite(ts) && ts > lastHostPromptAt + 60_000) {
+          cursorState.lastHumanTs = Math.max(cursorState.lastHumanTs ?? 0, ts);
+        }
+      }
+      cursorState.lastScannedSeq = seqLen;
+      return (cursorState.lastHumanTs ?? 0) > lastHostPromptAt
+        || (cursorState.sawUntimedHumanAfterSeq ?? -1) >= 0;
+    }
+
+    // Direct stateless scan: walk backwards without a fixed 1,024-event cap,
+    // stopping as soon as event timestamps fall at/before `lastHostPromptAt`.
+    for (let i = seqLen - 1; i >= 0; i -= 1) {
       const ev = session.eventAt(i);
       if (!ev || typeof ev !== 'object') continue;
       const ts = Number(ev.time ?? NaN);
       if (Number.isFinite(ts) && ts <= lastHostPromptAt) break;
-      if (ev.type === 'user/message') {
-        const sourceKind = userMessageSourceKind(ev);
-        // Real DSH 0.2.2-rc.5 injects system `user/message` events (`agent-instructions`,
-        // `runtime-context`, `time-context`) without rpcId; only genuine user messages
-        // (non-`wd-*`) represent interactive human chat.
-        if (sourceKind && sourceKind !== 'user') continue;
-        const rpcId = extractUserMessageRpcId(ev);
-        if (!rpcId.startsWith('wd-')) return true;
-        continue;
-      }
-      // Untyped test stubs or delayed user interaction well after Host's own prompt.
-      if (!ev.type && Number.isFinite(ts) && ts > lastHostPromptAt + 60_000) return true;
+      if (isInteractiveHumanEvent(ev, lastHostPromptAt)) return true;
     }
   } catch { /* ignore */ }
   return false;
@@ -283,8 +342,12 @@ export function hasInteractiveWatchdogActivity(agent, lastHostPromptAt) {
  * `turn/start.data.turn` / `turn/end.data.turn`.
  *
  * Fail-closed guarantees:
- *   - Scan-window overflow, missing turn, or ambiguous duplicate turns return
- *     `'pending'` (never borrowing another turn's `turn/end`).
+ *   - Scan-window overflow, missing turn, duplicate `turn/start` or `turn/end`
+ *     for the same turn number, intervening user/Host messages inside the turn,
+ *     or missing target RPC in a real DSH event log return `'pending'` (never
+ *     borrowing another turn's `turn/end`).
+ *   - Forward `turn/start` lookup NEVER borrows a subsequent turn whose own
+ *     `user/message` follows it or after substantive output already occurred.
  *   - If the pause turn fails (`error`/`aborted`/`blocked`/`max-tokens`/etc.)
  *     and Host later sends a wrap-up reminder whose turn completes cleanly,
  *     this function returns `'failed'` for the pause turn and NEVER mistakes
@@ -355,9 +418,9 @@ export function inspectPauseTurnOutcome(agent, prevPause) {
     if (wakeupPos >= 0) {
       const wakeupIdx = events[wakeupPos].idx;
       // Determine the exact DSH turn number owning `wakeupPos`:
-      // Real DSH 0.2.2-rc.5 emits `turn/start { turn: T }` BEFORE `user/message`;
-      // some mocks emit `user/message` BEFORE `turn/start { turn: T }`.
+      // Real DSH 0.2.2-rc.5 emits `turn/start { turn: T }` BEFORE `user/message`.
       let targetTurn = null;
+      let targetTurnStartIdx = -1;
       const backFloor = Math.max(0, wakeupIdx - 32);
       for (let i = wakeupIdx - 1; i >= backFloor; i -= 1) {
         const ev = session.eventAt(i);
@@ -365,30 +428,78 @@ export function inspectPauseTurnOutcome(agent, prevPause) {
         if (ev.type === 'turn/end' || isUserOrHostMessage(ev)) break;
         if (ev.type === 'turn/start') {
           targetTurn = turnNumberOf(ev);
+          targetTurnStartIdx = i;
           break;
         }
       }
-      if (targetTurn === null) {
+      // Some mocks emit `user/message` IMMEDIATELY BEFORE `turn/start { turn: T }`.
+      // Only accept a forward `turn/start` if ZERO substantive turn output
+      // (`assistant/*`, `tool/*`, `turn/end`, `user/message`) appeared before it
+      // AND no other `user/message` follows it inside that turn (which would
+      // mean the forward `turn/start` actually opened the NEXT turn!).
+      if (targetTurn === null && targetTurnStartIdx < 0) {
         for (let k = wakeupPos + 1; k < events.length; k += 1) {
-          const { ev } = events[k];
+          const { idx, ev } = events[k];
           if (ev.type === 'turn/end' || isUserOrHostMessage(ev)) break;
           if (ev.type === 'turn/start') {
-            targetTurn = turnNumberOf(ev);
+            const candidateTurn = turnNumberOf(ev);
+            if (candidateTurn === null) return 'pending';
+            // Verify the forward `turn/start` is not immediately starting a new
+            // turn owned by a subsequent user/Host message (real DSH ordering).
+            let ownedByNextUserMsg = false;
+            for (let m = k + 1; m < events.length; m += 1) {
+              const nextEv = events[m].ev;
+              if (nextEv.type === 'turn/end' && turnNumberOf(nextEv) === candidateTurn) break;
+              if (nextEv.type === 'turn/start') break;
+              if (isUserOrHostMessage(nextEv)) {
+                ownedByNextUserMsg = true;
+                break;
+              }
+            }
+            if (ownedByNextUserMsg) return 'pending';
+            targetTurn = candidateTurn;
+            targetTurnStartIdx = idx;
+            break;
+          }
+          // Stop forward search as soon as real turn output begins (meaning this
+          // turn had no `turn/start` — any later `turn/start` belongs to another turn).
+          if (typeof ev.type === 'string' && (ev.type.startsWith('assistant/') || ev.type.startsWith('tool/'))) {
             break;
           }
         }
       }
 
       if (targetTurn !== null) {
+        // Guard against duplicate `turn/start` with the same `targetTurn` number
+        // across the visible window (ambiguous turn numbering -> fail closed).
+        let startMatches = 0;
+        const startCheckFloor = Math.max(0, Math.min(scanStart, targetTurnStartIdx >= 0 ? targetTurnStartIdx : scanStart) - 32);
+        for (let i = startCheckFloor; i < seqLen; i += 1) {
+          const ev = session.eventAt(i);
+          if (ev && ev.type === 'turn/start' && turnNumberOf(ev) === targetTurn) {
+            startMatches += 1;
+          }
+        }
+        if (startMatches !== 1) return 'pending';
+
         const matchingEnds = [];
         for (let k = wakeupPos + 1; k < events.length; k += 1) {
-          const { ev } = events[k];
+          const { idx, ev } = events[k];
           if (ev.type === 'turn/end' && turnNumberOf(ev) === targetTurn) {
-            matchingEnds.push(ev);
+            matchingEnds.push({ idx, ev });
           }
         }
         if (matchingEnds.length !== 1) return 'pending';
-        return classifyTurnEnd(matchingEnds[0]) ?? 'pending';
+        const endIdx = matchingEnds[0].idx;
+        // Guard against intervening user/Host messages injected inside the same
+        // turn span `[targetTurnStartIdx..endIdx]`.
+        const spanStart = targetTurnStartIdx >= 0 ? targetTurnStartIdx : wakeupIdx;
+        for (let i = spanStart; i < endIdx; i += 1) {
+          if (i === wakeupIdx) continue;
+          const ev = session.eventAt(i);
+          if (isUserOrHostMessage(ev)) return 'pending';
+        }
+        return classifyTurnEnd(matchingEnds[0].ev) ?? 'pending';
       }
 
       // Fallback when session omits `turn/start` turn numbers: accept ONLY the
@@ -407,18 +518,20 @@ export function inspectPauseTurnOutcome(agent, prevPause) {
     }
 
     // 3. Minimal stub fallback when `followup()` does not append `user/message`
-    //    into `session.eventAt`. If ANY other user/Host `user/message` (e.g. a
-    //    wrap-up reminder with a different rpcId) appeared in [beforeSeq..],
-    //    refuse to borrow its `turn/end` (fail closed -> `'pending'`).
-    const hasOtherUserMessage = events.some(({ idx, ev }) => {
+    //    into `session.eventAt`. If ANY numbered turn event, `turn/start`, or
+    //    user/Host `user/message` exists in `[beforeSeq..]`, this is a structured
+    //    stream missing the target RPC wakeup -> fail closed (`'pending'`).
+    const hasStructuredOrOtherTurn = events.some(({ idx, ev }) => {
+      if (turnNumberOf(ev) !== null) return true;
+      if (ev.type === 'turn/start') return true;
       if (!isUserOrHostMessage(ev)) return false;
       const ts = Number(ev.time ?? NaN);
       return idx >= beforeSeq || (seqLen <= beforeSeq && Number.isFinite(ts) && ts > prevPause.at);
     });
-    if (hasOtherUserMessage) return 'pending';
+    if (hasStructuredOrOtherTurn) return 'pending';
 
-    // Accept ONLY the first strictly new `turn/end` (never skip a failed turn
-    // to read a later completed turn).
+    // Accept ONLY the first strictly new unnumbered `turn/end` (never skip a
+    // failed turn to read a later completed turn).
     let firstNewTurnEnd = null;
     for (const { idx, ev } of events) {
       if (ev.type !== 'turn/end') continue;
@@ -447,14 +560,8 @@ function hasResidualGpuJobResources(node) {
     || node.gpuJob?.releaseUnconfirmed === true) {
     return true;
   }
-  if (node.lease && !(node.lease.state === 'released' && node.lease.verifiedClean === true)) {
-    return true;
-  }
-  if (node.resourcesHeld && typeof node.resourcesHeld === 'object') {
-    for (const val of Object.values(node.resourcesHeld)) {
-      if (Number(val) > 0) return true;
-    }
-  }
+  if (hasActiveLease(node.lease)) return true;
+  if (hasPositiveResourcesHeld(node.resourcesHeld)) return true;
   return false;
 }
 
@@ -504,6 +611,8 @@ function nodeSettlementDigest(nodes) {
       n.termination?.verifiedClean === false ? 'tu' : 'tc',
       n.cleanup?.verifiedClean === false ? 'cu' : 'cc',
       n.hostBudgetCleanup?.verifiedClean === false ? 'hu' : 'hc',
+      hasActiveLease(n.lease) ? 'la' : 'lc',
+      hasPositiveResourcesHeld(n.resourcesHeld) ? 'ra' : 'rc',
       n.priority?.class ?? '',
     ].join(':'));
   }
@@ -551,9 +660,18 @@ export function createWatchdogManager({
   const baselineFailureIds = new Map(); // projectId -> Set<string>
   const healthyScheduledStreak = new Map(); // projectId -> consecutive healthy scheduled checks
   const notifiedTerminalPause = new Map(); // projectId -> { key, at }
+  const lifecycleRev = new Map(); // projectId -> monotonic lifecycle revision
+  const interactiveScanState = new Map(); // projectId -> { sessionId, lastScannedSeq, lastHumanTs, sawUntimedHumanAfterSeq }
   let timer = null;
   let unsubscribeAuto = null;
   let disposed = false;
+
+  const getLifecycleRev = (projectId) => lifecycleRev.get(projectId) ?? 0;
+  const bumpLifecycleRev = (projectId) => {
+    const next = getLifecycleRev(projectId) + 1;
+    lifecycleRev.set(projectId, next);
+    return next;
+  };
 
   function failedNodeIdsOf(projectId) {
     return new Set(
@@ -569,6 +687,7 @@ export function createWatchdogManager({
     baselineFailureIds.set(projectId, failedNodeIdsOf(projectId));
     healthyScheduledStreak.set(projectId, 0);
     notifiedTerminalPause.delete(projectId);
+    interactiveScanState.delete(projectId);
   }
 
   function hasNotifiedIssue(projectId, key) {
@@ -664,9 +783,18 @@ export function createWatchdogManager({
    * exists and is loaded. Reuses `project.watchdog.sessionId` whenever present.
    */
   async function ensureWatchdogSession(projectId, options = {}) {
+    const expectedRev = options.expectedRev;
+    const forceEnable = options.forceEnable === true;
     return withSessionLock(projectId, async () => {
+      if (expectedRev !== undefined && getLifecycleRev(projectId) !== expectedRev) {
+        const cur = store.getProject(projectId);
+        return { agent: null, sessionId: cur?.watchdog?.sessionId ?? null, reused: true, watchdog: cur?.watchdog ?? null, selection: null, stale: true };
+      }
       const project = requireProject(projectId);
       const existing = project.watchdog && typeof project.watchdog === 'object' ? project.watchdog : null;
+      if (!forceEnable && options.watchdog?.enabled === true && existing?.enabled === false) {
+        return { agent: null, sessionId: existing.sessionId ?? null, reused: true, watchdog: existing, selection: null, stale: true };
+      }
       const normalized = normalizeWatchdogOptions(
         options.watchdog !== undefined ? options.watchdog : { ...(existing ?? {}), enabled: options.enabled ?? existing?.enabled ?? true },
         existing,
@@ -761,11 +889,21 @@ export function createWatchdogManager({
         lastStartedAt: normalized.enabled ? now : (existing?.lastStartedAt ?? null),
         lastAutoGeneration: autoStatus?.startedAt ?? existing?.lastAutoGeneration ?? null,
       };
+      let committedWatchdog = nextWatchdog;
+      let stale = false;
       await store.withProjectLock(projectId, async () => {
+        const locked = store.getProject(projectId);
+        const revChanged = expectedRev !== undefined && getLifecycleRev(projectId) !== expectedRev;
+        const stoppedDuringAwait = !forceEnable && normalized.enabled === true && locked?.watchdog?.enabled === false;
+        if (disposed || revChanged || stoppedDuringAwait || !locked) {
+          stale = true;
+          committedWatchdog = locked?.watchdog ?? null;
+          return;
+        }
         await commitProjectFields(projectId, { watchdog: nextWatchdog });
       });
 
-      return { agent, sessionId, reused, watchdog: nextWatchdog, selection };
+      return { agent, sessionId, reused, watchdog: committedWatchdog, selection, stale };
     });
   }
 
@@ -1065,6 +1203,8 @@ export function createWatchdogManager({
     agent.followup(msg);
     const postSeq = Number(agent?.session?.seq ?? beforeSeq);
     lastPromptAt.set(projectId, now);
+    const scanCur = interactiveScanState.get(projectId);
+    if (scanCur) scanCur.sawUntimedHumanAfterSeq = -1;
     return {
       sent: true,
       rpcId: msg.source.rpcId,
@@ -1091,9 +1231,23 @@ export function createWatchdogManager({
   }
 
   async function startWatchdog(projectId, options = {}) {
-    const { agent, sessionId, reused, watchdog } = await ensureWatchdogSession(projectId, {
+    const startRev = bumpLifecycleRev(projectId);
+    const { agent, sessionId, reused, watchdog, stale } = await ensureWatchdogSession(projectId, {
       watchdog: { ...(options && typeof options === 'object' ? options : {}), enabled: true },
+      expectedRev: startRev,
+      forceEnable: true,
     });
+    if (stale || getLifecycleRev(projectId) !== startRev) {
+      return {
+        ok: true,
+        projectId,
+        sessionId,
+        reused,
+        dispatched: false,
+        aborted: true,
+        watchdog,
+      };
+    }
     resetIssueTracking(projectId);
     const project = requireProject(projectId);
     const view = buildWatchdogStateView(projectId);
@@ -1109,9 +1263,19 @@ export function createWatchdogManager({
     };
   }
 
-  async function stopWatchdog(projectId, { reason = 'stopped', expectedPause = null, expectedInactive = false } = {}) {
+  async function stopWatchdog(
+    projectId,
+    { reason = 'stopped', expectedPause = null, expectedInactive = false, expectedGeneration = null, expectedRev = null } = {},
+  ) {
     const preProject = store.getProject(projectId);
     if (!preProject?.watchdog) return { ok: true, projectId, watchdog: null };
+    const isGuarded = Boolean(expectedPause || expectedInactive || expectedGeneration !== null);
+    // Unconditional stops (e.g. explicit human stopWatchdog) immediately bump
+    // lifecycleRev so any concurrently awaiting `nudgeIfIdle` or `ensureWatchdogSession`
+    // sees the stop and refuses to overwrite `enabled=false` or send late prompts.
+    const capturedRev = isGuarded
+      ? (expectedRev ?? getLifecycleRev(projectId))
+      : bumpLifecycleRev(projectId);
     await flushWatchdogUsage(projectId).catch((fault) => reportFault('lab/watchdog.stopUsage', fault));
     let aborted = false;
     let finalWatchdog = null;
@@ -1119,6 +1283,11 @@ export function createWatchdogManager({
       const lockedProject = store.getProject(projectId);
       if (!lockedProject?.watchdog) {
         finalWatchdog = null;
+        return;
+      }
+      if (getLifecycleRev(projectId) !== capturedRev) {
+        aborted = true;
+        finalWatchdog = lockedProject.watchdog;
         return;
       }
       if (expectedPause) {
@@ -1142,21 +1311,24 @@ export function createWatchdogManager({
           && !isAgentRunning(lockedAgent)
           && !hasPendingInbox(lockedAgent)
           && !hasUnsettledWatchdogWork(lockedProject, lockedNodes, checkNow)
-          && (!expectedPause.nodeDigest || nodeSettlementDigest(lockedNodes) === expectedPause.nodeDigest);
+          && (typeof expectedPause.nodeDigest !== 'string' || nodeSettlementDigest(lockedNodes) === expectedPause.nodeDigest);
         if (!pauseStillMatches) {
           aborted = true;
           finalWatchdog = lockedProject.watchdog;
           return;
         }
-      } else if (expectedInactive) {
+      } else if (expectedInactive || expectedGeneration !== null) {
         const lockedAuto = auto?.statusOf?.(projectId) ?? lockedProject.autoState ?? null;
         const stillInactive = !lockedAuto || lockedAuto.status === 'off' || lockedAuto.status === 'stopped';
-        if (!stillInactive || lockedProject.watchdog.enabled !== true) {
+        const lockedGen = lockedAuto?.startedAt ?? lockedProject.autoState?.startedAt ?? null;
+        const genMatches = expectedGeneration === null || lockedGen === null || lockedGen === expectedGeneration;
+        if (!stillInactive || !genMatches || lockedProject.watchdog.enabled !== true) {
           aborted = true;
           finalWatchdog = lockedProject.watchdog;
           return;
         }
       }
+      if (isGuarded) bumpLifecycleRev(projectId);
       const stopNow = Date.now();
       const nextWatchdog = {
         ...lockedProject.watchdog,
@@ -1176,6 +1348,7 @@ export function createWatchdogManager({
     baselineFailureIds.delete(projectId);
     healthyScheduledStreak.delete(projectId);
     notifiedTerminalPause.delete(projectId);
+    interactiveScanState.delete(projectId);
     return { ok: true, projectId, watchdog: finalWatchdog };
   }
 
@@ -1234,16 +1407,21 @@ export function createWatchdogManager({
     const empty = { sent: false, rpcId: null, beforeSeq: 0, postSeq: 0, beforeLastEventTime: 0, sentAt: now };
     const project = store.getProject(projectId);
     const wd = project?.watchdog;
-    if (!project || !wd?.enabled || !wd.sessionId) return empty;
+    if (disposed || !project || !wd?.enabled || !wd.sessionId) return empty;
     if (urgentKey) {
       const prev = lastUrgentKey.get(projectId);
       if (prev && prev.key === urgentKey && now - prev.at < urgentCooldownMs) return empty;
     }
-    const { agent } = await ensureWatchdogSession(projectId, { watchdog: wd });
+    const nudgeRev = getLifecycleRev(projectId);
+    const ensured = await ensureWatchdogSession(projectId, { watchdog: wd, expectedRev: nudgeRev, forceEnable: false });
+    if (disposed || ensured.stale || !ensured.agent || getLifecycleRev(projectId) !== nudgeRev) return empty;
+    const freshProject = store.getProject(projectId);
+    if (!freshProject?.watchdog?.enabled) return empty;
+    const { agent } = ensured;
     if (isAgentRunning(agent) || hasPendingInbox(agent)) return empty;
     const view = buildWatchdogStateView(projectId, now);
     if (view.shouldStopWatching) return empty;
-    const prompt = buildMissionPrompt(project, view, { reason, detail, reused: true });
+    const prompt = buildMissionPrompt(freshProject, view, { reason, detail, reused: true });
     const res = enqueueWatchdogMessage(agent, projectId, prompt, { forceFollowup: false, now });
     if (res.sent && urgentKey) lastUrgentKey.set(projectId, { key: urgentKey, at: now });
     return res;
@@ -1378,10 +1556,18 @@ export function createWatchdogManager({
     const wd = project?.watchdog;
     if (!wd?.enabled) return;
     if (evt.type === 'auto/stopped') {
-      await stopWatchdog(evt.projectId, { reason: 'auto_stopped' });
+      const eventRev = getLifecycleRev(evt.projectId);
+      const expectedGeneration = evt.status?.startedAt ?? evt.data?.generation ?? null;
+      await stopWatchdog(evt.projectId, {
+        reason: 'auto_stopped',
+        expectedInactive: true,
+        expectedGeneration,
+        expectedRev: eventRev,
+      });
       return;
     }
     if (evt.type === 'auto/resumed' || evt.type === 'auto/started') {
+      bumpLifecycleRev(evt.projectId);
       notifiedTerminalPause.delete(evt.projectId);
       return;
     }
@@ -1458,18 +1644,27 @@ export function createWatchdogManager({
       const windowId = autoStatus.startedAt ?? project.autoState?.startedAt ?? 0;
       const wallBudget = buildWallBudgetView(project.id, now);
 
+      const tickRev = getLifecycleRev(project.id);
       if (wallBudget.configured && wallBudget.inWrapUpWindow && wd.wrapUpNotifiedWindow !== windowId) {
-        const updated = { ...wd, wrapUpNotifiedWindow: windowId, updatedAt: now };
-        await store.withProjectLock(project.id, async () => {
-          await commitProjectFields(project.id, { watchdog: updated });
-        }).catch((fault) => reportFault('lab/watchdog.wrapUpSave', fault));
-        await recordWrapUpEvent(project.id, 'wrapup_window', wallBudget).catch((fault) => reportFault('lab/watchdog.wrapUpEvent', fault));
-        await nudgeIfIdle(project.id, {
+        const nudgeRes = await nudgeIfIdle(project.id, {
           reason: 'wrapup',
           detail: `剩余约 ${wallBudget.remainingMinutes} 分钟（阈值 ${wallBudget.wrapUpMinutes} 分钟），请立刻调用 watchdog_guidance(wrapUp:true) 通知规划层收敛并提醒在跑节点尽快收尾提交。`,
           urgentKey: `wrapup:${windowId}`,
           now,
-        }).catch((fault) => reportFault('lab/watchdog.wrapUpNudge', fault));
+        }).catch((fault) => {
+          reportFault('lab/watchdog.wrapUpNudge', fault);
+          return { sent: false };
+        });
+        if (nudgeRes.sent) {
+          await store.withProjectLock(project.id, async () => {
+            const locked = store.getProject(project.id);
+            if (!locked?.watchdog?.enabled || getLifecycleRev(project.id) !== tickRev) return;
+            await commitProjectFields(project.id, {
+              watchdog: { ...locked.watchdog, wrapUpNotifiedWindow: windowId, updatedAt: now },
+            });
+          }).catch((fault) => reportFault('lab/watchdog.wrapUpSave', fault));
+          await recordWrapUpEvent(project.id, 'wrapup_window', wallBudget).catch((fault) => reportFault('lab/watchdog.wrapUpEvent', fault));
+        }
         continue;
       }
 
@@ -1477,17 +1672,25 @@ export function createWatchdogManager({
         && wallBudget.wrapUpMinutes > WATCHDOG_FINAL_WRAPUP_MINUTES + 2
         && wallBudget.remainingWallMs <= WATCHDOG_FINAL_WRAPUP_MINUTES * 60_000
         && wd.finalWrapUpNotifiedWindow !== windowId) {
-        const updated = { ...wd, finalWrapUpNotifiedWindow: windowId, updatedAt: now };
-        await store.withProjectLock(project.id, async () => {
-          await commitProjectFields(project.id, { watchdog: updated });
-        }).catch((fault) => reportFault('lab/watchdog.finalWrapUpSave', fault));
-        await recordWrapUpEvent(project.id, 'final_countdown', wallBudget).catch((fault) => reportFault('lab/watchdog.finalWrapUpEvent', fault));
-        await nudgeIfIdle(project.id, {
+        const nudgeRes = await nudgeIfIdle(project.id, {
           reason: 'wrapup',
           detail: `仅剩约 ${wallBudget.remainingMinutes} 分钟！请确认最优提交已通过 deliver_to_main 落地交付。`,
           urgentKey: `final-wrapup:${windowId}`,
           now,
-        }).catch((fault) => reportFault('lab/watchdog.finalWrapUpNudge', fault));
+        }).catch((fault) => {
+          reportFault('lab/watchdog.finalWrapUpNudge', fault);
+          return { sent: false };
+        });
+        if (nudgeRes.sent) {
+          await store.withProjectLock(project.id, async () => {
+            const locked = store.getProject(project.id);
+            if (!locked?.watchdog?.enabled || getLifecycleRev(project.id) !== tickRev) return;
+            await commitProjectFields(project.id, {
+              watchdog: { ...locked.watchdog, finalWrapUpNotifiedWindow: windowId, updatedAt: now },
+            });
+          }).catch((fault) => reportFault('lab/watchdog.finalWrapUpSave', fault));
+          await recordWrapUpEvent(project.id, 'final_countdown', wallBudget).catch((fault) => reportFault('lab/watchdog.finalWrapUpEvent', fault));
+        }
         continue;
       }
 
@@ -1504,11 +1707,13 @@ export function createWatchdogManager({
         if (prevPause && prevPause.key === pausedKey) {
           // Always observe unsettled work AND latest node settlement state BEFORE
           // returning early on a busy agent so work that starts & finishes during
-          // a Watchdog turn is never missed!
+          // a Watchdog turn is never missed! Note: empty DAG digest is `""` so
+          // check `typeof === 'string'` rather than truthiness!
           const allNodes = store.listNodes(project.id);
           const unsettledWork = hasUnsettledWatchdogWork(project, allNodes, now);
           const currentDigest = nodeSettlementDigest(allNodes);
-          if (unsettledWork || (prevPause.nodeDigestAtNudge && currentDigest !== prevPause.nodeDigestAtNudge)) {
+          const digestChanged = typeof prevPause.nodeDigestAtNudge === 'string' && currentDigest !== prevPause.nodeDigestAtNudge;
+          if (unsettledWork || digestChanged) {
             prevPause.deferredForUnsettled = true;
           }
           if (isAgentRunning(liveAgent) || hasPendingInbox(liveAgent)) {
@@ -1525,7 +1730,7 @@ export function createWatchdogManager({
               const needsPostDrain = Boolean(
                 prevPause.hadUnsettledWork
                 || prevPause.deferredForUnsettled
-                || (prevPause.nodeDigestAtNudge && currentDigest !== prevPause.nodeDigestAtNudge),
+                || digestChanged,
               );
               if (needsPostDrain) {
                 if ((prevPause.postDrainCount ?? 0) < WATCHDOG_PAUSE_MAX_POST_DRAIN) {
@@ -1554,6 +1759,7 @@ export function createWatchdogManager({
                       deferredForUnsettled: false,
                       postDrainCount: nextPostDrain,
                       postDrainExhausted: false,
+                      unsettledWarnedDigest: null,
                       nodeDigestAtNudge: nodeSettlementDigest(postNodes),
                     });
                   }
@@ -1571,6 +1777,7 @@ export function createWatchdogManager({
               // remain. Re-verify inside the project lock before concluding supervision.
               await stopWatchdog(project.id, {
                 reason: 'paused_concluded',
+                expectedRev: tickRev,
                 expectedPause: {
                   generation: prevPause.generation,
                   pauseReason: prevPause.pauseReason,
@@ -1580,6 +1787,24 @@ export function createWatchdogManager({
               }).catch((fault) => reportFault('lab/watchdog.tickStopPaused', fault));
               continue;
             }
+            // Terminal pause has already been inspected cleanly by Watchdog,
+            // while unsettled work remains. Do NOT spam paid periodic `paused`
+            // reminders while budget is exhausted or settlement state is static:
+            // emit at most one bounded warning fault per unchanged digest and
+            // re-wake Watchdog once unsettled work finishes settling (`needsPostDrain`).
+            if (prevPause.unsettledWarnedDigest !== currentDigest) {
+              prevPause.unsettledWarnedDigest = currentDigest;
+              const budgetExhausted = (wallBudget.configured && (wallBudget.remainingWallMs ?? Infinity) <= 0)
+                || autoStatus.pauseReason === 'maxTotalWallClock'
+                || autoStatus.pauseReason === 'maxWallClock';
+              if (budgetExhausted) {
+                reportFault(
+                  'lab/watchdog.pauseUnsettledBudgetExhausted',
+                  new Error(`Terminal pause (${pausedKey}) has exhausted budget with unsettled work; suppressing periodic paid prompts until settlement state changes`),
+                );
+              }
+            }
+            continue;
           } else {
             const retryAfterMs = Math.max(effectiveCheckIntervalMs, WATCHDOG_PAUSE_RETRY_MIN_MS);
             const shouldRetry = outcome === 'failed' || (now - prevPause.at >= retryAfterMs);
@@ -1611,6 +1836,7 @@ export function createWatchdogManager({
                     exhausted: false,
                     hadUnsettledWork: hasUnsettledWatchdogWork(project, retryNodes, now),
                     deferredForUnsettled: false,
+                    unsettledWarnedDigest: null,
                     nodeDigestAtNudge: nodeSettlementDigest(retryNodes),
                   });
                 }
@@ -1623,10 +1849,9 @@ export function createWatchdogManager({
               }
               continue;
             }
-            // Still waiting within retry window for the current pause wakeup turn.
-            if (!unsettledWork) {
-              continue;
-            }
+            // Still waiting within retry window for the current pause wakeup turn;
+            // never fall through to periodic paid `paused` nudges while already tracked.
+            continue;
           }
         }
       }
@@ -1673,10 +1898,16 @@ export function createWatchdogManager({
 
       const sessionActivity = lastSessionActivityAt(liveAgent);
       const lastHostPrompt = lastPromptAt.get(project.id) ?? 0;
+      let cursor = interactiveScanState.get(project.id);
+      if (!cursor) {
+        cursor = { sessionId: wd.sessionId, lastScannedSeq: 0, lastHumanTs: 0, sawUntimedHumanAfterSeq: -1 };
+        interactiveScanState.set(project.id, cursor);
+      }
       // Human chat or interactive activity inside the Watchdog conversation
       // resets the adaptive healthy check backoff back to base cadence, while
-      // Watchdog's own routine reply preserves backoff.
-      if (hasInteractiveWatchdogActivity(liveAgent, lastHostPrompt)) {
+      // Watchdog's own routine reply preserves backoff. Incremental `cursor`
+      // tracks `seq` monotonically so long tool turns never scroll past a cap.
+      if (hasInteractiveWatchdogActivity(liveAgent, lastHostPrompt, cursor)) {
         healthyScheduledStreak.set(project.id, 0);
       }
       const lastAt = Math.max(lastHostPrompt, wd.lastStartedAt ?? 0, sessionActivity);
@@ -1759,6 +1990,8 @@ export function createWatchdogManager({
     baselineFailureIds.clear();
     healthyScheduledStreak.clear();
     notifiedTerminalPause.clear();
+    lifecycleRev.clear();
+    interactiveScanState.clear();
   }
 
   return {

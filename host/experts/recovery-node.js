@@ -1,6 +1,6 @@
 /** Host-only materialization of a reserved autonomous recovery action. */
 import { LabError } from '../git-engine.js';
-import { isAutonomousRunCurrent } from '../dispatch/project-request.js';
+import { effectiveWallBudgetOf, insufficientWallReasonForNewNode, isAutonomousRunCurrent } from '../dispatch/project-request.js';
 import { executionSnapshot, resolveExecutionProfile, validateExecutionDemand } from '../execution.js';
 import { parentIdsOf } from '../kernel/mutations.js';
 import { isDeferredNode } from '../kernel/runnable.js';
@@ -9,7 +9,7 @@ import { hostUnresolved } from '../runtime/retry-lifecycle.js';
 import { sandboxAdmissionBlock } from '../sandbox-state.js';
 import { promptHash } from '../snapshot.js';
 import { clampNodeTitle } from '../titles.js';
-import { nodeTimeboxBounds } from './planning.js';
+import { isPlaceholderProposal, nodeTimeboxBounds } from './planning.js';
 import { isModelInAllowlist } from '../models.js';
 import { resolveNodeGpuDemand } from '../resource-needs.js';
 import { findSemanticDuplicate } from './dedup.js';
@@ -61,6 +61,9 @@ function recoverySpec(project, source, input, normalizeNeeds) {
   const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
   if (!title || prompt.length < 10 || prompt.length > 8000) {
     throw new LabError('bad_request', 'Recovery requires a title and a prompt of 10..8000 characters.', 400);
+  }
+  if (isPlaceholderProposal(title, prompt, input.reason)) {
+    throw new LabError('bad_request', 'Recovery proposal cannot be a placeholder or dummy stub.', 400);
   }
   // Preserve the original driver and isolation snapshot, even if the project
   // default or named profile has changed since the failed attempt.
@@ -143,6 +146,16 @@ export function recoveryNodeCreator({ store, kernel, git, requireProject, normal
         }
       };
       checkCurrent();
+      const lockedWallBudget = effectiveWallBudgetOf(project, project.autoState, Date.now(), { requireStarted: false })
+        ?? (input?.wallBudget?.configured === true ? input.wallBudget : null);
+      const lockedWallBlock = insufficientWallReasonForNewNode(lockedWallBudget);
+      if (lockedWallBlock) {
+        throw new LabError(
+          'wall_budget_imminent',
+          `Insufficient wall-clock budget (< 2m remaining; ${lockedWallBlock}) to create a new recovery node.`,
+          409,
+        );
+      }
       const nodes = store.listNodes(projectId, { includeArchived: true });
       const prior = nodes.find(node => node.recovery?.generation === generation && node.recovery.attempt === attempt);
       if (prior) return { node: prior, created: false };

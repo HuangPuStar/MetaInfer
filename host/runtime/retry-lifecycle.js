@@ -12,9 +12,34 @@ import { attemptKey as keyOf, lifecycleFault, isTerminal, scopeOf, sameOwner } f
 import { parentAttemptGpuJobBlockers } from './gpu-job-node.js';
 import { captureAttemptRecovery } from './retry-context.js';
 
+export function hasActiveLease(lease) {
+  if (!lease || typeof lease !== 'object') return false;
+  if (lease.state === 'released' && lease.verifiedClean === true) return false;
+  return true;
+}
+
+export function hasPositiveResourcesHeld(resourcesHeld) {
+  if (!resourcesHeld) return false;
+  if (typeof resourcesHeld !== 'object') return true;
+  for (const val of Object.values(resourcesHeld)) {
+    if (val === 0 || val === null || val === undefined || val === false) continue;
+    const n = Number(val);
+    if (!Number.isFinite(n) || n > 0) return true;
+  }
+  return false;
+}
+
 export function hostUnresolved(node) {
-  return Boolean(node.hostBudgetReservation || node.claim || node.admission || node.lease || node.resourcesHeld
-    || node.hostBudgetGate || node.cleanup?.verifiedClean === false || node.hostBudgetCleanup?.verifiedClean === false);
+  return Boolean(
+    node.hostBudgetReservation
+    || node.claim
+    || node.admission
+    || hasActiveLease(node.lease)
+    || hasPositiveResourcesHeld(node.resourcesHeld)
+    || node.hostBudgetGate
+    || node.cleanup?.verifiedClean === false
+    || node.hostBudgetCleanup?.verifiedClean === false
+  );
 }
 
 function isAutoSpendExhausted(project, node = null) {

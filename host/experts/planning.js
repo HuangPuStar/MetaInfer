@@ -11,7 +11,7 @@ import { EVIDENCE_FIELDS, childVoteQuota } from './hierarchy.js';
 import { capacityOf } from '../kernel/capacity.js';
 import { supportsOnDemandGpu } from '../execution.js';
 import { isAutonomousOptimizeProject } from './triggers.js';
-import { effectiveWallBudgetOf } from '../dispatch/project-request.js';
+import { effectiveWallBudgetOf, insufficientWallReasonForNewNode, isFinalWrapUpActive, minWallRemainingRatio } from '../dispatch/project-request.js';
 
 const ROLE_RUN_TIMEOUT_MS = 180_000;
 // 5.3.8: O1 measured advisor p90 at the old 180 s ceiling; the default budget
@@ -663,43 +663,46 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
   const optimizeMode = isAutonomousOptimizeProject(project);
   const hasWindowBudget = Number.isFinite(Number(wallBudget?.windowMaxWallClockMs)) && Number(wallBudget.windowMaxWallClockMs) > 0;
   const hasTotalBudget = Number.isFinite(Number(wallBudget?.totalMaxWallClockMs)) && Number(wallBudget.totalMaxWallClockMs) > 0;
-  const windowImminent = Boolean(
-    hasWindowBudget
-    && Number(wallBudget.windowMaxWallClockMs) >= 10 * 60_000
-    && Number(wallBudget.windowRemainingWallMs ?? Infinity) < 2 * 60_000,
+  const deadlineImminent = Boolean(
+    wallBudget
+    && insufficientWallReasonForNewNode({ configured: true, ...wallBudget }),
   );
-  const totalImminent = Boolean(
-    hasTotalBudget
-    && Number(wallBudget.totalMaxWallClockMs) >= 10 * 60_000
-    && Number(wallBudget.totalRemainingWallMs ?? Infinity) < 2 * 60_000,
-  );
-  const fallbackImminent = Boolean(
-    !hasWindowBudget && !hasTotalBudget
-    && wallBudget
-    && Number(wallBudget.maxWallClockMs ?? 0) >= 10 * 60_000
-    && Number(wallBudget.remainingWallMs ?? Infinity) < 2 * 60_000,
-  );
-  const deadlineImminent = windowImminent || totalImminent || fallbackImminent;
-
-  const ratioCandidates = [
-    Number(wallBudget?.remainingRatio),
-    ...(hasWindowBudget ? [Number(wallBudget.windowRemainingRatio)] : []),
-    ...(hasTotalBudget ? [Number(wallBudget.totalRemainingRatio)] : []),
+  const effectiveRemainingRatio = wallBudget
+    ? minWallRemainingRatio({ configured: true, ...wallBudget })
+    : null;
+  const remainingMsCandidates = [
+    Number(wallBudget?.remainingWallMs),
+    ...(hasWindowBudget ? [Number(wallBudget.windowRemainingWallMs)] : []),
+    ...(hasTotalBudget ? [Number(wallBudget.totalRemainingWallMs)] : []),
   ].filter((v) => Number.isFinite(v));
-  const effectiveRemainingRatio = ratioCandidates.length > 0 ? Math.min(...ratioCandidates) : null;
+  const effectiveRemainingMinutes = remainingMsCandidates.length > 0
+    ? Math.max(0, Math.round(Math.min(...remainingMsCandidates) / 60_000))
+    : (Number.isFinite(Number(wallBudget?.remainingMinutes)) ? Number(wallBudget.remainingMinutes) : null);
+
+  const formatBudgetWindowSummary = () => {
+    if (!wallBudget) return 'wrap-up active';
+    const effPct = effectiveRemainingRatio !== null
+      ? Math.round(effectiveRemainingRatio * 100)
+      : Math.round((Number(wallBudget.remainingRatio) || 0) * 100);
+    const effMin = effectiveRemainingMinutes ?? wallBudget.remainingMinutes ?? 0;
+    if (hasWindowBudget && hasTotalBudget) {
+      const winPct = Math.round((Number(wallBudget.windowRemainingRatio) || 0) * 100);
+      const totalPct = Math.round((Number(wallBudget.totalRemainingRatio) || 0) * 100);
+      const winMin = Math.max(0, Math.round((Number(wallBudget.windowRemainingWallMs) || 0) / 60_000));
+      const totalMin = Math.max(0, Math.round((Number(wallBudget.totalRemainingWallMs) || 0) / 60_000));
+      if (Math.abs(winPct - totalPct) >= 2 || winMin !== totalMin) {
+        return `effective ${effMin} min / ${effPct}% (window ${winMin} min / ${winPct}%, total ${totalMin} min / ${totalPct}%)`;
+      }
+    }
+    return `${effMin} min / ${effPct}%`;
+  };
 
   const lateConvergence = Boolean(
     optimizeMode
     && effectiveRemainingRatio !== null
     && effectiveRemainingRatio <= 0.25,
   );
-  const finalWrapUp = Boolean(
-    optimizeMode
-    && (
-      project?.autoState?.autonomy?.watchdogGuidance?.wrapUp === true
-      || (effectiveRemainingRatio !== null && effectiveRemainingRatio <= 0.10)
-    ),
-  );
+  const finalWrapUp = isFinalWrapUpActive(project, wallBudget ? { configured: true, ...wallBudget } : null);
   const suppressParallelExplore = lateConvergence || finalWrapUp || deadlineImminent;
   const earlyExploreWindow = Boolean(
     optimizeMode
@@ -741,10 +744,10 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
       `DEADLINE IMMINENT (< 2 min wall budget remaining): DO NOT start a new experiment node that cannot compile and benchmark before deadline. Return proposals: [] so the run settles cleanly on the verified incumbent.`,
     ] : []),
     ...(lateConvergence && !deadlineImminent && !finalWrapUp ? [
-      `LATE-PHASE CONVERGENCE WINDOW (${wallBudget.remainingMinutes} min / ${Math.round(wallBudget.remainingRatio * 100)}% wall budget left): STOP opening speculative scratch rewrites or unrequested merge branches, but DO NOT freeze into delivery-only sign-off yet while >10% budget remains. Concentrate 1–2 focused deep optimization tracks directly on incumbentBest's winning algorithmic family (tiling, fusion, occupancy/register/LDS tuning, vectorization, MMAC/Winograd refinement) to push speedup higher, and deliver only verified strict improvements.`,
+      `LATE-PHASE CONVERGENCE WINDOW (${formatBudgetWindowSummary()} wall budget left): STOP opening speculative scratch rewrites or unrequested merge branches, but DO NOT freeze into delivery-only sign-off yet while >10% budget remains. Concentrate 1–2 focused deep optimization tracks directly on incumbentBest's winning algorithmic family (tiling, fusion, occupancy/register/LDS tuning, vectorization, MMAC/Winograd refinement) to push speedup higher, and deliver only verified strict improvements.`,
     ] : []),
     ...(finalWrapUp && !deadlineImminent ? [
-      `LATE-PHASE CONVERGENCE WINDOW / FINAL WRAP-UP (${wallBudget ? `${wallBudget.remainingMinutes} min / ${Math.round((effectiveRemainingRatio ?? wallBudget.remainingRatio ?? 0) * 100)}%` : 'wrap-up active'}): STOP opening new exploratory optimizations. Propose at most 1 focused cold-build verification / numerical-generalization & steady-state hardening sign-off on incumbentBest if not already verified, or return proposals: [] if incumbentBest is already verified and delivered. Never overwrite a stronger verified incumbent delivery.`,
+      `LATE-PHASE CONVERGENCE WINDOW / FINAL WRAP-UP (${formatBudgetWindowSummary()}): STOP opening new exploratory optimizations. Propose at most 1 focused cold-build verification / numerical-generalization & steady-state hardening sign-off on incumbentBest if not already verified, or return proposals: [] if incumbentBest is already verified and delivered. Never overwrite a stronger verified incumbent delivery.`,
     ] : []),
     ...(supportsOnDemandGpu(project?.config) && !suppressParallelExplore ? [
       'Parallel exploration in on_demand GPU mode: experiment nodes hold 0 GPUs while coding/thinking and borrow GPUs transiently via gpu_job_run. When free worker slots (maxRunningNodes - running) >= 2 and independent hypotheses exist, propose multiple parallel branches (preferring 2 distinct deep tracks over shallow micro-tweaks) instead of serializing on pools.gpu=1.',
@@ -882,6 +885,36 @@ function leadDecisionMap(output, pendingCandidates) {
   return map;
 }
 
+const DECLINED_PROPOSAL_TITLE_RE = /^(?:[（(\[【]\s*(?:不选|放弃|跳过|不采用|不执行|do\s*not\s*(?:run|select)|skip|declined?|not\s*selected)\s*[）)\]】])/i;
+const STRONG_PLACEHOLDER_TOKEN_RE = /^(?:[（(\[【\s]*)(?:placeholder(?:\s+(?:proposal|node|item|task|entry|slot))?|dummy(?:\s+(?:proposal|node|item|task|entry|slot))?|todo|tbd|not\s+applicable|n\/?a|占位符?|待补充|略)(?:[\s#:：_-]*(?:\(\s*\d+\s*\)|\[\s*\d+\s*\]|\d+))?(?:[）)\]】\s.!。]*)$/i;
+const AMBIGUOUS_PLACEHOLDER_TOKEN_RE = /^(?:[（(\[【\s]*)(?:none|null|no-?op|empty|unused|skip(?:ped)?|declined?|not\s*selected|omitted|do\s*not\s*(?:run|select)|空|无|不选|跳过|放弃)(?:[\s#:：_-]*(?:\(\s*\d+\s*\)|\[\s*\d+\s*\]|\d+))?(?:[）)\]】\s.!。]*)$/i;
+
+/**
+ * Contextual placeholder detector shared by Lead proposal validation and
+ * autonomous recovery materialization.
+ *
+ * - Always rejects explicit bracket-prefixed declined titles (e.g. `（不选）...`)
+ *   and proposals whose `prompt` itself is solely a placeholder/empty token
+ *   (e.g. `"placeholder"`, `"dummy entry"`, `"not applicable"`, `"placeholder (2)"`).
+ * - Requires contextual corroboration for ambiguous short titles (`"No-op"`,
+ *   `"Skip"`, `"None"`) so real executable HIP optimization proposals with short
+ *   titles or repeated technical phrases (e.g. `"Fuse bias and GELU"`) are NEVER
+ *   falsely discarded.
+ */
+export function isPlaceholderProposal(title, prompt, rationale = '') {
+  const t = String(title ?? '').trim();
+  const p = String(prompt ?? '').trim();
+  const r = String(rationale ?? '').trim();
+  if (DECLINED_PROPOSAL_TITLE_RE.test(t)) return true;
+  if (STRONG_PLACEHOLDER_TOKEN_RE.test(p) || AMBIGUOUS_PLACEHOLDER_TOKEN_RE.test(p)) return true;
+  const titleStrong = STRONG_PLACEHOLDER_TOKEN_RE.test(t);
+  const titleAmbiguous = AMBIGUOUS_PLACEHOLDER_TOKEN_RE.test(t);
+  const rationaleStub = !r || STRONG_PLACEHOLDER_TOKEN_RE.test(r) || AMBIGUOUS_PLACEHOLDER_TOKEN_RE.test(r);
+  if (titleStrong && (!p || rationaleStub || p.length < 40)) return true;
+  if (titleAmbiguous && (!p || (rationaleStub && p.length < 40))) return true;
+  return false;
+}
+
 const STRUCTURAL_REJECTION_CODES = new Set(['parent_already_has_successor', 'replacement_chain_exhausted']);
 
 function rejectionReasonCode(result, candidate) {
@@ -951,6 +984,7 @@ function candidateDecisionRows({ pendingCandidates, applied, project, nodes, lea
         skipReason: reasonCode,
         reason: boundedText(result.reason, 1000),
         code: result.code ?? null,
+        ...(result.explicitCandidate !== undefined ? { explicitCandidate: result.explicitCandidate } : {}),
         proposalIndex: result.index ?? null,
       };
     }

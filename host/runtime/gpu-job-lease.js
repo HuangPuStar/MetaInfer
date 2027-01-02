@@ -41,12 +41,14 @@ export function createGpuJobLeaseManager({
   cluster = null,
   deviceLedger = null,
   onUnconfirmedReleaseSettled = null,
+  releaseRetryBaseMs = 1000,
 } = {}) {
   const busyDevices = new Map(); // deviceId (string) -> { jobId, projectId, nodeId, startedAt, ... }
   const quarantinedDevices = new Map(); // deviceId (string) -> { jobId, childPid, quarantinedAt, reason }
   const pendingClusterSlots = new Map(); // jobId -> { projectId, gpuCount }
   const unconfirmedReleases = new Map(); // leaseId -> { leaseId, jobId, projectId, nodeId, gpuNodeId, gpuCount, allocated, hold, timer, attempts }
   const waiters = [];
+  let waiterSeq = 0;
   let waiterRecheckTimer = null;
   const localRrCursors = new Map(); // projectId -> next candidate start index
 
@@ -436,13 +438,20 @@ export function createGpuJobLeaseManager({
     if (candidates.length < count) {
       throw new LabError('gpu_pool_insufficient', `requested ${count} GPU(s) but project pool only has ${candidates.length}`, 409);
     }
+    const healthyCandidates = candidates.filter((id) => !quarantinedDevices.has(id));
+    if (healthyCandidates.length < count) {
+      throw new LabError(
+        'gpu_pool_insufficient',
+        `requested ${count} GPU(s) but only ${healthyCandidates.length}/${candidates.length} non-quarantined device(s) remain available`,
+        409,
+      );
+    }
     const poolCheck = assertProjectPoolAllows(project, count);
     if (!poolCheck.ok) return { allocated: null, blockedReason: 'shared_capacity' };
     const { occupiedIds, unpinnedRunningGpus, unmappedLocalDevices } = externalOccupied(project);
     if (unmappedLocalDevices > 0) return { allocated: null, blockedReason: 'shared_capacity' };
-    const free = candidates.filter((id) => (
+    const free = healthyCandidates.filter((id) => (
       !busyDevices.has(id)
-      && !quarantinedDevices.has(id)
       && !occupiedIds.has(id)
       && !(excludedDevices && excludedDevices.has(id))
     ));
@@ -486,12 +495,13 @@ export function createGpuJobLeaseManager({
     return { allocated, blockedReason: null };
   }
 
-  function collectAheadReservations() {
+  function collectAheadReservations({ beforeSeq = Infinity } = {}) {
     const reservedProjects = new Set();
     const reservedDevices = new Set();
     for (let i = waiters.length - 1; i >= 0; i -= 1) {
       const w = waiters[i];
       if (!w || w.settled || !(w.count > 1) || w.reservesCapacity === false) continue;
+      if (Number.isFinite(beforeSeq) && (w.seq ?? Infinity) >= beforeSeq) continue;
       if (w.projectId) reservedProjects.add(w.projectId);
       if (w.candidateSet) {
         for (const id of w.candidateSet) reservedDevices.add(id);
@@ -500,9 +510,9 @@ export function createGpuJobLeaseManager({
     return { reservedProjects, reservedDevices };
   }
 
-  function hasBlockingAheadWaiter(project, _count) {
+  function hasBlockingAheadWaiter(project, _count, { beforeSeq = Infinity } = {}) {
     if (waiters.length === 0) return false;
-    const { reservedProjects, reservedDevices } = collectAheadReservations();
+    const { reservedProjects, reservedDevices } = collectAheadReservations({ beforeSeq });
     const projectId = project?.id ?? null;
     if (projectId && reservedProjects.has(projectId)) return true;
     const candidates = availableDeviceIdsFor(project);
@@ -519,11 +529,16 @@ export function createGpuJobLeaseManager({
     }
     if (!waiterRecheckTimer) {
       waiterRecheckTimer = setInterval(() => {
-        if (waiters.length === 0) {
+        try {
+          if (waiters.length === 0) {
+            syncWaiterRecheckTimer();
+            return;
+          }
+          drainWaiters();
+        } catch (fault) {
+          reportFault('gpu-job.waiter-recheck', fault);
           syncWaiterRecheckTimer();
-          return;
         }
-        drainWaiters();
       }, 250);
       waiterRecheckTimer.unref?.();
     }
@@ -532,48 +547,80 @@ export function createGpuJobLeaseManager({
   function drainWaiters() {
     const reservedProjects = new Set();
     const reservedDevices = new Set();
-    for (let i = waiters.length - 1; i >= 0; i -= 1) {
-      const w = waiters[i];
-      if (!w || w.settled) {
-        waiters.splice(i, 1);
-        continue;
-      }
-      const freshProject = store?.getProject?.(w.jobMeta.projectId) ?? w.project;
-      const wProjectId = freshProject?.id ?? w.projectId ?? null;
-      const wCandidates = availableDeviceIdsFor(freshProject);
-      w.projectId = wProjectId;
-      w.candidateSet = new Set(wCandidates);
-      if (wProjectId && reservedProjects.has(wProjectId)) {
-        if (w.count > 1 && w.reservesCapacity !== false) {
-          for (const id of wCandidates) reservedDevices.add(id);
-        }
-        continue;
-      }
-      try {
-        const attempt = attemptLocalAcquire(freshProject, w.count, w.jobMeta, {
-          excludedDevices: reservedDevices.size > 0 ? reservedDevices : null,
-        });
-        if (attempt.allocated) {
-          w.settled = true;
+    try {
+      for (let i = waiters.length - 1; i >= 0; i -= 1) {
+        const w = waiters[i];
+        if (!w || w.settled) {
           waiters.splice(i, 1);
-          w.resolve(attempt.allocated);
           continue;
         }
-        // Hold overlapping capacity for this multi-GPU waiter ONLY when it is
-        // waiting on shared project/host capacity (not solely its own node cap)
-        // so younger single-GPU waiters cannot cut ahead and starve it.
-        w.reservesCapacity = w.count > 1 && attempt.blockedReason !== 'node_budget';
-        if (w.reservesCapacity) {
-          if (wProjectId) reservedProjects.add(wProjectId);
-          for (const id of wCandidates) reservedDevices.add(id);
+        let freshProject;
+        let wProjectId;
+        let wCandidates;
+        try {
+          freshProject = store?.getProject?.(w.jobMeta.projectId) ?? w.project;
+          wProjectId = freshProject?.id ?? w.projectId ?? null;
+          wCandidates = availableDeviceIdsFor(freshProject);
+          w.projectId = wProjectId;
+          w.candidateSet = new Set(wCandidates);
+        } catch (fault) {
+          reportFault('gpu-job.drain-waiter-read', fault, {
+            projectId: w.jobMeta?.projectId ?? w.projectId ?? null,
+            jobId: w.jobMeta?.jobId ?? null,
+          });
+          continue;
         }
-      } catch (err) {
-        w.settled = true;
-        waiters.splice(i, 1);
-        w.reject(err);
+        if (wProjectId && reservedProjects.has(wProjectId)) {
+          const healthyCount = wCandidates.filter((id) => !quarantinedDevices.has(id)).length;
+          if (healthyCount < w.count) {
+            w.settled = true;
+            waiters.splice(i, 1);
+            w.reject(new LabError(
+              'gpu_pool_insufficient',
+              `requested ${w.count} GPU(s) but only ${healthyCount}/${wCandidates.length} non-quarantined device(s) remain available`,
+              409,
+            ));
+            continue;
+          }
+          if (w.count > 1 && w.reservesCapacity !== false) {
+            for (const id of wCandidates) reservedDevices.add(id);
+          }
+          continue;
+        }
+        try {
+          const attempt = attemptLocalAcquire(freshProject, w.count, w.jobMeta, {
+            excludedDevices: reservedDevices.size > 0 ? reservedDevices : null,
+          });
+          if (attempt.allocated) {
+            w.settled = true;
+            waiters.splice(i, 1);
+            w.resolve(attempt.allocated);
+            continue;
+          }
+          // Hold overlapping capacity for this multi-GPU waiter ONLY when it is
+          // waiting on shared project/host capacity (not solely its own node cap)
+          // so younger single-GPU waiters cannot cut ahead and starve it.
+          w.reservesCapacity = w.count > 1 && attempt.blockedReason !== 'node_budget';
+          if (w.reservesCapacity) {
+            if (wProjectId) reservedProjects.add(wProjectId);
+            for (const id of wCandidates) reservedDevices.add(id);
+          }
+        } catch (err) {
+          if (err instanceof LabError) {
+            w.settled = true;
+            waiters.splice(i, 1);
+            w.reject(err);
+          } else {
+            reportFault('gpu-job.drain-waiter-acquire', err, {
+              projectId: wProjectId,
+              jobId: w.jobMeta?.jobId ?? null,
+            });
+          }
+        }
       }
+    } finally {
+      syncWaiterRecheckTimer();
     }
-    syncWaiterRecheckTimer();
   }
 
   function releaseBusyDevices(allocated, ownerJobId = null, { notify = true } = {}) {
@@ -591,6 +638,10 @@ export function createGpuJobLeaseManager({
       quarantinedDevices.set(id, q);
       busyDevices.set(id, q);
     }
+    // Re-evaluate queued waiters immediately so any multi-GPU request made
+    // permanently unsatisfiable by quarantine fails fast instead of blocking
+    // remaining healthy devices.
+    if (waiters.length > 0) drainWaiters();
   }
 
   function busyDeviceIndices(excludeJobId = null) {
@@ -645,43 +696,56 @@ export function createGpuJobLeaseManager({
     return unkeyed;
   }
 
-  function describeLocalBusyReason(project, count, jobMeta) {
+  function describeLocalBusyReason(project, count, jobMeta, { beforeSeq = Infinity, excludeEntry = null } = {}) {
     const reasons = [];
-    const poolCheck = assertProjectPoolAllows(project, count);
-    if (!poolCheck.ok) {
-      reasons.push(`project GPU pool busy (${poolCheck.inUse}/${poolCheck.poolCap} held)`);
+    try {
+      const poolCheck = assertProjectPoolAllows(project, count);
+      if (!poolCheck.ok) {
+        reasons.push(`project GPU pool busy (${poolCheck.inUse}/${poolCheck.poolCap} held)`);
+      }
+    } catch (err) {
+      reasons.push(err instanceof Error ? err.message : String(err));
     }
-    const freshParent = jobMeta?.nodeId ? (store?.getNode?.(project.id, jobMeta.nodeId) ?? null) : null;
-    const nodeCheck = assertNodeGpuBudgetAllows(project.id, freshParent, count);
-    if (!nodeCheck.ok) {
-      reasons.push(`node requestedGpu limit reached (${nodeCheck.inUse}/${nodeCheck.nodeCap} held)`);
+    try {
+      const freshParent = jobMeta?.nodeId ? (store?.getNode?.(project?.id, jobMeta.nodeId) ?? null) : null;
+      const nodeCheck = assertNodeGpuBudgetAllows(project?.id, freshParent, count);
+      if (!nodeCheck.ok) {
+        reasons.push(`node requestedGpu limit reached (${nodeCheck.inUse}/${nodeCheck.nodeCap} held)`);
+      }
+    } catch (err) {
+      reasons.push(err instanceof Error ? err.message : String(err));
     }
-    const candidates = availableDeviceIdsFor(project);
-    const { occupiedIds, unpinnedRunningGpus, unmappedLocalDevices } = externalOccupied(project);
-    if (unmappedLocalDevices > 0) {
-      reasons.push(`${unmappedLocalDevices} unmapped host GPU lease(s) active`);
-    }
-    const busyMatched = candidates.filter((id) => busyDevices.has(id) && !quarantinedDevices.has(id));
-    const quarantinedMatched = candidates.filter((id) => quarantinedDevices.has(id));
-    const externalMatched = candidates.filter((id) => occupiedIds.has(id) && !busyDevices.has(id) && !quarantinedDevices.has(id));
-    if (busyMatched.length > 0) {
-      reasons.push(`device(s) [${busyMatched.join(',')}] busy with active gpu_job(s)`);
-    }
-    if (quarantinedMatched.length > 0) {
-      reasons.push(`device(s) [${quarantinedMatched.join(',')}] quarantined pending cleanup`);
-    }
-    if (externalMatched.length > 0) {
-      reasons.push(`device(s) [${externalMatched.join(',')}] held by another active node/lease`);
-    }
-    const effectiveUnpinned = project?.config?.devicePolicy ? 0 : unpinnedRunningGpus;
-    if (effectiveUnpinned > 0) {
-      reasons.push(`${effectiveUnpinned} unpinned GPU(s) held on host`);
-    }
-    if (hasBlockingAheadWaiter(project, count)) {
-      reasons.push('older multi-GPU waiter(s) queued ahead');
-    }
-    if (waiters.length > 0) {
-      reasons.push(`${waiters.length} queued waiter(s)`);
+    try {
+      const candidates = availableDeviceIdsFor(project);
+      const { occupiedIds, unpinnedRunningGpus, unmappedLocalDevices } = externalOccupied(project);
+      if (unmappedLocalDevices > 0) {
+        reasons.push(`${unmappedLocalDevices} unmapped host GPU lease(s) active`);
+      }
+      const busyMatched = candidates.filter((id) => busyDevices.has(id) && !quarantinedDevices.has(id));
+      const quarantinedMatched = candidates.filter((id) => quarantinedDevices.has(id));
+      const externalMatched = candidates.filter((id) => occupiedIds.has(id) && !busyDevices.has(id) && !quarantinedDevices.has(id));
+      if (busyMatched.length > 0) {
+        reasons.push(`device(s) [${busyMatched.join(',')}] busy with active gpu_job(s)`);
+      }
+      if (quarantinedMatched.length > 0) {
+        reasons.push(`device(s) [${quarantinedMatched.join(',')}] quarantined pending cleanup`);
+      }
+      if (externalMatched.length > 0) {
+        reasons.push(`device(s) [${externalMatched.join(',')}] held by another active node/lease`);
+      }
+      const effectiveUnpinned = project?.config?.devicePolicy ? 0 : unpinnedRunningGpus;
+      if (effectiveUnpinned > 0) {
+        reasons.push(`${effectiveUnpinned} unpinned GPU(s) held on host`);
+      }
+      if (hasBlockingAheadWaiter(project, count, { beforeSeq })) {
+        reasons.push('older multi-GPU waiter(s) queued ahead');
+      }
+      const otherWaiters = waiters.filter((w) => w && !w.settled && w !== excludeEntry).length;
+      if (otherWaiters > 0) {
+        reasons.push(`${otherWaiters} queued waiter(s)`);
+      }
+    } catch (err) {
+      reasons.push(err instanceof Error ? err.message : String(err));
     }
     return reasons.length > 0 ? reasons.join('; ') : 'all allowed devices are currently busy';
   }
@@ -707,6 +771,14 @@ export function createGpuJobLeaseManager({
     if (candidates.length < count) {
       throw new LabError('gpu_pool_insufficient', `requested ${count} GPU(s) but project pool only has ${candidates.length}`, 409);
     }
+    const healthyCandidates = candidates.filter((id) => !quarantinedDevices.has(id));
+    if (healthyCandidates.length < count) {
+      throw new LabError(
+        'gpu_pool_insufficient',
+        `requested ${count} GPU(s) but only ${healthyCandidates.length}/${candidates.length} non-quarantined device(s) remain available`,
+        409,
+      );
+    }
     assertProjectPoolAllows(project, count);
     const freshParent = jobMeta?.nodeId ? (store?.getNode?.(project.id, jobMeta.nodeId) ?? null) : null;
     assertNodeGpuBudgetAllows(project.id, freshParent, count);
@@ -730,7 +802,9 @@ export function createGpuJobLeaseManager({
       throw new LabError('gpu_busy', `No free GPU(s) immediately available for ${count} GPU(s) (${detail})`, 503);
     }
     return await new Promise((resolve, reject) => {
+      waiterSeq += 1;
       const entry = {
+        seq: waiterSeq,
         project,
         projectId: project?.id ?? null,
         candidateSet: new Set(candidates),
@@ -745,14 +819,26 @@ export function createGpuJobLeaseManager({
       const timer = setTimeout(() => {
         if (entry.settled) return;
         entry.settled = true;
-        const idx = waiters.indexOf(entry);
-        if (idx >= 0) waiters.splice(idx, 1);
-        const freshProject = store?.getProject?.(project?.id) ?? project;
-        const detail = describeLocalBusyReason(freshProject, count, jobMeta);
-        // Removing an expired head-of-line multi-GPU waiter may unblock smaller
-        // waiters queued behind it; drain immediately.
-        drainWaiters();
-        entry.reject(new LabError('gpu_busy', `Timed out after ${Math.round(maxWaitMs / 1000)}s waiting for ${count} free GPU(s) (${detail})`, 503));
+        let detail = 'all allowed devices are currently busy';
+        try {
+          const freshProject = store?.getProject?.(project?.id) ?? project;
+          detail = describeLocalBusyReason(freshProject, count, jobMeta, { beforeSeq: entry.seq, excludeEntry: entry });
+        } catch (fault) {
+          reportFault('gpu-job.waiter-timeout-detail', fault, { projectId: project?.id ?? null, jobId: jobMeta?.jobId ?? null });
+        }
+        try {
+          const idx = waiters.indexOf(entry);
+          if (idx >= 0) waiters.splice(idx, 1);
+        } finally {
+          // Removing an expired head-of-line multi-GPU waiter may unblock smaller
+          // waiters queued behind it; ALWAYS drain and reject even if diagnostics fail.
+          try {
+            drainWaiters();
+          } catch (fault) {
+            reportFault('gpu-job.waiter-timeout-drain', fault, { projectId: project?.id ?? null, jobId: jobMeta?.jobId ?? null });
+          }
+          entry.reject(new LabError('gpu_busy', `Timed out after ${Math.round(maxWaitMs / 1000)}s waiting for ${count} free GPU(s) (${detail})`, 503));
+        }
       }, maxWaitMs);
       timer.unref?.();
       let promiseDone = false;
@@ -1039,38 +1125,68 @@ export function createGpuJobLeaseManager({
   }
 
   function scheduleReleaseRetry(entry) {
-    if (entry.attempts >= 6) return;
-    const delayMs = Math.min(30_000, 1000 * (2 ** entry.attempts));
-    entry.attempts += 1;
+    const attemptCount = entry.clusterAcked ? (entry.persistAttempts ?? 0) : (entry.attempts ?? 0);
+    if (attemptCount >= 6) return;
+    const baseMs = Number.isFinite(Number(releaseRetryBaseMs)) && Number(releaseRetryBaseMs) > 0
+      ? Number(releaseRetryBaseMs)
+      : 1000;
+    const delayMs = Math.min(30_000, baseMs * (2 ** attemptCount));
+    if (entry.clusterAcked) entry.persistAttempts = attemptCount + 1;
+    else entry.attempts = attemptCount + 1;
     entry.timer = setTimeout(async () => {
       entry.timer = null;
       if (!unconfirmedReleases.has(entry.leaseId)) return;
-      let confirmed = false;
-      try {
-        const res = await cluster.release(entry.leaseId);
-        confirmed = isClusterReleaseConfirmed(res, cluster);
-      } catch (fault) {
-        reportFault('gpu-job.release-retry', fault, { leaseId: entry.leaseId, attempt: entry.attempts });
-      }
-      if (!confirmed) {
-        scheduleReleaseRetry(entry);
-        return;
-      }
-      unconfirmedReleases.delete(entry.leaseId);
-      try { entry.hold?.release?.(); } catch (fault) { reportFault('gpu-job.unpin-cluster', fault); }
-      releaseDevicePolicyLedger(entry.jobId);
-      releaseBusyDevices(entry.allocated, entry.jobId, { notify: false });
-      if (entry.gpuNodeId && typeof onUnconfirmedReleaseSettled === 'function') {
+      if (!entry.clusterAcked) {
+        let confirmed = false;
         try {
-          await onUnconfirmedReleaseSettled({
+          const res = await cluster.release(entry.leaseId);
+          confirmed = isClusterReleaseConfirmed(res, cluster);
+        } catch (fault) {
+          reportFault('gpu-job.release-retry', fault, { leaseId: entry.leaseId, attempt: entry.attempts });
+        }
+        if (!confirmed) {
+          scheduleReleaseRetry(entry);
+          return;
+        }
+        entry.clusterAcked = true;
+        entry.persistAttempts = 0;
+        try { entry.hold?.release?.(); } catch (fault) { reportFault('gpu-job.unpin-cluster', fault); }
+        entry.hold = null;
+        releaseDevicePolicyLedger(entry.jobId);
+        releaseBusyDevices(entry.allocated, entry.jobId, { notify: false });
+      }
+      if (entry.gpuNodeId && typeof onUnconfirmedReleaseSettled === 'function') {
+        let persistOk = false;
+        try {
+          const settledRes = await onUnconfirmedReleaseSettled({
             projectId: entry.projectId,
             gpuNodeId: entry.gpuNodeId,
             leaseId: entry.leaseId,
           });
+          persistOk = settledRes === undefined || settledRes?.ok === true;
+          if (!persistOk) {
+            reportFault(
+              'gpu-job.release-retry-persist',
+              settledRes?.error ?? new Error(`clearGpuJobReleaseHold returned ok=false for ${entry.gpuNodeId}`),
+              { leaseId: entry.leaseId, gpuNodeId: entry.gpuNodeId, attempt: entry.persistAttempts },
+            );
+          }
         } catch (fault) {
-          reportFault('gpu-job.release-retry-persist', fault, { leaseId: entry.leaseId, gpuNodeId: entry.gpuNodeId });
+          reportFault('gpu-job.release-retry-persist', fault, {
+            leaseId: entry.leaseId,
+            gpuNodeId: entry.gpuNodeId,
+            attempt: entry.persistAttempts,
+          });
+        }
+        if (!persistOk) {
+          // Retain the entry in `unconfirmedReleases` (with `clusterAcked=true`)
+          // so durable cleanup is retried independently without repeating
+          // `cluster.release` and without prematurely exposing unpersisted slots.
+          scheduleReleaseRetry(entry);
+          return;
         }
       }
+      unconfirmedReleases.delete(entry.leaseId);
       // Wake queued waiters ONLY AFTER durable gpu_job hold has been cleared!
       drainWaiters();
     }, delayMs);

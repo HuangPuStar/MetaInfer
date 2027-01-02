@@ -6,7 +6,8 @@ import { createAutoController, deferredDeadlockBlockers } from '../host/auto.js'
 import { createLabService } from '../host/lab-service.js';
 import { createOrchestrator } from '../host/orchestrator.js';
 import { buildBranchCandidateQueue, leadDeclineStructureKey } from '../host/experts/candidates.js';
-import { leadPromptParts, schedulerPrompt } from '../host/experts/planning.js';
+import { isPlaceholderProposal, leadPromptParts, schedulerPrompt } from '../host/experts/planning.js';
+import { recoveryNodeCreator } from '../host/experts/recovery-node.js';
 import { memoryDomain, storeContext } from '../scripts/lib/memory-domain.mjs';
 
 const COMMIT_A = 'a'.repeat(40);
@@ -791,4 +792,183 @@ test('9. goalPolicy=stop cancels leftover running sibling nodes when goalReached
     ['n-0002'],
     'goalPolicy=stop must cancel leftover running experiment siblings (and never directly cancel bestNodeId or gpu_job)',
   );
+});
+
+test('10. Audit P0-03, P1-06, P1-07, P2-05: context-aware placeholder filter accepts real short proposals, blocks dummy variants across recovery, preserves unrelated pending candidates, and never burns maxProposalsPerPass', async (t) => {
+  // --- P0-03: Legitimate short proposals MUST NOT be falsely flagged as placeholders ---
+  assert.equal(
+    isPlaceholderProposal('No-op', 'Eliminate redundant no-op epilogue instructions in HIP kernel and verify with kb-eval', 'Cuts register pressure'),
+    false,
+    'ambiguous short title "No-op" with executable HIP prompt must be ACCEPTED',
+  );
+  assert.equal(
+    isPlaceholderProposal('Skip', 'Skip redundant host sync in HIP forward kernel and benchmark', 'Reduces launch latency'),
+    false,
+    'ambiguous short title "Skip" with executable HIP prompt must be ACCEPTED',
+  );
+  assert.equal(
+    isPlaceholderProposal('Fuse bias and GELU', 'Fuse bias and GELU', 'Fuse bias and GELU'),
+    false,
+    'legitimate 3-field equal optimization proposal must be ACCEPTED',
+  );
+
+  // --- P1-07: Explicit dummy / numbered placeholder variants MUST be rejected ---
+  assert.equal(isPlaceholderProposal('dummy entry', 'not applicable', 'n/a'), true);
+  assert.equal(isPlaceholderProposal('placeholder (2)', 'placeholder (2)', 'placeholder'), true);
+  assert.equal(isPlaceholderProposal('placeholder', 'placeholder', 'placeholder'), true);
+  assert.equal(isPlaceholderProposal('No-op', 'no-op', 'none'), true);
+
+  // recovery-node.js shares the exact same validator and rejects dummy variants!
+  const mockRecProj = {
+    id: 'p-rec-ph',
+    revision: 1,
+    mode: 'auto',
+    repo: { path: '/tmp/repo', baseCommit: BASE_COMMIT },
+    config: { resourcePools: { gpu: 1 }, maxNodes: 20 },
+    autoState: { strategy: 'autonomous', status: 'running', startedAt: 10, autonomy: { recoveries: 1, maxRecoveries: 6 } },
+  };
+  const createRec = recoveryNodeCreator({
+    store: {
+      withProjectLock: async (_id, fn) => fn(),
+      listNodes: () => [{ id: 'n-0001', status: 'completed', git: { headCommit: COMMIT_A, baseCommit: BASE_COMMIT } }],
+    },
+    kernel: { executor: { ensureRecoveredLocked: async () => {} } },
+    git: {},
+    requireProject: () => mockRecProj,
+    normalizeNeeds: (needs) => ({ needs: needs ?? {} }),
+    createChild: async () => { throw new Error('placeholder recovery must never create child node'); },
+  });
+  for (const bad of [
+    { title: 'dummy entry', prompt: 'not applicable', reason: 'n/a' },
+    { title: 'placeholder (2)', prompt: 'placeholder (2)', reason: 'placeholder' },
+  ]) {
+    await assert.rejects(
+      () => createRec('p-rec-ph', { generation: 10, attempt: 1, sourceId: 'n-0001', kind: 'alternative', ...bad, isCurrent: () => true }),
+      (err) => err?.code === 'bad_request' && /placeholder/i.test(err.message),
+      `recoveryNodeCreator must reject placeholder variant ${JSON.stringify(bad)}`,
+    );
+  }
+
+  // --- Integration tests via real orchestrator.step for P0-03, P1-06, P2-05 ---
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  t.after(async () => { kernel.dispose(); await store.close(); });
+
+  const projectId = 'p-ph-audit';
+  await store.saveProject({
+    id: projectId, name: projectId, brief: 'optimize HIP kernel', mode: 'manual',
+    repo: { path: process.cwd(), worktreeRoot: '/tmp/wt-ph-audit', baseBranch: 'main', baseCommit: BASE_COMMIT },
+    revision: 0, counters: { eventSeq: 0, nextNodeSeq: 2, nodes: 1 },
+    branchReviews: [{ eventKey: 'n-0001:completed:2' }],
+    config: {
+      maxRunningNodes: 4, maxNodes: 20, resourcePools: { gpu: 2 }, gpuMode: 'on_demand',
+      executionMode: 'local', expertsMode: 'hierarchy', migration: { phase: 2 },
+      advisor: { maxProposalsPerPass: 3, maxProposalsPerReviewer: 3, acceptMode: 'auto', timeoutSeconds: 60, reviewers: [] },
+    },
+  });
+  kernel.load(projectId);
+  await kernel.executor.commit(projectId, {
+    actor: { kind: 'human', id: 'test' },
+    mutations: [{
+      op: 'node.create',
+      node: {
+        id: 'n-0001', title: 'baseline', prompt: 'baseline', status: 'completed',
+        git: { headCommit: COMMIT_A, baseCommit: BASE_COMMIT },
+        report: { summary: 'baseline ok', confidence: 0.8 },
+        createdBy: 'seed', timestamps: { createdAt: 1, completedAt: 2 },
+      },
+    }],
+  });
+  await store.saveRun(projectId, {
+    id: 'run-branch-p106', projectId, role: 'branch', lens: 'n-0001', status: 'completed',
+    startedAt: 10, endedAt: 11,
+    output: {
+      branchId: 'n-0001', health: 'healthy', verified: [], ruledOut: [],
+      candidates: [{ title: 'Shared-memory WMMA tiling', detail: 'stage tiles in LDS', kind: 'idea', priority: 'p1' }],
+      escalate: false, reasonCodes: [],
+      evidence: [{ nodeId: 'n-0001', field: 'report.summary', quote: 'baseline ok' }],
+    },
+  });
+
+  // P1-06: Placeholder WITHOUT candidateId MUST NOT inherit or decline pending candidate via lineage!
+  let leadPayload = {
+    analysis: 'bad placeholder only',
+    proposals: [{
+      parentId: 'n-0001',
+      candidateId: '',
+      title: 'placeholder (2)',
+      prompt: 'not applicable',
+      rationale: 'n/a',
+    }],
+    candidateDecisions: [],
+    needUserDecision: false,
+  };
+  const orch = createOrchestrator({
+    ctx: mockCtx((spec) => {
+      if (spec.request.agentPreset !== 'lab-lead') {
+        return { result: Promise.resolve({ stopReason: 'completed', structured: { analysis: '', starts: [] } }), dispose: async () => {} };
+      }
+      return { result: Promise.resolve({ stopReason: 'completed', structured: leadPayload }), dispose: async () => {} };
+    }),
+    store, cluster: null, kernel,
+    git: { commitWorktree: async () => ({ head: COMMIT_A }), tagCommit: async () => {} },
+    runtime: { start: async () => {} },
+  });
+  t.after(() => orch.dispose());
+
+  assert.equal(orch.pendingCandidateCount(projectId), 1);
+  const p106Res = await orch.step(projectId, 'manual');
+  assert.equal(p106Res.created.length, 0);
+  assert.equal(orch.pendingCandidateCount(projectId), 1, 'P1-06: unattributed placeholder must NOT decline unrelated pending candidate');
+  assert.equal(Object.keys(store.getProject(projectId).candidateDeclines ?? {}).length, 0);
+
+  // P2-05 + P0-03: With maxProposalsPerPass=1, [placeholder, validShort] MUST materialize the valid proposal (not exhaust quota on placeholder)!
+  const curProj = store.getProject(projectId);
+  await store.saveProject({
+    ...curProj,
+    config: { ...curProj.config, advisor: { ...curProj.config.advisor, maxProposalsPerPass: 1 } },
+  });
+  leadPayload = {
+    analysis: 'quota test with placeholder first',
+    proposals: [
+      { parentId: 'n-0001', candidateId: '', title: 'dummy entry', prompt: 'not applicable', rationale: 'n/a' },
+      { parentId: 'n-0001', candidateId: '', title: 'Fuse bias and GELU', prompt: 'Fuse bias and GELU', rationale: 'Fuse bias and GELU', needs: [{ key: 'gpu', amount: 1 }] },
+    ],
+    candidateDecisions: [],
+    needUserDecision: false,
+  };
+  const p205Res = await orch.step(projectId, 'manual');
+  assert.equal(p205Res.created.length, 1, 'P2-05: placeholder before valid proposal must NOT burn maxProposalsPerPass=1 quota');
+  assert.equal(store.getNode(projectId, p205Res.created[0]).title, 'Fuse bias and GELU');
+
+  // P0-03 end-to-end: Lead returns "No-op" and "Skip" with executable HIP prompts -> BOTH materialize cleanly!
+  await store.saveRun(projectId, {
+    id: 'run-branch-p003', projectId, role: 'branch', lens: 'n-0001', status: 'completed',
+    startedAt: 20, endedAt: 21,
+    output: {
+      branchId: 'n-0001', health: 'healthy', verified: [], ruledOut: [],
+      candidates: [
+        { title: 'Remove epilogue no-op ops', detail: 'trim register spill', kind: 'idea', priority: 'p1' },
+        { title: 'Skip redundant host sync', detail: 'reduce launch overhead', kind: 'idea', priority: 'p1' },
+      ],
+      escalate: false, reasonCodes: [],
+      evidence: [{ nodeId: 'n-0001', field: 'report.summary', quote: 'baseline ok' }],
+    },
+  });
+  const curProj2 = store.getProject(projectId);
+  await store.saveProject({
+    ...curProj2,
+    config: { ...curProj2.config, advisor: { ...curProj2.config.advisor, maxProposalsPerPass: 3 } },
+  });
+  leadPayload = {
+    analysis: 'two short-titled real HIP proposals',
+    proposals: [
+      { parentId: 'n-0001', candidateId: '', title: 'No-op', prompt: 'Eliminate redundant no-op epilogue instructions in HIP kernel and benchmark with kb-eval', rationale: 'Cuts register pressure', needs: [{ key: 'gpu', amount: 1 }] },
+      { parentId: 'n-0001', candidateId: '', title: 'Skip', prompt: 'Skip redundant host sync in HIP forward kernel and benchmark', rationale: 'Reduces launch overhead', needs: [{ key: 'gpu', amount: 1 }] },
+    ],
+    candidateDecisions: [],
+    needUserDecision: false,
+  };
+  const p003Res = await orch.step(projectId, 'manual');
+  assert.equal(p003Res.created.length, 2, 'P0-03: short-titled real HIP proposals "No-op" and "Skip" must both materialize');
 });

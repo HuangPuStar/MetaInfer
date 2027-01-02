@@ -16,22 +16,9 @@ import { findSemanticDuplicate } from './dedup.js';
 import { recoveryNodeCreator } from './recovery-node.js';
 import { isDeferredNode, isNonBlockingSuccessor, isRunnableNode } from '../kernel/runnable.js';
 import { normalizeResourceNeeds, resolveNodeGpuDemand, supportsOnDemandGpu } from '../resource-needs.js';
-import { nodeTimeboxBounds, formatReceivedValue, RESOURCE_OMIT_ADVICE, resourceAvailabilityLabel, childVoteQuotaText, boundedText, STRUCTURAL_REJECTION_CODES, cycleId, unreachableNodeReferences } from './planning.js';
+import { nodeTimeboxBounds, formatReceivedValue, RESOURCE_OMIT_ADVICE, resourceAvailabilityLabel, childVoteQuotaText, boundedText, STRUCTURAL_REJECTION_CODES, cycleId, unreachableNodeReferences, isPlaceholderProposal } from './planning.js';
 
-const DECLINED_PROPOSAL_TITLE_RE = /^(?:[（(\[【]\s*(?:不选|放弃|跳过|不采用|不执行|do\s*not\s*(?:run|select)|skip|declined?|not\s*selected)\s*[）)\]】])/i;
-const BARE_PLACEHOLDER_VALUE_RE = /^(?:[（(\[【\s]*)(?:placeholder(?:\s+(?:proposal|node|item|task))?|dummy(?:\s+(?:proposal|node|item|task))?|todo|tbd|none|null|n\/?a|no-?op|empty|unused|skip(?:ped)?|declined?|not\s*selected|omitted|do\s*not\s*(?:run|select)|占位符?|空|无|略|不选|跳过|放弃)(?:[\s#:：_-]*\d+)?(?:[）)\]】\s.!。]*)$/i;
-
-function isPlaceholderProposal(title, prompt, rationale) {
-  const t = String(title ?? '').trim();
-  const p = String(prompt ?? '').trim();
-  const r = String(rationale ?? '').trim();
-  if (DECLINED_PROPOSAL_TITLE_RE.test(t)) return true;
-  if (BARE_PLACEHOLDER_VALUE_RE.test(t) || BARE_PLACEHOLDER_VALUE_RE.test(p)) return true;
-  if (p.length < 30 && t.toLowerCase() === p.toLowerCase() && (!r || BARE_PLACEHOLDER_VALUE_RE.test(r) || r.toLowerCase() === p.toLowerCase())) {
-    return true;
-  }
-  return false;
-}
+export { isPlaceholderProposal };
 
 export function createProposals({
   reviewClaims, requireProject, commitMutations, persistEvent, ctx, store, git, runtime, kernel,
@@ -683,20 +670,65 @@ export function createProposals({
       const max = Number.isInteger(options.maxProposals) && options.maxProposals > 0
         ? options.maxProposals
         : (project.config.advisor?.maxProposalsPerPass ?? 3);
-      const extra = proposals.slice(max);
-      for (const [extraIndex, proposal] of extra.entries()) {
+
+      // Pre-filter declined/dummy placeholder entries BEFORE applying
+      // `maxProposalsPerPass` quota AND BEFORE lineage candidate inference, so:
+      //  1) a leading placeholder never burns `maxProposalsPerPass` needed by a
+      //     valid sibling proposal, and
+      //  2) a placeholder lacking an explicit `candidateId` NEVER inherits and
+      //     permanently declines an unrelated pending candidate by lineage.
+      const eligibleProposals = [];
+      for (let proposalIndex = 0; proposalIndex < proposals.length; proposalIndex += 1) {
+        const proposal = proposals[proposalIndex];
+        const rawTitle = clampNodeTitle(proposal?.title ?? '');
+        const rawPrompt = typeof proposal?.prompt === 'string' ? proposal.prompt.trim() : '';
+        if (isPlaceholderProposal(rawTitle, rawPrompt, proposal?.rationale)) {
+          const explicitId = typeof proposal?.candidateId === 'string' && proposal.candidateId.trim()
+            ? proposal.candidateId.trim()
+            : null;
+          const matchedExplicit = explicitId
+            ? pendingCandidates.find((row) => row.candidateId === explicitId) ?? null
+            : null;
+          const reason = 'proposal is a declined/dummy placeholder; omit unused slots from proposals (return only real proposals or [] instead of padding with placeholder items) and record declined candidates in candidateDecisions';
+          const result = {
+            index: proposalIndex,
+            candidateId: matchedExplicit ? matchedExplicit.candidateId : null,
+            explicitCandidate: Boolean(matchedExplicit),
+            parentId: proposal?.parentId ?? null,
+            title: proposal?.title ?? null,
+            status: 'rejected',
+            reason,
+            code: 'declined_placeholder',
+            nodeId: null,
+          };
+          applied.proposalResults.push(result);
+          applied.rejected.push({
+            parentId: proposal?.parentId ?? null,
+            title: proposal?.title ?? null,
+            candidateId: result.candidateId,
+            reason,
+            code: 'declined_placeholder',
+          });
+          continue;
+        }
+        eligibleProposals.push({ proposalIndex, proposal });
+      }
+
+      const extra = eligibleProposals.slice(max);
+      for (const { proposalIndex, proposal } of extra) {
         const reason = `maxProposalsPerPass=${max}`;
         const candidateId = typeof proposal?.candidateId === 'string' && proposal.candidateId.trim() ? proposal.candidateId.trim() : null;
         applied.rejected.push({ parentId: proposal?.parentId ?? null, title: proposal?.title ?? null, candidateId, reason, code: 'max_proposals' });
-        applied.proposalResults.push({ index: max + extraIndex, candidateId, parentId: proposal?.parentId ?? null, title: proposal?.title ?? null, status: 'rejected', reason, code: 'max_proposals', nodeId: null });
+        applied.proposalResults.push({ index: proposalIndex, candidateId, parentId: proposal?.parentId ?? null, title: proposal?.title ?? null, status: 'rejected', reason, code: 'max_proposals', nodeId: null });
       }
       let availableCandidates = [...pendingCandidates];
-      for (const [proposalIndex, proposal] of proposals.slice(0, max).entries()) {
+      for (const { proposalIndex, proposal } of eligibleProposals.slice(0, max)) {
         project = requireProject(projectId);
         const nodes = store.listNodes(projectId);
         const result = {
           index: proposalIndex,
           candidateId: typeof proposal?.candidateId === 'string' && proposal.candidateId.trim() ? proposal.candidateId.trim() : null,
+          explicitCandidate: Boolean(typeof proposal?.candidateId === 'string' && proposal.candidateId.trim()),
           parentId: proposal?.parentId ?? null,
           title: proposal?.title ?? null,
           status: 'rejected',
@@ -722,7 +754,10 @@ export function createProposals({
         const advisorModel = advisorModels.get(proposalIndex);
         const parent = nodes.find((node) => node.id === (typeof proposal?.parentId === 'string' ? proposal.parentId : '')) ?? null;
         const candidateSelection = candidateForProposal(proposal, parent, nodes, availableCandidates);
-        if (candidateSelection.candidate) result.candidateId = candidateSelection.candidate.candidateId;
+        if (candidateSelection.candidate) {
+          result.candidateId = candidateSelection.candidate.candidateId;
+          result.explicitCandidate = Boolean(candidateSelection.explicit);
+        }
         if (candidateSelection.unknown) {
           rejectResult(`candidateId ${candidateSelection.unknown} is not pending`, 'candidate_not_pending');
           continue;

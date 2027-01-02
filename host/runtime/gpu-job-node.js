@@ -487,32 +487,53 @@ export async function settleGpuJobNode({
  * background retry receives a confirmed release ACK.
  */
 export async function clearGpuJobReleaseHold({ store, kernel, projectId, gpuNodeId, leaseId }) {
-  if (!kernel?.executor || !gpuNodeId) return;
-  await store.withProjectLock(projectId, async () => {
-    await kernel.executor.ensureRecoveredLocked?.(projectId);
-    const current = store.getNode(projectId, gpuNodeId);
-    if (!current || current.kind !== 'gpu_job') return;
-    if (current.lease?.leaseId && leaseId && current.lease.leaseId !== leaseId) return;
-    if (current.gpuJob?.killSurvived === true) return;
-    const next = structuredClone(current);
-    delete next.lease;
-    delete next.resourcesHeld;
-    next.gpuJob = { ...(next.gpuJob ?? {}), releaseUnconfirmed: false };
-    delete next.gpuJob.releaseError;
-    next.termination = { verifiedClean: true, at: Date.now(), reason: 'cluster_release_retry_confirmed' };
-    next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: Date.now() };
-    await store.withWritePermit(() => kernel.executor.commitLocked(projectId, {
-      actor: { kind: 'system', id: 'gpu-job' },
-      causeId: `gpu_job_release_confirmed:${gpuNodeId}`,
-      mutations: [{
-        op: 'node.put',
-        nodeId: gpuNodeId,
-        node: next,
-        eventType: 'node/gpu_job_released',
-        eventData: { nodeId: gpuNodeId, leaseId },
-      }],
-    }));
-  });
+  if (!kernel?.executor || !gpuNodeId) return { ok: true };
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      let outcome = { ok: true };
+      await store.withProjectLock(projectId, async () => {
+        await kernel.executor.ensureRecoveredLocked?.(projectId);
+        const current = store.getNode(projectId, gpuNodeId);
+        if (!current || current.kind !== 'gpu_job') return;
+        if (current.lease?.leaseId && leaseId && current.lease.leaseId !== leaseId) return;
+        if (current.gpuJob?.killSurvived === true) return;
+        const next = structuredClone(current);
+        delete next.lease;
+        delete next.resourcesHeld;
+        next.gpuJob = { ...(next.gpuJob ?? {}), releaseUnconfirmed: false };
+        delete next.gpuJob.releaseError;
+        next.termination = { verifiedClean: true, at: Date.now(), reason: 'cluster_release_retry_confirmed' };
+        next.timestamps = { ...(next.timestamps ?? {}), lastActivityAt: Date.now() };
+        const commitResult = await store.withWritePermit(() => kernel.executor.commitLocked(projectId, {
+          actor: { kind: 'system', id: 'gpu-job' },
+          causeId: `gpu_job_release_confirmed:${gpuNodeId}`,
+          mutations: [{
+            op: 'node.put',
+            nodeId: gpuNodeId,
+            node: next,
+            eventType: 'node/gpu_job_released',
+            eventData: { nodeId: gpuNodeId, leaseId },
+          }],
+        }));
+        if (commitResult?.ok !== true) {
+          outcome = {
+            ok: false,
+            code: commitResult?.code ?? 'commit_failed',
+            error: new LabError(commitResult?.code ?? 'commit_failed', commitResult?.message ?? 'clearGpuJobReleaseHold commit failed', 409),
+          };
+        }
+      });
+      if (outcome.ok) return { ok: true };
+      lastError = outcome.error;
+      if (outcome.code !== 'stale_basis') break;
+    } catch (fault) {
+      lastError = fault;
+      if (fault?.code !== 'stale_basis') break;
+    }
+  }
+  if (lastError) reportFault('gpu-job.clear-release-hold', lastError, { projectId, gpuNodeId, leaseId });
+  return { ok: false, error: lastError };
 }
 
 /**

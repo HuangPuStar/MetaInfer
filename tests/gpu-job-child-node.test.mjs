@@ -13,6 +13,7 @@ import path from 'node:path';
 import { openStore } from '../host/store.js';
 import { createKernel } from '../host/kernel/instance.js';
 import { createGpuJobRunner, isGpuJobNode, reconcileGpuJobNode } from '../host/runtime/gpu-job.js';
+import { clearGpuJobReleaseHold } from '../host/runtime/gpu-job-node.js';
 import { buildChildEnv } from '../host/runtime/gpu-job-exec.js';
 import { createGpuJobLeaseManager, isClusterReleaseConfirmed } from '../host/runtime/gpu-job-lease.js';
 import { createDeviceLedger, physicalOwners, resolveLocalLeasePhysicalDevices } from '../host/dispatch/physical-devices.js';
@@ -2260,4 +2261,266 @@ test('19. P1-4 & P2-4: multi-GPU head-of-line reservation prevents starvation, i
   const devsExternal = await waitExternalP;
   assert.equal(devsExternal.length, 1);
   leaseMgr.releaseBusyDevices(devsExternal, 'wait-ext');
+});
+
+test('20. Audit P0-01, P0-02, P1-05, P1-09, P2-08: exception-safe timeout & recheck timer, quarantine fail-fast, durable release retry, and waiter ordering diagnostics', async (t) => {
+  const uncaught = [];
+  const onUncaught = (err) => { uncaught.push(err); };
+  process.on('uncaughtException', onUncaught);
+  t.after(() => process.off('uncaughtException', onUncaught));
+
+  // --- P0-01: Pool shrinking before waiter timeout MUST NOT throw uncaught LabError, MUST reject cleanly & still drainWaiters() ---
+  await t.test('P0-01: pool shrink before timeout rejects cleanly without uncaughtException and still drains queued waiters', async (sub) => {
+    const projectsById = new Map();
+    const projShrink = {
+      id: 'p-shrink',
+      config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [0, 1] } },
+    };
+    const projSibling = {
+      id: 'p-sibling',
+      config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [1] } },
+    };
+    projectsById.set(projShrink.id, projShrink);
+    projectsById.set(projSibling.id, projSibling);
+    const mockStore = {
+      getProject: (pid) => projectsById.get(pid) ?? null,
+      listProjects: () => [...projectsById.values()],
+      listNodes: () => [],
+      getNode: () => null,
+    };
+    const mgr = createGpuJobLeaseManager({ store: mockStore });
+    sub.after(() => mgr.abortAllWaiters(new Set()));
+
+    const hold0 = await mgr.acquireLocal(projShrink, 1, { projectId: projShrink.id, nodeId: 'n-h', jobId: 'hold-0' }, 0);
+    // Queue 2-GPU waiter on projShrink (short timeout) -> reserves card 1
+    const wShrinkP = mgr.acquireLocal(projShrink, 2, { projectId: projShrink.id, nodeId: 'n-s', jobId: 'w-shrink' }, 50);
+    // Queue 1-GPU waiter on projSibling [1] -> blocked ONLY by wShrink's head-of-line reservation on card 1
+    const wSiblingP = mgr.acquireLocal(projSibling, 1, { projectId: projSibling.id, nodeId: 'n-sib', jobId: 'w-sib' }, 5_000);
+
+    // Shrink projShrink's pool to 0 BEFORE wShrink times out!
+    projShrink.config.resourcePools.gpu = 0;
+
+    await assert.rejects(
+      () => wShrinkP,
+      (err) => err?.code === 'gpu_busy',
+      'shrunk-pool timeout must cleanly reject promise with gpu_busy instead of hanging or crashing',
+    );
+    const sibDevs = await wSiblingP;
+    assert.deepEqual(sibDevs, ['1'], 'drainWaiters() in timeout finally MUST wake blocked sibling waiter');
+    mgr.releaseBusyDevices(sibDevs, 'w-sib');
+    mgr.releaseBusyDevices(hold0, 'hold-0');
+    assert.equal(uncaught.length, 0, 'zero uncaughtExceptions allowed on shrunk-pool timeout');
+  });
+
+  // --- P0-02: Transient store error inside 250ms waiterRecheckTimer MUST NOT crash Host ---
+  await t.test('P0-02: transient store.getProject error during waiterRecheckTimer does not crash Host and waiter recovers', async (sub) => {
+    const proj = {
+      id: 'p-recheck',
+      config: { executionMode: 'local', resourcePools: { gpu: 1 }, devicePolicy: { allowedPhysicalDevices: [0] } },
+    };
+    let extNodes = [{
+      id: 'n-ext',
+      status: 'running',
+      resourcesHeld: { gpu: 1 },
+      lease: { broker: 'local-pool', leaseId: 'l-ext', resources: { gpu: 1 }, physicalDevices: [0] },
+    }];
+    let throwCount = 0;
+    let shouldThrow = false;
+    const mockStore = {
+      getProject: (pid) => {
+        if (shouldThrow && throwCount < 2) {
+          throwCount += 1;
+          throw new Error('SQLITE_BUSY: transient database lock');
+        }
+        return pid === proj.id ? proj : null;
+      },
+      listProjects: () => [proj],
+      listNodes: () => extNodes,
+      getNode: () => null,
+    };
+    const mgr = createGpuJobLeaseManager({ store: mockStore });
+    sub.after(() => mgr.abortAllWaiters(new Set()));
+
+    const waitP = mgr.acquireLocal(proj, 1, { projectId: proj.id, nodeId: 'n-1', jobId: 'job-recheck' }, 3_000);
+    shouldThrow = true;
+    setTimeout(() => { extNodes = []; }, 400);
+    const devs = await waitP;
+    assert.deepEqual(devs, ['0'], 'waiter must survive transient recheck error and acquire once store recovers');
+    assert.ok(throwCount >= 1, 'recheck timer must have actually hit transient error');
+    assert.equal(uncaught.length, 0, 'transient store error in recheck timer must never become uncaughtException');
+    mgr.releaseBusyDevices(devs, 'job-recheck');
+  });
+
+  // --- P1-05: Quarantining a GPU fails fast impossible 2-GPU waiters and immediately wakes 1-GPU waiters on remaining healthy card ---
+  await t.test('P1-05: device quarantine rejects impossible 2-GPU reservation immediately and wakes 1-GPU waiter on healthy card', async (sub) => {
+    const proj = {
+      id: 'p-quar',
+      config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [0, 1] } },
+    };
+    const mockStore = {
+      getProject: () => proj,
+      listProjects: () => [proj],
+      listNodes: () => [],
+      getNode: () => null,
+    };
+    const mgr = createGpuJobLeaseManager({ store: mockStore });
+    sub.after(() => mgr.abortAllWaiters(new Set()));
+
+    const holdA = await mgr.acquireLocal(proj, 1, { projectId: proj.id, nodeId: 'n-a', jobId: 'job-a' }, 0);
+    assert.deepEqual(holdA, ['0']);
+    const jobBP = mgr.acquireLocal(proj, 2, { projectId: proj.id, nodeId: 'n-b', jobId: 'job-b' }, 600_000);
+    const jobCP = mgr.acquireLocal(proj, 1, { projectId: proj.id, nodeId: 'n-c', jobId: 'job-c' }, 600_000);
+
+    const startMs = Date.now();
+    mgr.quarantineDevices(['0'], { jobId: 'job-a', reason: 'kill_survived' });
+
+    await assert.rejects(
+      () => jobBP,
+      (err) => err?.code === 'gpu_pool_insufficient' && /quarantined/i.test(err.message),
+      'quarantining card 0 must immediately reject impossible 2-GPU waiter instead of reserving for 10m',
+    );
+    const devsC = await jobCP;
+    assert.deepEqual(devsC, ['1'], 'healthy 1-GPU waiter must wake immediately on remaining healthy card 1');
+    assert.ok(Date.now() - startMs < 1_000, 'quarantine rejection + wakeup must be immediate');
+    mgr.releaseBusyDevices(devsC, 'job-c');
+
+    // Brand-new 2-GPU request while card 0 is quarantined must ALSO fail fast (never queue)
+    await assert.rejects(
+      () => mgr.acquireLocal(proj, 2, { projectId: proj.id, nodeId: 'n-d', jobId: 'job-d' }, 5_000),
+      (err) => err?.code === 'gpu_pool_insufficient' && /quarantined/i.test(err.message),
+    );
+  });
+
+  // --- P1-09: Cluster release retry verifies durable cleanup (ok:false keeps hold & retries persist ONLY without repeating cluster.release) ---
+  await t.test('P1-09: cluster release retry retains hold when durable cleanup returns ok=false and retries cleanup without re-releasing cluster', async (sub) => {
+    const proj = {
+      id: 'p-p109',
+      config: { executionMode: 'local', resourcePools: { gpu: 1 }, devicePolicy: { allowedPhysicalDevices: [0] } },
+    };
+    const mockStore = {
+      getProject: () => proj,
+      listProjects: () => [proj],
+      listNodes: () => [],
+      getNode: () => null,
+    };
+    let clusterReleaseCalls = 0;
+    let persistCalls = 0;
+    let releaseSecondPersist;
+    const firstPersistDone = new Promise((r) => { releaseSecondPersist = r; });
+    const mockCluster = {
+      release: async () => {
+        clusterReleaseCalls += 1;
+        if (clusterReleaseCalls === 1) return { status: 'error', error: 'temporary 503' };
+        return { status: 'released' };
+      },
+    };
+    const mgr = createGpuJobLeaseManager({
+      store: mockStore,
+      cluster: mockCluster,
+      releaseRetryBaseMs: 30,
+      onUnconfirmedReleaseSettled: async () => {
+        persistCalls += 1;
+        if (persistCalls === 1) {
+          setTimeout(() => releaseSecondPersist(), 5);
+          return { ok: false, error: new Error('sqlite commit failed') };
+        }
+        return { ok: true };
+      },
+    });
+    sub.after(() => mgr.abortAllWaiters(new Set()));
+
+    const rel = await mgr.releaseClusterLease({
+      clusterLease: { leaseId: 'cl-p109' },
+      clusterLeaseHold: { release() {} },
+      claimedBusyIds: ['0'],
+      gpuCount: 1,
+      jobMeta: { projectId: proj.id, nodeId: 'n-1', jobId: 'job-p109' },
+      gpuNodeId: 'gpu-0001',
+      scheduleRetry: true,
+    });
+    assert.equal(rel.confirmed, false);
+    assert.equal(mgr.unconfirmedReleaseCount(), 1);
+
+    await firstPersistDone;
+    assert.equal(clusterReleaseCalls, 2, 'cluster.release succeeded on 1st retry');
+    assert.equal(persistCalls, 1);
+    assert.equal(mgr.unconfirmedReleaseCount(), 1, 'failed durable cleanup (ok:false) MUST keep unconfirmed hold active');
+    assert.equal(mgr.assertProjectPoolAllows(proj, 1).ok, false, 'project pool cap must stay held while durable cleanup is pending');
+
+    // Wait for durable-only retry to succeed and wake queued waiter!
+    const waiterP = mgr.acquireLocal(proj, 1, { projectId: proj.id, nodeId: 'n-2', jobId: 'job-after-p109' }, 2_000);
+    const devs = await waiterP;
+    assert.deepEqual(devs, ['0']);
+    assert.equal(persistCalls, 2, 'durable cleanup must have been retried independently');
+    assert.equal(clusterReleaseCalls, 2, 'cluster.release MUST NOT be repeated after clusterAcked=true');
+    assert.equal(mgr.unconfirmedReleaseCount(), 0);
+    mgr.releaseBusyDevices(devs, 'job-after-p109');
+
+    // Direct unit check on clearGpuJobReleaseHold returning { ok: false } when commitLocked fails
+    const fakeStore = {
+      withProjectLock: async (_pid, fn) => fn(),
+      withWritePermit: async (fn) => fn(),
+      getNode: () => ({ id: 'gpu-fail', kind: 'gpu_job', lease: { leaseId: 'cl-1' }, resourcesHeld: { gpu: 1 }, gpuJob: { releaseUnconfirmed: true } }),
+    };
+    const failingKernel = {
+      executor: {
+        ensureRecoveredLocked: async () => {},
+        commitLocked: async () => ({ ok: false, code: 'io_error', message: 'disk full' }),
+      },
+    };
+    const failedRes = await clearGpuJobReleaseHold({
+      store: fakeStore,
+      kernel: failingKernel,
+      projectId: 'p-p109',
+      gpuNodeId: 'gpu-fail',
+      leaseId: 'cl-1',
+    });
+    assert.equal(failedRes.ok, false, 'clearGpuJobReleaseHold must return { ok: false } when commit fails');
+
+    const okKernel = {
+      executor: {
+        ensureRecoveredLocked: async () => {},
+        commitLocked: async () => ({ ok: true }),
+      },
+    };
+    const okRes = await clearGpuJobReleaseHold({
+      store: fakeStore,
+      kernel: okKernel,
+      projectId: 'p-p109',
+      gpuNodeId: 'gpu-fail',
+      leaseId: 'cl-1',
+    });
+    assert.equal(okRes.ok, true);
+  });
+
+  // --- P2-08: Oldest waiter timing out MUST NOT blame a younger multi-GPU waiter queued behind it ---
+  await t.test('P2-08: oldest waiter timeout diagnostic never mislabels younger multi-GPU waiter as queued ahead', async (sub) => {
+    const proj = {
+      id: 'p-p208',
+      config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [0, 1] } },
+    };
+    const mockStore = {
+      getProject: () => proj,
+      listProjects: () => [proj],
+      listNodes: () => [],
+      getNode: () => null,
+    };
+    const mgr = createGpuJobLeaseManager({ store: mockStore });
+    sub.after(() => mgr.abortAllWaiters(new Set()));
+
+    const holdBoth = await mgr.acquireLocal(proj, 2, { projectId: proj.id, nodeId: 'n-h', jobId: 'hold-both' }, 0);
+    // W1 (1 GPU, older) queued FIRST with 40ms timeout; W2 (2 GPU, younger) queued SECOND!
+    const w1P = mgr.acquireLocal(proj, 1, { projectId: proj.id, nodeId: 'n-1', jobId: 'w-oldest' }, 40);
+    const w2P = mgr.acquireLocal(proj, 2, { projectId: proj.id, nodeId: 'n-2', jobId: 'w-younger' }, 5_000);
+
+    await assert.rejects(
+      () => w1P,
+      (err) => err?.code === 'gpu_busy' && !/older multi-GPU waiter/.test(err.message),
+      'oldest waiter timeout must NOT claim younger waiter W2 was queued ahead of it',
+    );
+    mgr.releaseBusyDevices(holdBoth, 'hold-both');
+    const devs2 = await w2P;
+    assert.equal(devs2.length, 2);
+    mgr.releaseBusyDevices(devs2, 'w-younger');
+  });
 });
