@@ -2234,6 +2234,8 @@ test('WDOG-11 (Graceful shutdown from Wave1 log audit): autoStop & stopWatchdog 
     clusterAdmin: null,
   });
   t.after(() => service.disposeWatchdogSupervisor());
+  service.startWatchdogSupervisor();
+  assert.equal(autoListeners.size, 1, 'M7: supervisor must actually register auto event listener before testing stale auto/stopped');
 
   // 1) Watchdog itself invokes `auto_stop` via agentTool while its turn is active (`whenIdle` never resolves until tool returns!):
   //    MUST cancel Watchdog synchronously (preventing post-auto_stop LLM call) WITHOUT deadlocking on `whenIdle`!
@@ -2285,4 +2287,769 @@ test('WDOG-11 (Graceful shutdown from Wave1 log audit): autoStop & stopWatchdog 
   // 4) Disposing watchdog supervisor cancels any remaining enabled Watchdog with `{ kind: 'disposed' }`!
   service.disposeWatchdogSupervisor();
   assert.deepEqual(cancels.at(-1), { kind: 'disposed' });
+});
+
+test('WDOG-12 (Audit B1, H1-H5, H10): shutdown fence, non-blocking rawAutoStop on hung readSurface, lifecycle serialization, rejection safety, lock-safe merge, terminal-pause urgent alerts, and explicit stop immunity', async (t) => {
+  // --- B1: Hung readSurface() / recordSessionUsage MUST NEVER block rawAutoStop or hang autoStop ---
+  await t.test('B1: hung readSurface() cannot block rawAutoStop worker cancellation or hang external autoStop', async (sub) => {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    const projectId = 'p-wd12-b1';
+    await store.saveProject({
+      id: projectId,
+      name: 'B1 Hung ReadSurface',
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/b1', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 5 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 2 }, auto: { maxWallClockMs: 4 * 60 * 60_000 } }),
+    });
+    await store.saveNode(projectId, {
+      id: 'n-0001',
+      projectId,
+      rev: 1,
+      status: 'running',
+      title: 'Running GPU worker',
+      prompt: 'opt',
+      timestamps: { createdAt: now - 5_000, startedAt: now - 5_000 },
+    });
+    kernel.load(projectId);
+
+    let liveSid = null;
+    const cancelledNodes = [];
+    const callOrder = [];
+    const fakeAgent = {
+      id: 'wd-b1',
+      status: 'idle',
+      inbox: { nextTurn: [], nextStep: [] },
+      session: { id: 'wd-b1', seq: 0, eventAt: () => null },
+      model: { select() {} },
+      followup() {},
+      cancel() { callOrder.push('wdCancel'); },
+      whenIdle: () => Promise.resolve(),
+    };
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' }) },
+      agentPresets: { async mount() {} },
+      sessionQuery: {
+        // Permanently hung readSurface() — simulates slow/dead DSH session store at 4h deadline!
+        readSurface: () => {
+          callOrder.push('readSurfaceStart');
+          return new Promise(() => {});
+        },
+      },
+      agents: {
+        get: (id) => (id && id === liveSid ? fakeAgent : null),
+        create: async ({ sessionId }) => {
+          liveSid = sessionId;
+          fakeAgent.id = sessionId;
+          fakeAgent.session.id = sessionId;
+          return { agent: fakeAgent };
+        },
+        resume: async ({ resumeSessionId }) => { liveSid = resumeSessionId; return { agent: fakeAgent }; },
+      },
+    };
+    let autoStatus = { status: 'running', strategy: 'autonomous', startedAt: now, pauseReason: null, lastPauseAt: null };
+    const fakeAuto = {
+      statusOf: () => autoStatus,
+      wallBudgetStatus: () => ({ configured: true, maxWallClockMs: 4 * 60 * 60_000, elapsedWallMs: 60_000, remainingWallMs: 4 * 60 * 60_000 - 60_000, remainingRatio: 0.99 }),
+      stop: async () => {
+        callOrder.push('rawAutoStop');
+        autoStatus = { ...autoStatus, status: 'off' };
+        return autoStatus;
+      },
+      onEvent: () => () => {},
+    };
+    const service = createLabService({
+      ctx,
+      store,
+      kernel,
+      git: {},
+      runtime: {
+        decorateNodes: (_p, l) => l,
+        cancel: async (_pid, nid) => {
+          cancelledNodes.push(nid);
+          await store.saveNode(projectId, { ...store.getNode(projectId, nid), status: 'cancelled' });
+          return { node: store.getNode(projectId, nid) };
+        },
+      },
+      transcript: null,
+      orchestrator: { cancelProjectRuns: async () => {} },
+      auto: fakeAuto,
+      cluster: null,
+      clusterAdmin: null,
+    });
+    sub.after(() => service.disposeWatchdogSupervisor());
+
+    await service.startWatchdog(projectId, { enabled: true });
+    callOrder.length = 0;
+
+    const t0 = Date.now();
+    const stopRes = await service.autoStop(projectId, { cancelRunning: true, flushTimeoutMs: 60 });
+    const elapsedMs = Date.now() - t0;
+
+    assert.equal(stopRes.status, 'off');
+    assert.deepEqual(cancelledNodes, ['n-0001'], 'B1: rawAutoStop MUST reach runtime.cancel even when readSurface() hangs forever');
+    assert.equal(store.getProject(projectId).watchdog.enabled, false, 'B1: watchdog.enabled=false MUST persist even when readSurface() hangs');
+    assert.ok(elapsedMs < 1_000, `B1: autoStop must complete within bounded flush timeout (took ${elapsedMs}ms)`);
+    assert.ok(callOrder.includes('wdCancel') && callOrder.includes('rawAutoStop'));
+    assert.ok(callOrder.indexOf('wdCancel') < callOrder.indexOf('rawAutoStop'), 'Watchdog cancel must precede rawAutoStop');
+    if (callOrder.includes('readSurfaceStart')) {
+      assert.ok(callOrder.indexOf('rawAutoStop') < callOrder.indexOf('readSurfaceStart'), 'rawAutoStop must run BEFORE best-effort readSurface() usage flush');
+    }
+  });
+
+  // --- H1: Per-project stopping fence blocks tick/enqueue during shutdown AND blocks first-time session creation ---
+  await t.test('H1: stopping fence blocks concurrent tick/enqueue during drain AND blocks first-time ensureWatchdogSession when watchdog is null', async (sub) => {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    const projectId = 'p-wd12-h1';
+    await store.saveProject({
+      id: projectId,
+      name: 'H1 Fence',
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/h1', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 1 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+    });
+    kernel.load(projectId);
+
+    // (a) First-time session creation (`project.watchdog === null`) raced by stopWatchdog:
+    let releaseCreate;
+    let createCalls = 0;
+    const createdCancels = [];
+    const followups = [];
+    const liveAgents = new Map();
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' }) },
+      agentPresets: { async mount() {} },
+      agents: {
+        get: (id) => liveAgents.get(id) ?? null,
+        create: async ({ sessionId }) => {
+          createCalls += 1;
+          await new Promise((r) => { releaseCreate = r; });
+          const ag = {
+            id: sessionId,
+            status: 'idle',
+            inbox: { nextTurn: [], nextStep: [] },
+            session: { id: sessionId, seq: 0, eventAt: () => null },
+            model: { select() {} },
+            followup(msg) { followups.push(msg); },
+            cancel(cause) { createdCancels.push({ sessionId, cause }); },
+            whenIdle: () => Promise.resolve(),
+          };
+          liveAgents.set(sessionId, ag);
+          return { agent: ag };
+        },
+        resume: async ({ resumeSessionId }) => ({ agent: liveAgents.get(resumeSessionId) }),
+      },
+    };
+    let autoStatus = { status: 'running', strategy: 'autonomous', startedAt: now, pauseReason: null, lastPauseAt: null };
+    let releaseFlush = null;
+    const wdMgr = createWatchdogManager({
+      ctx,
+      store,
+      kernel,
+      auto: {
+        statusOf: () => autoStatus,
+        wallBudgetStatus: () => ({ configured: false }),
+        onEvent: () => () => {},
+      },
+      requireProject: (id) => store.getProject(id),
+      commitProjectFields: async (id, fields) => {
+        const cur = store.getProject(id);
+        await store.saveProject({ ...cur, ...fields });
+      },
+      recordSessionUsage: async () => {
+        if (releaseFlush) await new Promise((r) => { releaseFlush(r); });
+      },
+      checkIntervalMs: 1_000,
+      tickIntervalMs: 0,
+    });
+    sub.after(() => wdMgr.dispose());
+
+    // Start first-time Watchdog while project.watchdog is still null
+    const startP = wdMgr.startWatchdog(projectId, { enabled: true });
+    while (!releaseCreate) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(store.getProject(projectId).watchdog, undefined, 'precondition: watchdog is still unset during first-time create');
+
+    // Stop while first-time creation is mid-flight!
+    await wdMgr.stopWatchdog(projectId, { reason: 'operator_stopped' });
+    releaseCreate();
+    const startRes = await startP;
+    assert.equal(createCalls, 1);
+    assert.equal(startRes.aborted, true, 'H1: first-time startWatchdog MUST abort when stopWatchdog fired while watchdog was null');
+    assert.equal(startRes.dispatched, false);
+    assert.equal(followups.length, 0, 'H1: must NOT enqueue mission prompt after concurrent stop during first-time creation');
+    assert.equal(store.getProject(projectId).watchdog, undefined, 'H1: must NOT commit enabled watchdog after concurrent stop');
+    assert.equal(createdCancels.length, 1, 'H1: orphaned newly created agent must be cancelled');
+
+    // (b) Concurrent tick() & startWatchdog() during active stopWatchdog drain/flush MUST be blocked by stoppingFence!
+    ctx.agents.create = async ({ sessionId }) => {
+      const ag = {
+        id: sessionId,
+        status: 'idle',
+        inbox: { nextTurn: [], nextStep: [] },
+        session: { id: sessionId, seq: 0, eventAt: () => null },
+        model: { select() {} },
+        followup(msg) { followups.push(msg); },
+        cancel() {},
+        whenIdle: () => new Promise((r) => { setTimeout(r, 40); }),
+      };
+      liveAgents.set(sessionId, ag);
+      return { agent: ag };
+    };
+    const started2 = await wdMgr.startWatchdog(projectId, { enabled: true });
+    assert.equal(started2.dispatched, true);
+    const msgsAfterStart = followups.length;
+
+    let resumeFlush;
+    releaseFlush = (resolve) => { resumeFlush = resolve; };
+    const stopP = wdMgr.stopWatchdog(projectId, { reason: 'operator_stopped', waitIdleMs: 100 });
+    // Immediately invoke tick() (far in the future) and startWatchdog() while stopWatchdog is in drain/flush!
+    await wdMgr.tick(now + 60 * 60_000);
+    const blockedStart = await wdMgr.startWatchdog(projectId, { enabled: true });
+    assert.equal(blockedStart.aborted, true, 'H1: startWatchdog must be blocked while stoppingFence is held');
+    assert.equal(followups.length, msgsAfterStart, 'H1: tick() during stop drain/flush MUST NOT enqueue any LLM turn');
+    while (!resumeFlush) await new Promise((r) => setTimeout(r, 5));
+    resumeFlush();
+    await stopP;
+    assert.equal(store.getProject(projectId).watchdog.enabled, false);
+  });
+
+  // --- H2: autoStop + autoResume serialization AND out-of-band generation guard ---
+  await t.test('H2: autoStop serializes with service.autoResume AND verifies target generation against out-of-band Gen-2 resume', async (sub) => {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    const projectId = 'p-wd12-h2';
+    await store.saveProject({
+      id: projectId,
+      name: 'H2 Serialization',
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/h2', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 1 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 2 } }),
+    });
+    await store.saveNode(projectId, {
+      id: 'n-gen2',
+      projectId,
+      rev: 1,
+      status: 'running',
+      title: 'Worker',
+      prompt: 'opt',
+      timestamps: { createdAt: now, startedAt: now },
+    });
+    kernel.load(projectId);
+
+    let liveSid = null;
+    let releaseIdle = null;
+    const eventsOrder = [];
+    const cancelledNodes = [];
+    const fakeAgent = {
+      id: 'wd-h2',
+      status: 'running',
+      inbox: { nextTurn: [], nextStep: [] },
+      session: { id: 'wd-h2', seq: 0, eventAt: () => null },
+      model: { select() {} },
+      followup() {},
+      cancel() { eventsOrder.push('wdCancel'); },
+      whenIdle: () => new Promise((r) => { releaseIdle = r; }),
+    };
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' }) },
+      agentPresets: { async mount() {} },
+      agents: {
+        get: (id) => (id && id === liveSid ? fakeAgent : null),
+        create: async ({ sessionId }) => {
+          liveSid = sessionId;
+          fakeAgent.id = sessionId;
+          fakeAgent.session.id = sessionId;
+          return { agent: fakeAgent };
+        },
+        resume: async ({ resumeSessionId }) => { liveSid = resumeSessionId; return { agent: fakeAgent }; },
+      },
+    };
+    let autoStatus = { status: 'paused', strategy: 'autonomous', startedAt: now, pauseReason: 'maxCycles', lastPauseAt: now };
+    const fakeAuto = {
+      statusOf: () => autoStatus,
+      wallBudgetStatus: () => ({ configured: false }),
+      stop: async () => {
+        eventsOrder.push(`rawAutoStop:${autoStatus.startedAt}`);
+        autoStatus = { ...autoStatus, status: 'off' };
+        return autoStatus;
+      },
+      resume: async () => {
+        eventsOrder.push(`rawAutoResume:${autoStatus.status}`);
+        if (autoStatus.status !== 'paused') {
+          throw new Error(`cannot resume from ${autoStatus.status}`);
+        }
+        autoStatus = { ...autoStatus, status: 'running', startedAt: now + 5_000, pauseReason: null };
+        return autoStatus;
+      },
+      onEvent: () => () => {},
+    };
+    const service = createLabService({
+      ctx,
+      store,
+      kernel,
+      git: {},
+      runtime: {
+        decorateNodes: (_p, l) => l,
+        cancel: async (_pid, nid) => {
+          cancelledNodes.push(nid);
+          return { node: { id: nid, status: 'cancelled' } };
+        },
+      },
+      transcript: null,
+      orchestrator: { cancelProjectRuns: async () => {} },
+      auto: fakeAuto,
+      cluster: null,
+      clusterAdmin: null,
+    });
+    sub.after(() => service.disposeWatchdogSupervisor());
+
+    // (a) Concurrent service.autoResume while service.autoStop is draining Watchdog MUST serialize AFTER autoStop!
+    await service.startWatchdog(projectId, { enabled: true });
+    const stopP = service.autoStop(projectId, { cancelRunning: true });
+    while (!releaseIdle) await new Promise((r) => setTimeout(r, 5));
+    const resumeP = service.autoResume(projectId).catch((err) => ({ rejected: err.message }));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(eventsOrder, ['wdCancel'], 'H2: service.autoResume MUST wait while service.autoStop is draining Watchdog');
+    releaseIdle();
+    const [stopRes, resumeRes] = await Promise.all([stopP, resumeP]);
+    assert.equal(stopRes.status, 'off');
+    assert.equal(resumeRes.rejected, 'cannot resume from off', 'H2: autoResume queued behind autoStop sees stopped state instead of launching Gen-2 mid-drain');
+
+    // (b) Out-of-band Gen-1 -> Gen-2 transition during drain MUST skip rawAutoStop and leave Gen-2 worker & Watchdog untouched!
+    autoStatus = { status: 'paused', strategy: 'autonomous', startedAt: now + 10_000, pauseReason: 'maxCycles', lastPauseAt: now + 10_000 };
+    await service.startWatchdog(projectId, { enabled: true });
+    releaseIdle = null;
+    eventsOrder.length = 0;
+    cancelledNodes.length = 0;
+    const stopP2 = service.autoStop(projectId, { cancelRunning: true });
+    while (!releaseIdle) await new Promise((r) => setTimeout(r, 5));
+    // Simulate out-of-band direct auto.resume advancing to Gen-2 while draining!
+    autoStatus = { status: 'running', strategy: 'autonomous', startedAt: now + 20_000, pauseReason: null, lastPauseAt: null };
+    releaseIdle();
+    const stopRes2 = await stopP2;
+    assert.equal(stopRes2.staleStopSkipped, true, 'H2: generation mismatch after drain MUST skip rawAutoStop');
+    assert.equal(cancelledNodes.length, 0, 'H2: Gen-2 running workers MUST NOT be cancelled by stale Gen-1 stop');
+    assert.equal(store.getProject(projectId).watchdog.enabled, true, 'H2: Gen-2 Watchdog must remain enabled when stale Gen-1 stop is skipped');
+  });
+
+  // --- H3: Async rejected Promises from cancel() & followup() never leak unhandledRejection or persist wrapUp ---
+  await t.test('H3: async rejected cancel() and followup() produce zero unhandledRejection and never persist wrapUpNotifiedWindow', async (sub) => {
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    sub.after(() => process.off('unhandledRejection', onUnhandled));
+
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    const projectId = 'p-wd12-h3';
+    await store.saveProject({
+      id: projectId,
+      name: 'H3 Rejection Safety',
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/h3', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 1 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+    });
+    kernel.load(projectId);
+
+    let rejectFollowup = false;
+    const liveAgents = new Map();
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' }) },
+      agentPresets: { async mount() {} },
+      agents: {
+        get: (id) => liveAgents.get(id) ?? null,
+        create: async ({ sessionId }) => {
+          const ag = {
+            id: sessionId,
+            status: 'idle',
+            inbox: { nextTurn: [], nextStep: [] },
+            session: { id: sessionId, seq: 0, eventAt: () => null },
+            model: { select() {} },
+            followup() {
+              if (rejectFollowup) return Promise.reject(new Error('followup_rejected_async'));
+              return Promise.resolve();
+            },
+            cancel() {
+              return Promise.reject(new Error('cancel_rejected_async'));
+            },
+            whenIdle: () => Promise.resolve(),
+          };
+          liveAgents.set(sessionId, ag);
+          return { agent: ag };
+        },
+        resume: async ({ resumeSessionId }) => ({ agent: liveAgents.get(resumeSessionId) }),
+      },
+    };
+    const wdMgr = createWatchdogManager({
+      ctx,
+      store,
+      kernel,
+      auto: {
+        statusOf: () => ({ status: 'running', strategy: 'autonomous', startedAt: now, pauseReason: null, lastPauseAt: null }),
+        wallBudgetStatus: () => ({ configured: true, maxWallClockMs: 4 * 60 * 60_000, elapsedWallMs: 3.7 * 60 * 60_000, remainingWallMs: 18 * 60_000, remainingRatio: 0.075 }),
+        onEvent: () => () => {},
+      },
+      requireProject: (id) => store.getProject(id),
+      commitProjectFields: async (id, fields) => {
+        const cur = store.getProject(id);
+        await store.saveProject({ ...cur, ...fields });
+      },
+      tickIntervalMs: 0,
+    });
+    sub.after(() => wdMgr.dispose());
+
+    await wdMgr.startWatchdog(projectId, { enabled: true, wrapUpMinutes: 30 });
+    rejectFollowup = true;
+    await wdMgr.tick(now + 60_000);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(store.getProject(projectId).watchdog.wrapUpNotifiedWindow, null, 'H3: failed async followup MUST NOT persist wrapUpNotifiedWindow');
+
+    // Trigger both stopWatchdog cancel rejection and dispose cancel rejection
+    await wdMgr.stopWatchdog(projectId, { reason: 'operator_stopped' });
+    rejectFollowup = false;
+    await wdMgr.startWatchdog(projectId, { enabled: true, wrapUpMinutes: 30 });
+    wdMgr.dispose();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(unhandled.length, 0, `H3: expected zero unhandledRejection, got ${unhandled.map(String).join(', ')}`);
+  });
+
+  // --- H4: Lock-safe metadata merge in updateWatchdogModel and ensureWatchdogSession ---
+  await t.test('H4: concurrent updateWatchdogModel and ensureWatchdogSession preserve enabled=false and wrapUpNotifiedWindow inside project lock', async (sub) => {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    const projectId = 'p-wd12-h4';
+    await store.saveProject({
+      id: projectId,
+      name: 'H4 Lock Merge',
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/h4', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 1 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+    });
+    kernel.load(projectId);
+
+    let holdModelResolve = null;
+    let holdResume = null;
+    const liveAgents = new Map();
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' }) },
+      agentPresets: { async mount() {} },
+      llm: {
+        listProviders: () => [{ id: 'deepseek', name: 'deepseek' }],
+        resolveModelInfo: async (_provider, model) => {
+          if (holdModelResolve) await new Promise((r) => { holdModelResolve(r); });
+          return { name: model };
+        },
+      },
+      agents: {
+        get: (id) => liveAgents.get(id) ?? null,
+        create: async ({ sessionId }) => {
+          const ag = {
+            id: sessionId,
+            status: 'idle',
+            inbox: { nextTurn: [], nextStep: [] },
+            session: { id: sessionId, seq: 0, eventAt: () => null },
+            model: { select() {} },
+            followup() {},
+            cancel() {},
+            whenIdle: () => Promise.resolve(),
+          };
+          liveAgents.set(sessionId, ag);
+          return { agent: ag };
+        },
+        resume: async ({ resumeSessionId }) => {
+          if (holdResume) await new Promise((r) => { holdResume(r); });
+          const ag = {
+            id: resumeSessionId,
+            status: 'idle',
+            inbox: { nextTurn: [], nextStep: [] },
+            session: { id: resumeSessionId, seq: 0, eventAt: () => null },
+            model: { select() {} },
+            followup() {},
+            cancel() {},
+            whenIdle: () => Promise.resolve(),
+          };
+          liveAgents.set(resumeSessionId, ag);
+          return { agent: ag };
+        },
+      },
+    };
+    const wdMgr = createWatchdogManager({
+      ctx,
+      store,
+      kernel,
+      auto: {
+        statusOf: () => ({ status: 'running', strategy: 'autonomous', startedAt: now, pauseReason: null, lastPauseAt: null }),
+        wallBudgetStatus: () => ({ configured: false }),
+        onEvent: () => () => {},
+      },
+      requireProject: (id) => store.getProject(id),
+      commitProjectFields: async (id, fields) => {
+        const cur = store.getProject(id);
+        await store.saveProject({ ...cur, ...fields });
+      },
+      tickIntervalMs: 0,
+    });
+    sub.after(() => wdMgr.dispose());
+
+    const started = await wdMgr.startWatchdog(projectId, { enabled: true });
+    // Case A: ensureWatchdogSession (resume path) must preserve wrapUpNotifiedWindow written concurrently during resume
+    liveAgents.delete(started.sessionId);
+    let releaseResume;
+    holdResume = (r) => { releaseResume = r; };
+    const ensureP = wdMgr.ensureWatchdogSession(projectId);
+    while (!releaseResume) await new Promise((r) => setTimeout(r, 5));
+    await store.saveProject({
+      ...store.getProject(projectId),
+      watchdog: { ...store.getProject(projectId).watchdog, wrapUpNotifiedWindow: 777 },
+    });
+    releaseResume();
+    holdResume = null;
+    await ensureP;
+    assert.equal(store.getProject(projectId).watchdog.wrapUpNotifiedWindow, 777, 'H4: ensureWatchdogSession must NOT clobber concurrent wrapUpNotifiedWindow');
+
+    // Case B: updateWatchdogModel must preserve enabled=false, lastStopReason, and wrapUpNotifiedWindow committed while resolving model
+    let releaseModel;
+    holdModelResolve = (r) => { releaseModel = r; };
+    const updateP = wdMgr.updateWatchdogModel(projectId, { provider: 'deepseek', model: 'deepseek-reasoner' });
+    while (!releaseModel) await new Promise((r) => setTimeout(r, 5));
+    await wdMgr.stopWatchdog(projectId, { reason: 'operator_stopped' });
+    releaseModel();
+    holdModelResolve = null;
+    await updateP;
+    const finalWd = store.getProject(projectId).watchdog;
+    assert.equal(finalWd.enabled, false, 'H4: updateWatchdogModel MUST NOT resurrect enabled=true after concurrent stopWatchdog');
+    assert.equal(finalWd.lastStopReason, 'operator_stopped', 'H4: updateWatchdogModel MUST preserve lastStopReason');
+    assert.equal(finalWd.wrapUpNotifiedWindow, 777, 'H4: updateWatchdogModel MUST preserve wrapUpNotifiedWindow');
+    assert.equal(finalWd.model.model, 'deepseek-reasoner', 'H4: updateWatchdogModel MUST apply the requested model');
+  });
+
+  // --- H5: Terminal pause suppresses repeated paused reminders while still alerting on NEW approvals/disputes ---
+  await t.test('H5: budget-exhausted terminal pause suppresses periodic paused spam while still waking Watchdog on new pending proposals/disputes', async (sub) => {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    const projectId = 'p-wd12-h5';
+    await store.saveProject({
+      id: projectId,
+      name: 'H5 Terminal Urgent',
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/h5', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 1, nextNodeSeq: 2, eventSeq: 1 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+    });
+    const tPause = now + 10_000;
+    await store.saveNode(projectId, {
+      id: 'gpu-unsettled',
+      projectId,
+      kind: 'gpu_job',
+      parentId: 'n-0001',
+      rev: 1,
+      status: 'failed',
+      title: 'Unsettled gpu_job',
+      prompt: 'bench',
+      resourcesHeld: { gpu: 1 },
+      termination: { verifiedClean: false },
+      timestamps: { createdAt: now, startedAt: now, completedAt: tPause - 2_000 },
+    });
+    kernel.load(projectId);
+
+    const events = [];
+    const messages = [];
+    const liveAgents = new Map();
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' }) },
+      agentPresets: { async mount() {} },
+      agents: {
+        get: (id) => liveAgents.get(id) ?? null,
+        create: async ({ sessionId }) => {
+          const ag = {
+            id: sessionId,
+            status: 'idle',
+            inbox: { nextTurn: [], nextStep: [] },
+            session: {
+              id: sessionId,
+              get seq() { return events.length; },
+              eventAt: (i) => events[i] ?? null,
+            },
+            model: { select() {} },
+            followup(msg) {
+              messages.push(msg);
+              events.push({ type: 'user/message', time: Date.now(), data: { source: msg.source } });
+            },
+            cancel() {},
+            whenIdle: () => Promise.resolve(),
+          };
+          liveAgents.set(sessionId, ag);
+          return { agent: ag };
+        },
+        resume: async ({ resumeSessionId }) => ({ agent: liveAgents.get(resumeSessionId) }),
+      },
+    };
+    const autoStatus = { status: 'paused', strategy: 'autonomous', startedAt: now, pauseReason: 'maxTotalWallClock', lastPauseAt: tPause };
+    const wdMgr = createWatchdogManager({
+      ctx,
+      store,
+      kernel,
+      auto: {
+        statusOf: () => autoStatus,
+        wallBudgetStatus: () => ({ configured: true, maxWallClockMs: 4 * 60 * 60_000, elapsedWallMs: 4 * 60 * 60_000, remainingWallMs: 0, remainingRatio: 0 }),
+        onEvent: () => () => {},
+      },
+      requireProject: (id) => store.getProject(id),
+      commitProjectFields: async (id, fields) => {
+        const cur = store.getProject(id);
+        await store.saveProject({ ...cur, ...fields });
+      },
+      checkIntervalMs: 10 * 60_000,
+      tickIntervalMs: 0,
+    });
+    sub.after(() => wdMgr.dispose());
+
+    await wdMgr.startWatchdog(projectId, { enabled: true });
+    // Mark wrap-up & final-countdown windows already notified earlier in the 4h run
+    // so tPause exercises the terminal-pause path cleanly.
+    await store.saveProject({
+      ...store.getProject(projectId),
+      watchdog: {
+        ...store.getProject(projectId).watchdog,
+        wrapUpNotifiedWindow: now,
+        finalWrapUpNotifiedWindow: now,
+      },
+    });
+    events.push({ type: 'turn/end', time: now + 100, data: { reason: { kind: 'completed' } } });
+
+    await wdMgr.tick(tPause);
+    assert.equal(messages.length, 2, 'initial pause wakeup sent');
+    events.push({ type: 'turn/end', time: tPause + 500, data: { reason: { kind: 'completed' } } });
+
+    // 5 periodic ticks with unchanged unsettled gpu_job -> ZERO repeated paused reminders
+    for (let i = 1; i <= 5; i += 1) {
+      await wdMgr.tick(tPause + i * 10 * 60_000);
+    }
+    assert.equal(messages.length, 2, 'periodic paused reminders must stay suppressed');
+
+    // Now a genuinely NEW pending proposal arrives -> Watchdog MUST be alerted ONCE!
+    await store.saveNode(projectId, {
+      id: 'n-prop-new',
+      projectId,
+      rev: 1,
+      status: 'proposed',
+      title: 'High-impact final deliver proposal',
+      prompt: 'Deliver verified best kernel',
+      timestamps: { createdAt: tPause + 60 * 60_000 },
+    });
+    await wdMgr.tick(tPause + 60 * 60_000 + 1_000);
+    assert.equal(messages.length, 3, 'H5: new pending proposal during terminal pause MUST wake Watchdog');
+    assert.match(messages[2].content[0].text, /n-prop-new/);
+
+    // Subsequent tick with same pending proposal -> still suppressed (no spam!)
+    await wdMgr.tick(tPause + 70 * 60_000);
+    assert.equal(messages.length, 3, 'H5: already-notified proposal and periodic paused reminder must NOT spam');
+  });
+
+  // --- H10: Same-gen auto/resumed and dispose() MUST NOT abort explicit operator_stopped ---
+  await t.test('H10: same-gen auto/resumed or dispose() arriving during explicit operator_stopped cannot abort shutdown', async (sub) => {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    const projectId = 'p-wd12-h10';
+    await store.saveProject({
+      id: projectId,
+      name: 'H10 Explicit Stop Immunity',
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/h10', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 1 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 1 } }),
+    });
+    kernel.load(projectId);
+
+    let releaseIdle = null;
+    const autoListeners = new Set();
+    const liveAgents = new Map();
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' }) },
+      agentPresets: { async mount() {} },
+      agents: {
+        get: (id) => liveAgents.get(id) ?? null,
+        create: async ({ sessionId }) => {
+          const ag = {
+            id: sessionId,
+            status: 'running',
+            inbox: { nextTurn: [], nextStep: [] },
+            session: { id: sessionId, seq: 0, eventAt: () => null },
+            model: { select() {} },
+            followup() {},
+            cancel() {},
+            whenIdle: () => new Promise((r) => { releaseIdle = r; }),
+          };
+          liveAgents.set(sessionId, ag);
+          return { agent: ag };
+        },
+        resume: async ({ resumeSessionId }) => ({ agent: liveAgents.get(resumeSessionId) }),
+      },
+    };
+    const wdMgr = createWatchdogManager({
+      ctx,
+      store,
+      kernel,
+      auto: {
+        statusOf: () => ({ status: 'running', strategy: 'autonomous', startedAt: now, pauseReason: null, lastPauseAt: null }),
+        wallBudgetStatus: () => ({ configured: false }),
+        onEvent: (fn) => { autoListeners.add(fn); return () => autoListeners.delete(fn); },
+      },
+      requireProject: (id) => store.getProject(id),
+      commitProjectFields: async (id, fields) => {
+        const cur = store.getProject(id);
+        await store.saveProject({ ...cur, ...fields });
+      },
+      tickIntervalMs: 0,
+    });
+    sub.after(() => wdMgr.dispose());
+    wdMgr.startSupervisor();
+
+    // Case A: same-gen auto/resumed during explicit operator_stopped
+    await wdMgr.startWatchdog(projectId, { enabled: true });
+    releaseIdle = null;
+    const stopA = wdMgr.stopWatchdog(projectId, { reason: 'operator_stopped', waitIdleMs: 500 });
+    while (!releaseIdle) await new Promise((r) => setTimeout(r, 5));
+    for (const fn of autoListeners) {
+      fn({ type: 'auto/resumed', projectId, status: { status: 'running', startedAt: now } });
+    }
+    await new Promise((r) => setTimeout(r, 15));
+    releaseIdle();
+    const resA = await stopA;
+    assert.notEqual(resA.aborted, true, 'H10: same-gen auto/resumed must NOT abort explicit operator_stopped');
+    assert.equal(store.getProject(projectId).watchdog.enabled, false);
+    assert.equal(store.getProject(projectId).watchdog.lastStopReason, 'operator_stopped');
+
+    // Case B: dispose() during explicit operator_stopped
+    await wdMgr.startWatchdog(projectId, { enabled: true });
+    releaseIdle = null;
+    const stopB = wdMgr.stopWatchdog(projectId, { reason: 'operator_stopped', waitIdleMs: 500 });
+    while (!releaseIdle) await new Promise((r) => setTimeout(r, 5));
+    wdMgr.dispose();
+    releaseIdle();
+    const resB = await stopB;
+    assert.notEqual(resB.aborted, true, 'H10: dispose() must NOT abort pending explicit operator_stopped');
+    assert.equal(store.getProject(projectId).watchdog.enabled, false);
+    assert.equal(store.getProject(projectId).watchdog.lastStopReason, 'operator_stopped');
+  });
 });

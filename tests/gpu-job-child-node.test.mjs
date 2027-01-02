@@ -2445,6 +2445,7 @@ test('20. Audit P0-01, P0-02, P1-05, P1-09, P2-08: exception-safe timeout & rech
     assert.equal(clusterReleaseCalls, 2, 'cluster.release succeeded on 1st retry');
     assert.equal(persistCalls, 1);
     assert.equal(mgr.unconfirmedReleaseCount(), 1, 'failed durable cleanup (ok:false) MUST keep unconfirmed hold active');
+    assert.ok(Object.hasOwn(mgr.busyDevices(), '0'), 'H8: busyDevices must stay held atomically until durable gpu_job cleanup succeeds');
     assert.equal(mgr.assertProjectPoolAllows(proj, 1).ok, false, 'project pool cap must stay held while durable cleanup is pending');
 
     // Wait for durable-only retry to succeed and wake queued waiter!
@@ -2455,6 +2456,44 @@ test('20. Audit P0-01, P0-02, P1-05, P1-09, P2-08: exception-safe timeout & rech
     assert.equal(clusterReleaseCalls, 2, 'cluster.release MUST NOT be repeated after clusterAcked=true');
     assert.equal(mgr.unconfirmedReleaseCount(), 0);
     mgr.releaseBusyDevices(devs, 'job-after-p109');
+
+    // H8: abortAllWaiters() called mid-flight during cluster.release or onUnconfirmedReleaseSettled MUST NOT resurrect zombie retries!
+    let releaseClusterRetry;
+    let h8ReleaseCalls = 0;
+    let h8PersistCalls = 0;
+    const h8Mgr = createGpuJobLeaseManager({
+      store: mockStore,
+      cluster: {
+        release: async () => {
+          h8ReleaseCalls += 1;
+          if (h8ReleaseCalls === 1) return { status: 'error' };
+          await new Promise((r) => { releaseClusterRetry = r; });
+          return { status: 'error' };
+        },
+      },
+      releaseRetryBaseMs: 20,
+      onUnconfirmedReleaseSettled: async () => {
+        h8PersistCalls += 1;
+        return { ok: false };
+      },
+    });
+    await h8Mgr.releaseClusterLease({
+      clusterLease: { leaseId: 'cl-h8-abort' },
+      clusterLeaseHold: { release() {} },
+      claimedBusyIds: ['0'],
+      gpuCount: 1,
+      jobMeta: { projectId: proj.id, nodeId: 'n-h8', jobId: 'job-h8' },
+      gpuNodeId: 'gpu-h8',
+      scheduleRetry: true,
+    });
+    while (!releaseClusterRetry) await new Promise((r) => setTimeout(r, 5));
+    // Shutdown / abortAllWaiters while 1st retry is awaiting cluster.release!
+    h8Mgr.abortAllWaiters(new Set());
+    releaseClusterRetry();
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(h8ReleaseCalls, 2, 'H8: abortAllWaiters during in-flight retry must prevent further zombie retries');
+    assert.equal(h8PersistCalls, 0, 'H8: aborted retry must not invoke onUnconfirmedReleaseSettled');
+    assert.equal(h8Mgr.unconfirmedReleaseCount(), 0);
 
     // Direct unit check on clearGpuJobReleaseHold returning { ok: false } when commitLocked fails
     const fakeStore = {

@@ -562,6 +562,8 @@ function text(value, field, { required = false, max = 8000 } = {}) {
   const {
     projectIdForSession: watchdogProjectIdForSession,
     startWatchdog,
+    beginWatchdogStop,
+    finishWatchdogStop,
     stopWatchdog,
     updateWatchdogModel,
     getWatchdog,
@@ -764,7 +766,7 @@ function text(value, field, { required = false, max = 8000 } = {}) {
   getExecutionEvents, nodeTraceCandidates, nodeTraceIndex, resolveNodeTrace,
   ensureNodeWorktree, getSessionTranscript, getTranscript, createSuccessor,
   createTraceTask, createMergeNode, pushProject, finishMerge, listRuns, listRunsPage,
-  getRun, approveProposal, rejectProposal, autoStart: rawAutoStart, autoStop: rawAutoStop, autoResume, autoStatus,
+  getRun, approveProposal, rejectProposal, autoStart: rawAutoStart, autoStop: rawAutoStop, autoResume: rawAutoResume, autoStatus,
   forgetTraceIndex,
   } = createNodeActions({
   requireProject, commitMutations, requireNode,
@@ -772,37 +774,97 @@ function text(value, field, { required = false, max = 8000 } = {}) {
   git, runtime, transcript, orchestrator, auto,
   });
 
-  async function autoStart(projectId, options = {}) {
-    const status = await rawAutoStart(projectId, options);
-    if (options?.strategy === 'autonomous') {
-      const wdOpt = options?.watchdog;
-      if (wdOpt === true || (wdOpt && typeof wdOpt === 'object' && wdOpt.enabled === true)) {
-        const started = await startWatchdog(projectId, wdOpt === true ? { enabled: true } : wdOpt);
-        return { ...status, watchdog: started.watchdog };
-      }
-      if (wdOpt !== undefined) {
-        await stopWatchdog(projectId, { reason: 'disabled_on_start' }).catch((fault) => reportFault('lab-service.autoStart:stopWatchdog', fault));
-      }
+  // Serialize per-project autoStart / autoResume / autoStop across the full
+  // Watchdog drain + rawAutoStop + Watchdog shutdown window so a concurrent
+  // resume/start cannot advance Gen-1 -> Gen-2 mid-drain and be killed by an
+  // in-flight stop.
+  const autoLifecycleLocks = new Map(); // projectId -> Promise
+  const inFlightAutoStops = new Map(); // projectId -> { promise, cancelRunning }
+
+  async function withAutoLifecycleLock(projectId, fn) {
+    const prior = autoLifecycleLocks.get(projectId) ?? Promise.resolve();
+    const task = prior.catch(() => {}).then(fn);
+    autoLifecycleLocks.set(projectId, task);
+    try {
+      return await task;
+    } finally {
+      if (autoLifecycleLocks.get(projectId) === task) autoLifecycleLocks.delete(projectId);
     }
-    return status;
+  }
+
+  async function autoStart(projectId, options = {}) {
+    return withAutoLifecycleLock(projectId, async () => {
+      const status = await rawAutoStart(projectId, options);
+      if (options?.strategy === 'autonomous') {
+        const wdOpt = options?.watchdog;
+        if (wdOpt === true || (wdOpt && typeof wdOpt === 'object' && wdOpt.enabled === true)) {
+          const started = await startWatchdog(projectId, wdOpt === true ? { enabled: true } : wdOpt);
+          return { ...status, watchdog: started.watchdog };
+        }
+        if (wdOpt !== undefined) {
+          await stopWatchdog(projectId, { reason: 'disabled_on_start' }).catch((fault) => reportFault('lab-service.autoStart:stopWatchdog', fault));
+        }
+      }
+      return status;
+    });
+  }
+
+  async function autoResume(projectId) {
+    return withAutoLifecycleLock(projectId, async () => rawAutoResume(projectId));
   }
 
   async function autoStop(projectId, options = {}) {
-    const callerSessionId = typeof options?.callerSessionId === 'string' && options.callerSessionId.trim()
-      ? options.callerSessionId.trim()
-      : null;
-    const wdSid = store.getProject(projectId)?.watchdog?.sessionId ?? null;
-    const isSelfWatchdog = Boolean(callerSessionId && wdSid && callerSessionId === wdSid);
-    // Fence & cancel Watchdog BEFORE rawAutoStop so neither periodic ticks nor a
-    // post-auto_stop Watchdog LLM step can fire into a closing/sealed relay.
-    await stopWatchdog(projectId, {
-      reason: 'auto_stopped',
-      cancelAgent: true,
-      callerSessionId,
-      waitIdleMs: isSelfWatchdog ? 0 : 1500,
-    }).catch((fault) => reportFault('lab-service.autoStop:stopWatchdog', fault));
-    const status = await rawAutoStop(projectId, options);
-    return status;
+    const existingStop = inFlightAutoStops.get(projectId);
+    if (existingStop && (options?.cancelRunning === false || existingStop.cancelRunning !== false)) {
+      return existingStop.promise;
+    }
+    const cancelRunning = options?.cancelRunning !== false;
+    const stopPromise = withAutoLifecycleLock(projectId, async () => {
+      const preAuto = auto?.statusOf?.(projectId) ?? store.getProject(projectId)?.autoState ?? null;
+      const expectedGeneration = Number.isFinite(Number(preAuto?.startedAt)) ? Number(preAuto.startedAt) : null;
+      const callerSessionId = typeof options?.callerSessionId === 'string' && options.callerSessionId.trim()
+        ? options.callerSessionId.trim()
+        : null;
+      const wdSid = store.getProject(projectId)?.watchdog?.sessionId ?? null;
+      const isSelfWatchdog = Boolean(callerSessionId && wdSid && callerSessionId === wdSid);
+      // Phase 1: Synchronously install the per-project stopping fence + cancel
+      // live Watchdog agent + bounded idle drain WITHOUT blocking on usage flush
+      // (`readSurface()`), so rawAutoStop is ALWAYS reachable even if accounting hangs.
+      const stopHandle = await beginWatchdogStop(projectId, {
+        reason: 'auto_stopped',
+        cancelAgent: true,
+        callerSessionId,
+        waitIdleMs: isSelfWatchdog ? 0 : 1500,
+      });
+      let skipWatchdogCommit = false;
+      try {
+        // Phase 2: Re-verify target generation before invoking rawAutoStop so
+        // an out-of-band Gen-1 -> Gen-2 resume during drain is never killed.
+        if (expectedGeneration !== null) {
+          const curAuto = auto?.statusOf?.(projectId) ?? store.getProject(projectId)?.autoState ?? null;
+          const curGeneration = Number.isFinite(Number(curAuto?.startedAt)) ? Number(curAuto.startedAt) : null;
+          if (curGeneration !== null && curGeneration !== expectedGeneration) {
+            skipWatchdogCommit = true;
+            return { ...curAuto, cancelled: [], failed: [], staleStopSkipped: true };
+          }
+        }
+        return await rawAutoStop(projectId, options);
+      } finally {
+        // Phase 3: Commit `watchdog.enabled = false`, run bounded best-effort
+        // usage flush, and always release the stopping fence.
+        await finishWatchdogStop(stopHandle, {
+          skipCommit: skipWatchdogCommit,
+          ...(options?.flushTimeoutMs !== undefined ? { flushTimeoutMs: options.flushTimeoutMs } : {}),
+        }).catch((fault) => reportFault('lab-service.autoStop:finishWatchdogStop', fault));
+      }
+    });
+    const entry = { promise: stopPromise, cancelRunning };
+    inFlightAutoStops.set(projectId, entry);
+    try {
+      return await stopPromise;
+    } finally {
+      if (inFlightAutoStops.get(projectId) === entry) inFlightAutoStops.delete(projectId);
+    }
   }
 
   const {

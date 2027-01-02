@@ -1125,6 +1125,8 @@ export function createGpuJobLeaseManager({
   }
 
   function scheduleReleaseRetry(entry) {
+    if (unconfirmedReleases.get(entry.leaseId) !== entry) return;
+    if (entry.timer || entry.inFlight) return;
     const attemptCount = entry.clusterAcked ? (entry.persistAttempts ?? 0) : (entry.attempts ?? 0);
     if (attemptCount >= 6) return;
     const baseMs = Number.isFinite(Number(releaseRetryBaseMs)) && Number(releaseRetryBaseMs) > 0
@@ -1135,60 +1137,81 @@ export function createGpuJobLeaseManager({
     else entry.attempts = attemptCount + 1;
     entry.timer = setTimeout(async () => {
       entry.timer = null;
-      if (!unconfirmedReleases.has(entry.leaseId)) return;
-      if (!entry.clusterAcked) {
-        let confirmed = false;
-        try {
-          const res = await cluster.release(entry.leaseId);
-          confirmed = isClusterReleaseConfirmed(res, cluster);
-        } catch (fault) {
-          reportFault('gpu-job.release-retry', fault, { leaseId: entry.leaseId, attempt: entry.attempts });
+      if (unconfirmedReleases.get(entry.leaseId) !== entry) return;
+      entry.inFlight = true;
+      let shouldRetry = false;
+      try {
+        if (!entry.clusterAcked) {
+          let confirmed = false;
+          try {
+            const res = await cluster.release(entry.leaseId);
+            confirmed = isClusterReleaseConfirmed(res, cluster);
+          } catch (fault) {
+            reportFault('gpu-job.release-retry', fault, { leaseId: entry.leaseId, attempt: entry.attempts });
+          }
+          if (unconfirmedReleases.get(entry.leaseId) !== entry) {
+            if (confirmed) {
+              try { entry.hold?.release?.(); } catch (fault) { reportFault('gpu-job.unpin-cluster', fault); }
+              entry.hold = null;
+              releaseDevicePolicyLedger(entry.jobId);
+              releaseBusyDevices(entry.allocated, entry.jobId, { notify: false });
+            }
+            return;
+          }
+          if (!confirmed) {
+            shouldRetry = true;
+            return;
+          }
+          entry.clusterAcked = true;
+          entry.persistAttempts = 0;
+          try { entry.hold?.release?.(); } catch (fault) { reportFault('gpu-job.unpin-cluster', fault); }
+          entry.hold = null;
         }
-        if (!confirmed) {
-          scheduleReleaseRetry(entry);
-          return;
+        if (entry.gpuNodeId && typeof onUnconfirmedReleaseSettled === 'function') {
+          let persistOk = false;
+          try {
+            const settledRes = await onUnconfirmedReleaseSettled({
+              projectId: entry.projectId,
+              gpuNodeId: entry.gpuNodeId,
+              leaseId: entry.leaseId,
+            });
+            persistOk = settledRes === undefined || settledRes?.ok === true;
+            if (!persistOk) {
+              reportFault(
+                'gpu-job.release-retry-persist',
+                settledRes?.error ?? new Error(`clearGpuJobReleaseHold returned ok=false for ${entry.gpuNodeId}`),
+                { leaseId: entry.leaseId, gpuNodeId: entry.gpuNodeId, attempt: entry.persistAttempts },
+              );
+            }
+          } catch (fault) {
+            reportFault('gpu-job.release-retry-persist', fault, {
+              leaseId: entry.leaseId,
+              gpuNodeId: entry.gpuNodeId,
+              attempt: entry.persistAttempts,
+            });
+          }
+          if (unconfirmedReleases.get(entry.leaseId) !== entry) return;
+          if (!persistOk) {
+            // Retain the entry in `unconfirmedReleases` (with `clusterAcked=true`)
+            // and keep local busy/ledger state held so durable cleanup is retried
+            // independently without repeating `cluster.release` and without
+            // prematurely exposing unpersisted slots.
+            shouldRetry = true;
+            return;
+          }
         }
-        entry.clusterAcked = true;
-        entry.persistAttempts = 0;
-        try { entry.hold?.release?.(); } catch (fault) { reportFault('gpu-job.unpin-cluster', fault); }
-        entry.hold = null;
+        if (unconfirmedReleases.get(entry.leaseId) !== entry) return;
         releaseDevicePolicyLedger(entry.jobId);
         releaseBusyDevices(entry.allocated, entry.jobId, { notify: false });
-      }
-      if (entry.gpuNodeId && typeof onUnconfirmedReleaseSettled === 'function') {
-        let persistOk = false;
-        try {
-          const settledRes = await onUnconfirmedReleaseSettled({
-            projectId: entry.projectId,
-            gpuNodeId: entry.gpuNodeId,
-            leaseId: entry.leaseId,
-          });
-          persistOk = settledRes === undefined || settledRes?.ok === true;
-          if (!persistOk) {
-            reportFault(
-              'gpu-job.release-retry-persist',
-              settledRes?.error ?? new Error(`clearGpuJobReleaseHold returned ok=false for ${entry.gpuNodeId}`),
-              { leaseId: entry.leaseId, gpuNodeId: entry.gpuNodeId, attempt: entry.persistAttempts },
-            );
-          }
-        } catch (fault) {
-          reportFault('gpu-job.release-retry-persist', fault, {
-            leaseId: entry.leaseId,
-            gpuNodeId: entry.gpuNodeId,
-            attempt: entry.persistAttempts,
-          });
-        }
-        if (!persistOk) {
-          // Retain the entry in `unconfirmedReleases` (with `clusterAcked=true`)
-          // so durable cleanup is retried independently without repeating
-          // `cluster.release` and without prematurely exposing unpersisted slots.
+        unconfirmedReleases.delete(entry.leaseId);
+        // Wake queued waiters ONLY AFTER durable gpu_job hold has been cleared!
+        drainWaiters();
+      } finally {
+        entry.inFlight = false;
+        if (shouldRetry && unconfirmedReleases.get(entry.leaseId) === entry) {
           scheduleReleaseRetry(entry);
-          return;
         }
       }
-      unconfirmedReleases.delete(entry.leaseId);
-      // Wake queued waiters ONLY AFTER durable gpu_job hold has been cleared!
-      drainWaiters();
     }, delayMs);
     entry.timer.unref?.();
   }
@@ -1257,6 +1280,8 @@ export function createGpuJobLeaseManager({
       ownedBusyIds.push(id);
     }
     if (scheduleRetry) {
+      const prior = unconfirmedReleases.get(clusterLease.leaseId);
+      if (prior?.timer) clearTimeout(prior.timer);
       const entry = {
         leaseId: clusterLease.leaseId,
         jobId: jobMeta?.jobId ?? null,
@@ -1267,6 +1292,7 @@ export function createGpuJobLeaseManager({
         allocated: ownedBusyIds,
         hold: clusterLeaseHold,
         timer: null,
+        inFlight: false,
         attempts: 0,
       };
       unconfirmedReleases.set(clusterLease.leaseId, entry);

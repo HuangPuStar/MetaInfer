@@ -885,33 +885,67 @@ function leadDecisionMap(output, pendingCandidates) {
   return map;
 }
 
-const DECLINED_PROPOSAL_TITLE_RE = /^(?:[（(\[【]\s*(?:不选|放弃|跳过|不采用|不执行|do\s*not\s*(?:run|select)|skip|declined?|not\s*selected)\s*[）)\]】])/i;
-const STRONG_PLACEHOLDER_TOKEN_RE = /^(?:[（(\[【\s]*)(?:placeholder(?:\s+(?:proposal|node|item|task|entry|slot))?|dummy(?:\s+(?:proposal|node|item|task|entry|slot))?|todo|tbd|not\s+applicable|n\/?a|占位符?|待补充|略)(?:[\s#:：_-]*(?:\(\s*\d+\s*\)|\[\s*\d+\s*\]|\d+))?(?:[）)\]】\s.!。]*)$/i;
-const AMBIGUOUS_PLACEHOLDER_TOKEN_RE = /^(?:[（(\[【\s]*)(?:none|null|no-?op|empty|unused|skip(?:ped)?|declined?|not\s*selected|omitted|do\s*not\s*(?:run|select)|空|无|不选|跳过|放弃)(?:[\s#:：_-]*(?:\(\s*\d+\s*\)|\[\s*\d+\s*\]|\d+))?(?:[）)\]】\s.!。]*)$/i;
+const DECLINED_PROPOSAL_TITLE_RE = /^(?:[（(\[【]\s*(?:不选|放弃|跳过|不采用|不执行|do\s*not\s*(?:run|select|execute)|skip|declined?|not\s*selected)\s*[）)\]】])/i;
+
+// Ordered phrase/word scanner for compound placeholder detection (English + CJK).
+// Consumes separators, indices, strong placeholder terms, decline/empty terms,
+// and generic slot/container words; any remaining text indicates actionable content.
+const PLACEHOLDER_ATOM_RE = new RegExp(
+  [
+    '(?<sep>[\\s\\-–—_:|/,.;!?()\\[\\]{}（）【】「」"\'`、。，；：]+)',
+    '(?<strongPhrase>(?<![a-z0-9])(?:not\\s+applicable|n\\/a)(?![a-z0-9]))',
+    '(?<declinePhrase>(?<![a-z0-9])(?:do\\s+not\\s+(?:run|select|execute)|not\\s+selected|no\\s+(?:action|proposal|op)|no-op)(?![a-z0-9]))',
+    '(?<strongWord>(?<![a-z0-9])(?:placeholder|dummy|stub|todo|tbd|na)(?![a-z0-9])|占位符|占位|待补充|待定|略)',
+    '(?<declineWord>(?<![a-z0-9])(?:none|null|noop|empty|unused|skip(?:ped)?|declined?|omitted|ignored?)(?![a-z0-9])|请勿(?:执行|运行)|不要(?:执行|运行)|不采用|不执行|不选|跳过|放弃|忽略|空|无)',
+    '(?<container>(?<![a-z0-9])(?:proposal|node|item|task|entry|slot|candidate|option|only|just|please|this|is|a|an|the|for|to)(?![a-z0-9])|提案|节点|任务|条目|槽位|候选|仅|请)',
+    '(?<index>#?\\d+(?![a-z0-9]))',
+  ].join('|'),
+  'giy',
+);
+
+function classifyPlaceholderText(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return 'empty';
+  let pos = 0;
+  let strongCount = 0;
+  let declineCount = 0;
+  while (pos < text.length) {
+    PLACEHOLDER_ATOM_RE.lastIndex = pos;
+    const match = PLACEHOLDER_ATOM_RE.exec(text);
+    if (!match || match.index !== pos || match[0].length === 0) {
+      return 'actionable';
+    }
+    const g = match.groups;
+    if (g.strongPhrase || g.strongWord) strongCount += 1;
+    else if (g.declinePhrase || g.declineWord) declineCount += 1;
+    pos = PLACEHOLDER_ATOM_RE.lastIndex;
+  }
+  if (strongCount > 0) return 'strong';
+  if (declineCount > 0) return 'ambiguous';
+  return 'actionable';
+}
 
 /**
  * Contextual placeholder detector shared by Lead proposal validation and
  * autonomous recovery materialization.
  *
  * - Always rejects explicit bracket-prefixed declined titles (e.g. `（不选）...`)
- *   and proposals whose `prompt` itself is solely a placeholder/empty token
- *   (e.g. `"placeholder"`, `"dummy entry"`, `"not applicable"`, `"placeholder (2)"`).
- * - Requires contextual corroboration for ambiguous short titles (`"No-op"`,
- *   `"Skip"`, `"None"`) so real executable HIP optimization proposals with short
- *   titles or repeated technical phrases (e.g. `"Fuse bias and GELU"`) are NEVER
- *   falsely discarded.
+ *   and proposals whose `prompt` itself consists solely of placeholder/decline
+ *   vocabulary — including compound stubs like `"dummy placeholder"`,
+ *   `"placeholder - do not run"`, `"not applicable"`, or `"placeholder (2)"`.
+ * - Accepts ANY real actionable prompt (even short prompts < 40 chars such as
+ *   `{ title: "Skip", prompt: "Skip redundant HIP sync", rationale: "" }`) so
+ *   concise executable optimization proposals are NEVER falsely discarded.
  */
 export function isPlaceholderProposal(title, prompt, rationale = '') {
   const t = String(title ?? '').trim();
-  const p = String(prompt ?? '').trim();
-  const r = String(rationale ?? '').trim();
   if (DECLINED_PROPOSAL_TITLE_RE.test(t)) return true;
-  if (STRONG_PLACEHOLDER_TOKEN_RE.test(p) || AMBIGUOUS_PLACEHOLDER_TOKEN_RE.test(p)) return true;
-  const titleStrong = STRONG_PLACEHOLDER_TOKEN_RE.test(t);
-  const titleAmbiguous = AMBIGUOUS_PLACEHOLDER_TOKEN_RE.test(t);
-  const rationaleStub = !r || STRONG_PLACEHOLDER_TOKEN_RE.test(r) || AMBIGUOUS_PLACEHOLDER_TOKEN_RE.test(r);
-  if (titleStrong && (!p || rationaleStub || p.length < 40)) return true;
-  if (titleAmbiguous && (!p || (rationaleStub && p.length < 40))) return true;
+  const titleClass = classifyPlaceholderText(title);
+  const promptClass = classifyPlaceholderText(prompt);
+  const rationaleClass = classifyPlaceholderText(rationale);
+  if (promptClass === 'strong' || promptClass === 'ambiguous') return true;
+  if (promptClass === 'empty') return titleClass === 'strong' || titleClass === 'ambiguous';
+  if (titleClass === 'strong' && rationaleClass !== 'actionable') return true;
   return false;
 }
 

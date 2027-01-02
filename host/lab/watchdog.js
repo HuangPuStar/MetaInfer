@@ -48,6 +48,7 @@ export const WATCHDOG_PAUSE_MAX_RETRIES = 2;
 export const WATCHDOG_PAUSE_MAX_POST_DRAIN = 3;
 export const WATCHDOG_PAUSE_SCAN_LIMIT = 4096;
 const WATCHDOG_PAUSE_RETRY_MIN_MS = 60_000;
+export const WATCHDOG_STOP_USAGE_FLUSH_TIMEOUT_MS = 1_500;
 const SUCCESS_TURN_END_KINDS = Object.freeze(new Set(['completed', 'complete', 'done', 'ok']));
 const TERMINAL_PAUSE_REASONS = Object.freeze(new Set([
   'goalReached',
@@ -646,12 +647,16 @@ export function createWatchdogManager({
   reengageIdleMs = undefined,
   urgentCooldownMs = WATCHDOG_URGENT_COOLDOWN_MS,
   tickIntervalMs = 15_000,
+  stopUsageFlushTimeoutMs = WATCHDOG_STOP_USAGE_FLUSH_TIMEOUT_MS,
 }) {
   const effectiveCheckIntervalMs = Number.isFinite(Number(checkIntervalMs))
     ? Math.max(1_000, Math.trunc(Number(checkIntervalMs)))
     : (Number.isFinite(Number(reengageIdleMs))
       ? Math.max(1_000, Math.trunc(Number(reengageIdleMs)))
       : WATCHDOG_CHECK_INTERVAL_MS);
+  const effectiveStopUsageFlushTimeoutMs = Number.isFinite(Number(stopUsageFlushTimeoutMs)) && Number(stopUsageFlushTimeoutMs) > 0
+    ? Math.trunc(Number(stopUsageFlushTimeoutMs))
+    : WATCHDOG_STOP_USAGE_FLUSH_TIMEOUT_MS;
   const checkIntervalMinutes = Math.max(1, Math.round(effectiveCheckIntervalMs / 60_000));
   const sessionLocks = new Map(); // projectId -> Promise
   const lastPromptAt = new Map(); // projectId -> epoch ms
@@ -661,6 +666,8 @@ export function createWatchdogManager({
   const healthyScheduledStreak = new Map(); // projectId -> consecutive healthy scheduled checks
   const notifiedTerminalPause = new Map(); // projectId -> { key, at }
   const lifecycleRev = new Map(); // projectId -> monotonic lifecycle revision
+  const startRev = new Map(); // projectId -> monotonic revision bumped ONLY by startWatchdog
+  const stoppingFence = new Map(); // projectId -> active synchronous stop fence refcount
   const interactiveScanState = new Map(); // projectId -> { sessionId, lastScannedSeq, lastHumanTs, sawUntimedHumanAfterSeq }
   let timer = null;
   let unsubscribeAuto = null;
@@ -672,6 +679,35 @@ export function createWatchdogManager({
     lifecycleRev.set(projectId, next);
     return next;
   };
+  const getStartRev = (projectId) => startRev.get(projectId) ?? 0;
+  const bumpStartRev = (projectId) => {
+    const next = getStartRev(projectId) + 1;
+    startRev.set(projectId, next);
+    return next;
+  };
+  const isStopping = (projectId) => (stoppingFence.get(projectId) ?? 0) > 0;
+  const acquireStoppingFence = (projectId) => {
+    stoppingFence.set(projectId, (stoppingFence.get(projectId) ?? 0) + 1);
+  };
+  const releaseStoppingFence = (projectId) => {
+    const cur = stoppingFence.get(projectId) ?? 0;
+    if (cur <= 1) stoppingFence.delete(projectId);
+    else stoppingFence.set(projectId, cur - 1);
+  };
+
+  function safeCancelAgent(live, cause, faultOp = 'lab/watchdog.cancelAgent') {
+    if (!live || typeof live.cancel !== 'function') return false;
+    try {
+      const res = live.cancel(cause);
+      if (res && typeof res.then === 'function') {
+        res.catch((fault) => reportFault(faultOp, fault));
+      }
+      return true;
+    } catch (fault) {
+      reportFault(faultOp, fault);
+      return false;
+    }
+  }
 
   function failedNodeIdsOf(projectId) {
     return new Set(
@@ -785,14 +821,19 @@ export function createWatchdogManager({
   async function ensureWatchdogSession(projectId, options = {}) {
     const expectedRev = options.expectedRev;
     const forceEnable = options.forceEnable === true;
+    if (disposed || isStopping(projectId)) {
+      const cur = store.getProject(projectId);
+      return { agent: null, sessionId: cur?.watchdog?.sessionId ?? null, reused: true, watchdog: cur?.watchdog ?? null, selection: null, stale: true };
+    }
     return withSessionLock(projectId, async () => {
-      if (expectedRev !== undefined && getLifecycleRev(projectId) !== expectedRev) {
+      const effectiveExpectedRev = expectedRev !== undefined ? expectedRev : getLifecycleRev(projectId);
+      if (disposed || isStopping(projectId) || getLifecycleRev(projectId) !== effectiveExpectedRev) {
         const cur = store.getProject(projectId);
         return { agent: null, sessionId: cur?.watchdog?.sessionId ?? null, reused: true, watchdog: cur?.watchdog ?? null, selection: null, stale: true };
       }
       const project = requireProject(projectId);
       const existing = project.watchdog && typeof project.watchdog === 'object' ? project.watchdog : null;
-      if (!forceEnable && options.watchdog?.enabled === true && existing?.enabled === false) {
+      if (!forceEnable && (options.requireEnabled === true || options.watchdog?.enabled === true) && existing?.enabled === false) {
         return { agent: null, sessionId: existing.sessionId ?? null, reused: true, watchdog: existing, selection: null, stale: true };
       }
       const normalized = normalizeWatchdogOptions(
@@ -800,6 +841,10 @@ export function createWatchdogManager({
         existing,
       );
       const selection = await resolveWatchdogSelection(project, normalized.model);
+      if (disposed || isStopping(projectId) || getLifecycleRev(projectId) !== effectiveExpectedRev) {
+        const cur = store.getProject(projectId);
+        return { agent: null, sessionId: cur?.watchdog?.sessionId ?? null, reused: true, watchdog: cur?.watchdog ?? null, selection: null, stale: true };
+      }
       const agentOptions = toAgentOptions(selection);
       const title = watchdogTitleFor(project);
 
@@ -848,6 +893,11 @@ export function createWatchdogManager({
         }
       }
 
+      if (disposed || isStopping(projectId) || getLifecycleRev(projectId) !== effectiveExpectedRev) {
+        const cur = store.getProject(projectId);
+        return { agent: null, sessionId: cur?.watchdog?.sessionId ?? null, reused: true, watchdog: cur?.watchdog ?? null, selection: null, stale: true };
+      }
+
       if (!agent) {
         if (typeof ctx?.agents?.create !== 'function') {
           throw new LabError('unavailable', 'DSH agents service is unavailable; cannot start external Watchdog conversation', 503);
@@ -868,42 +918,61 @@ export function createWatchdogManager({
         });
         agent = handle?.agent ?? handle;
         reused = false;
+        if (disposed || isStopping(projectId) || getLifecycleRev(projectId) !== effectiveExpectedRev) {
+          safeCancelAgent(agent, { kind: 'hook', reason: 'watchdog_stopped:stale_create' }, 'lab/watchdog.cancelOrphan');
+          const cur = store.getProject(projectId);
+          return { agent: null, sessionId: cur?.watchdog?.sessionId ?? null, reused: false, watchdog: cur?.watchdog ?? null, selection: null, stale: true };
+        }
         renameWatchdogSession(agent, project);
       }
 
       await attachToWorkspace(project, sessionId);
 
-      const now = Date.now();
       const autoStatus = auto?.statusOf?.(projectId) ?? null;
-      const nextWatchdog = {
-        sessionId,
-        title,
-        enabled: normalized.enabled,
-        model: normalized.model,
-        resolvedModel: modelSummaryOf(selection),
-        wrapUpMinutes: normalized.wrapUpMinutes,
-        wrapUpNotifiedWindow: existing?.wrapUpNotifiedWindow ?? null,
-        finalWrapUpNotifiedWindow: existing?.finalWrapUpNotifiedWindow ?? null,
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-        lastStartedAt: normalized.enabled ? now : (existing?.lastStartedAt ?? null),
-        lastAutoGeneration: autoStatus?.startedAt ?? existing?.lastAutoGeneration ?? null,
-      };
-      let committedWatchdog = nextWatchdog;
+      const explicitModelProvided = options.watchdog?.model !== undefined;
+      const explicitWrapUpProvided = options.watchdog?.wrapUpMinutes !== undefined;
+      const existingModelKey = JSON.stringify(existing?.model ?? null);
+      let committedWatchdog = null;
       let stale = false;
       await store.withProjectLock(projectId, async () => {
         const locked = store.getProject(projectId);
-        const revChanged = expectedRev !== undefined && getLifecycleRev(projectId) !== expectedRev;
-        const stoppedDuringAwait = !forceEnable && normalized.enabled === true && locked?.watchdog?.enabled === false;
-        if (disposed || revChanged || stoppedDuringAwait || !locked) {
+        const revChanged = getLifecycleRev(projectId) !== effectiveExpectedRev;
+        const stoppedDuringAwait = !forceEnable && (options.requireEnabled === true || normalized.enabled === true) && locked?.watchdog?.enabled === false;
+        if (disposed || isStopping(projectId) || revChanged || stoppedDuringAwait || !locked) {
           stale = true;
           committedWatchdog = locked?.watchdog ?? null;
           return;
         }
+        const current = locked.watchdog && typeof locked.watchdog === 'object' ? locked.watchdog : null;
+        const commitNow = Date.now();
+        const concurrentModelUpdate = !explicitModelProvided
+          && current !== null
+          && JSON.stringify(current.model ?? null) !== existingModelKey;
+        const nextWatchdog = {
+          ...(current ?? {}),
+          sessionId,
+          title,
+          enabled: forceEnable ? normalized.enabled : (current?.enabled ?? normalized.enabled),
+          model: concurrentModelUpdate ? current.model : normalized.model,
+          resolvedModel: concurrentModelUpdate ? (current.resolvedModel ?? modelSummaryOf(selection)) : modelSummaryOf(selection),
+          wrapUpMinutes: explicitWrapUpProvided ? normalized.wrapUpMinutes : (current?.wrapUpMinutes ?? normalized.wrapUpMinutes),
+          wrapUpNotifiedWindow: current?.wrapUpNotifiedWindow ?? null,
+          finalWrapUpNotifiedWindow: current?.finalWrapUpNotifiedWindow ?? null,
+          createdAt: current?.createdAt ?? existing?.createdAt ?? commitNow,
+          updatedAt: commitNow,
+          lastStartedAt: (forceEnable && normalized.enabled)
+            ? commitNow
+            : (current?.lastStartedAt ?? (normalized.enabled ? commitNow : null)),
+          lastAutoGeneration: autoStatus?.startedAt ?? current?.lastAutoGeneration ?? existing?.lastAutoGeneration ?? null,
+        };
         await commitProjectFields(projectId, { watchdog: nextWatchdog });
+        committedWatchdog = nextWatchdog;
       });
+      if (stale && !reused && agent) {
+        safeCancelAgent(agent, { kind: 'hook', reason: 'watchdog_stopped:stale_create' }, 'lab/watchdog.cancelOrphan');
+      }
 
-      return { agent, sessionId, reused, watchdog: committedWatchdog, selection, stale };
+      return { agent: stale ? null : agent, sessionId, reused, watchdog: committedWatchdog, selection, stale };
     });
   }
 
@@ -1049,17 +1118,17 @@ export function createWatchdogManager({
    * the Watchdog to finish its turn and let the Host supervisor wake it on
    * real problems or the next scheduled 10-minute check.
    */
-  async function flushWatchdogUsage(projectId) {
-    if (typeof recordSessionUsage !== 'function') return;
+  async function flushWatchdogUsage(projectId, { timeoutMs = 0 } = {}) {
+    if (typeof recordSessionUsage !== 'function') return { ok: true, timedOut: false };
     const project = store.getProject(projectId);
     const wd = project?.watchdog;
     const sid = typeof wd?.sessionId === 'string' && wd.sessionId.trim() ? wd.sessionId.trim() : null;
-    if (!sid) return;
+    if (!sid) return { ok: true, timedOut: false };
     const liveAgent = typeof ctx?.agents?.get === 'function'
       ? (ctx.agents.get(sid)?.agent ?? ctx.agents.get(sid) ?? null)
       : null;
     const model = wd.resolvedModel ?? wd.model ?? resolveModelSelection(ctx, project, null, 'worker');
-    await recordSessionUsage({
+    const work = Promise.resolve().then(() => recordSessionUsage({
       projectId,
       role: 'watchdog',
       sessionId: sid,
@@ -1067,7 +1136,34 @@ export function createWatchdogManager({
       model,
       startedAt: wd.createdAt ?? project.createdAt ?? Date.now(),
       status: 'completed',
-    });
+    }));
+    const limitMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Math.trunc(Number(timeoutMs)) : 0;
+    if (limitMs <= 0) {
+      await work;
+      return { ok: true, timedOut: false };
+    }
+    let timerId = null;
+    let timedOut = false;
+    try {
+      await Promise.race([
+        work,
+        new Promise((resolve) => {
+          timerId = setTimeout(() => {
+            timedOut = true;
+            resolve();
+          }, limitMs);
+          timerId.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timerId) clearTimeout(timerId);
+    }
+    if (timedOut) {
+      work.catch((fault) => reportFault('lab/watchdog.flushUsageLate', fault));
+      reportFault('lab/watchdog.flushUsageTimeout', new Error(`flushWatchdogUsage timed out after ${limitMs}ms for project ${projectId}`));
+      return { ok: false, timedOut: true };
+    }
+    return { ok: true, timedOut: false };
   }
 
   async function watchdogWait(projectId, input = {}) {
@@ -1190,17 +1286,23 @@ export function createWatchdogManager({
     ].join('\n');
   }
 
-  function enqueueWatchdogMessage(agent, projectId, text, { forceFollowup = false, now = Date.now() } = {}) {
-    if (!agent || typeof agent.followup !== 'function') {
-      return { sent: false, rpcId: null, beforeSeq: 0, postSeq: 0, beforeLastEventTime: 0, sentAt: now };
-    }
-    if (!forceFollowup && (isAgentRunning(agent) || hasPendingInbox(agent))) {
-      return { sent: false, rpcId: null, beforeSeq: 0, postSeq: 0, beforeLastEventTime: 0, sentAt: now };
-    }
+  async function enqueueWatchdogMessage(agent, projectId, text, { forceFollowup = false, now = Date.now() } = {}) {
+    const empty = { sent: false, rpcId: null, beforeSeq: 0, postSeq: 0, beforeLastEventTime: 0, sentAt: now };
+    if (disposed || isStopping(projectId)) return empty;
+    if (!agent || typeof agent.followup !== 'function') return empty;
+    if (!forceFollowup && (isAgentRunning(agent) || hasPendingInbox(agent))) return empty;
     const beforeSeq = Number(agent?.session?.seq ?? 0);
     const beforeLastEventTime = lastSessionActivityAt(agent);
     const msg = makeDshUserMessage(text);
-    agent.followup(msg);
+    try {
+      const res = agent.followup(msg);
+      if (res && typeof res.then === 'function') {
+        await res;
+      }
+    } catch (fault) {
+      reportFault('lab/watchdog.followup', fault);
+      return empty;
+    }
     const postSeq = Number(agent?.session?.seq ?? beforeSeq);
     lastPromptAt.set(projectId, now);
     const scanCur = interactiveScanState.get(projectId);
@@ -1231,13 +1333,26 @@ export function createWatchdogManager({
   }
 
   async function startWatchdog(projectId, options = {}) {
-    const startRev = bumpLifecycleRev(projectId);
+    if (disposed || isStopping(projectId)) {
+      const cur = store.getProject(projectId);
+      return {
+        ok: true,
+        projectId,
+        sessionId: cur?.watchdog?.sessionId ?? null,
+        reused: false,
+        dispatched: false,
+        aborted: true,
+        watchdog: cur?.watchdog ?? null,
+      };
+    }
+    const currentStartRev = bumpStartRev(projectId);
+    const startLifecycleRev = bumpLifecycleRev(projectId);
     const { agent, sessionId, reused, watchdog, stale } = await ensureWatchdogSession(projectId, {
       watchdog: { ...(options && typeof options === 'object' ? options : {}), enabled: true },
-      expectedRev: startRev,
+      expectedRev: startLifecycleRev,
       forceEnable: true,
     });
-    if (stale || getLifecycleRev(projectId) !== startRev) {
+    if (disposed || isStopping(projectId) || stale || getLifecycleRev(projectId) !== startLifecycleRev || getStartRev(projectId) !== currentStartRev) {
       return {
         ok: true,
         projectId,
@@ -1252,7 +1367,7 @@ export function createWatchdogManager({
     const project = requireProject(projectId);
     const view = buildWatchdogStateView(projectId);
     const prompt = buildMissionPrompt(project, view, { reason: 'started', reused });
-    const dispatched = enqueueWatchdogMessage(agent, projectId, prompt, { forceFollowup: true }).sent;
+    const dispatched = (await enqueueWatchdogMessage(agent, projectId, prompt, { forceFollowup: true })).sent;
     return {
       ok: true,
       projectId,
@@ -1267,18 +1382,10 @@ export function createWatchdogManager({
     if (!sessionId || typeof ctx?.agents?.get !== 'function') return false;
     const live = ctx.agents.get(sessionId)?.agent ?? ctx.agents.get(sessionId) ?? null;
     if (!live) return false;
-    let cancelled = false;
-    if (typeof live.cancel === 'function') {
-      try {
-        const cause = reason === 'disposed'
-          ? { kind: 'disposed' }
-          : { kind: 'hook', reason: `watchdog_stopped:${String(reason || 'stopped')}` };
-        live.cancel(cause);
-        cancelled = true;
-      } catch (fault) {
-        reportFault('lab/watchdog.cancelAgent', fault);
-      }
-    }
+    const cause = reason === 'disposed'
+      ? { kind: 'disposed' }
+      : { kind: 'hook', reason: `watchdog_stopped:${String(reason || 'stopped')}` };
+    const cancelled = safeCancelAgent(live, cause, 'lab/watchdog.cancelAgent');
     const isSelf = Boolean(
       callerSessionId
       && (live.id === callerSessionId || live.session?.id === callerSessionId || sessionId === callerSessionId),
@@ -1300,6 +1407,125 @@ export function createWatchdogManager({
     return cancelled;
   }
 
+  function clearProjectWatchdogTracking(projectId) {
+    lastUrgentKey.delete(projectId);
+    notifiedIssueKeys.delete(projectId);
+    baselineFailureIds.delete(projectId);
+    healthyScheduledStreak.delete(projectId);
+    notifiedTerminalPause.delete(projectId);
+    interactiveScanState.delete(projectId);
+  }
+
+  /**
+   * Phase 1 of an unconditional Watchdog shutdown (used by `lab-service.autoStop`
+   * and unconditional `stopWatchdog`).
+   *
+   * Synchronously installs the per-project stopping fence, bumps `lifecycleRev`
+   * (blocking in-flight first-time session creation even when `project.watchdog`
+   * is still `null`), cancels any live Watchdog agent, and awaits bounded
+   * `whenIdle()` drain WITHOUT blocking on usage flush (`readSurface()`).
+   * Callers MUST pair every `beginWatchdogStop` with `finishWatchdogStop` in a
+   * `finally` block so the stopping fence is always released.
+   */
+  async function beginWatchdogStop(
+    projectId,
+    {
+      reason = 'stopped',
+      cancelAgent = true,
+      callerSessionId = null,
+      waitIdleMs = 0,
+    } = {},
+  ) {
+    acquireStoppingFence(projectId);
+    bumpLifecycleRev(projectId);
+    const capturedStartRev = getStartRev(projectId);
+    const preProject = store.getProject(projectId);
+    const sid = preProject?.watchdog?.sessionId ?? null;
+    const handle = {
+      projectId,
+      reason,
+      capturedStartRev,
+      sessionId: sid,
+      released: false,
+    };
+    try {
+      if (cancelAgent && sid) {
+        await cancelLiveWatchdogAgent(sid, { reason, callerSessionId, waitIdleMs });
+      }
+      return handle;
+    } catch (fault) {
+      handle.released = true;
+      releaseStoppingFence(projectId);
+      throw fault;
+    }
+  }
+
+  /**
+   * Phase 2 of an unconditional Watchdog shutdown: commits `watchdog.enabled = false`
+   * (immune to same-generation `auto/resumed` and `dispose()`), performs bounded
+   * best-effort usage flush, clears tracking maps, and always releases the fence.
+   */
+  async function finishWatchdogStop(
+    handle,
+    {
+      flushTimeoutMs = effectiveStopUsageFlushTimeoutMs,
+      skipCommit = false,
+    } = {},
+  ) {
+    const projectId = handle?.projectId;
+    if (!projectId) return { ok: true, projectId: null, watchdog: null };
+    try {
+      if (skipCommit) {
+        return {
+          ok: true,
+          projectId,
+          aborted: true,
+          watchdog: store.getProject(projectId)?.watchdog ?? null,
+        };
+      }
+      let aborted = false;
+      let finalWatchdog = null;
+      await store.withProjectLock(projectId, async () => {
+        const lockedProject = store.getProject(projectId);
+        if (!lockedProject?.watchdog) {
+          finalWatchdog = null;
+          return;
+        }
+        // Only a newer explicit `startWatchdog` may supersede an unconditional
+        // stop; same-gen `auto/resumed` or `dispose()` must NEVER abort it.
+        if (!disposed && getStartRev(projectId) !== handle.capturedStartRev) {
+          aborted = true;
+          finalWatchdog = lockedProject.watchdog;
+          return;
+        }
+        const stopNow = Date.now();
+        const nextWatchdog = {
+          ...lockedProject.watchdog,
+          enabled: false,
+          updatedAt: stopNow,
+          lastStoppedAt: stopNow,
+          lastStopReason: handle.reason,
+        };
+        await commitProjectFields(projectId, { watchdog: nextWatchdog });
+        finalWatchdog = nextWatchdog;
+      });
+      if (aborted) {
+        return { ok: true, projectId, aborted: true, watchdog: finalWatchdog };
+      }
+      clearProjectWatchdogTracking(projectId);
+      if (finalWatchdog?.sessionId) {
+        await flushWatchdogUsage(projectId, { timeoutMs: flushTimeoutMs })
+          .catch((fault) => reportFault('lab/watchdog.stopUsage', fault));
+      }
+      return { ok: true, projectId, watchdog: finalWatchdog };
+    } finally {
+      if (!handle.released) {
+        handle.released = true;
+        releaseStoppingFence(projectId);
+      }
+    }
+  }
+
   async function stopWatchdog(
     projectId,
     {
@@ -1311,22 +1537,31 @@ export function createWatchdogManager({
       cancelAgent = undefined,
       callerSessionId = null,
       waitIdleMs = 0,
+      flushTimeoutMs = effectiveStopUsageFlushTimeoutMs,
     } = {},
   ) {
-    const preProject = store.getProject(projectId);
-    if (!preProject?.watchdog) return { ok: true, projectId, watchdog: null };
     const isGuarded = Boolean(expectedPause || expectedInactive || expectedGeneration !== null);
     const shouldCancelAgent = cancelAgent !== undefined ? Boolean(cancelAgent) : reason !== 'paused_concluded';
-    // Unconditional stops (e.g. explicit human stopWatchdog / autoStop) immediately
-    // bump lifecycleRev AND cancel any active Watchdog turn/inbox before awaiting
-    // usage flush so no extra LLM step can fire into a closing/sealed relay.
-    const capturedRev = isGuarded
-      ? (expectedRev ?? getLifecycleRev(projectId))
-      : bumpLifecycleRev(projectId);
-    if (!isGuarded && shouldCancelAgent && preProject.watchdog.sessionId) {
-      await cancelLiveWatchdogAgent(preProject.watchdog.sessionId, { reason, callerSessionId, waitIdleMs });
+    // Unconditional stops (explicit operator stopWatchdog / autoStop) ALWAYS
+    // arm the synchronous stopping fence + bump lifecycleRev even when
+    // `preProject.watchdog` is null (preventing first-time session creation races),
+    // cancel any active turn/inbox, commit `enabled: false`, and run bounded
+    // best-effort usage flush.
+    if (!isGuarded) {
+      const handle = await beginWatchdogStop(projectId, {
+        reason,
+        cancelAgent: shouldCancelAgent,
+        callerSessionId,
+        waitIdleMs,
+      });
+      return finishWatchdogStop(handle, { flushTimeoutMs });
     }
-    await flushWatchdogUsage(projectId).catch((fault) => reportFault('lab/watchdog.stopUsage', fault));
+
+    const preProject = store.getProject(projectId);
+    if (!preProject?.watchdog) return { ok: true, projectId, watchdog: null };
+    const capturedRev = expectedRev ?? getLifecycleRev(projectId);
+    await flushWatchdogUsage(projectId, { timeoutMs: flushTimeoutMs })
+      .catch((fault) => reportFault('lab/watchdog.stopUsage', fault));
     let aborted = false;
     let finalWatchdog = null;
     await store.withProjectLock(projectId, async () => {
@@ -1378,7 +1613,7 @@ export function createWatchdogManager({
           return;
         }
       }
-      if (isGuarded) bumpLifecycleRev(projectId);
+      bumpLifecycleRev(projectId);
       const stopNow = Date.now();
       const nextWatchdog = {
         ...lockedProject.watchdog,
@@ -1395,15 +1630,15 @@ export function createWatchdogManager({
     }
     // For guarded stops (e.g. auto/stopped event), cancel the live Watchdog agent
     // ONLY AFTER lock verification succeeds so stale Gen-1 events never abort Gen-2.
-    if (isGuarded && shouldCancelAgent && finalWatchdog?.sessionId) {
-      await cancelLiveWatchdogAgent(finalWatchdog.sessionId, { reason, callerSessionId, waitIdleMs });
+    if (shouldCancelAgent && finalWatchdog?.sessionId) {
+      acquireStoppingFence(projectId);
+      try {
+        await cancelLiveWatchdogAgent(finalWatchdog.sessionId, { reason, callerSessionId, waitIdleMs });
+      } finally {
+        releaseStoppingFence(projectId);
+      }
     }
-    lastUrgentKey.delete(projectId);
-    notifiedIssueKeys.delete(projectId);
-    baselineFailureIds.delete(projectId);
-    healthyScheduledStreak.delete(projectId);
-    notifiedTerminalPause.delete(projectId);
-    interactiveScanState.delete(projectId);
+    clearProjectWatchdogTracking(projectId);
     return { ok: true, projectId, watchdog: finalWatchdog };
   }
 
@@ -1423,16 +1658,27 @@ export function createWatchdogManager({
         : null;
       if (live) liveApplied = applyLiveModel(live, selection);
     }
-    const nextWatchdog = {
-      ...(existing ?? { sessionId: null, title: watchdogTitleFor(project), createdAt: Date.now() }),
-      model: normalized.model,
-      resolvedModel: modelSummaryOf(selection),
-      updatedAt: Date.now(),
-    };
+    let committedWatchdog = null;
     await store.withProjectLock(projectId, async () => {
+      const locked = requireProject(projectId);
+      const current = locked.watchdog && typeof locked.watchdog === 'object' ? locked.watchdog : null;
+      const commitNow = Date.now();
+      const nextWatchdog = {
+        ...(current ?? { sessionId: null, title: watchdogTitleFor(locked), enabled: false, createdAt: commitNow }),
+        model: normalized.model,
+        resolvedModel: modelSummaryOf(selection),
+        updatedAt: commitNow,
+      };
       await commitProjectFields(projectId, { watchdog: nextWatchdog });
+      committedWatchdog = nextWatchdog;
     });
-    return { ok: true, projectId, liveApplied, watchdog: nextWatchdog, selection };
+    if (!liveApplied && committedWatchdog?.sessionId && committedWatchdog.sessionId !== existing?.sessionId) {
+      const live = typeof ctx?.agents?.get === 'function'
+        ? (ctx.agents.get(committedWatchdog.sessionId)?.agent ?? ctx.agents.get(committedWatchdog.sessionId) ?? null)
+        : null;
+      if (live) liveApplied = applyLiveModel(live, selection);
+    }
+    return { ok: true, projectId, liveApplied, watchdog: committedWatchdog, selection };
   }
 
   function getWatchdog(projectId) {
@@ -1462,14 +1708,14 @@ export function createWatchdogManager({
     const empty = { sent: false, rpcId: null, beforeSeq: 0, postSeq: 0, beforeLastEventTime: 0, sentAt: now };
     const project = store.getProject(projectId);
     const wd = project?.watchdog;
-    if (disposed || !project || !wd?.enabled || !wd.sessionId) return empty;
+    if (disposed || isStopping(projectId) || !project || !wd?.enabled || !wd.sessionId) return empty;
     if (urgentKey) {
       const prev = lastUrgentKey.get(projectId);
       if (prev && prev.key === urgentKey && now - prev.at < urgentCooldownMs) return empty;
     }
     const nudgeRev = getLifecycleRev(projectId);
-    const ensured = await ensureWatchdogSession(projectId, { watchdog: wd, expectedRev: nudgeRev, forceEnable: false });
-    if (disposed || ensured.stale || !ensured.agent || getLifecycleRev(projectId) !== nudgeRev) return empty;
+    const ensured = await ensureWatchdogSession(projectId, { expectedRev: nudgeRev, forceEnable: false, requireEnabled: true });
+    if (disposed || isStopping(projectId) || ensured.stale || !ensured.agent || getLifecycleRev(projectId) !== nudgeRev) return empty;
     const freshProject = store.getProject(projectId);
     if (!freshProject?.watchdog?.enabled) return empty;
     const { agent } = ensured;
@@ -1477,7 +1723,7 @@ export function createWatchdogManager({
     const view = buildWatchdogStateView(projectId, now);
     if (view.shouldStopWatching) return empty;
     const prompt = buildMissionPrompt(freshProject, view, { reason, detail, reused: true });
-    const res = enqueueWatchdogMessage(agent, projectId, prompt, { forceFollowup: false, now });
+    const res = await enqueueWatchdogMessage(agent, projectId, prompt, { forceFollowup: false, now });
     if (res.sent && urgentKey) lastUrgentKey.set(projectId, { key: urgentKey, at: now });
     return res;
   }
@@ -1487,11 +1733,11 @@ export function createWatchdogManager({
    * interval between scheduled 10-minute checks (0 LLM tokens). Each distinct
    * problem fingerprint notifies Watchdog once instead of spamming.
    */
-  function detectUrgentIssue(projectId, view, now) {
+  function detectUrgentIssue(projectId, view, now, { ignorePaused = false } = {}) {
     if (!baselineFailureIds.has(projectId)) {
       baselineFailureIds.set(projectId, failedNodeIdsOf(projectId));
     }
-    if (view.autoStatus.status === 'paused') {
+    if (!ignorePaused && view.autoStatus.status === 'paused') {
       const pauseReason = view.autoStatus.pauseReason || 'paused';
       const project = store.getProject(projectId);
       const autoStatus = auto?.statusOf?.(projectId);
@@ -1606,7 +1852,7 @@ export function createWatchdogManager({
   }
 
   async function handleAutoEvent(evt) {
-    if (disposed || !evt?.projectId) return;
+    if (disposed || !evt?.projectId || isStopping(evt.projectId)) return;
     const project = store.getProject(evt.projectId);
     const wd = project?.watchdog;
     if (!wd?.enabled) return;
@@ -1689,6 +1935,7 @@ export function createWatchdogManager({
   async function tick(now = Date.now()) {
     if (disposed) return;
     for (const project of store.listProjects()) {
+      if (disposed || isStopping(project.id)) continue;
       const wd = project?.watchdog;
       if (!wd?.enabled || !wd.sessionId) continue;
       const autoStatus = auto?.statusOf?.(project.id);
@@ -1713,7 +1960,7 @@ export function createWatchdogManager({
         if (nudgeRes.sent) {
           await store.withProjectLock(project.id, async () => {
             const locked = store.getProject(project.id);
-            if (!locked?.watchdog?.enabled || getLifecycleRev(project.id) !== tickRev) return;
+            if (disposed || isStopping(project.id) || !locked?.watchdog?.enabled || getLifecycleRev(project.id) !== tickRev) return;
             await commitProjectFields(project.id, {
               watchdog: { ...locked.watchdog, wrapUpNotifiedWindow: windowId, updatedAt: now },
             });
@@ -1739,7 +1986,7 @@ export function createWatchdogManager({
         if (nudgeRes.sent) {
           await store.withProjectLock(project.id, async () => {
             const locked = store.getProject(project.id);
-            if (!locked?.watchdog?.enabled || getLifecycleRev(project.id) !== tickRev) return;
+            if (disposed || isStopping(project.id) || !locked?.watchdog?.enabled || getLifecycleRev(project.id) !== tickRev) return;
             await commitProjectFields(project.id, {
               watchdog: { ...locked.watchdog, finalWrapUpNotifiedWindow: windowId, updatedAt: now },
             });
@@ -1753,6 +2000,7 @@ export function createWatchdogManager({
       const liveAgent = typeof ctx?.agents?.get === 'function'
         ? (ctx.agents.get(wd.sessionId)?.agent ?? ctx.agents.get(wd.sessionId) ?? null)
         : null;
+      let suppressPeriodicPaused = false;
 
       if (autoStatus.status === 'running') {
         notifiedTerminalPause.delete(project.id);
@@ -1818,48 +2066,52 @@ export function createWatchdogManager({
                       nodeDigestAtNudge: nodeSettlementDigest(postNodes),
                     });
                   }
-                } else if (!prevPause.postDrainExhausted) {
+                  continue;
+                }
+                if (!prevPause.postDrainExhausted) {
                   prevPause.postDrainExhausted = true;
                   reportFault(
                     'lab/watchdog.pausePostDrainExhausted',
                     new Error(`Watchdog post-drain re-check limit (${WATCHDOG_PAUSE_MAX_POST_DRAIN}) reached for ${pausedKey} with unverified settled work; keeping watchdog enabled`),
                   );
                 }
+                suppressPeriodicPaused = true;
+              } else {
+                // Watchdog cleanly completed its settled pause-inspection turn without calling
+                // auto_resume and zero running/planned/pending/unsettled work or new settlements
+                // remain. Re-verify inside the project lock before concluding supervision.
+                await stopWatchdog(project.id, {
+                  reason: 'paused_concluded',
+                  expectedRev: tickRev,
+                  expectedPause: {
+                    generation: prevPause.generation,
+                    pauseReason: prevPause.pauseReason,
+                    lastPauseAt: prevPause.lastPauseAt,
+                    nodeDigest: currentDigest,
+                  },
+                }).catch((fault) => reportFault('lab/watchdog.tickStopPaused', fault));
                 continue;
               }
-              // Watchdog cleanly completed its settled pause-inspection turn without calling
-              // auto_resume and zero running/planned/pending/unsettled work or new settlements
-              // remain. Re-verify inside the project lock before concluding supervision.
-              await stopWatchdog(project.id, {
-                reason: 'paused_concluded',
-                expectedRev: tickRev,
-                expectedPause: {
-                  generation: prevPause.generation,
-                  pauseReason: prevPause.pauseReason,
-                  lastPauseAt: prevPause.lastPauseAt,
-                  nodeDigest: currentDigest,
-                },
-              }).catch((fault) => reportFault('lab/watchdog.tickStopPaused', fault));
-              continue;
-            }
-            // Terminal pause has already been inspected cleanly by Watchdog,
-            // while unsettled work remains. Do NOT spam paid periodic `paused`
-            // reminders while budget is exhausted or settlement state is static:
-            // emit at most one bounded warning fault per unchanged digest and
-            // re-wake Watchdog once unsettled work finishes settling (`needsPostDrain`).
-            if (prevPause.unsettledWarnedDigest !== currentDigest) {
-              prevPause.unsettledWarnedDigest = currentDigest;
-              const budgetExhausted = (wallBudget.configured && (wallBudget.remainingWallMs ?? Infinity) <= 0)
-                || autoStatus.pauseReason === 'maxTotalWallClock'
-                || autoStatus.pauseReason === 'maxWallClock';
-              if (budgetExhausted) {
-                reportFault(
-                  'lab/watchdog.pauseUnsettledBudgetExhausted',
-                  new Error(`Terminal pause (${pausedKey}) has exhausted budget with unsettled work; suppressing periodic paid prompts until settlement state changes`),
-                );
+            } else {
+              // Terminal pause has already been inspected cleanly by Watchdog,
+              // while unsettled work remains. Suppress repeated periodic `paused`
+              // reminders while budget is exhausted or settlement state is static,
+              // but STILL allow genuinely new non-paused urgent issues (approvals,
+              // disputes, launch holds, new failure fingerprints) to wake Watchdog!
+              if (prevPause.unsettledWarnedDigest !== currentDigest) {
+                prevPause.unsettledWarnedDigest = currentDigest;
+                const budgetExhausted = (wallBudget.configured && (wallBudget.remainingWallMs ?? Infinity) <= 0)
+                  || autoStatus.pauseReason === 'maxTotalWallClock'
+                  || autoStatus.pauseReason === 'maxWallClock';
+                if (budgetExhausted) {
+                  reportFault(
+                    'lab/watchdog.pauseUnsettledBudgetExhausted',
+                    new Error(`Terminal pause (${pausedKey}) has exhausted budget with unsettled work; suppressing periodic paid prompts until settlement state changes`),
+                  );
+                }
               }
+              suppressPeriodicPaused = true;
             }
-            continue;
           } else {
             const retryAfterMs = Math.max(effectiveCheckIntervalMs, WATCHDOG_PAUSE_RETRY_MIN_MS);
             const shouldRetry = outcome === 'failed' || (now - prevPause.at >= retryAfterMs);
@@ -1895,23 +2147,24 @@ export function createWatchdogManager({
                     nodeDigestAtNudge: nodeSettlementDigest(retryNodes),
                   });
                 }
-              } else if (!prevPause.exhausted) {
+                continue;
+              }
+              if (!prevPause.exhausted) {
                 prevPause.exhausted = true;
                 reportFault(
                   'lab/watchdog.pauseTurnExhausted',
                   new Error(`Watchdog pause turn (${pausedKey}) did not complete cleanly after ${WATCHDOG_PAUSE_MAX_RETRIES} retries; keeping watchdog enabled`),
                 );
               }
-              continue;
             }
-            // Still waiting within retry window for the current pause wakeup turn;
-            // never fall through to periodic paid `paused` nudges while already tracked.
-            continue;
+            // Suppress periodic paid `paused` reminders while already tracked,
+            // while still allowing genuinely new non-paused urgent issues.
+            suppressPeriodicPaused = true;
           }
         }
       }
 
-      const urgentIssue = detectUrgentIssue(project.id, view, now);
+      const urgentIssue = detectUrgentIssue(project.id, view, now, { ignorePaused: suppressPeriodicPaused });
       if (urgentIssue) {
         const sentRes = await nudgeIfIdle(project.id, {
           reason: urgentIssue.reason,
@@ -1950,6 +2203,7 @@ export function createWatchdogManager({
         }
         continue;
       }
+      if (suppressPeriodicPaused || isStopping(project.id)) continue;
 
       const sessionActivity = lastSessionActivityAt(liveAgent);
       const lastHostPrompt = lastPromptAt.get(project.id) ?? 0;
@@ -2044,9 +2298,7 @@ export function createWatchdogManager({
           const sid = project?.watchdog?.enabled === true ? project.watchdog.sessionId : null;
           if (!sid) continue;
           const live = ctx.agents.get(sid)?.agent ?? ctx.agents.get(sid) ?? null;
-          if (live && typeof live.cancel === 'function') {
-            try { live.cancel({ kind: 'disposed' }); } catch { /* ignore */ }
-          }
+          if (live) safeCancelAgent(live, { kind: 'disposed' }, 'lab/watchdog.disposeCancel');
         }
       } catch { /* ignore */ }
     }
@@ -2065,6 +2317,8 @@ export function createWatchdogManager({
     ensureWatchdogSession,
     projectIdForSession,
     startWatchdog,
+    beginWatchdogStop,
+    finishWatchdogStop,
     stopWatchdog,
     updateWatchdogModel,
     getWatchdog,

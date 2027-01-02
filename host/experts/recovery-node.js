@@ -139,23 +139,37 @@ export function recoveryNodeCreator({ store, kernel, git, requireProject, normal
     return store.withProjectLock(projectId, async () => {
       await kernel.executor.ensureRecoveredLocked(projectId);
       const project = requireProject(projectId);
+      const entryNow = Date.now();
+      const checkWallBudget = (currentProject) => {
+        const now = Date.now();
+        let lockedWallBudget = effectiveWallBudgetOf(currentProject, currentProject.autoState, now, { requireStarted: false });
+        if (!lockedWallBudget && input?.wallBudget?.configured === true) {
+          const driftMs = Math.max(0, now - entryNow);
+          const rawRem = Number(input.wallBudget.remainingWallMs);
+          const rawTotalRem = Number(input.wallBudget.totalRemainingWallMs);
+          lockedWallBudget = {
+            ...input.wallBudget,
+            ...(Number.isFinite(rawRem) ? { remainingWallMs: Math.max(0, rawRem - driftMs) } : {}),
+            ...(Number.isFinite(rawTotalRem) ? { totalRemainingWallMs: Math.max(0, rawTotalRem - driftMs) } : {}),
+          };
+        }
+        const lockedWallBlock = insufficientWallReasonForNewNode(lockedWallBudget);
+        if (lockedWallBlock) {
+          throw new LabError(
+            'wall_budget_imminent',
+            `Insufficient wall-clock budget (< 2m remaining; ${lockedWallBlock}) to create a new recovery node.`,
+            409,
+          );
+        }
+      };
       const checkCurrent = () => {
         const current = requireProject(projectId);
         if (!isAutonomousRunCurrent(current, generation) || isCurrent() !== true || current.revision !== project.revision) {
           throw new LabError('auto_stopped', 'Autonomous recovery is no longer current.', 409);
         }
+        checkWallBudget(current);
       };
       checkCurrent();
-      const lockedWallBudget = effectiveWallBudgetOf(project, project.autoState, Date.now(), { requireStarted: false })
-        ?? (input?.wallBudget?.configured === true ? input.wallBudget : null);
-      const lockedWallBlock = insufficientWallReasonForNewNode(lockedWallBudget);
-      if (lockedWallBlock) {
-        throw new LabError(
-          'wall_budget_imminent',
-          `Insufficient wall-clock budget (< 2m remaining; ${lockedWallBlock}) to create a new recovery node.`,
-          409,
-        );
-      }
       const nodes = store.listNodes(projectId, { includeArchived: true });
       const prior = nodes.find(node => node.recovery?.generation === generation && node.recovery.attempt === attempt);
       if (prior) return { node: prior, created: false };

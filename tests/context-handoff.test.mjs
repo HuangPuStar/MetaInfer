@@ -2039,4 +2039,68 @@ test('Audit P1-08, P2-06, P2-07: shared final wrap-up policy in autonomy, consis
   const st207 = { ...store.getProject(pid207).autoState, autonomy: { ...store.getProject(pid207).autoState.autonomy, retryAt: 0 } };
   await driver207.intervene(pid207, st207, () => true, 'noProgress', 'verify', store.getNode(pid207, 'n-0001'));
   assert.equal(p207Pause, 'maxTotalWallClock', 'autonomy.intervene must pause cleanly with maxTotalWallClock on in-lock wall_budget_imminent');
+
+  // H9: Async git.resolveBranch crossing the 2-minute wall-budget threshold MUST STILL reject with wall_budget_imminent!
+  const pidH9 = 'p-h9-git-drift';
+  const h9Now = Date.now();
+  await store.saveProject({
+    id: pidH9,
+    name: pidH9,
+    brief: 'opt',
+    mode: 'auto',
+    revision: 1,
+    repo: { path: '/tmp/repo-h9', worktreeRoot: '/tmp/wt-h9', baseBranch: 'main', baseCommit: '' },
+    config: { resourcePools: { gpu: 1 }, maxNodes: 50, auto: { maxWallClockMs: fourHoursMs, maxTotalWallClockMs: fourHoursMs } },
+    autoState: {
+      strategy: 'autonomous',
+      status: 'running',
+      startedAt: h9Now - 60_000,
+      segmentStartedAt: h9Now - 60_000,
+      windowWallTracked: true,
+      // Initially 2m + 80ms left (passes entry check!), crosses < 2m during async git.resolveBranch!
+      activeWallMs: fourHoursMs - 180_080,
+      autonomy: { goal: 'opt', goalPolicy: 'optimize', recoveries: 1, maxRecoveries: 6 },
+    },
+  });
+  await store.saveNode(pidH9, {
+    id: 'n-fail-h9',
+    projectId: pidH9,
+    rev: 1,
+    status: 'failed',
+    title: 'Failed node with baseCommit only',
+    prompt: 'opt',
+    git: { baseCommit: '2'.repeat(40), headCommit: null },
+    timestamps: { createdAt: h9Now - 50_000, completedAt: h9Now - 10_000 },
+  });
+  let h9CreateChildCalled = false;
+  const createRecH9 = recoveryNodeCreator({
+    store,
+    kernel: { executor: { ensureRecoveredLocked: async () => {} } },
+    git: {
+      resolveBranch: async (_repoPath, ref) => {
+        await new Promise((r) => setTimeout(r, 120));
+        return ref;
+      },
+    },
+    requireProject: (id) => store.getProject(id),
+    normalizeNeeds: (needs) => ({ needs: needs ?? {} }),
+    createChild: async () => {
+      h9CreateChildCalled = true;
+      throw new Error('H9: createChild must not run after async git prep crossed < 2m threshold');
+    },
+  });
+  await assert.rejects(
+    () => createRecH9(pidH9, {
+      generation: store.getProject(pidH9).autoState.startedAt,
+      attempt: 1,
+      sourceId: 'n-fail-h9',
+      kind: 'alternative',
+      title: 'Recovery after git prep crosses 2m',
+      prompt: 'Implement tiled HIP kernel and run kb-eval',
+      isCurrent: () => true,
+    }),
+    (err) => err?.code === 'wall_budget_imminent',
+    'H9: recoveryNodeCreator must re-check < 2m wall budget after async git.resolveBranch()',
+  );
+  assert.equal(h9CreateChildCalled, false);
 });

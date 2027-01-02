@@ -807,16 +807,30 @@ test('10. Audit P0-03, P1-06, P1-07, P2-05: context-aware placeholder filter acc
     'ambiguous short title "Skip" with executable HIP prompt must be ACCEPTED',
   );
   assert.equal(
+    isPlaceholderProposal('Skip', 'Skip redundant HIP sync', ''),
+    false,
+    'H6: short (< 40 chars) actionable prompt with ambiguous title "Skip" and empty rationale must be ACCEPTED',
+  );
+  assert.equal(
+    isPlaceholderProposal('No-op', 'Drop no-op barrier', ''),
+    false,
+    'H6: short (< 40 chars) actionable prompt with ambiguous title "No-op" and empty rationale must be ACCEPTED',
+  );
+  assert.equal(
     isPlaceholderProposal('Fuse bias and GELU', 'Fuse bias and GELU', 'Fuse bias and GELU'),
     false,
     'legitimate 3-field equal optimization proposal must be ACCEPTED',
   );
 
-  // --- P1-07: Explicit dummy / numbered placeholder variants MUST be rejected ---
+  // --- P1-07 & H7: Explicit dummy / numbered / compound placeholder variants MUST be rejected ---
   assert.equal(isPlaceholderProposal('dummy entry', 'not applicable', 'n/a'), true);
   assert.equal(isPlaceholderProposal('placeholder (2)', 'placeholder (2)', 'placeholder'), true);
   assert.equal(isPlaceholderProposal('placeholder', 'placeholder', 'placeholder'), true);
   assert.equal(isPlaceholderProposal('No-op', 'no-op', 'none'), true);
+  assert.equal(isPlaceholderProposal('dummy placeholder', 'dummy placeholder', ''), true, 'H7: compound "dummy placeholder" must be REJECTED');
+  assert.equal(isPlaceholderProposal('placeholder - do not run', 'placeholder - do not run', ''), true, 'H7: compound "placeholder - do not run" must be REJECTED');
+  assert.equal(isPlaceholderProposal('Optimize GEMM', 'placeholder - do not run', 'unused slot'), true, 'H7: compound placeholder prompt must be REJECTED regardless of title');
+  assert.equal(isPlaceholderProposal('占位符 - 不执行', '占位符 - 请勿执行', ''), true, 'H7: Chinese compound placeholder must be REJECTED');
 
   // recovery-node.js shares the exact same validator and rejects dummy variants!
   const mockRecProj = {
