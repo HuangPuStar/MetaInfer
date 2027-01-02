@@ -414,6 +414,85 @@ test('5. leadPrompt clarifies proposals vs candidateDecisions and Host rejects d
   const declineEntries = Object.values(updatedProject.candidateDeclines ?? {});
   assert.equal(declineEntries.length, 1);
   assert.equal(declineEntries[0].code, 'not_selected_by_lead');
+
+  // Exact live production repro (l2p002-r3 n-0007): Lead returns 1 valid proposal
+  // padded with `{ title: 'placeholder', prompt: 'placeholder', rationale: 'placeholder' }`
+  // and other dummy variants -> Host MUST materialize ONLY the real proposal and reject all placeholders!
+  await store.saveRun(projectId, {
+    id: 'run-branch-ph2', projectId, role: 'branch', lens: 'n-0001', status: 'completed',
+    startedAt: 20, endedAt: 21,
+    output: {
+      branchId: 'n-0001', health: 'healthy', verified: [], ruledOut: [],
+      candidates: [{ title: 'LDS input-tile reuse', detail: 'stage inputs in LDS', kind: 'idea', priority: 'p1' }],
+      escalate: false, reasonCodes: [],
+      evidence: [{ nodeId: 'n-0001', field: 'report.summary', quote: 'baseline done' }],
+    },
+  });
+  let secondPass = false;
+  const orch2 = createOrchestrator({
+    ctx: mockCtx((spec) => {
+      if (spec.request.agentPreset !== 'lab-lead') {
+        return {
+          result: Promise.resolve({ stopReason: 'completed', structured: { analysis: '', starts: [] } }),
+          dispose: async () => {},
+        };
+      }
+      secondPass = true;
+      return {
+        result: Promise.resolve({
+          stopReason: 'completed',
+          structured: {
+            analysis: 'returning 1 real deep optimization track',
+            proposals: [
+              {
+                parentId: 'n-0001',
+                candidateId: '',
+                title: 'Track A: LDS input-tile reuse and pipelined MMAC loop',
+                prompt: 'Implement shared-memory LDS input staging with double-buffered loads and verify official correctness and latency.',
+                rationale: 'Eliminates redundant global loads measured in baseline profiling.',
+                needs: [{ key: 'gpu', amount: 1 }],
+              },
+              {
+                parentId: 'n-0001',
+                candidateId: '',
+                title: 'placeholder',
+                prompt: 'placeholder',
+                rationale: 'placeholder',
+              },
+              {
+                parentId: 'n-0001',
+                candidateId: '',
+                title: 'Dummy proposal 2',
+                prompt: 'no-op',
+                rationale: 'none',
+              },
+              {
+                parentId: 'n-0001',
+                candidateId: '',
+                title: '占位符',
+                prompt: '占位符',
+                rationale: '无',
+              },
+            ],
+            candidateDecisions: [],
+            needUserDecision: false,
+          },
+        }),
+        dispose: async () => {},
+      };
+    }),
+    store, cluster: null, kernel,
+    git: { commitWorktree: async () => ({ head: COMMIT_A }), tagCommit: async () => {} },
+    runtime: { start: async () => {} },
+  });
+  t.after(() => orch2.dispose());
+
+  const res2 = await orch2.step(projectId, 'manual');
+  assert.equal(secondPass, true);
+  assert.equal(res2.created.length, 1, 'must materialize ONLY the 1 valid proposal and reject all bare placeholder/dummy items');
+  const createdNodes = store.listNodes(projectId).filter((n) => n.id !== 'n-0001');
+  assert.equal(createdNodes.length, 1);
+  assert.match(createdNodes[0].title, /LDS input-tile reuse/);
 });
 
 test('6. autonomousReview accepts verified achieved with non-blocking caveats in blockers, excludes gpu_job from recent, and explains Host rejections', async (t) => {

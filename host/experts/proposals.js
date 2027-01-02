@@ -19,6 +19,19 @@ import { normalizeResourceNeeds, resolveNodeGpuDemand, supportsOnDemandGpu } fro
 import { nodeTimeboxBounds, formatReceivedValue, RESOURCE_OMIT_ADVICE, resourceAvailabilityLabel, childVoteQuotaText, boundedText, STRUCTURAL_REJECTION_CODES, cycleId, unreachableNodeReferences } from './planning.js';
 
 const DECLINED_PROPOSAL_TITLE_RE = /^(?:[（(\[【]\s*(?:不选|放弃|跳过|不采用|不执行|do\s*not\s*(?:run|select)|skip|declined?|not\s*selected)\s*[）)\]】])/i;
+const BARE_PLACEHOLDER_VALUE_RE = /^(?:[（(\[【\s]*)(?:placeholder(?:\s+(?:proposal|node|item|task))?|dummy(?:\s+(?:proposal|node|item|task))?|todo|tbd|none|null|n\/?a|no-?op|empty|unused|skip(?:ped)?|declined?|not\s*selected|omitted|do\s*not\s*(?:run|select)|占位符?|空|无|略|不选|跳过|放弃)(?:[\s#:：_-]*\d+)?(?:[）)\]】\s.!。]*)$/i;
+
+function isPlaceholderProposal(title, prompt, rationale) {
+  const t = String(title ?? '').trim();
+  const p = String(prompt ?? '').trim();
+  const r = String(rationale ?? '').trim();
+  if (DECLINED_PROPOSAL_TITLE_RE.test(t)) return true;
+  if (BARE_PLACEHOLDER_VALUE_RE.test(t) || BARE_PLACEHOLDER_VALUE_RE.test(p)) return true;
+  if (p.length < 30 && t.toLowerCase() === p.toLowerCase() && (!r || BARE_PLACEHOLDER_VALUE_RE.test(r) || r.toLowerCase() === p.toLowerCase())) {
+    return true;
+  }
+  return false;
+}
 
 export function createProposals({
   reviewClaims, requireProject, commitMutations, persistEvent, ctx, store, git, runtime, kernel,
@@ -137,11 +150,11 @@ export function createProposals({
       ? proposal.prompt.trim()
       : (typeof source?.prompt === 'string' ? source.prompt.trim() : '');
     if (isBlank(title)) return { ok: false, reason: 'title is required' };
-    if (DECLINED_PROPOSAL_TITLE_RE.test(title)) {
+    if (isPlaceholderProposal(title, prompt, proposal?.rationale)) {
       return {
         ok: false,
         code: 'declined_placeholder',
-        reason: 'proposal title explicitly marks a declined/skipped placeholder; omit declined candidates from proposals and record them in candidateDecisions instead',
+        reason: 'proposal is a declined/dummy placeholder; omit unused slots from proposals (return only real proposals or [] instead of padding with placeholder items) and record declined candidates in candidateDecisions',
       };
     }
     if (prompt.length < 10 || prompt.length > 8000) return { ok: false, reason: 'prompt must be 10..8000 characters' };
