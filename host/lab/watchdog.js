@@ -44,6 +44,8 @@ const WATCHDOG_URGENT_COOLDOWN_MS = 20_000;
 const WATCHDOG_FINAL_WRAPUP_MINUTES = 5;
 const WATCHDOG_HEALTHY_BACKOFF_MAX_MULT = 3;
 export const WATCHDOG_PAUSE_MAX_RETRIES = 2;
+export const WATCHDOG_PAUSE_MAX_POST_DRAIN = 3;
+export const WATCHDOG_PAUSE_SCAN_LIMIT = 4096;
 const WATCHDOG_PAUSE_RETRY_MIN_MS = 60_000;
 const SUCCESS_TURN_END_KINDS = Object.freeze(new Set(['completed', 'complete', 'done', 'ok']));
 const TERMINAL_PAUSE_REASONS = Object.freeze(new Set([
@@ -225,39 +227,70 @@ export function classifyTurnEnd(event) {
   return 'failed';
 }
 
-function hasInteractiveWatchdogActivity(agent, lastHostPromptAt) {
+function userMessageSourceKind(event) {
+  if (!event || typeof event !== 'object') return '';
+  const direct = event?.data?.source?.kind;
+  if (typeof direct === 'string' && direct) return direct;
+  const nested = event?.data?.message?.source?.kind;
+  if (typeof nested === 'string' && nested) return nested;
+  return '';
+}
+
+function isUserOrHostMessage(event) {
+  if (!event || typeof event !== 'object' || event.type !== 'user/message') return false;
+  const sourceKind = userMessageSourceKind(event);
+  if (sourceKind && sourceKind !== 'user') return false;
+  return true;
+}
+
+function turnNumberOf(event) {
+  const n = event?.data?.turn;
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+export function hasInteractiveWatchdogActivity(agent, lastHostPromptAt) {
   const session = agent?.session;
   if (!session || typeof session !== 'object') return false;
   try {
-    if (typeof session.seq !== 'number' || session.seq <= 0 || typeof session.eventAt !== 'function') return false;
-    const last = session.eventAt(session.seq - 1);
-    const ts = Number(last?.time ?? 0);
-    if (!Number.isFinite(ts) || ts <= lastHostPromptAt) return false;
-    if (last?.type === 'user/message') {
-      const sourceKind = String(last?.data?.source?.kind ?? last?.data?.message?.source?.kind ?? '');
-      // Real DSH 0.2.2-rc.5 injects system `user/message` events (`agent-instructions`,
-      // `runtime-context`, `time-context`) without rpcId; only genuine user messages
-      // (non-`wd-*`) represent interactive human chat.
-      if (sourceKind && sourceKind !== 'user') return false;
-      const rpcId = extractUserMessageRpcId(last);
-      return !rpcId.startsWith('wd-');
+    const seqLen = Number(session.seq ?? 0);
+    if (!Number.isFinite(seqLen) || seqLen <= 0 || typeof session.eventAt !== 'function') return false;
+    const scanStart = Math.max(0, seqLen - 1024);
+    for (let i = seqLen - 1; i >= scanStart; i -= 1) {
+      const ev = session.eventAt(i);
+      if (!ev || typeof ev !== 'object') continue;
+      const ts = Number(ev.time ?? NaN);
+      if (Number.isFinite(ts) && ts <= lastHostPromptAt) break;
+      if (ev.type === 'user/message') {
+        const sourceKind = userMessageSourceKind(ev);
+        // Real DSH 0.2.2-rc.5 injects system `user/message` events (`agent-instructions`,
+        // `runtime-context`, `time-context`) without rpcId; only genuine user messages
+        // (non-`wd-*`) represent interactive human chat.
+        if (sourceKind && sourceKind !== 'user') continue;
+        const rpcId = extractUserMessageRpcId(ev);
+        if (!rpcId.startsWith('wd-')) return true;
+        continue;
+      }
+      // Untyped test stubs or delayed user interaction well after Host's own prompt.
+      if (!ev.type && Number.isFinite(ts) && ts > lastHostPromptAt + 60_000) return true;
     }
-    // Untyped test stubs or delayed user interaction well after Host's own prompt.
-    if (!last?.type && ts > lastHostPromptAt + 60_000) return true;
   } catch { /* ignore */ }
   return false;
 }
 
 /**
  * Inspect the Watchdog session event stream for the exact pause-notification
- * turn recorded in `prevPause`.
+ * turn recorded in `prevPause`, correlated strictly by `rpcId` and DSH
+ * `turn/start.data.turn` / `turn/end.data.turn`.
  *
- * Returns:
- *   - `'completed'` ONLY when a `turn/end` strictly after the pause wakeup
- *     finished cleanly (never error/aborted/blocked/cancelled).
- *   - `'failed'` when that turn's `turn/end` ended abnormally.
- *   - `'pending'` when only the `wd-*` wakeup, intermediate events, or no new
- *     `turn/end` have been recorded yet.
+ * Fail-closed guarantees:
+ *   - Scan-window overflow, missing turn, or ambiguous duplicate turns return
+ *     `'pending'` (never borrowing another turn's `turn/end`).
+ *   - If the pause turn fails (`error`/`aborted`/`blocked`/`max-tokens`/etc.)
+ *     and Host later sends a wrap-up reminder whose turn completes cleanly,
+ *     this function returns `'failed'` for the pause turn and NEVER mistakes
+ *     the reminder's `turn/end(completed)` for pause inspection success.
+ *   - Returns `'completed'` ONLY when the exact pause turn's `turn/end`
+ *     finished cleanly.
  */
 export function inspectPauseTurnOutcome(agent, prevPause) {
   const session = agent?.session;
@@ -267,7 +300,11 @@ export function inspectPauseTurnOutcome(agent, prevPause) {
     if (!Number.isFinite(seqLen) || seqLen <= 0 || typeof session.eventAt !== 'function') return 'pending';
     const beforeSeq = Number.isFinite(Number(prevPause.beforeSeq)) ? Math.max(0, Math.trunc(Number(prevPause.beforeSeq))) : 0;
     const postSeq = Number.isFinite(Number(prevPause.postSeq)) ? Math.max(beforeSeq, Math.trunc(Number(prevPause.postSeq))) : beforeSeq;
-    const scanStart = Math.max(0, Math.min(beforeSeq, seqLen - 1), seqLen - 4096);
+    // Fail closed if the log grew past our scan window since the wakeup was sent:
+    // never risk borrowing a later turn's `turn/end` when the original wakeup may
+    // have scrolled outside the scan window.
+    if (seqLen - beforeSeq > WATCHDOG_PAUSE_SCAN_LIMIT) return 'pending';
+    const scanStart = Math.max(0, Math.min(beforeSeq, seqLen - 1));
     const events = [];
     for (let i = scanStart; i < seqLen; i += 1) {
       const ev = session.eventAt(i);
@@ -275,20 +312,29 @@ export function inspectPauseTurnOutcome(agent, prevPause) {
     }
     if (events.length === 0) return 'pending';
 
+    const targetRpcId = typeof prevPause.rpcId === 'string' && prevPause.rpcId ? prevPause.rpcId : '';
+
     // 1. Exact rpcId correlation for Host's pause wakeup `user/message`.
-    let wakeupIdx = -1;
-    if (typeof prevPause.rpcId === 'string' && prevPause.rpcId) {
-      for (let k = events.length - 1; k >= 0; k -= 1) {
-        const { idx, ev } = events[k];
-        if (ev.type === 'user/message' && extractUserMessageRpcId(ev) === prevPause.rpcId) {
-          wakeupIdx = idx;
-          break;
+    let wakeupPos = -1;
+    if (targetRpcId) {
+      const rpcMatches = [];
+      for (let k = 0; k < events.length; k += 1) {
+        const { ev } = events[k];
+        if (ev.type === 'user/message' && extractUserMessageRpcId(ev) === targetRpcId) {
+          rpcMatches.push(k);
         }
       }
+      if (rpcMatches.length > 1) return 'pending'; // ambiguous duplicate rpcId -> fail closed
+      if (rpcMatches.length === 1) wakeupPos = rpcMatches[0];
     }
-    // 2. Fallback: any new `wd-*` wakeup `user/message` written at/after this pause.
-    if (wakeupIdx < 0) {
-      for (let k = events.length - 1; k >= 0; k -= 1) {
+
+    // 2. When rpcId was omitted (legacy callers only), match a unique new `wd-*`
+    //    `user/message` at/after `beforeSeq`. When rpcId WAS provided but not
+    //    found, NEVER silently fall back to a different `wd-*` message (e.g. a
+    //    subsequent wrap-up reminder).
+    if (wakeupPos < 0 && !targetRpcId) {
+      const wdMatches = [];
+      for (let k = 0; k < events.length; k += 1) {
         const { idx, ev } = events[k];
         if (ev.type !== 'user/message') continue;
         const rpcId = extractUserMessageRpcId(ev);
@@ -299,25 +345,81 @@ export function inspectPauseTurnOutcome(agent, prevPause) {
           && ts > prevPause.at
           && ts > Number(prevPause.beforeLastEventTime ?? 0);
         if (idx >= beforeSeq || isNewStubTime) {
-          wakeupIdx = idx;
+          wdMatches.push(k);
+        }
+      }
+      if (wdMatches.length > 1) return 'pending';
+      if (wdMatches.length === 1) wakeupPos = wdMatches[0];
+    }
+
+    if (wakeupPos >= 0) {
+      const wakeupIdx = events[wakeupPos].idx;
+      // Determine the exact DSH turn number owning `wakeupPos`:
+      // Real DSH 0.2.2-rc.5 emits `turn/start { turn: T }` BEFORE `user/message`;
+      // some mocks emit `user/message` BEFORE `turn/start { turn: T }`.
+      let targetTurn = null;
+      const backFloor = Math.max(0, wakeupIdx - 32);
+      for (let i = wakeupIdx - 1; i >= backFloor; i -= 1) {
+        const ev = session.eventAt(i);
+        if (!ev || typeof ev !== 'object') continue;
+        if (ev.type === 'turn/end' || isUserOrHostMessage(ev)) break;
+        if (ev.type === 'turn/start') {
+          targetTurn = turnNumberOf(ev);
           break;
         }
       }
-    }
-
-    if (wakeupIdx >= 0) {
-      let lastTurnEnd = null;
-      for (const { idx, ev } of events) {
-        if (idx > wakeupIdx && ev.type === 'turn/end') lastTurnEnd = ev;
+      if (targetTurn === null) {
+        for (let k = wakeupPos + 1; k < events.length; k += 1) {
+          const { ev } = events[k];
+          if (ev.type === 'turn/end' || isUserOrHostMessage(ev)) break;
+          if (ev.type === 'turn/start') {
+            targetTurn = turnNumberOf(ev);
+            break;
+          }
+        }
       }
-      if (!lastTurnEnd) return 'pending';
-      return classifyTurnEnd(lastTurnEnd) ?? 'pending';
+
+      if (targetTurn !== null) {
+        const matchingEnds = [];
+        for (let k = wakeupPos + 1; k < events.length; k += 1) {
+          const { ev } = events[k];
+          if (ev.type === 'turn/end' && turnNumberOf(ev) === targetTurn) {
+            matchingEnds.push(ev);
+          }
+        }
+        if (matchingEnds.length !== 1) return 'pending';
+        return classifyTurnEnd(matchingEnds[0]) ?? 'pending';
+      }
+
+      // Fallback when session omits `turn/start` turn numbers: accept ONLY the
+      // immediate unnumbered `turn/end` for this wakeup before any subsequent
+      // user/Host message or new `turn/start`. If a numbered `turn/end` appears
+      // without a correlated `turn/start`, fail closed (`'pending'`).
+      for (let k = wakeupPos + 1; k < events.length; k += 1) {
+        const { ev } = events[k];
+        if (ev.type === 'turn/start' || isUserOrHostMessage(ev)) return 'pending';
+        if (ev.type === 'turn/end') {
+          if (turnNumberOf(ev) !== null) return 'pending';
+          return classifyTurnEnd(ev) ?? 'pending';
+        }
+      }
+      return 'pending';
     }
 
     // 3. Minimal stub fallback when `followup()` does not append `user/message`
-    //    into `session.eventAt`. Require a strictly new `turn/end` after the
-    //    pause notification (never an old event predating the nudge).
-    let lastNewTurnEnd = null;
+    //    into `session.eventAt`. If ANY other user/Host `user/message` (e.g. a
+    //    wrap-up reminder with a different rpcId) appeared in [beforeSeq..],
+    //    refuse to borrow its `turn/end` (fail closed -> `'pending'`).
+    const hasOtherUserMessage = events.some(({ idx, ev }) => {
+      if (!isUserOrHostMessage(ev)) return false;
+      const ts = Number(ev.time ?? NaN);
+      return idx >= beforeSeq || (seqLen <= beforeSeq && Number.isFinite(ts) && ts > prevPause.at);
+    });
+    if (hasOtherUserMessage) return 'pending';
+
+    // Accept ONLY the first strictly new `turn/end` (never skip a failed turn
+    // to read a later completed turn).
+    let firstNewTurnEnd = null;
     for (const { idx, ev } of events) {
       if (ev.type !== 'turn/end') continue;
       const ts = Number(ev.time ?? NaN);
@@ -326,33 +428,87 @@ export function inspectPauseTurnOutcome(agent, prevPause) {
         && ts > prevPause.at
         && ts > Number(prevPause.beforeLastEventTime ?? 0);
       if (isNewSeq || isNewStubTime) {
-        lastNewTurnEnd = ev;
+        firstNewTurnEnd = ev;
+        break;
       }
     }
-    if (!lastNewTurnEnd) return 'pending';
-    return classifyTurnEnd(lastNewTurnEnd) ?? 'pending';
+    if (!firstNewTurnEnd) return 'pending';
+    return classifyTurnEnd(firstNewTurnEnd) ?? 'pending';
   } catch { /* ignore */ }
   return 'pending';
+}
+
+function hasResidualGpuJobResources(node) {
+  if (!node || typeof node !== 'object') return false;
+  if (node.termination?.verifiedClean === false
+    || node.cleanup?.verifiedClean === false
+    || node.hostBudgetCleanup?.verifiedClean === false
+    || node.gpuJob?.killSurvived === true
+    || node.gpuJob?.releaseUnconfirmed === true) {
+    return true;
+  }
+  if (node.lease && !(node.lease.state === 'released' && node.lease.verifiedClean === true)) {
+    return true;
+  }
+  if (node.resourcesHeld && typeof node.resourcesHeld === 'object') {
+    for (const val of Object.values(node.resourcesHeld)) {
+      if (Number(val) > 0) return true;
+    }
+  }
+  return false;
 }
 
 export function hasUnsettledWatchdogWork(project, nodes, now = Date.now()) {
   const list = Array.isArray(nodes) ? nodes : [];
   for (const n of list) {
     if (!n || n.archivedAt) continue;
+    // Check unsettled host ownership FIRST for ALL non-archived nodes,
+    // including terminal (failed/cancelled/completed) `gpu_job` children.
+    if (hasUnsettledOwner(n)) return true;
     if (n.kind === 'gpu_job') {
-      if (n.status === 'running' || n.status === 'planned') return true;
+      if (n.status === 'running' || n.status === 'planned' || hasResidualGpuJobResources(n)) return true;
       continue;
     }
     if (n.status === 'running') return true;
     if (n.status === 'planned' && !isDeferredNode(n)) return true;
     if (n.status === 'proposed' || Boolean(n.pendingHighReview)) return true;
-    if (hasUnsettledOwner(n)) return true;
   }
   const disputes = Array.isArray(project?.disputes) ? project.disputes : [];
   for (const record of disputes) {
     if (effectiveDispute(record, now).status === 'pending') return true;
   }
   return false;
+}
+
+/**
+ * Compact deterministic digest of every non-archived node's lifecycle &
+ * settlement state. Used to detect work that started and finished during a
+ * Watchdog busy turn (or between ticks / during stopWatchdog flush) so Host
+ * never skips post-drain re-verification.
+ */
+function nodeSettlementDigest(nodes) {
+  const rows = [];
+  for (const n of Array.isArray(nodes) ? nodes : []) {
+    if (!n || n.archivedAt) continue;
+    rows.push([
+      n.id ?? '',
+      n.kind ?? 'experiment',
+      n.status ?? '',
+      n.currentAttempt ?? 0,
+      n.timestamps?.startedAt ?? 0,
+      n.timestamps?.completedAt ?? 0,
+      n.git?.headCommit ?? '',
+      n.report?.success === true ? 1 : (n.report?.success === false ? 0 : -1),
+      n.error?.code ?? '',
+      n.gpuJob?.status ?? '',
+      n.termination?.verifiedClean === false ? 'tu' : 'tc',
+      n.cleanup?.verifiedClean === false ? 'cu' : 'cc',
+      n.hostBudgetCleanup?.verifiedClean === false ? 'hu' : 'hc',
+      n.priority?.class ?? '',
+    ].join(':'));
+  }
+  rows.sort();
+  return rows.join('|');
 }
 
 function pauseNotificationKey(autoStatus, fallbackGeneration = null) {
@@ -985,7 +1141,8 @@ export function createWatchdogManager({
           && lockedLastPauseAt === expectedPause.lastPauseAt
           && !isAgentRunning(lockedAgent)
           && !hasPendingInbox(lockedAgent)
-          && !hasUnsettledWatchdogWork(lockedProject, lockedNodes, checkNow);
+          && !hasUnsettledWatchdogWork(lockedProject, lockedNodes, checkNow)
+          && (!expectedPause.nodeDigest || nodeSettlementDigest(lockedNodes) === expectedPause.nodeDigest);
         if (!pauseStillMatches) {
           aborted = true;
           finalWatchdog = lockedProject.watchdog;
@@ -1246,7 +1403,8 @@ export function createWatchdogManager({
         markIssueNotified(evt.projectId, key);
         healthyScheduledStreak.set(evt.projectId, 0);
         if (TERMINAL_PAUSE_REASONS.has(pauseReason)) {
-          const hadUnsettledWork = hasUnsettledWatchdogWork(project, store.listNodes(evt.projectId), now);
+          const allNodesNow = store.listNodes(evt.projectId);
+          const hadUnsettledWork = hasUnsettledWatchdogWork(project, allNodesNow, now);
           notifiedTerminalPause.set(evt.projectId, {
             key,
             at: Math.max(now, sentRes.sentAt),
@@ -1262,6 +1420,8 @@ export function createWatchdogManager({
             hadUnsettledWork,
             deferredForUnsettled: false,
             postDrainCount: 0,
+            postDrainExhausted: false,
+            nodeDigestAtNudge: nodeSettlementDigest(allNodesNow),
           });
         }
       }
@@ -1342,60 +1502,80 @@ export function createWatchdogManager({
         const pausedKey = pauseNotificationKey(autoStatus, project.autoState?.startedAt ?? null);
         const prevPause = notifiedTerminalPause.get(project.id);
         if (prevPause && prevPause.key === pausedKey) {
-          if (isAgentRunning(liveAgent) || hasPendingInbox(liveAgent)) {
-            continue;
-          }
+          // Always observe unsettled work AND latest node settlement state BEFORE
+          // returning early on a busy agent so work that starts & finishes during
+          // a Watchdog turn is never missed!
           const allNodes = store.listNodes(project.id);
           const unsettledWork = hasUnsettledWatchdogWork(project, allNodes, now);
-          if (unsettledWork) {
+          const currentDigest = nodeSettlementDigest(allNodes);
+          if (unsettledWork || (prevPause.nodeDigestAtNudge && currentDigest !== prevPause.nodeDigestAtNudge)) {
             prevPause.deferredForUnsettled = true;
+          }
+          if (isAgentRunning(liveAgent) || hasPendingInbox(liveAgent)) {
+            continue;
           }
           const outcome = inspectPauseTurnOutcome(liveAgent, prevPause);
           if (outcome === 'completed') {
             if (!unsettledWork) {
               // If Watchdog's completed pause turn happened WHILE running/planned/unsettled
-              // work was still in flight, Watchdog has not yet inspected the newly settled
-              // results. Wake Watchdog once after drain so it can inspect the finished work
-              // and decide `auto_resume` / `deliver_to_main` / conclusion instead of closing
-              // on a stale pre-drain turn!
-              if ((prevPause.hadUnsettledWork || prevPause.deferredForUnsettled) && (prevPause.postDrainCount ?? 0) < 3) {
-                const nextPostDrain = (prevPause.postDrainCount ?? 0) + 1;
-                const postDrainRes = await nudgeIfIdle(project.id, {
-                  reason: 'paused',
-                  detail: `此前在跑/待执行的节点已全部结清，项目仍处于暂停状态（原因=${autoStatus.pauseReason}）。请核查最新完成的节点结果：若仍有优化空间且总墙钟充足，请调用 auto_resume 开启新窗口继续推进；若已收敛或时间将尽，请确认最终交付后结束。`,
-                  urgentKey: `${pausedKey}:post-drain:${nextPostDrain}`,
-                  now,
-                }).catch((fault) => {
-                  reportFault('lab/watchdog.pausePostDrain', fault);
-                  return { sent: false };
-                });
-                if (postDrainRes.sent) {
-                  notifiedTerminalPause.set(project.id, {
-                    ...prevPause,
-                    at: now,
-                    beforeSeq: postDrainRes.beforeSeq,
-                    postSeq: postDrainRes.postSeq,
-                    beforeLastEventTime: postDrainRes.beforeLastEventTime,
-                    rpcId: postDrainRes.rpcId,
-                    retries: 0,
-                    exhausted: false,
-                    hadUnsettledWork: false,
-                    deferredForUnsettled: false,
-                    postDrainCount: nextPostDrain,
+              // work was in flight OR new node activity settled during/after that turn,
+              // wake Watchdog after drain so it inspects the newly settled results.
+              // If post-drain retries are exhausted, NEVER silently treat unverified work
+              // as approved/concluded: keep Watchdog enabled and emit a warning fault.
+              const needsPostDrain = Boolean(
+                prevPause.hadUnsettledWork
+                || prevPause.deferredForUnsettled
+                || (prevPause.nodeDigestAtNudge && currentDigest !== prevPause.nodeDigestAtNudge),
+              );
+              if (needsPostDrain) {
+                if ((prevPause.postDrainCount ?? 0) < WATCHDOG_PAUSE_MAX_POST_DRAIN) {
+                  const nextPostDrain = (prevPause.postDrainCount ?? 0) + 1;
+                  const postDrainRes = await nudgeIfIdle(project.id, {
+                    reason: 'paused',
+                    detail: `此前在跑/待执行的节点已全部结清，项目仍处于暂停状态（原因=${autoStatus.pauseReason}）。请核查最新完成的节点结果：若仍有优化空间且总墙钟充足，请调用 auto_resume 开启新窗口继续推进；若已收敛或时间将尽，请确认最终交付后结束。`,
+                    urgentKey: `${pausedKey}:post-drain:${nextPostDrain}`,
+                    now,
+                  }).catch((fault) => {
+                    reportFault('lab/watchdog.pausePostDrain', fault);
+                    return { sent: false };
                   });
+                  if (postDrainRes.sent) {
+                    const postNodes = store.listNodes(project.id);
+                    notifiedTerminalPause.set(project.id, {
+                      ...prevPause,
+                      at: now,
+                      beforeSeq: postDrainRes.beforeSeq,
+                      postSeq: postDrainRes.postSeq,
+                      beforeLastEventTime: postDrainRes.beforeLastEventTime,
+                      rpcId: postDrainRes.rpcId,
+                      retries: 0,
+                      exhausted: false,
+                      hadUnsettledWork: hasUnsettledWatchdogWork(project, postNodes, now),
+                      deferredForUnsettled: false,
+                      postDrainCount: nextPostDrain,
+                      postDrainExhausted: false,
+                      nodeDigestAtNudge: nodeSettlementDigest(postNodes),
+                    });
+                  }
+                } else if (!prevPause.postDrainExhausted) {
+                  prevPause.postDrainExhausted = true;
+                  reportFault(
+                    'lab/watchdog.pausePostDrainExhausted',
+                    new Error(`Watchdog post-drain re-check limit (${WATCHDOG_PAUSE_MAX_POST_DRAIN}) reached for ${pausedKey} with unverified settled work; keeping watchdog enabled`),
+                  );
                 }
                 continue;
               }
               // Watchdog cleanly completed its settled pause-inspection turn without calling
-              // auto_resume and zero running/planned/pending/unsettled work remains.
-              // Re-verify generation, pauseReason, lastPauseAt, and unsettled work
-              // inside the project lock before concluding supervision.
+              // auto_resume and zero running/planned/pending/unsettled work or new settlements
+              // remain. Re-verify inside the project lock before concluding supervision.
               await stopWatchdog(project.id, {
                 reason: 'paused_concluded',
                 expectedPause: {
                   generation: prevPause.generation,
                   pauseReason: prevPause.pauseReason,
                   lastPauseAt: prevPause.lastPauseAt,
+                  nodeDigest: currentDigest,
                 },
               }).catch((fault) => reportFault('lab/watchdog.tickStopPaused', fault));
               continue;
@@ -1419,6 +1599,7 @@ export function createWatchdogManager({
                   return { sent: false };
                 });
                 if (retryRes.sent) {
+                  const retryNodes = store.listNodes(project.id);
                   notifiedTerminalPause.set(project.id, {
                     ...prevPause,
                     at: now,
@@ -1428,6 +1609,9 @@ export function createWatchdogManager({
                     rpcId: retryRes.rpcId,
                     retries: nextRetry,
                     exhausted: false,
+                    hadUnsettledWork: hasUnsettledWatchdogWork(project, retryNodes, now),
+                    deferredForUnsettled: false,
+                    nodeDigestAtNudge: nodeSettlementDigest(retryNodes),
                   });
                 }
               } else if (!prevPause.exhausted) {
@@ -1462,7 +1646,8 @@ export function createWatchdogManager({
           markIssueNotified(project.id, urgentIssue.key);
           healthyScheduledStreak.set(project.id, 0);
           if (urgentIssue.reason === 'paused' && TERMINAL_PAUSE_REASONS.has(autoStatus.pauseReason)) {
-            const hadUnsettledWork = hasUnsettledWatchdogWork(project, store.listNodes(project.id), now);
+            const allNodesNow = store.listNodes(project.id);
+            const hadUnsettledWork = hasUnsettledWatchdogWork(project, allNodesNow, now);
             notifiedTerminalPause.set(project.id, {
               key: urgentIssue.key,
               at: now,
@@ -1478,6 +1663,8 @@ export function createWatchdogManager({
               hadUnsettledWork,
               deferredForUnsettled: false,
               postDrainCount: 0,
+              postDrainExhausted: false,
+              nodeDigestAtNudge: nodeSettlementDigest(allNodesNow),
             });
           }
         }
@@ -1512,7 +1699,8 @@ export function createWatchdogManager({
           if (reason === 'paused' && TERMINAL_PAUSE_REASONS.has(autoStatus.pauseReason)) {
             const pausedKey = pauseNotificationKey(autoStatus, project.autoState?.startedAt ?? null);
             const existingPause = notifiedTerminalPause.get(project.id);
-            const hadUnsettledWork = hasUnsettledWatchdogWork(project, store.listNodes(project.id), now);
+            const allNodesNow = store.listNodes(project.id);
+            const hadUnsettledWork = hasUnsettledWatchdogWork(project, allNodesNow, now);
             notifiedTerminalPause.set(project.id, {
               key: pausedKey,
               at: now,
@@ -1528,6 +1716,8 @@ export function createWatchdogManager({
               hadUnsettledWork,
               deferredForUnsettled: false,
               postDrainCount: existingPause && existingPause.key === pausedKey ? (existingPause.postDrainCount ?? 0) : 0,
+              postDrainExhausted: false,
+              nodeDigestAtNudge: nodeSettlementDigest(allNodesNow),
             });
           }
           if (reason === 'scheduled' && healthyRunning) {

@@ -20,12 +20,45 @@ const OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE = 0.08;
 const MIN_NEW_NODE_WALL_MS = 2 * 60_000;
 const MIN_NEW_NODE_BUDGET_FLOOR_MS = 10 * 60_000;
 
-function hasInsufficientWallForNewNode(wallBudget) {
-  if (!wallBudget || wallBudget.configured !== true) return false;
-  const maxMs = Number(wallBudget.maxWallClockMs ?? 0);
-  const remMs = Number(wallBudget.remainingWallMs ?? 0);
-  if (!(maxMs >= MIN_NEW_NODE_BUDGET_FLOOR_MS)) return false;
-  return remMs < MIN_NEW_NODE_WALL_MS;
+/**
+ * Independently evaluate window and cumulative total wall-clock caps against
+ * the `<2m` dead-tail threshold so a short per-window cap (< 10m floor) can
+ * never shadow a near-exhausted cumulative total budget (>= 10m floor).
+ * Returns `'maxTotalWallClock' | 'maxWallClock' | null`.
+ */
+function insufficientWallReasonForNewNode(wallBudget) {
+  if (!wallBudget || wallBudget.configured !== true) return null;
+  const hasWindow = Number.isFinite(Number(wallBudget.windowMaxWallClockMs)) && Number(wallBudget.windowMaxWallClockMs) > 0;
+  const hasTotal = Number.isFinite(Number(wallBudget.totalMaxWallClockMs)) && Number(wallBudget.totalMaxWallClockMs) > 0;
+  const totalImminent = hasTotal
+    && Number(wallBudget.totalMaxWallClockMs) >= MIN_NEW_NODE_BUDGET_FLOOR_MS
+    && Number(wallBudget.totalRemainingWallMs ?? Infinity) < MIN_NEW_NODE_WALL_MS;
+  const windowImminent = hasWindow
+    && Number(wallBudget.windowMaxWallClockMs) >= MIN_NEW_NODE_BUDGET_FLOOR_MS
+    && Number(wallBudget.windowRemainingWallMs ?? Infinity) < MIN_NEW_NODE_WALL_MS;
+  if (totalImminent) return 'maxTotalWallClock';
+  if (windowImminent) return 'maxWallClock';
+  if (!hasWindow && !hasTotal) {
+    const maxMs = Number(wallBudget.maxWallClockMs ?? 0);
+    const remMs = Number(wallBudget.remainingWallMs ?? Infinity);
+    if (maxMs >= MIN_NEW_NODE_BUDGET_FLOOR_MS && remMs < MIN_NEW_NODE_WALL_MS) {
+      return wallBudget.limitingBudget === 'total' ? 'maxTotalWallClock' : 'maxWallClock';
+    }
+  }
+  return null;
+}
+
+function minWallRemainingRatio(wallBudget) {
+  if (!wallBudget || wallBudget.configured !== true) return 0;
+  const candidates = [Number(wallBudget.remainingRatio)];
+  if (Number.isFinite(Number(wallBudget.windowRemainingRatio))) {
+    candidates.push(Number(wallBudget.windowRemainingRatio));
+  }
+  if (Number.isFinite(Number(wallBudget.totalRemainingRatio))) {
+    candidates.push(Number(wallBudget.totalRemainingRatio));
+  }
+  const finite = candidates.filter((v) => Number.isFinite(v));
+  return finite.length > 0 ? Math.min(...finite) : 0;
 }
 const invalid = (message) => { throw new LabError('bad_request', message, 400); };
 export const nodeGoalMarker = (n) => JSON.stringify([n.id, n.currentAttempt ?? 0, n.status, n.git?.headCommit ?? null]);
@@ -326,7 +359,8 @@ function capacityFull(project, nodes) {
 function hasSubstantialOptimizeBudget(project, policy, nodes, wallBudget) {
   if (!policy || policy.goalPolicy !== 'optimize') return false;
   if (!wallBudget || wallBudget.configured !== true) return false;
-  if (!(wallBudget.remainingRatio > OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE)) return false;
+  if (insufficientWallReasonForNewNode(wallBudget)) return false;
+  if (!(minWallRemainingRatio(wallBudget) > OPTIMIZE_MIN_WALL_RATIO_TO_CONTINUE)) return false;
   if (capacityFull(project, nodes)) return false;
   if ((policy.recoveries ?? 0) >= (policy.maxRecoveries ?? 0)) return false;
   const maxNudges = Math.max(2, Math.min(8, Number(policy.maxRecoveries ?? 6)));
@@ -430,10 +464,9 @@ export function createAutonomyDriver({
       && !optimizeCanKeepExploring) {
       return stop('goalReached', policy.lastAction || '目标已达成，当前无更多可探索的优化方案。');
     }
-    if (!goalCheck && hasInsufficientWallForNewNode(wallBudget)) {
-      const code = policy.goalReached
-        ? 'goalReached'
-        : (wallBudget.limitingBudget === 'total' ? 'maxTotalWallClock' : 'maxWallClock');
+    const insufficientWallCode = !goalCheck ? insufficientWallReasonForNewNode(wallBudget) : null;
+    if (insufficientWallCode) {
+      const code = policy.goalReached ? 'goalReached' : insufficientWallCode;
       return stop(code, '剩余墙钟时间不足 2 分钟，不再新开恢复节点，保留当前最优成果收尾。');
     }
     if (!goalCheck && policy.recoveries >= policy.maxRecoveries) {
@@ -655,16 +688,15 @@ export function createAutonomyDriver({
     }
     if (capacityFull(fresh, latestNodes)) return stop('maxNodes', '项目已达到节点容量上限。');
     const postReviewWall = typeof wallBudgetOf === 'function' ? wallBudgetOf(fresh, state) : wallBudget;
-    if (hasInsufficientWallForNewNode(postReviewWall)) {
+    const postReviewInsufficientCode = insufficientWallReasonForNewNode(postReviewWall);
+    if (postReviewInsufficientCode) {
       if (goalCheck) {
         markChecked(policy, live);
         policy.lastAction = explanation;
         await write('auto/goal_check', { ...record, skippedRecoveryNearDeadline: true });
         return { handled: false, continueBatch: true };
       }
-      const code = policy.goalReached
-        ? 'goalReached'
-        : (postReviewWall.limitingBudget === 'total' ? 'maxTotalWallClock' : 'maxWallClock');
+      const code = policy.goalReached ? 'goalReached' : postReviewInsufficientCode;
       return stop(code, '剩余墙钟时间不足 2 分钟，跳过新开恢复节点，保留当前最优成果。');
     }
     // Reserve before the kernel write. Generation + attempt is the idempotency

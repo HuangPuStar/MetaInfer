@@ -14,7 +14,7 @@ import { openStore } from '../host/store.js';
 import { createKernel } from '../host/kernel/instance.js';
 import { createGpuJobRunner, isGpuJobNode, reconcileGpuJobNode } from '../host/runtime/gpu-job.js';
 import { buildChildEnv } from '../host/runtime/gpu-job-exec.js';
-import { isClusterReleaseConfirmed } from '../host/runtime/gpu-job-lease.js';
+import { createGpuJobLeaseManager, isClusterReleaseConfirmed } from '../host/runtime/gpu-job-lease.js';
 import { createDeviceLedger, physicalOwners, resolveLocalLeasePhysicalDevices } from '../host/dispatch/physical-devices.js';
 import { createDeviceWorker, DEVICE_PRESET } from '../host/dispatch/device-worker.js';
 import { createSandboxWorkerPolicy, SANDBOX_PRESET, SANDBOX_TOOL } from '../host/sandbox-worker.js';
@@ -2125,4 +2125,139 @@ test('18. Planning prompts expose on_demand parallelism and activeSkillSection i
     if (prevEnv === undefined) delete process.env.MIRL_ACTIVE_SKILLS_FILE;
     else process.env.MIRL_ACTIVE_SKILLS_FILE = prevEnv;
   }
+});
+
+test('19. P1-4 & P2-4: multi-GPU head-of-line reservation prevents starvation, isolates disjoint pools & node-budget waits, and closes async/abort/external races', async (t) => {
+  // 19a. Starvation prevention on a 2-GPU pool [0, 1]:
+  //      Job A holds GPU 0; Job B queues for 2 GPUs; interleaved 1-GPU Job C MUST NOT cut ahead
+  //      and steal GPU 1; when Job A releases GPU 0, Job B acquires ['0','1'] FIRST before Job C!
+  const nodesByProj = new Map();
+  const projectsById = new Map();
+  const mockStore = {
+    getProject: (pid) => projectsById.get(pid) ?? null,
+    listProjects: () => [...projectsById.values()],
+    listNodes: (pid) => nodesByProj.get(pid) ?? [],
+    getNode: (pid, nid) => (nodesByProj.get(pid) ?? []).find((n) => n.id === nid) ?? null,
+  };
+  const proj2 = {
+    id: 'p-2gpu',
+    config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [0, 1] } },
+  };
+  const projDisjoint = {
+    id: 'p-disjoint',
+    config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [6, 7] } },
+  };
+  const projPartial = {
+    id: 'p-partial',
+    config: { executionMode: 'local', resourcePools: { gpu: 2 }, devicePolicy: { allowedPhysicalDevices: [1, 2] } },
+  };
+  projectsById.set(proj2.id, proj2);
+  projectsById.set(projDisjoint.id, projDisjoint);
+  projectsById.set(projPartial.id, projPartial);
+
+  const leaseMgr = createGpuJobLeaseManager({ store: mockStore });
+  t.after(() => leaseMgr.abortAllWaiters(new Set()));
+
+  const devsA = await leaseMgr.acquireLocal(proj2, 1, { projectId: proj2.id, nodeId: 'n-1', jobId: 'job-a' }, 0);
+  assert.deepEqual(devsA, ['0']);
+
+  const acquireOrder = [];
+  const jobBP = leaseMgr.acquireLocal(proj2, 2, { projectId: proj2.id, nodeId: 'n-2', jobId: 'job-b' }, 5_000)
+    .then((d) => { acquireOrder.push({ job: 'job-b', devs: d }); return d; });
+
+  // Immediate 1-GPU cut-in on same project must be blocked with clear diagnostic reason
+  await assert.rejects(
+    () => leaseMgr.acquireLocal(proj2, 1, { projectId: proj2.id, nodeId: 'n-3', jobId: 'job-cut-0' }, 0),
+    (err) => err?.code === 'gpu_busy' && /older multi-GPU waiter/.test(err.message),
+  );
+
+  // Queued 1-GPU Job C must wait behind Job B instead of stealing card 1!
+  const jobCP = leaseMgr.acquireLocal(proj2, 1, { projectId: proj2.id, nodeId: 'n-3', jobId: 'job-c' }, 5_000)
+    .then((d) => { acquireOrder.push({ job: 'job-c', devs: d }); return d; });
+
+  // Disjoint project [6, 7] must NOT be blocked by Job B on [0, 1]!
+  const disjointDevs = await leaseMgr.acquireLocal(projDisjoint, 1, { projectId: projDisjoint.id, nodeId: 'n-d', jobId: 'job-disjoint' }, 0);
+  assert.deepEqual(disjointDevs, ['6']);
+  leaseMgr.releaseBusyDevices(disjointDevs, 'job-disjoint');
+
+  // Partial-overlap project [1, 2] must acquire non-reserved card '2' without stealing '1' from Job B!
+  const partialDevs = await leaseMgr.acquireLocal(projPartial, 1, { projectId: projPartial.id, nodeId: 'n-p', jobId: 'job-partial' }, 0);
+  assert.deepEqual(partialDevs, ['2']);
+  leaseMgr.releaseBusyDevices(partialDevs, 'job-partial');
+
+  // Releasing Job A's GPU 0 must promote 2-GPU Job B FIRST (never Job C)!
+  leaseMgr.releaseBusyDevices(devsA, 'job-a');
+  const devsB = await jobBP;
+  assert.deepEqual(devsB.sort(), ['0', '1']);
+  assert.equal(acquireOrder.length, 1);
+  assert.equal(acquireOrder[0].job, 'job-b');
+
+  // Releasing Job B then wakes queued 1-GPU Job C cleanly!
+  leaseMgr.releaseBusyDevices(devsB, 'job-b');
+  const devsC = await jobCP;
+  assert.equal(devsC.length, 1);
+  assert.deepEqual(acquireOrder.map((x) => x.job), ['job-b', 'job-c']);
+  leaseMgr.releaseBusyDevices(devsC, 'job-c');
+
+  // 19b. Aborting OR timing out an older multi-GPU waiter immediately unblocks a queued 1-GPU waiter behind it!
+  const devsHold = await leaseMgr.acquireLocal(proj2, 1, { projectId: proj2.id, nodeId: 'n-1', jobId: 'job-hold' }, 0);
+  const jobBAbortP = leaseMgr.acquireLocal(proj2, 2, { projectId: proj2.id, nodeId: 'n-2', jobId: 'job-b-abort' }, 5_000);
+  const jobCAfterAbortP = leaseMgr.acquireLocal(proj2, 1, { projectId: proj2.id, nodeId: 'n-3', jobId: 'job-c-after-abort' }, 5_000);
+  assert.equal(leaseMgr.abortWaiterByJobId('job-b-abort'), true);
+  await assert.rejects(() => jobBAbortP, (err) => err?.code === 'gpu_job_aborted');
+  const devsCAfterAbort = await jobCAfterAbortP;
+  assert.equal(devsCAfterAbort.length, 1);
+  leaseMgr.releaseBusyDevices(devsCAfterAbort, 'job-c-after-abort');
+
+  const jobBTimeoutP = leaseMgr.acquireLocal(proj2, 2, { projectId: proj2.id, nodeId: 'n-2', jobId: 'job-b-to' }, 40);
+  const jobCAfterTimeoutP = leaseMgr.acquireLocal(proj2, 1, { projectId: proj2.id, nodeId: 'n-3', jobId: 'job-c-after-to' }, 5_000);
+  await assert.rejects(() => jobBTimeoutP, (err) => err?.code === 'gpu_busy');
+  const devsCAfterTimeout = await jobCAfterTimeoutP;
+  assert.equal(devsCAfterTimeout.length, 1);
+  leaseMgr.releaseBusyDevices(devsCAfterTimeout, 'job-c-after-to');
+  leaseMgr.releaseBusyDevices(devsHold, 'job-hold');
+
+  // 19c. Multi-GPU waiter blocked ONLY by its own parent's requestedGpu budget on a larger pool
+  //      must NOT starve unrelated sibling nodes when shared GPUs are free!
+  const proj4 = {
+    id: 'p-4gpu',
+    config: { executionMode: 'local', resourcePools: { gpu: 4 }, devicePolicy: { allowedPhysicalDevices: [0, 1, 2, 3] } },
+  };
+  projectsById.set(proj4.id, proj4);
+  nodesByProj.set(proj4.id, [
+    { id: 'n-self', status: 'running', requestedGpu: 2 },
+    { id: 'n-other', status: 'running', requestedGpu: 2 },
+  ]);
+  const selfOne = await leaseMgr.acquireLocal(proj4, 1, { projectId: proj4.id, nodeId: 'n-self', jobId: 'self-1' }, 0);
+  const selfTwoP = leaseMgr.acquireLocal(proj4, 2, { projectId: proj4.id, nodeId: 'n-self', jobId: 'self-2' }, 5_000);
+  // 3 GPUs are free; n-self is only blocked by its own requestedGpu=2 cap, so n-other MUST acquire immediately!
+  const otherOne = await leaseMgr.acquireLocal(proj4, 1, { projectId: proj4.id, nodeId: 'n-other', jobId: 'other-1' }, 0);
+  assert.equal(otherOne.length, 1);
+  leaseMgr.releaseBusyDevices(selfOne, 'self-1');
+  const selfTwo = await selfTwoP;
+  assert.equal(selfTwo.length, 2);
+  leaseMgr.releaseBusyDevices(otherOne, 'other-1');
+  leaseMgr.releaseBusyDevices(selfTwo, 'self-2');
+
+  // 19d. P2-4: releaseAsyncSlot wakes local queued waiter immediately, and unref'd recheck timer
+  //      wakes waiter when an external store node finishes without calling releaseBusyDevices!
+  leaseMgr.reserveAsyncSlot(proj2, { id: 'n-async' }, 2, 'async-1');
+  const afterAsyncP = leaseMgr.acquireLocal(proj2, 1, { projectId: proj2.id, nodeId: 'n-loc', jobId: 'loc-after-async' }, 5_000);
+  leaseMgr.releaseAsyncSlot('async-1');
+  const devsAfterAsync = await afterAsyncP;
+  assert.equal(devsAfterAsync.length, 1);
+  leaseMgr.releaseBusyDevices(devsAfterAsync, 'loc-after-async');
+
+  // External store node holds [0, 1], then finishes asynchronously without notifying leaseMgr directly
+  nodesByProj.set(proj2.id, [{
+    id: 'n-ext',
+    status: 'running',
+    resourcesHeld: { gpu: 2 },
+    lease: { broker: 'local-pool', leaseId: 'ext-l1', resources: { gpu: 2 }, physicalDevices: [0, 1] },
+  }]);
+  const waitExternalP = leaseMgr.acquireLocal(proj2, 1, { projectId: proj2.id, nodeId: 'n-w', jobId: 'wait-ext' }, 2_000);
+  setTimeout(() => { nodesByProj.set(proj2.id, []); }, 60);
+  const devsExternal = await waitExternalP;
+  assert.equal(devsExternal.length, 1);
+  leaseMgr.releaseBusyDevices(devsExternal, 'wait-ext');
 });

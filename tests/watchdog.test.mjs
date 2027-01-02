@@ -13,13 +13,16 @@ import {
   classifyTurnEnd,
   createWatchdogManager,
   extractUserMessageRpcId,
+  hasInteractiveWatchdogActivity,
   hasUnsettledWatchdogWork,
   inspectPauseTurnOutcome,
   isSignificantWatchdogEvent,
   normalizeWatchdogOptions,
   WATCHDOG_CHECK_INTERVAL_MS,
   WATCHDOG_DEFAULT_CHECK_INTERVAL_MINUTES,
+  WATCHDOG_PAUSE_MAX_POST_DRAIN,
   WATCHDOG_PAUSE_MAX_RETRIES,
+  WATCHDOG_PAUSE_SCAN_LIMIT,
   WATCHDOG_PRESET,
   WATCHDOG_WAIT_DEFAULT_SECONDS,
 } from '../host/lab/watchdog.js';
@@ -1291,4 +1294,405 @@ test('WDOG-8 (P1-04): stopWatchdog re-verifies generation, pauseReason, lastPaus
   };
   await wdMgr.tick(tPause3 + 600);
   assert.equal(store.getProject(projectId).watchdog.enabled, true, 'newly added planned node during flush must abort paused_concluded');
+});
+
+test('WDOG-9 (R2 audit P1-1..P1-3 + P2-1): strict turn-correlated pause inspection, terminal gpu_job guards, busy-period/post-drain safety, and interactive backoff reset', async (t) => {
+  // --- P1-1: inspectPauseTurnOutcome strict DSH turn/start + turn/end correlation ---
+  const makeSessionAgent = (evList) => ({
+    session: {
+      get seq() { return evList.length; },
+      eventAt: (i) => evList[i],
+    },
+  });
+
+  // 1a. Pause turn (turn=2) fails with `error`, followed by wrap-up reminder (turn=3) completing cleanly
+  //     -> MUST report `'failed'` for turn=2 and NEVER mistake turn=3's `completed` for pause success!
+  const pauseFailThenWrapupOk = [
+    { type: 'turn/start', time: 1000, data: { turn: 2 } },
+    { type: 'user/message', time: 1001, data: { source: { kind: 'user', rpcId: 'wd-pause-1' } } },
+    { type: 'user/message', time: 1002, data: { source: { kind: 'runtime-context' } } },
+    { type: 'turn/end', time: 1010, data: { turn: 2, reason: { kind: 'error', error: { message: '502' } } } },
+    { type: 'turn/start', time: 1020, data: { turn: 3 } },
+    { type: 'user/message', time: 1021, data: { source: { kind: 'user', rpcId: 'wd-wrapup-1' } } },
+    { type: 'turn/end', time: 1030, data: { turn: 3, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(pauseFailThenWrapupOk), { at: 1000, beforeSeq: 0, postSeq: 2, rpcId: 'wd-pause-1' }),
+    'failed',
+    'must correlate strictly to turn=2 and never borrow turn=3 wrap-up completion',
+  );
+
+  // 1b. Pause turn (turn=2) missing its own turn/end while turn=3 completes -> fail closed `'pending'`!
+  const pauseMissingEndThenWrapupOk = [
+    { type: 'turn/start', time: 1000, data: { turn: 2 } },
+    { type: 'user/message', time: 1001, data: { source: { kind: 'user', rpcId: 'wd-pause-2' } } },
+    { type: 'turn/start', time: 1020, data: { turn: 3 } },
+    { type: 'user/message', time: 1021, data: { source: { kind: 'user', rpcId: 'wd-wrapup-2' } } },
+    { type: 'turn/end', time: 1030, data: { turn: 3, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(pauseMissingEndThenWrapupOk), { at: 1000, beforeSeq: 0, postSeq: 2, rpcId: 'wd-pause-2' }),
+    'pending',
+    'missing turn/end for pause turn must fail closed even when a later turn completes',
+  );
+
+  // 1c. Missing turn/start before numbered turn/end -> fail closed `'pending'`!
+  const missingTurnStart = [
+    { type: 'user/message', time: 1001, data: { source: { kind: 'user', rpcId: 'wd-pause-3' } } },
+    { type: 'turn/end', time: 1010, data: { turn: 9, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(missingTurnStart), { at: 1000, beforeSeq: 0, postSeq: 1, rpcId: 'wd-pause-3' }),
+    'pending',
+    'numbered turn/end without correlated turn/start must fail closed',
+  );
+
+  // 1d. Duplicate ambiguous rpcId -> fail closed `'pending'`!
+  const dupRpc = [
+    { type: 'turn/start', time: 1000, data: { turn: 2 } },
+    { type: 'user/message', time: 1001, data: { source: { kind: 'user', rpcId: 'wd-dup' } } },
+    { type: 'turn/end', time: 1002, data: { turn: 2, reason: { kind: 'completed' } } },
+    { type: 'turn/start', time: 1003, data: { turn: 3 } },
+    { type: 'user/message', time: 1004, data: { source: { kind: 'user', rpcId: 'wd-dup' } } },
+    { type: 'turn/end', time: 1005, data: { turn: 3, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(dupRpc), { at: 1000, beforeSeq: 0, postSeq: 2, rpcId: 'wd-dup' }),
+    'pending',
+    'duplicate ambiguous rpcId must fail closed',
+  );
+
+  // 1e. Scan-window overflow (> WATCHDOG_PAUSE_SCAN_LIMIT events since beforeSeq) -> fail closed `'pending'`!
+  const overflowAgent = {
+    session: {
+      seq: WATCHDOG_PAUSE_SCAN_LIMIT + 5,
+      eventAt: (i) => (i === WATCHDOG_PAUSE_SCAN_LIMIT + 4
+        ? { type: 'turn/end', time: 9999, data: { turn: 99, reason: { kind: 'completed' } } }
+        : { type: 'assistant/delta', time: 1000 + i }),
+    },
+  };
+  assert.equal(
+    inspectPauseTurnOutcome(overflowAgent, { at: 1000, beforeSeq: 0, postSeq: 1, rpcId: 'wd-old' }),
+    'pending',
+    'exceeding scan window must fail closed instead of borrowing a later turn',
+  );
+
+  // 1f. turn/start sitting at beforeSeq - 1 still correlates cleanly with target rpcId!
+  const preSeqStart = [
+    { type: 'turn/start', time: 999, data: { turn: 4 } },
+    { type: 'user/message', time: 1000, data: { source: { kind: 'user', rpcId: 'wd-exact' } } },
+    { type: 'turn/end', time: 1005, data: { turn: 4, reason: { kind: 'completed' } } },
+  ];
+  assert.equal(
+    inspectPauseTurnOutcome(makeSessionAgent(preSeqStart), { at: 1000, beforeSeq: 1, postSeq: 2, rpcId: 'wd-exact' }),
+    'completed',
+  );
+
+  // --- P1-2: Terminal gpu_job unsettled cleanup / residual lease / resourcesHeld guard ---
+  const baseGpuChild = {
+    id: 'gpu-0001',
+    projectId: 'p-gpu-wd',
+    kind: 'gpu_job',
+    parentId: 'n-0001',
+    status: 'failed',
+    timestamps: { createdAt: 100, startedAt: 100, completedAt: 200 },
+  };
+  assert.equal(
+    hasUnsettledWatchdogWork({}, [{ ...baseGpuChild, termination: { verifiedClean: false } }], 300),
+    true,
+    'failed gpu_job with termination.verifiedClean=false must count as unsettled',
+  );
+  assert.equal(
+    hasUnsettledWatchdogWork({}, [{ ...baseGpuChild, status: 'cancelled', resourcesHeld: { gpu: 1 } }], 300),
+    true,
+    'cancelled gpu_job with residual resourcesHeld.gpu=1 must count as unsettled',
+  );
+  assert.equal(
+    hasUnsettledWatchdogWork({}, [{ ...baseGpuChild, lease: { broker: 'local-pool', leaseId: 'loc-1', resources: { gpu: 1 } } }], 300),
+    true,
+    'failed gpu_job with unreleased lease must count as unsettled',
+  );
+  assert.equal(
+    hasUnsettledWatchdogWork({}, [{ ...baseGpuChild, termination: { verifiedClean: true } }], 300),
+    false,
+    'cleanly settled failed gpu_job with no lease/resourcesHeld must unblock',
+  );
+
+  // --- P2-1: Interactive human message followed by Watchdog reply still resets healthy backoff ---
+  const interactiveAfterReply = makeSessionAgent([
+    { type: 'user/message', time: 1000, data: { source: { kind: 'user', rpcId: 'wd-host-1' } } },
+    { type: 'turn/end', time: 1010, data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'user/message', time: 2000, data: { source: { kind: 'user', rpcId: 'human-chat-1' } } },
+    { type: 'user/message', time: 2001, data: { source: { kind: 'runtime-context' } } },
+    { type: 'assistant/message', time: 2005, data: { text: '收到，继续关注。' } },
+    { type: 'turn/end', time: 2010, data: { turn: 2, reason: { kind: 'completed' } } },
+  ]);
+  assert.equal(
+    hasInteractiveWatchdogActivity(interactiveAfterReply, 1000),
+    true,
+    'human user/message after lastHostPromptAt must remain detected even after assistant reply + turn/end',
+  );
+  const hostOnlyAfterReply = makeSessionAgent([
+    { type: 'user/message', time: 1000, data: { source: { kind: 'user', rpcId: 'wd-host-1' } } },
+    { type: 'user/message', time: 1001, data: { source: { kind: 'agent-instructions' } } },
+    { type: 'user/message', time: 1002, data: { source: { kind: 'time-context' } } },
+    { type: 'assistant/message', time: 1005, data: { text: '健康。' } },
+    { type: 'turn/end', time: 1010, data: { turn: 1, reason: { kind: 'completed' } } },
+  ]);
+  assert.equal(
+    hasInteractiveWatchdogActivity(hostOnlyAfterReply, 1000),
+    false,
+    'Host wd-* prompt + DSH system injections + assistant reply must NOT falsely reset backoff',
+  );
+
+  // --- Full manager end-to-end checks for P1-1, P1-2, P1-3a (busy-period missed work), P1-3b (post-drain cap), P2-1 ---
+  const makeMgrHarness = async (sub, projectId) => {
+    const { root, store, kernel } = await makeStore(sub);
+    const now = Date.now();
+    await store.saveProject({
+      id: projectId,
+      name: projectId,
+      brief: 'opt',
+      mode: 'auto',
+      revision: 1,
+      repo: { path: '/repo/a', worktreeRoot: join(root, 'wt'), baseCommit: BASE_COMMIT },
+      counters: { nodes: 0, nextNodeSeq: 1, eventSeq: 5 },
+      config: normalizeConfig({ executionMode: 'local', resourcePools: { gpu: 2 }, auto: { maxWallClockMs: 4 * 60 * 60_000 } }),
+    });
+    kernel.load(projectId);
+    const events = [];
+    const messages = [];
+    let turnCounter = 0;
+    let liveSid = null;
+    const fakeAgent = {
+      id: 'wd-e2e',
+      status: 'idle',
+      inbox: { nextTurn: [], nextStep: [] },
+      session: { id: 'wd-e2e', get seq() { return events.length; }, eventAt: (i) => events[i] },
+      model: { select() {} },
+      followup(msg) {
+        messages.push(msg);
+        turnCounter += 1;
+        events.push({ type: 'turn/start', time: Date.now(), data: { turn: turnCounter } });
+        events.push({ type: 'user/message', time: Date.now(), data: { source: { kind: 'user', rpcId: msg.source.rpcId } } });
+      },
+    };
+    const ctx = {
+      agentDefaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' }) },
+      agentPresets: { async mount() {} },
+      agents: {
+        get: (id) => (id && id === liveSid ? fakeAgent : null),
+        create: async ({ sessionId }) => {
+          liveSid = sessionId;
+          fakeAgent.id = sessionId;
+          fakeAgent.session.id = sessionId;
+          return { agent: fakeAgent };
+        },
+        resume: async ({ resumeSessionId }) => { liveSid = resumeSessionId; return { agent: fakeAgent }; },
+      },
+    };
+    let autoStatus = {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: now,
+      pauseReason: null,
+      lastPauseAt: null,
+      autonomy: { goal: 'opt', goalPolicy: 'optimize', bestNodeId: null },
+    };
+    let wallBudget = {
+      configured: true,
+      maxWallClockMs: 4 * 60 * 60_000,
+      elapsedWallMs: 60_000,
+      remainingWallMs: 4 * 60 * 60_000 - 60_000,
+      remainingRatio: 0.99,
+    };
+    const wdMgr = createWatchdogManager({
+      ctx,
+      store,
+      kernel,
+      auto: {
+        statusOf: () => autoStatus,
+        wallBudgetStatus: () => wallBudget,
+      },
+      requireProject: (pid) => store.getProject(pid),
+      commitProjectFields: async (pid, fields) => {
+        const cur = store.getProject(pid);
+        await store.saveProject({ ...cur, ...fields });
+      },
+      observerSnapshot: () => ({ stalled: [], starving: [] }),
+      waitForEvents: async () => ({ events: [], next: 5, cursor: 5, timedOut: true }),
+      tickIntervalMs: 0,
+    });
+    sub.after(() => wdMgr.dispose());
+    await wdMgr.startWatchdog(projectId, { enabled: true, wrapUpMinutes: 30, checkIntervalMinutes: 10 });
+    events.push({ type: 'turn/end', time: now + 100, data: { turn: turnCounter, reason: { kind: 'completed' } } });
+    return {
+      store,
+      wdMgr,
+      fakeAgent,
+      events,
+      messages,
+      now,
+      currentTurn: () => turnCounter,
+      nextTurn: () => { turnCounter += 1; return turnCounter; },
+      setAutoStatus: (s) => { autoStatus = s; },
+      getAutoStatus: () => autoStatus,
+      setWallBudget: (b) => { wallBudget = b; },
+    };
+  };
+
+  // P1-1 E2E: pause turn fails, then wrap-up reminder completes -> must retry, NEVER conclude!
+  await t.test('P1-1 E2E: failed pause turn followed by completed wrap-up turn triggers retry instead of paused_concluded', async (sub) => {
+    const h = await makeMgrHarness(sub, 'p-wd9-p1-1');
+    const tPause = h.now + 60_000;
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'goalPlateau', lastPauseAt: tPause });
+    await h.wdMgr.tick(tPause);
+    const pauseTurn = h.currentTurn();
+    // Pause turn fails with error; then a wrap-up reminder turn completes cleanly.
+    h.events.push({ type: 'turn/end', time: tPause + 1_000, data: { turn: pauseTurn, reason: { kind: 'error', error: { message: 'timeout' } } } });
+    const wrapTurn = h.nextTurn();
+    h.events.push({ type: 'turn/start', time: tPause + 2_000, data: { turn: wrapTurn } });
+    h.events.push({ type: 'user/message', time: tPause + 2_001, data: { source: { kind: 'user', rpcId: 'wd-wrapup-other' } } });
+    h.events.push({ type: 'turn/end', time: tPause + 2_500, data: { turn: wrapTurn, reason: { kind: 'completed' } } });
+
+    const msgsBefore = h.messages.length;
+    await h.wdMgr.tick(tPause + 3_000);
+    assert.equal(h.store.getProject('p-wd9-p1-1').watchdog.enabled, true, 'must NOT conclude from wrap-up reminder turn');
+    assert.equal(h.messages.length, msgsBefore + 1, 'must send bounded retry for failed pause turn');
+  });
+
+  // P1-2 E2E: terminal failed gpu_job with unverified cleanup blocks paused_concluded until cleanly settled
+  await t.test('P1-2 E2E: terminal failed gpu_job with verifiedClean=false blocks paused_concluded until released', async (sub) => {
+    const h = await makeMgrHarness(sub, 'p-wd9-p1-2');
+    const tPause = h.now + 60_000;
+    await h.store.saveNode('p-wd9-p1-2', {
+      id: 'gpu-0001',
+      projectId: 'p-wd9-p1-2',
+      kind: 'gpu_job',
+      parentId: 'n-0001',
+      rev: 1,
+      status: 'failed',
+      title: 'Unclean GPU job',
+      prompt: 'bench',
+      resourcesHeld: { gpu: 1 },
+      termination: { verifiedClean: false },
+      timestamps: { createdAt: h.now, startedAt: h.now, completedAt: tPause - 5_000 },
+    });
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'maxCycles', lastPauseAt: tPause });
+    await h.wdMgr.tick(tPause);
+    h.events.push({ type: 'turn/end', time: tPause + 1_000, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+    await h.wdMgr.tick(tPause + 2_000);
+    assert.equal(h.store.getProject('p-wd9-p1-2').watchdog.enabled, true, 'unclean terminal gpu_job must block paused_concluded');
+
+    // Cleanly release the gpu_job -> triggers post-drain wakeup, then concludes cleanly
+    await h.store.saveNode('p-wd9-p1-2', {
+      ...h.store.getNode('p-wd9-p1-2', 'gpu-0001'),
+      resourcesHeld: null,
+      termination: { verifiedClean: true },
+    });
+    const beforePost = h.messages.length;
+    await h.wdMgr.tick(tPause + 3_000);
+    assert.equal(h.messages.length, beforePost + 1, 'settling unclean gpu_job must trigger post-drain wakeup');
+    h.events.push({ type: 'turn/end', time: tPause + 4_000, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+    await h.wdMgr.tick(tPause + 5_000);
+    assert.equal(h.store.getProject('p-wd9-p1-2').watchdog.enabled, false);
+    assert.equal(h.store.getProject('p-wd9-p1-2').watchdog.lastStopReason, 'paused_concluded');
+  });
+
+  // P1-3a + P1-3b E2E: work that starts & finishes while Watchdog is busy is NOT missed,
+  // and hitting WATCHDOG_PAUSE_MAX_POST_DRAIN NEVER falls through to paused_concluded!
+  await t.test('P1-3 E2E: busy-period node start/finish triggers post-drain wakeup and post-drain cap never concludes unverified work', async (sub) => {
+    const h = await makeMgrHarness(sub, 'p-wd9-p1-3');
+    const tPause = h.now + 60_000;
+    h.setAutoStatus({ ...h.getAutoStatus(), status: 'paused', pauseReason: 'maxCycles', lastPauseAt: tPause });
+    await h.wdMgr.tick(tPause);
+    // Watchdog is now busy running its pause turn.
+    h.fakeAgent.status = 'running';
+
+    // While Watchdog is busy, a node starts AND completes!
+    await h.store.saveNode('p-wd9-p1-3', {
+      id: 'n-busy-1',
+      projectId: 'p-wd9-p1-3',
+      rev: 1,
+      status: 'running',
+      title: 'Busy-window node',
+      prompt: 'opt',
+      execution: DEFAULT_EXEC,
+      needs: {},
+      git: { baseCommit: BASE_COMMIT },
+      timestamps: { createdAt: tPause + 500, startedAt: tPause + 500 },
+    });
+    await h.wdMgr.tick(tPause + 1_000); // tick while Watchdog is busy observes running node
+    await h.store.saveNode('p-wd9-p1-3', {
+      ...h.store.getNode('p-wd9-p1-3', 'n-busy-1'),
+      status: 'completed',
+      git: { baseCommit: BASE_COMMIT, headCommit: COMMIT_1 },
+      report: { success: true, summary: 'improved' },
+      timestamps: { createdAt: tPause + 500, startedAt: tPause + 500, completedAt: tPause + 1_500 },
+    });
+
+    // Now Watchdog finishes its stale turn -> MUST send post-drain #1 instead of closing!
+    h.fakeAgent.status = 'idle';
+    h.events.push({ type: 'turn/end', time: tPause + 2_000, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+    const msgsAfterBusy = h.messages.length;
+    await h.wdMgr.tick(tPause + 2_500);
+    assert.equal(h.store.getProject('p-wd9-p1-3').watchdog.enabled, true, 'busy-period settled node must trigger post-drain wakeup');
+    assert.equal(h.messages.length, msgsAfterBusy + 1);
+
+    // Exhaust all WATCHDOG_PAUSE_MAX_POST_DRAIN post-drain wakeups with new settled work each time
+    for (let k = 2; k <= WATCHDOG_PAUSE_MAX_POST_DRAIN + 1; k += 1) {
+      await h.store.saveNode('p-wd9-p1-3', {
+        id: `n-busy-${k}`,
+        projectId: 'p-wd9-p1-3',
+        rev: 1,
+        status: 'completed',
+        title: `Post-drain node ${k}`,
+        prompt: 'opt',
+        execution: DEFAULT_EXEC,
+        needs: {},
+        git: { baseCommit: BASE_COMMIT, headCommit: COMMIT_1 },
+        report: { success: true, summary: `done ${k}` },
+        timestamps: { createdAt: tPause + k * 5_000, startedAt: tPause + k * 5_000, completedAt: tPause + k * 5_000 + 500 },
+      });
+      h.events.push({ type: 'turn/end', time: tPause + k * 5_000 + 1_000, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+      await h.wdMgr.tick(tPause + k * 5_000 + 1_500);
+    }
+    // Even after reaching WATCHDOG_PAUSE_MAX_POST_DRAIN with unverified work, Watchdog MUST stay enabled!
+    assert.equal(h.store.getProject('p-wd9-p1-3').watchdog.enabled, true, 'hitting post-drain retry cap must keep watchdog enabled, NEVER conclude unverified work');
+    assert.notEqual(h.store.getProject('p-wd9-p1-3').watchdog.lastStopReason, 'paused_concluded');
+  });
+
+  // P2-1 E2E: human chat followed by Watchdog reply resets adaptive healthy backoff from 20m back to 10m
+  await t.test('P2-1 E2E: human message followed by Watchdog turn/end resets healthy scheduled backoff to 1x', async (sub) => {
+    const h = await makeMgrHarness(sub, 'p-wd9-p2-1');
+    await h.store.saveNode('p-wd9-p2-1', {
+      id: 'n-healthy',
+      projectId: 'p-wd9-p2-1',
+      rev: 1,
+      status: 'running',
+      title: 'Healthy worker',
+      prompt: 'opt',
+      execution: DEFAULT_EXEC,
+      needs: {},
+      git: { baseCommit: BASE_COMMIT },
+      timestamps: { createdAt: h.now, startedAt: h.now, lastActivityAt: h.now },
+    });
+    // Trigger 1st healthy scheduled check at +11m -> raises streak to 1 (normally 20m next interval)
+    const t1 = h.now + 11 * 60_000;
+    await h.wdMgr.tick(t1);
+    assert.equal(h.messages.length, 2, '1st scheduled check sent at +11m');
+    h.events.push({ type: 'turn/end', time: t1 + 1_000, data: { turn: h.currentTurn(), reason: { kind: 'completed' } } });
+
+    // Human chats with Watchdog at +12m, and Watchdog replies + finishes turn at +12m10s
+    const tHuman = t1 + 60_000;
+    const humanTurn = h.nextTurn();
+    h.events.push({ type: 'turn/start', time: tHuman, data: { turn: humanTurn } });
+    h.events.push({ type: 'user/message', time: tHuman + 1, data: { source: { kind: 'user', rpcId: 'human-msg-1' } } });
+    h.events.push({ type: 'assistant/message', time: tHuman + 5_000, data: { text: '好的，已记下。' } });
+    h.events.push({ type: 'turn/end', time: tHuman + 10_000, data: { turn: humanTurn, reason: { kind: 'completed' } } });
+
+    // At +10m15s after Watchdog's reply (well under the 20m backed-off cadence!), backoff MUST have reset to 10m!
+    await h.wdMgr.tick(tHuman + 10_000 + 10 * 60_000 + 5_000);
+    assert.equal(h.messages.length, 3, 'human activity followed by reply must reset backoff from 20m back to 10m');
+  });
 });

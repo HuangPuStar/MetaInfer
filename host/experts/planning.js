@@ -661,27 +661,50 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
   const incumbentBest = options.incumbentBest ?? null;
   const wallBudget = options.wallBudget ?? null;
   const optimizeMode = isAutonomousOptimizeProject(project);
-  const lateConvergence = Boolean(
-    optimizeMode
-    && wallBudget
-    && Number.isFinite(Number(wallBudget.remainingRatio))
-    && Number(wallBudget.remainingRatio) <= 0.25,
+  const hasWindowBudget = Number.isFinite(Number(wallBudget?.windowMaxWallClockMs)) && Number(wallBudget.windowMaxWallClockMs) > 0;
+  const hasTotalBudget = Number.isFinite(Number(wallBudget?.totalMaxWallClockMs)) && Number(wallBudget.totalMaxWallClockMs) > 0;
+  const windowImminent = Boolean(
+    hasWindowBudget
+    && Number(wallBudget.windowMaxWallClockMs) >= 10 * 60_000
+    && Number(wallBudget.windowRemainingWallMs ?? Infinity) < 2 * 60_000,
   );
-  const deadlineImminent = Boolean(
-    wallBudget
+  const totalImminent = Boolean(
+    hasTotalBudget
+    && Number(wallBudget.totalMaxWallClockMs) >= 10 * 60_000
+    && Number(wallBudget.totalRemainingWallMs ?? Infinity) < 2 * 60_000,
+  );
+  const fallbackImminent = Boolean(
+    !hasWindowBudget && !hasTotalBudget
+    && wallBudget
     && Number(wallBudget.maxWallClockMs ?? 0) >= 10 * 60_000
     && Number(wallBudget.remainingWallMs ?? Infinity) < 2 * 60_000,
+  );
+  const deadlineImminent = windowImminent || totalImminent || fallbackImminent;
+
+  const ratioCandidates = [
+    Number(wallBudget?.remainingRatio),
+    ...(hasWindowBudget ? [Number(wallBudget.windowRemainingRatio)] : []),
+    ...(hasTotalBudget ? [Number(wallBudget.totalRemainingRatio)] : []),
+  ].filter((v) => Number.isFinite(v));
+  const effectiveRemainingRatio = ratioCandidates.length > 0 ? Math.min(...ratioCandidates) : null;
+
+  const lateConvergence = Boolean(
+    optimizeMode
+    && effectiveRemainingRatio !== null
+    && effectiveRemainingRatio <= 0.25,
   );
   const finalWrapUp = Boolean(
     optimizeMode
     && (
       project?.autoState?.autonomy?.watchdogGuidance?.wrapUp === true
-      || (wallBudget && Number.isFinite(Number(wallBudget.remainingRatio)) && Number(wallBudget.remainingRatio) <= 0.10)
+      || (effectiveRemainingRatio !== null && effectiveRemainingRatio <= 0.10)
     ),
   );
+  const suppressParallelExplore = lateConvergence || finalWrapUp || deadlineImminent;
   const earlyExploreWindow = Boolean(
     optimizeMode
-    && (!wallBudget || !Number.isFinite(Number(wallBudget.remainingRatio)) || Number(wallBudget.remainingRatio) > 0.40),
+    && !suppressParallelExplore
+    && (effectiveRemainingRatio === null || effectiveRemainingRatio > 0.40),
   );
   const gpuPoolSize = Number(project?.config?.resourcePools?.gpu ?? 0) || 0;
   const doNotRetryFindings = [];
@@ -708,7 +731,7 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
     optimizeMode
       ? 'Optimize-mode depth over fragmentation (anti-fragmentation discipline): keep active exploration concentrated in at most 2 long-lived deep tracks rather than splintering into dozens of shallow 10–25-step probes, micro-tweak cascades, or audit/reconciliation-only nodes. Give each deep Worker a full timebox to run a complete multi-iteration profile -> implement -> benchmark -> refine loop (up to 260 steps) on par with a deep single-session optimizer.'
       : 'Decompose big goals: a task that cannot finish in one timebox must be split into parallel staged nodes (probe first, then measure, then aggregate), not left as one giant running node. When a running node is likely to time out or a completed node reports partial/unmet results, prefer proposing the smaller next-stage nodes that finish the remaining work instead of one more monolithic retry.',
-    ...(optimizeMode && !lateConvergence && gpuPoolSize >= 2 ? [
+    ...(optimizeMode && !suppressParallelExplore && gpuPoolSize >= 2 ? [
       `Multi-GPU anti-anchoring dual-track utilization (gpuPool=${gpuPoolSize}): avoid leaving the second GPU idle behind a single serial branch AND avoid anchoring every branch on the root node's initial conservative architecture. Maintain 2 complementary deep tracks when fewer than 2 deep workers are active — Track A (Exploitation): deep iterative optimization anchored on incumbentBest; Track B (Paradigm Shift${earlyExploreWindow ? ' — REQUIRED in first 60% budget if incumbentBest is still below hardware roofline or uses scalar/vector FMA' : ''}): a genuinely higher-ceiling algorithmic family or hardware primitive (e.g., hardware matrix/tensor/MMAC/MFMA instructions, Winograd/implicit-GEMM reformulation, cross-operator fusion, or layout restructuring) rather than incremental tweaks to Track A.`,
     ] : []),
     ...(optimizeMode ? [
@@ -721,9 +744,9 @@ function leadPromptParts(project, review, branchRuns, pendingCandidates = [], op
       `LATE-PHASE CONVERGENCE WINDOW (${wallBudget.remainingMinutes} min / ${Math.round(wallBudget.remainingRatio * 100)}% wall budget left): STOP opening speculative scratch rewrites or unrequested merge branches, but DO NOT freeze into delivery-only sign-off yet while >10% budget remains. Concentrate 1–2 focused deep optimization tracks directly on incumbentBest's winning algorithmic family (tiling, fusion, occupancy/register/LDS tuning, vectorization, MMAC/Winograd refinement) to push speedup higher, and deliver only verified strict improvements.`,
     ] : []),
     ...(finalWrapUp && !deadlineImminent ? [
-      `LATE-PHASE CONVERGENCE WINDOW / FINAL WRAP-UP (${wallBudget ? `${wallBudget.remainingMinutes} min / ${Math.round(wallBudget.remainingRatio * 100)}%` : 'wrap-up active'}): STOP opening new exploratory optimizations. Propose at most 1 focused cold-build verification / numerical-generalization & steady-state hardening sign-off on incumbentBest if not already verified, or return proposals: [] if incumbentBest is already verified and delivered. Never overwrite a stronger verified incumbent delivery.`,
+      `LATE-PHASE CONVERGENCE WINDOW / FINAL WRAP-UP (${wallBudget ? `${wallBudget.remainingMinutes} min / ${Math.round((effectiveRemainingRatio ?? wallBudget.remainingRatio ?? 0) * 100)}%` : 'wrap-up active'}): STOP opening new exploratory optimizations. Propose at most 1 focused cold-build verification / numerical-generalization & steady-state hardening sign-off on incumbentBest if not already verified, or return proposals: [] if incumbentBest is already verified and delivered. Never overwrite a stronger verified incumbent delivery.`,
     ] : []),
-    ...(supportsOnDemandGpu(project?.config) && !lateConvergence ? [
+    ...(supportsOnDemandGpu(project?.config) && !suppressParallelExplore ? [
       'Parallel exploration in on_demand GPU mode: experiment nodes hold 0 GPUs while coding/thinking and borrow GPUs transiently via gpu_job_run. When free worker slots (maxRunningNodes - running) >= 2 and independent hypotheses exist, propose multiple parallel branches (preferring 2 distinct deep tracks over shallow micro-tweaks) instead of serializing on pools.gpu=1.',
     ] : []),
     'Do not spawn unbounded derivations from a REFUTED goal: when a completed node reports success=false (goal refuted), propose a successor only if it can change that conclusion (new hypothesis, new method, or closing a specific blocker), and say which one in the rationale. Re-running the same refuted hypothesis with cosmetic changes is duplicate work and will be rejected.',

@@ -1681,3 +1681,136 @@ test('P1-05: effective wall-clock budget enforces min(windowRemaining, totalRema
   assert.equal(joinRes.skipped, 'late_convergence_window', 'autoJoin must honor cumulative total budget after auto_resume');
   assert.equal(mergeCreates, 0);
 });
+
+test('P2-2 & P2-3: short per-window cap never shadows total <2m dead-tail protection, and wrapUp/deadlineImminent suppress dual-track & parallel explore', async (t) => {
+  const { createAutonomyDriver } = await import('../host/autonomy.js');
+  const { openStore } = await import('../host/store.js');
+  const { createKernel } = await import('../host/kernel/instance.js');
+  const { memoryDomain, storeContext } = await import('../scripts/lib/memory-domain.mjs');
+  const { registerAutoBootId, unregisterAutoBootId } = await import('../host/dispatch/project-request.js');
+
+  const now = Date.now();
+  const optTwoGpuProj = {
+    id: 'p-p22-p23',
+    mode: 'auto',
+    autoState: { strategy: 'autonomous', autonomy: { goal: 'speedup', goalPolicy: 'optimize' } },
+    config: { resourcePools: { gpu: 2 }, maxRunningNodes: 4, gpuMode: 'on_demand', advisor: { timeoutSeconds: 90 } },
+  };
+
+  // P2-2: Window cap is 5m (< 10m floor, 60s left) while cumulative total cap is 4h (>= 10m floor, 90s left).
+  //       effectiveWallBudgetOf picks the shorter 60s window as `limitingBudget: 'window'`, so `maxWallClockMs = 5m`!
+  //       Independent window/total evaluation MUST STILL trigger DEADLINE IMMINENT and block new recovery nodes!
+  const shadowedBudget = {
+    configured: true,
+    limitingBudget: 'window',
+    maxWallClockMs: 5 * 60_000,
+    remainingWallMs: 60_000,
+    remainingRatio: 0.20,
+    remainingMinutes: 1,
+    windowMaxWallClockMs: 5 * 60_000,
+    windowRemainingWallMs: 60_000,
+    windowRemainingRatio: 0.20,
+    totalMaxWallClockMs: 4 * 60 * 60_000,
+    totalRemainingWallMs: 90_000,
+    totalRemainingRatio: 90_000 / (4 * 60 * 60_000),
+  };
+  const shadowedLead = leadPromptParts(
+    optTwoGpuProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    { wallBudget: shadowedBudget },
+  ).text;
+  assert.match(shadowedLead, /DEADLINE IMMINENT/, '4h total budget with 90s remaining must trigger DEADLINE IMMINENT even when a 5m window is shorter');
+  assert.doesNotMatch(shadowedLead, /Multi-GPU anti-anchoring dual-track utilization/);
+  assert.doesNotMatch(shadowedLead, /Parallel exploration in on_demand GPU mode/);
+
+  // Autonomy driver must also refuse to open a doomed recovery node and pause with `maxTotalWallClock`!
+  const store = await openStore(storeContext(memoryDomain()));
+  const kernel = createKernel({ store });
+  t.after(async () => { kernel.dispose(); await store.close(); });
+  const bootId = 'boot-p22-shadow';
+  registerAutoBootId(bootId);
+  t.after(() => unregisterAutoBootId(bootId));
+
+  await store.saveProject({
+    id: optTwoGpuProj.id,
+    name: optTwoGpuProj.id,
+    brief: 'opt',
+    mode: 'auto',
+    revision: 1,
+    repo: { path: '/tmp/repo', worktreeRoot: '/tmp/wt', baseCommit: '0'.repeat(40) },
+    counters: { nodes: 2, nextNodeSeq: 3, eventSeq: 0 },
+    config: normalizeConfig({ executionMode: 'local', auto: { maxWallClockMs: 5 * 60_000, maxTotalWallClockMs: 4 * 60 * 60_000, maxCycles: 20 } }),
+    autoState: {
+      status: 'running',
+      strategy: 'autonomous',
+      startedAt: now - 4 * 60_000,
+      bootId,
+      cycles: 2,
+      autonomy: { goal: 'opt', goalPolicy: 'optimize', maxRecoveries: 6, recoveries: 0, goalReached: false },
+    },
+  });
+  await store.saveNode(optTwoGpuProj.id, {
+    id: 'n-0001', projectId: optTwoGpuProj.id, rev: 1, status: 'completed', title: 'root', prompt: 'root',
+    git: { baseCommit: '0'.repeat(40), headCommit: '1'.repeat(40) },
+    report: { success: true, summary: 'ok' }, timestamps: { createdAt: now - 120_000, completedAt: now - 20_000 },
+  });
+  await store.saveNode(optTwoGpuProj.id, {
+    id: 'n-0002', projectId: optTwoGpuProj.id, rev: 1, parentId: 'n-0001', status: 'completed', title: 'child failed', prompt: 'try',
+    git: { baseCommit: '1'.repeat(40), headCommit: '2'.repeat(40) },
+    report: { success: false, summary: 'regressed' }, timestamps: { createdAt: now - 19_000, completedAt: now - 5_000 },
+  });
+  let reviewCalls = 0;
+  let pausedCode = null;
+  const driver = createAutonomyDriver({
+    store,
+    orchestrator: {
+      autonomousReview: async () => { reviewCalls += 1; return { action: 'alternative', sourceId: 'n-0002', title: 'x', prompt: 'x' }; },
+      createRecoveryNode: async () => { throw new Error('must not create recovery node when total budget < 2m'); },
+    },
+    saveEvent: async () => {},
+    pause: async (_pid, code) => { pausedCode = code; },
+    ensureBudget: async () => false,
+    handleProviderBackoff: async () => false,
+    wallBudgetOf: () => shadowedBudget,
+  });
+  const st = {
+    ...store.getProject(optTwoGpuProj.id).autoState,
+    autonomy: { goal: 'opt', goalPolicy: 'optimize', maxRecoveries: 6, recoveries: 0, goalReached: false, retryAt: 0 },
+  };
+  const handled = await driver.intervene(optTwoGpuProj.id, st, () => true, 'failed', 'child failed');
+  assert.equal(handled, true);
+  assert.equal(reviewCalls, 0, 'short 5m window must NOT shadow 4h total budget <2m dead-tail guard');
+  assert.equal(pausedCode, 'maxTotalWallClock');
+
+  // P2-3: watchdogGuidance.wrapUp=true while remainingRatio=0.75 (>25%) MUST emit FINAL WRAP-UP
+  //       and suppress BOTH Multi-GPU dual-track AND on_demand parallel exploration instructions!
+  const wrapUpEarlyProj = {
+    ...optTwoGpuProj,
+    autoState: {
+      strategy: 'autonomous',
+      autonomy: {
+        goal: 'speedup',
+        goalPolicy: 'optimize',
+        watchdogGuidance: { wrapUp: true, text: 'Stop exploring and wrap up incumbentBest now.', updatedAt: now },
+      },
+    },
+  };
+  const wrapUpEarlyLead = leadPromptParts(
+    wrapUpEarlyProj,
+    { branchCount: 1, activeBranchCount: 1, groupedTeams: 1, escalations: {} },
+    [], [],
+    {
+      wallBudget: {
+        configured: true,
+        maxWallClockMs: 240 * 60_000,
+        remainingWallMs: 180 * 60_000,
+        remainingRatio: 0.75,
+        remainingMinutes: 180,
+      },
+    },
+  ).text;
+  assert.match(wrapUpEarlyLead, /FINAL WRAP-UP/);
+  assert.doesNotMatch(wrapUpEarlyLead, /Multi-GPU anti-anchoring dual-track utilization/, 'finalWrapUp must suppress mandatory dual-track exploration');
+  assert.doesNotMatch(wrapUpEarlyLead, /Parallel exploration in on_demand GPU mode/, 'finalWrapUp must suppress on_demand parallel exploration');
+});
